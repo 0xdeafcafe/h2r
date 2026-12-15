@@ -1379,6 +1379,13 @@ const XPS_SUN_EDGE_FADE: f32 = 0.2;
 // map is in. The depth bias is a texel of depth plus the receiver's slope.
 // 1 outside the map.
 fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    let tap = xps_sun_map_sample(k, layer, at, n, slope, offset, lift);
+    return mix(1.0, tap.x, tap.y);
+}
+
+// Keep visibility and edge coverage separate. Built terrain fades to its
+// own ray visibility outside the moving map, while other surfaces fade to 1.
+fn xps_sun_map_sample(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> vec2f {
     let texel = xps_sun.info[k].x;
     let bias = xps_sun.info[k].y;
     // World units per unit of the map's depth.
@@ -1388,7 +1395,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     let y = dot(xps_sun.cascade[4 * k + 1], q);
     let reach = max(abs(x), abs(y));
     if reach >= 1.0 {
-        return 1.0;
+        return vec2f(1.0, 0.0);
     }
     let z = clamp(dot(xps_sun.cascade[4 * k + 2], q) - bias * (1.0 + 1.5 * slope) - lift / per_depth, 0.0, 1.0);
     var scale = 1.0;
@@ -1402,7 +1409,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, -o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(-o, o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, o), layer, z);
-    return mix(1.0, lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
+    return vec2f(lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
 }
 
 // The lit fraction at world point `at`, `w` its clip w, with geometric
@@ -1414,11 +1421,8 @@ fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32
     return xps_sun_pair(w, at, n, offset, lift).x;
 }
 
-// Combined visibility and the additional shade cast by moving objects.
-fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
-    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
-        return vec2f(1.0, 0.0);
-    }
+// Sun-facing normal and the receiver's slope in texels.
+fn xps_sun_receiver(n: vec3f) -> vec4f {
     let l = xps_sun.light.xyz;
     let nl = length(n);
     var unit = vec3f(0.0);
@@ -1431,6 +1435,17 @@ fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
         let c = clamp(dot(unit, l), 0.0, 1.0);
         slope = clamp(sqrt(1.0 - c * c) / max(c, 0.2), 0.0, 4.0);
     }
+    return vec4f(unit, slope);
+}
+
+// Combined visibility and the additional shade cast by moving objects.
+fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
+    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
+        return vec2f(1.0, 0.0);
+    }
+    let receiver = xps_sun_receiver(n);
+    let unit = receiver.xyz;
+    let slope = receiver.w;
     let fixed_lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
     let lit = min(fixed_lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
     let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
