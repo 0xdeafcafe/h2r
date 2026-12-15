@@ -8,9 +8,16 @@
 //! Nothing derived from the disc is written outside the caller's output
 //! directory, which should be under `$TMPDIR` or `target/`.
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games and their store places ([`register_level_build`]), as every
+// binary installs them.
 #[cfg(test)]
-tag_defs_data::install_for_tests!();
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    register_level_build();
+}
+#[cfg(test)]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
 
 pub use game::*;
 // Two independent launch steps at once (beside.rs).

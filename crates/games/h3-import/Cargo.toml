@@ -38,6 +38,9 @@ h1-convert = { path = "../h1-convert" }
 h1-map = { path = "../h1-map" }
 h1-campaign = { path = "../h1-campaign" }
 tag-defs-data.workspace = true
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 tempfile = "3"
 content-hash.workspace = true
 
