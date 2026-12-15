@@ -3189,6 +3189,20 @@ struct SkyBatches {
     sun: Option<crate::nobake::AuthoredSun>,
     /// `layers`' block, rewritten each Dynamic frame ([`ProgramSet::sky_write`]).
     block: wgpu::Buffer,
+    /// The materials with a lightmap batch that draws no sky group, and why
+    /// ([`ProgramSet::sky_gaps`]): under Dynamic they draw retail's page.
+    gaps: std::collections::BTreeMap<u16, &'static str>,
+}
+
+/// Why a lightmap batch of a material takes no sky group under Dynamic
+/// ([`ProgramSet::install_sky`]): `arm`, its program has Dynamic's arm;
+/// `frames`, it binds animated frames.
+fn sky_gap_why(arm: bool, frames: bool) -> &'static str {
+    match (arm, frames) {
+        (false, _) => "its lightmap stage has no Dynamic arm (not a plain projective fetch)",
+        (true, true) => "it binds animated bitmap frames, which the sky groups do not",
+        (true, false) => "its sky group binding is unavailable",
+    }
 }
 
 /// The sky groups' block: the live sky term as the ambient at `gain`, and
@@ -3224,7 +3238,7 @@ struct RelitBatch {
     changed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BatchTextures {
     Resident(wgpu::BindGroup),
     /// A program that samples the texture accumulation target, whose group
@@ -4930,6 +4944,7 @@ impl ProgramSet {
         let mut draws = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
+        let mut gaps = std::collections::BTreeMap::new();
         // The clusters the set was built with, when it was built over this world.
         let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
         for (batch_index, batch) in world.batches.iter().enumerate() {
@@ -4971,13 +4986,16 @@ impl ProgramSet {
             } else {
                 None
             };
-            missing += usize::from(group.is_none());
+            if group.is_none() {
+                missing += 1;
+                gaps.entry(batch.material).or_insert_with(|| sky_gap_why(gpu.program.pixel_options.lightmap_arm.is_some(), gpu.has_frames()));
+            }
             batches.push(group);
         }
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch that samples a lightmap draws through the arm");
         }
-        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer });
+        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer, gaps });
         Ok(missing)
     }
 
@@ -5095,6 +5113,13 @@ impl ProgramSet {
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
     pub fn has_sky(&self) -> bool {
         self.sky.is_some()
+    }
+
+    /// The materials whose lightmap batches draw no sky group under Dynamic
+    /// ([`Self::install_sky`]), each with why, in material order: the
+    /// caller names them as gaps. Empty before the install.
+    pub fn sky_gaps(&self) -> Vec<(u16, &'static str)> {
+        self.sky.as_ref().map_or_else(Vec::new, |s| s.gaps.iter().map(|(m, why)| (*m, *why)).collect())
     }
 
     pub(crate) fn has_relight(&self) -> bool {
@@ -7481,6 +7506,55 @@ mod tests {
             let (_, source) = set.lit_batch_pick(index, crate::lighting::Lighting::Retail).expect("a group");
             assert_eq!(source, crate::bundle_world::LightmapSource::Retail, "batch {index} under Retail");
         }
+    }
+
+    /// An accumulating material's batches in two clusters, on one page,
+    /// take sky groups with each cluster's own draw block, and the frame's
+    /// group cache (`gpu::accumulation_key`) keeps them apart: the second
+    /// cluster's batch never draws with the first's light.
+    #[test]
+    fn an_accumulating_material_keeps_each_clusters_light_under_dynamic() {
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let key = LightmapKey { page: 0, palette: Some(0) };
+        let wall = |x: f32| SectionInput {
+            positions: vec![[x, 2.0, -2.0], [x, -2.0, -2.0], [x, 2.0, 2.0], [x, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall(10.0), &Placement::IDENTITY, Some(key));
+        b.add_section(Owner::Cluster(1), &wall(20.0), &Placement::IDENTITY, Some(key));
+        let mut world = b.finish();
+        split_lighting_clusters(&mut world, |_| true);
+        assert_eq!(world.batches.len(), 2, "one batch a cluster");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true))].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, None), Ok(0));
+        assert!(set.sky_gaps().is_empty());
+        let sky = &set.sky.as_ref().expect("installed").batches;
+        let (Some(first), Some(second)) = (&sky[0], &sky[1]) else { panic!("both batches take a sky group") };
+        let draw = |t: &BatchTextures| match t {
+            BatchTextures::Accumulation { layers: Some(l), .. } => l.draw.clone(),
+            other => panic!("an accumulating group, not {other:?}"),
+        };
+        assert!(draw(first).is_some() && draw(first) != draw(second), "each cluster's own draw block");
+        assert_ne!(crate::gpu::accumulation_key(0, first), crate::gpu::accumulation_key(0, second));
+    }
+
+    /// Each reason a lightmap batch takes no sky group is named.
+    #[test]
+    fn a_sky_gap_names_its_cause() {
+        assert!(sky_gap_why(false, false).contains("no Dynamic arm"));
+        assert!(sky_gap_why(true, true).contains("animated"));
+        assert!(sky_gap_why(true, false).contains("unavailable"));
     }
 
     /// The no-bake path (dynamic-live-gi.md, "No bake"): with the sky's sun

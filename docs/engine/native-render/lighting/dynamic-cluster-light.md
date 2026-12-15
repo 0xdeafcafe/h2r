@@ -82,6 +82,24 @@ uploads only when `generation` moved). At night the caller feeds the moon's
 light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 `cluster_light::night_now` is the hook for the night light).
 
+## Gaps
+
+Every lit surface takes Dynamic's stage, or is logged once, by its
+shader's name, as a gap (`logging::gap!` in
+`native_world_glue::load_ready`; Studio's World lists the same lines in its
+`refused`, `level_world::GameWorld`). Under Dynamic a gap draws its
+retail light.
+
+| Gap | Why | Where |
+|---|---|---|
+| A lightmap batch with no sky group | its lightmap stage has no arm, it binds animated frames, or its binding is unavailable | `ProgramSet::sky_gaps`, `program::sky_gap_why` |
+| A per-vertex lit placement (implementation 1) | its pass reads the baked vertex colour, not a lightmap stage | `level_world::vertex_lit_materials` |
+
+A batch whose pass reads the texture accumulation target is bound per
+frame; the frame's group cache is keyed by the batch's whole binding
+(`gpu::accumulation_key`), so each cluster's batch keeps its own draw
+block and light.
+
 ## Built ground
 
 Ground built on the level in a running match (the live terrain patches

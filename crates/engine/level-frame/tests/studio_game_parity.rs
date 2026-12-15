@@ -107,6 +107,7 @@ fn game_world(world: native_render::world::World, program: MaterialProgram, page
         parts,
         cutouts: HashMap::new(),
         layer3_cutouts: HashMap::new(),
+        shader_names: HashMap::new(),
     }
 }
 
