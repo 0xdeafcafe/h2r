@@ -34,7 +34,7 @@ struct Slone: App {
         }
         .defaultSize(width: 1050, height: 740)
         .windowResizability(.contentMinSize)
-        .defaultLaunchBehavior(.suppressed)
+        .defaultLaunchBehavior(.presented)
     }
 }
 #endif

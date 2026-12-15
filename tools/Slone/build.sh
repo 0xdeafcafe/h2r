@@ -10,7 +10,6 @@ Use the macOS 26 SDK or newer. No packages or network access required.
   ./build.sh OUTPUT            Choose an output directory
   ./build.sh OUTPUT test       Run disposable scanner and recovery tests
 
-Set SLONE_PREVIEWS to an existing folder to render UI fixtures during tests.
 The bundle targets this Mac's architecture. Distribution requires a unique
 bundle ID, Developer ID signing and notarization.
 HELP
