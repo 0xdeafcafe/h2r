@@ -227,10 +227,22 @@ pub(super) fn reserved(j: &Journal, p: u32) -> Result<bool, Fallback> {
     Ok((p as i32) <= BASE.wrapping_add(length) as i32)
 }
 
+/// The rows a constraint class's `vt[+0x28]` adds to the contact
+/// constraint's sizes (`commit::CLASS_SIZES`): `0x0031bd90` none, the
+/// event constraint's `0x00315720` `+0x88` and the scaled one's
+/// `0x003155f0` `+0x28` to the third size, each after calling
+/// `0x0031bd90`. Those are the classes the image builds a contact
+/// constraint of; any other is [`Fallback::Virtual`] with its sizes
+/// function, a named gap.
+pub fn class_rows(sizes_fn: u32) -> Result<u32, Fallback> {
+    crate::commit::CLASS_SIZES.iter().find(|c| c.0 == sizes_fn).map(|c| c.1).ok_or(Fallback::Virtual(sizes_fn))
+}
+
 /// `0x00316060`, thiscall on the island, `(constraint)`, `ret 4`: the
 /// constraint leaves the island's constraint array (`+0x58`, count
-/// `+0x5c`), its sizes are given back (the constraint's `vt[+0x28]`, the
-/// island's `vt[+0xc]`), the island is marked changed (`+0x28`), and the
+/// `+0x5c`), its sizes are given back (the constraint's `vt[+0x28]`, one
+/// of [`class_rows`]' classes, then the island's `vt[+0xc]`), the island
+/// is marked changed (`+0x28`), and the
 /// constraint's reference count (`+6`) drops: at zero a constraint not in
 /// the reserved range is destroyed through `vt[0]`, which is not
 /// transcribed.
@@ -268,11 +280,11 @@ pub fn island_remove(j: &mut Journal, island: u32, constraint: u32) -> Result<()
     }
     let vt = word(j, constraint)?;
     let sizes_fn = word(j, vt.wrapping_add(0x28))?;
-    if sizes_fn != CONSTRAINT_SIZES {
-        return Err(Fallback::Virtual(sizes_fn));
-    }
+    let rows = class_rows(sizes_fn)?;
     let n = word(j, constraint.wrapping_add(0x94))?;
-    island_unsize(j, island, crate::commit::contact_sizes(n))?;
+    let mut sizes = crate::commit::contact_sizes(n);
+    sizes[2] = sizes[2].wrapping_add(rows);
+    island_unsize(j, island, sizes)?;
     put_byte(j, island.wrapping_add(0x28), 1)?;
     let references = half(j, constraint.wrapping_add(6))?.wrapping_sub(1);
     put_half(j, constraint.wrapping_add(6), references)?;
@@ -404,4 +416,19 @@ pub fn remove(j: &mut Journal, fpu: Fpu, manager: u32, id: u32, esp: u32) -> Res
     let world = word(j, manager.wrapping_add(8))?;
     put_byte(j, world.wrapping_add(0x12c), held)?;
     Ok((out, world))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The three classes the image builds a contact constraint of give
+    /// back their own rows; any other is a named gap with its function.
+    #[test]
+    fn each_constraint_class_gives_back_its_rows() {
+        assert_eq!(class_rows(CONSTRAINT_SIZES), Ok(0));
+        assert_eq!(class_rows(0x0031_5720), Ok(0x88));
+        assert_eq!(class_rows(0x0031_55f0), Ok(0x28));
+        assert_eq!(class_rows(0x1234), Err(Fallback::Virtual(0x1234)));
+    }
 }

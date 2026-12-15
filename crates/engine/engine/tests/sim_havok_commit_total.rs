@@ -483,3 +483,168 @@ fn a_call_out_on_one_journal_is_first() {
     let mut j = Journal::new(&view);
     assert_eq!(commit::world_add(&mut j, WORLD, MANAGER + commit::manager::CONSTRAINT), Err(commit::Fallback::First));
 }
+
+/// The curve function a contact's response reads (`0x0013b390`), at a
+/// free address: its count and record pointer, then the record.
+const FUNCTION: u32 = 0x0075_6000;
+const RECORD: u32 = 0x0075_6100;
+
+/// `[0x00480cd4]`: the CRT's fast flag (set, `pow` skips its range check).
+const CRT_FAST: u32 = 0x0048_0cd4;
+
+/// Run the lifted `eip` from `cpu` until it returns to [`EXIT`]; no stubs.
+fn run_plain(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) {
+    for _ in 0..2_000_000 {
+        if cpu.eip == EXIT {
+            return;
+        }
+        lifted::code::step(code, cpu, mem).unwrap_or_else(|e| panic!("{e}"));
+    }
+    panic!("the lifted entry did not return");
+}
+
+/// The two curve types that call `pow` (`0x00372d48`): type 9 (`x` to
+/// a power on a line) and type 10 (the cubic of `x` mapped through four
+/// control points), each with and without its second segment, the CRT's
+/// fast flag set and clear, under every rounding mode. The model's value
+/// equals the lifted call's xmm0 wherever the model answers; where it
+/// refuses (one of the CRT's error paths) it names `pow`, and most seeds
+/// answer.
+#[test]
+fn the_pow_curve_types_match_the_lifted_function() {
+    use sim_havok::halo::object_contacts as oc;
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    code.prime(0x13b390);
+    code.prime(0x372d48);
+    let (mut answered, mut refused) = ([0u32; 2], 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x13b3_9000 + seed);
+        let mut mem = base.clone();
+        let kind = if seed % 2 == 0 { 9 } else { 10 };
+        for k in 0..0x40 {
+            word(&mut mem, RECORD + 4 * k, bits(&mut r, 0.0, 1.0));
+        }
+        let second = (seed / 2) % 2;
+        word(&mut mem, RECORD, kind | second << 8);
+        if kind == 9 {
+            // Exponents mostly positive, some negative, some near zero.
+            for at in [RECORD + 0x1c, RECORD + 0x28] {
+                let e = match r.below(8) {
+                    0 => bits(&mut r, -2.0, 0.0),
+                    1 => 0,
+                    _ => bits(&mut r, 0.0, 3.0),
+                };
+                word(&mut mem, at, e);
+            }
+            for at in [RECORD + 0x14, RECORD + 0x18, RECORD + 0x20, RECORD + 0x24] {
+                word(&mut mem, at, bits(&mut r, -2.0, 2.0));
+            }
+        }
+        word(&mut mem, FUNCTION, 1);
+        word(&mut mem, FUNCTION + 4, RECORD);
+        word(&mut mem, CRT_FAST, ((seed / 4) % 2) as u32);
+        let x = match r.below(8) {
+            0 => 0,
+            1 => bits(&mut r, -1.0, 0.0),
+            _ => bits(&mut r, 0.0, 2.0),
+        };
+        let y = bits(&mut r, 0.0, 1.0);
+        let fpu = fpu(seed / 8);
+        let why = format!("seed {seed} kind {kind} second {second} x {x:#x} y {y:#x} {fpu:x?}");
+        let model = {
+            let view = Flat(&mem);
+            let j = Journal::new(&view);
+            oc::function_value(&j, fpu, FUNCTION, x, y)
+        };
+        let value = match model {
+            Ok(v) => v,
+            Err(sim_havok::halo::Fallback::Virtual(oc::POW)) => {
+                refused += 1;
+                continue;
+            }
+            Err(f) => panic!("{why}: declined {f:?}"),
+        };
+        for (i, v) in [EXIT, x, y].into_iter().enumerate() {
+            word(&mut mem, STACK + 4 * i as u32, v);
+        }
+        let mut cpu = lifted::cpu::to_interp(&{
+            let mut abi = runtime::CpuAbi { edi: FUNCTION, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, esp: STACK, mxcsr: fpu.mxcsr, ..runtime::CpuAbi::default() };
+            abi.x87.control = fpu.control;
+            abi
+        });
+        cpu.eip = 0x13b390;
+        run_plain(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        let got = u32::from_le_bytes(after.xmm[0][..4].try_into().unwrap());
+        assert_eq!(got, value, "{why}: xmm0 (lifted {:e}, model {:e})", f32::from_bits(got), f32::from_bits(value));
+        assert_eq!((after.ebx, after.ebp, after.esi, after.esp), (0x1111, 0x2222, 0x3333, STACK + 0xc), "{why}: kept, ret 8");
+        assert_eq!(after.x87.control, fpu.control, "{why}: pow restores the control word");
+        answered[(kind - 9) as usize] += 1;
+    }
+    assert!(answered.iter().all(|&n| n > 150), "answered {answered:?} refused {refused}");
+}
+
+/// The island's removal of a constraint (`0x00316060`) of each class the
+/// image builds a contact constraint of: the class's sizes (`vt[+0x28]`,
+/// the contact constraint's, the event constraint's `+0x88` and the
+/// scaled one's `+0x28`) taken back from the island, every byte as the
+/// lifted call leaves it. A class outside the three is a named gap.
+#[test]
+fn the_island_removal_of_each_class_matches_the_lifted_call() {
+    use sim_havok::halo::removal;
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for f in [0x316060, 0x31bd90, 0x315720, 0x3155f0, 0x315fb0, 0x279740] {
+        code.prime(f);
+    }
+    let island = ISLANDS;
+    let k = MANAGER + commit::manager::CONSTRAINT;
+    for seed in 0..96u64 {
+        let mut r = Rng(0x3160_6000 + seed);
+        let mut mem = base.clone();
+        let class = (seed % 3) as usize;
+        word(&mut mem, k, CLASSES[class]);
+        // The reference half-word (`+6`) stays above one: no destructor.
+        word(&mut mem, k + 4, (2 + r.below(3)) << 16);
+        word(&mut mem, k + 0x14, island);
+        word(&mut mem, k + 0x94, r.below(5));
+        word(&mut mem, island, ISLAND_VTABLE);
+        for o in [0x0c, 0x10, 0x18] {
+            word(&mut mem, island + o, 0x400 + r.below(0x400));
+        }
+        let count = 1 + r.below(4);
+        let at = r.below(count);
+        word(&mut mem, island + 0x58, CONSTRAINTS);
+        word(&mut mem, island + 0x5c, count);
+        for i in 0..count {
+            word(&mut mem, CONSTRAINTS + 4 * i, if i == at { k } else { 0x0075_7000 + 0x100 * i });
+        }
+        let why = format!("seed {seed} class {class}");
+        let mut expected = mem.clone();
+        {
+            let before = expected.clone();
+            let view = Flat(&before);
+            let mut j = Journal::new(&view);
+            removal::island_remove(&mut j, island, k).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+            apply(&mut expected, j);
+        }
+        for (i, v) in [EXIT, k].into_iter().enumerate() {
+            word(&mut mem, STACK + 4 * i as u32, v);
+        }
+        let mut cpu = lifted::cpu::to_interp(&runtime::CpuAbi { ecx: island, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, edi: 0x4444, esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() });
+        cpu.eip = 0x316060;
+        run_plain(&mut code, &mut cpu, &mut mem);
+        let after = lifted::cpu::from_interp(&cpu);
+        assert_eq!((after.ebx, after.ebp, after.esi, after.edi, after.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 8), "{why}: kept, ret 4");
+        clear_frame([&mut mem, &mut expected]);
+        assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
+    }
+    let mut mem = base.clone();
+    word(&mut mem, k, 0x0075_5900);
+    word(&mut mem, 0x0075_5900 + 0x28, 0x1234);
+    word(&mut mem, island + 0x5c, 0);
+    let view = Flat(&mem);
+    let mut j = Journal::new(&view);
+    assert_eq!(removal::island_remove(&mut j, island, k), Err(sim_havok::halo::Fallback::Virtual(0x1234)));
+}

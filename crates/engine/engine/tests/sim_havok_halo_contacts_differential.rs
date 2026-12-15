@@ -693,21 +693,22 @@ fn the_function_value_matches_the_lifted_one() {
     }
 }
 
-/// The types `0x0013b390` sends through `pow` return its address (type
-/// `10` the control points it reads first), whatever the inputs.
+/// A `pow` step the port refuses (a negative base with a fractional
+/// exponent, the CRT's domain error) names `pow`; the types themselves
+/// are compared in `sim_havok_commit_total.rs`.
 #[test]
-fn the_function_types_with_helpers_name_them() {
+fn a_pow_the_port_refuses_names_it() {
     let Some((_, base)) = ram() else { return };
     let mut r = Rng(0x0013_b391);
     let mut mem = base.clone();
     word(&mut mem, FUNCTION, 1);
     word(&mut mem, FUNCTION + 4, FUNC_RECORDS);
-    for (kind, helper) in [(9, oc::POW), (10, oc::NOISE_POINTS)] {
-        function_record(&mut r, &mut mem, FUNC_RECORDS, kind);
-        let view = Flat(&mem);
-        let j = Journal::new(&view);
-        assert_eq!(oc::function_value(&j, fpu(0), FUNCTION, 0, 0), Err(Fallback::Virtual(helper)), "kind {kind}");
-    }
+    function_record(&mut r, &mut mem, FUNC_RECORDS, 9);
+    word(&mut mem, FUNC_RECORDS, 9);
+    word(&mut mem, FUNC_RECORDS + 0x1c, 0.5f32.to_bits());
+    let view = Flat(&mem);
+    let j = Journal::new(&view);
+    assert_eq!(oc::function_value(&j, fpu(0), FUNCTION, (-0.5f32).to_bits(), 0), Err(Fallback::Virtual(oc::POW)));
 }
 
 /// An unmasked MXCSR declines before anything is written; so does an

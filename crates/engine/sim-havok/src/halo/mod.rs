@@ -53,6 +53,25 @@ pub enum Fallback {
     Virtual(u32),
 }
 
+static GAPS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+/// Note a named gap: a step a port here cannot reproduce, which it
+/// refuses (never panics). Each name is kept once; true the first time,
+/// for a caller that logs it.
+pub fn gap(name: &'static str) -> bool {
+    let mut seen = GAPS.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.contains(&name) {
+        return false;
+    }
+    seen.push(name);
+    true
+}
+
+/// The gaps noted since start, first seen first.
+pub fn gaps() -> Vec<&'static str> {
+    GAPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 pub(crate) fn word(j: &Journal, at: u32) -> Result<u32, Fallback> {
     j.get(at).ok_or(Fallback::Memory)
 }
