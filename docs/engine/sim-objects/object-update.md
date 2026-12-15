@@ -567,6 +567,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `10ee20` | `ANIM_BLOCK_DONE` | `(block: ecx) -> al`; `ret`. Called from `111650` and the biped's post state `113e40` | typed entry, run directly by `111650` and `113e40`; `e6800` inline |
 | `10eef0` | `UNIT_DEFAULT_ANIM_NAME` | `(unit: eax, byte: dl, arg: stack 0) -> eax`; `ret 4`. Called from `111650` and the vehicle's `ea8e0` | typed entry, run directly by `111650`; `10f630` inline, `1ce180` its guest call |
 | `1103a0` | `UNIT_ANIM_NAME_ALLOWED` | `(unit: stack 0, name: stack 1, byte: stack 2) -> al`; `ret 0xc`. Called from `111650` and the lifted `10ff40` | typed entry (`unit_update::anim_state`), run directly by `111650`; `c7070` its guest call |
+| `10ff40` | `UNIT_ANIM_SLOT_REQUEST` | `(slot: ecx; unit, a, b, out, c, d: stack) -> al`; `ret 0x18`. Called from the lifted `c98a0` | typed entry (`unit_update::anim_request`); `1103a0` run as its kernel, seven guest calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

@@ -976,3 +976,13 @@ The unit's slots `+6c` and `+70`, which bipeds and vehicles inherit, are typed k
 | `0x112dc0` unit after-root (stack: unit, matrix; `ret 8`) | `unit_after_root`: the parent at `U+28`, when `badc0` answers it, composes the matrix after its root node matrix (the parent's body `+ [body+116]`), `0x142a60` run as `sim_anim::skeleton::compose`; the parent's body read from the objects' data | `0xbadc0(eax parent; -1)` | `E-10` |
 
 The register-level unit pose `sim_native::unit::run` is not installed. The differentials (`sim_poses_crate/tests.rs`) run each lifted body against its entry over seeded worlds, every callee a stub, and compare the callee log, the bytes popped, the watched memory (the unit part, the body, `112070`'s frame above its saved registers, the composed matrix) and the lifted x87 stack; `each_unit_slot_call_starts_at_retails_esp` holds every call to the `ESP` above, and `sim_objects::object_update::tests` runs a biped through the three dispatchers and sees the three kernels reached as Rust in retail's order.
+
+## Unit animation requests
+
+Unit animation functions outside `111650`'s own callees are typed kernels transcribed from the disassembly, entries marked `replaces_guest`; each answers every caller, lifted or Rust, through its hook. A callee with a kernel over the same host runs as Rust; the rest are guest calls at retail's `ESP` and registers.
+
+| Entry | Kernel | Guest callouts left | Entry row |
+|---|---|---|---|
+| `0x10ff40` slot request (`ecx` slot; stack: unit, a, b, out, c, d; `al`; `ret 18`) | `unit_update::anim_request::slot_request`: the slot's name, channel name and request name from `[440918+4k]`, `[440938+4k]`, `[46fc30+4·[4408f8+4k]]`; the hold test (`1103a0` as its kernel, `c8fc0`, `e70b0`'s word at `S+12`, `e4050` for a biped), the request started on the block's copied channel (`S+28`), the names `600008c`/`600008e` stepped, the channels block's live channel `C+dc` against `D+108`, the notice `10f430`, then the start on `C+dc` (bit 7 of `C+0`) or on the block | `0xc8fc0`, `0xe70b0`, `0xe4050`, `0x1c6390`, `0x1cbb50`, `0x10f430`, `0x1cbcb0`, at `E-48`; `1103a0`'s `c7070` at `E-48` too, not retail's `E-74` | `sim_units::anim_leaves` |
+
+The differentials run each lifted body against its entry over seeded worlds (`sim_units/tests/requests_diff.rs`, `crate::lifted_diff`), every guest callee a stub, and compare the callee log, `al`, the bytes popped, the x87 and MXCSR state and the watched memory.

@@ -3557,6 +3557,9 @@ points! { ALL;
     /// Whether the unit may start the animation `name`, from its overlay
     /// and channel names; `byte` answers for one overlay rule.
     UNIT_ANIM_NAME_ALLOWED @ 0x0011_03a0: [fn(unit: stack 0, name: stack 1, byte: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit's request of the animation slot `k` (below 8): the
+    /// slot's name to the notice `10f430`, its request name started.
+    UNIT_ANIM_SLOT_REQUEST @ 0x0010_ff40: [fn(slot: ecx, unit: stack 0, a: stack 1, b: stack 2, out: stack 3, c: stack 4, d: stack 5) -> al ret 24], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";

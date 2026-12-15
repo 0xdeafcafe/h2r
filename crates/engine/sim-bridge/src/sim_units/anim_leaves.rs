@@ -15,12 +15,13 @@
 //! | `10ee20` | `ecx` block | `al` | `block_done` (`e6800` inline) | |
 //! | `10eef0` | `eax` unit, `dl` byte, stack: arg; `ret 4` | `eax` | `default_name` (`10f630` inline) | `1ce180 (ecx, edx 7000101, edi block; name, 1, 0)` |
 //! | `1103a0` | stack: unit, name, byte; `ret 0xc` | `eax` | `anim_state::name_allowed` | `c7070 (eax as retail leaves it, ecx unit) -> al`, at `E-1c` |
+//! | `10ff40` | `ecx` slot, stack: unit, a, b, out, c, d; `ret 0x18` | `al` | `anim_request::slot_request` (`1103a0` as Rust) | `c8fc0`, `e70b0`, `e4050`, `1c6390`, `1cbb50`, `10f430`, `1cbcb0` |
 //!
 //! `111650` runs the kernels directly (`super::anim`), each at the `ESP`
 //! retail's call gives it; these entries answer the guest calls left: the
 //! biped's post state (`113e40`, `sim_biped`) calls `10ee20`, the
-//! vehicle's `ea8e0` calls `10eef0` with `arg` 1, and the lifted `10ff40`
-//! calls `1103a0`. Where the table says `al`, `eax` past it is not
+//! vehicle's `ea8e0` calls `10eef0` with `arg` 1, and the lifted `c98a0`
+//! calls `10ff40`. Where the table says `al`, `eax` past it is not
 //! retail's (no caller reads it); `1103a0`'s whole `eax` is. No entry runs
 //! a lifted body.
 
@@ -28,7 +29,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::{Datum, points};
 use hooks::Builder;
 use sim_objects::unit_update::anim_leaves::{self, addr};
-use sim_objects::unit_update::anim_state;
+use sim_objects::unit_update::{anim_request, anim_state};
 
 use super::kernels::Rt;
 
@@ -36,7 +37,7 @@ use super::kernels::Rt;
 pub const LABEL: &str = "unit animation leaves: typed";
 
 /// The points whose lifted bodies these replace.
-pub const REPLACED: [&points::Point; 10] = [
+pub const REPLACED: [&points::Point; 11] = [
     &points::UNIT_ANIM_SCALES_STEP,
     &points::UNIT_ANIM_WEIGHTS_BLEND,
     &points::ANIM_VECTOR_TAIL,
@@ -47,10 +48,22 @@ pub const REPLACED: [&points::Point; 10] = [
     &points::ANIM_BLOCK_DONE,
     &points::UNIT_DEFAULT_ANIM_NAME,
     &points::UNIT_ANIM_NAME_ALLOWED,
+    &points::UNIT_ANIM_SLOT_REQUEST,
 ];
 
 /// The guest functions the kernels call.
-pub const GUEST_CALLS: &[u32] = &[addr::TIMER_STEP, addr::OVERLAY_LINK, addr::REQUEST];
+pub const GUEST_CALLS: &[u32] = &[
+    addr::TIMER_STEP,
+    addr::OVERLAY_LINK,
+    addr::REQUEST,
+    anim_request::addr::UNIT_C8FC0,
+    anim_request::addr::UNIT_E70B0,
+    anim_request::addr::LANDING_TEST,
+    anim_request::addr::CHANNEL_COPY,
+    anim_request::addr::CHANNEL_START,
+    anim_request::addr::BLOCK_START,
+    anim_request::addr::NOTICE,
+];
 
 /// `10dc70 (unit: eax) -> al`.
 pub async fn scales_step_entry(cx: Cx) -> EntryResult {
@@ -126,7 +139,20 @@ pub async fn name_allowed_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 12))
 }
 
-/// The ten run no guest body: [`REPLACED`]'s guest code is left out of
+/// `10ff40 (slot: ecx; stack: unit, a, b, out, c, d) -> al`; `ret 0x18`. Its
+/// caller reads `al`.
+pub async fn slot_request_entry(cx: Cx) -> EntryResult {
+    let e = cx.entry();
+    let mut args = [0u32; 6];
+    for i in 0..6u32 {
+        args[i as usize] = cx.arg(i)?;
+    }
+    let mut rt = Rt::new(&cx, e.esp.wrapping_sub(anim_request::FRAME));
+    let al = anim_request::slot_request(&mut rt, e.esp, e.ecx, args).await;
+    Ok(Ret::new(u32::from(al), 24))
+}
+
+/// The eleven run no guest body: [`REPLACED`]'s guest code is left out of
 /// the lift.
 pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_ANIM_SCALES_STEP, LABEL, |cx| -> EntryFuture { Box::pin(scales_step_entry(cx)) }).replaces_guest();
@@ -144,5 +170,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::UNIT_DEFAULT_ANIM_NAME, LABEL, |cx| -> EntryFuture { Box::pin(default_name_entry(cx)) })
         .replaces_guest();
     b.raw().implement_async(&points::UNIT_ANIM_NAME_ALLOWED, LABEL, |cx| -> EntryFuture { Box::pin(name_allowed_entry(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::UNIT_ANIM_SLOT_REQUEST, LABEL, |cx| -> EntryFuture { Box::pin(slot_request_entry(cx)) })
         .replaces_guest();
 }

@@ -29,6 +29,7 @@
 //! | `ca0b0` | [`damage_response::damage_response`], over a [`Callout`](crate::callout::Callout) host | [`damage_response`] |
 //! | `10dc70`, `10eaf0`, `10ee70`, `10eea0`, `110fc0`, `111010`, `113910`, `10ee20`, `10eef0` | [`anim_leaves`], over guest memory or a [`Callout`](crate::callout::Callout) host | [`anim_leaves`] |
 //! | `1103a0` | [`anim_state::name_allowed`], over a [`Callout`](crate::callout::Callout) host | [`anim_state`] |
+//! | `10ff40` | [`anim_request::slot_request`], over a [`Callout`](crate::callout::Callout) host | [`anim_request`] |
 //!
 //! A system reaches everything outside the object table through a
 //! [`UnitHost`]: the stores the table does not hold (the players' team, the
@@ -57,6 +58,7 @@ use crate::{ObjectCore, ObjectRecord};
 pub mod aim;
 pub mod anim;
 pub mod anim_leaves;
+pub mod anim_request;
 pub mod anim_state;
 pub mod camo;
 pub mod clamp;
