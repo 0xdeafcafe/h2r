@@ -132,7 +132,7 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
             dl.add_image(tex, a, b, uv0, uv1, [1.0; 4]);
         }
         // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, b, theme::PANEL).filled(true).build(),
+        _ => dl.add_rect(a, b, theme::CANVAS).filled(true).build(),
     }
     // The caption strip, inside the frame at its foot.
     let strip = CAPTION_H * scale;

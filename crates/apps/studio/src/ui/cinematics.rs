@@ -794,11 +794,11 @@ pub fn document(
 fn paint(ui: &Ui, r: &Regions) {
     let dl = ui.get_window_draw_list();
     for (rect, c) in [
-        (r.outline, theme::PANEL),
+        (r.outline, theme::CANVAS),
         (r.centre, theme::INPUT),
-        (r.inspector, theme::PANEL),
+        (r.inspector, theme::CANVAS),
         (r.transport, theme::RAISED),
-        (r.timeline, theme::PANEL),
+        (r.timeline, theme::CANVAS),
     ] {
         dl.add_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], c).filled(true).build();
     }

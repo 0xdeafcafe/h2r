@@ -32,7 +32,7 @@ items. All dimensions are in logical points.
 Use `controls::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
 Both share the focus ring and disabled appearance. Every text field
-being typed in carries the same 1 pt accent ring inside its frame, drawn
+being typed in carries the same 2 pt accent ring inside its frame, drawn
 once a frame for whichever field has the keys (`theme::active_field_ring`),
 so focus stays visible between caret blinks and moves no text.
 
@@ -72,9 +72,9 @@ strip has zero padding. Draw the first heading or button directly at the
 content origin. Use a flush pane for a nested list that shares those edges.
 
 Picker dialogs open centred in the work area with 16 pt clear on each
-side. The 40 pt header holds the 16 pt semibold title and a close button.
+side. The 40 pt header holds the 15 pt semibold title and a close button.
 Its left edge lines up with the body, which has 16 × 14 pt padding and
-uses comfortable controls. A 1 pt border follows the 6 pt corners.
+uses comfortable controls. A 1 pt border follows the 8 pt corners.
 
 The body scrolls under the header on small screens. Escape and the close
 button dismiss the dialog without applying a choice.
@@ -299,10 +299,10 @@ and the accent underline; its count is the head's pill. Code:
 
 | Element | Treatment |
 |---|---|
-| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas and dialog titles `#12151A`, wells `#1D1D1D`, panels `#232323`, popups `#272C34`, raised buttons `#323232`, internal rules `#343434` |
-| Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units, counts and reasons `#A0A0A0`, which keeps 4.5:1 on popups and raised buttons. Give the primary verb Medium weight |
-| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
-| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
+| Frame | Solid fills. Panes and full-width rows are square; controls round at 5, cards and popups at 8. Bars `#10141A`, sidebars `#161B23`, the canvas `#1D232D`, cards `#272F3B`, wells `#0D1015`, popups `#2B3442`, raised buttons `#303A49`, internal rules `#384354` ([surfaces](frame-content.md#surfaces-and-controls)) |
+| Text | Values `#E8EDF4`, ordinary labels `#AAB4C3`, units and counts `#8E9BAE`, which keeps 4.5:1 on every surface but popups and raised buttons, where they are `#AAB4C3`. Give the primary verb Medium weight |
+| Interaction | Bare commands at rest. Hover and press are the surface's (`#262E3A`, `#212833` on the canvas). A persistent tool or view uses `#2E2D55`, then `#38366A` on hover and `#272649` while pressed. See [Control states](#control-states) |
+| Accent | `#9B8AFF` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Homes | **World**, **Tags**, **Scripts** and **Cinematics** share a row between the scenario name and document tabs, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip, the menu that opens it, the page's header and its empty states (`theme::type_glyph::address`, `fonts_page`, `strings_page`, `tags_home`, `app::commands::catalogue`, `controls::view_state_marked`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
@@ -602,19 +602,114 @@ a lone glyph in place of a picture.
 
 Every control draws one surface for its state through `theme::paint_face`
 (`Face`, `Press`). Pressing is always darker than hovering, so a press
-reads as a press. A disabled control keeps its place at 45 % opacity, takes
+reads as a press. A disabled control keeps its place at 50 % opacity, takes
 no hover and keeps the arrow cursor; any other control under the pointer
 shows the hand.
 
 | Face | Rest | Hover | Held | Selected | Border |
 |---|---|---|---|---|---|
-| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#283748`, hover `#314153`, held `#23303F` | none |
-| Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
-| Primary (one per pane, Medium text) | `#2B5E94` and the drop edge | `#3169A5` | `#234D7B` | as rest | `#4A83BB`, accent under the pointer |
-| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
-| Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#A0A0A0` held | as rest |
+| Bare (ghost command, tool, tab, menu) | none | the surface's hover (`#262E3A` on the canvas) | the surface's press (`#212833`) | `#2E2D55`, hover `#38366A`, held `#272649` | none |
+| Raised (secondary, danger, field button, combo) | `#303A49` and a 1 pt drop edge below | `#3A4658` | `#283140`, no drop edge | as rest | `#4D5B72`, `#6F8099` under the pointer, held or open |
+| Primary (one per pane, Medium white text) | `#6250E0` and the drop edge | `#6F5CEB` | `#5443C4` | as rest | `#9B8AFF` (the accent), `#AEA2FF` under the pointer |
+| Well (chip, filter chip) | `#0D1015` | `#262E3A` | `#212833` | `#2E2D55`, hover `#38366A` | `#4D5B72`, `#6F8099` under the pointer |
+| Checkbox | well, `#4D5B72` border | `#262E3A`, `#6F8099` border | `#212833` | tick on `#AAB4C3`, `#E8EDF4` under the pointer, `#8E9BAE` held | as rest |
 
-Keyboard focus adds the 1 pt accent ring on any of them. Text inputs and
-number fields keep the well and take the ring while editing.
+A bare control's hover and press follow the surface it is drawn on
+(`theme::Surface`: `fill`, `hover`, `press`, `stripe`), set once by the pane
+with `theme::surface(ui, Surface::X)`, a guard built like `density`; with
+no guard it is the canvas. Selection is the same on every surface.
+
+| Surface | Fill | Hover | Press | Stripe |
+|---|---|---|---|---|
+| Chrome | `#10141A` | `#1A2029` | `#151A22` | none |
+| Sidebar | `#161B23` | `#1F2631` | `#1A2029` | `#1A2029` |
+| Canvas | `#1D232D` | `#262E3A` | `#212833` | `#232A35` |
+| Card | `#272F3B` | `#313B4A` | `#2C3542` | `#2B3340` |
+| Overlay | `#2B3442` | `#364153` | `#303A49` | none |
+
+Keyboard focus is a 2 pt accent ring inside the hit area on any of them,
+in place of its border; a primary button's is `#E8EDF4`, as violet on
+violet would vanish. Text inputs and number fields keep the well and take
+the ring while editing.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
+
+## Colour
+
+Forerunner steel, Covenant light: blue-slate surfaces
+([frame-content.md](frame-content.md#surfaces-and-controls)), one violet
+for what is the user's, plasma cyan for what the machine is doing. Hue
+always means something; none is decoration (`theme.rs`).
+
+| Means | Token | sRGB | Soft fill (16 % on the canvas) |
+|---|---|---|---|
+| Yours: selection, focus, the primary verb, an edited value, a link | `ACCENT`; `ACCENT_BRIGHT` for accent text on an overlay, a raised control or a selection | `#9B8AFF`; `#AEA2FF` | `ACCENT_SOFT` `#2F314F` |
+| The primary verb's face, a value bar's fill | `PRIMARY`, hover, press; its label `PRIMARY_INK` | `#6250E0`, `#6F5CEB`, `#5443C4`; `#FFFFFF` | |
+| Selection, on every surface | `SELECT`, hover, press; `FILTER_MARK` behind matched text | `#2E2D55`, `#38366A`, `#272649`; `#4D477E` | |
+| Working: progress, a spinner, training, generating, the agent, a job in flight | `ACTIVITY` | `#2DD4E8` | `ACTIVITY_SOFT` `#203F4B` |
+| Done, connected, kept, saved | `OK` | `#3DD68C` | `OK_SOFT` `#22403C` |
+| Needs attention, unsaved, over a limit | `WARN` | `#F5B942` | `WARN_SOFT` `#403B30` |
+| Failed, refused, destroys work | `ERROR` | `#FF6B5E` | `ERROR_SOFT` `#412F35` |
+| A neutral notice, read-only, a refusal that protects the owner | `INFO` | `#5AA9FF` | `INFO_SOFT` `#27384F` |
+| A destructive dialog's Enter target | `DANGER_FILL`, hover, press | `#C93B30`, `#CF4136`, `#A82F26` | |
+
+Text on a soft fill is `TEXT`; only its glyph or dot takes the state
+colour. Every state colour and the accent are 4.5:1 or more as text on the
+chrome, sidebar, canvas and card (`theme.rs` `palette_contrast`).
+
+`game_markers::look::ui` holds the marker hues lifted for the UI: each
+lifted where it is under 4.5:1 on a card, with a soft fill for a kind chip
+or tile. The [type glyphs](#type-glyphs) still draw in the marker hues. A
+type hue colours a glyph, a kind chip or the Bytes legend, never a surface
+or a line of text.
+
+| Family | UI ink | Soft fill |
+|---|---|---|
+| Sound, collision, physics, decal | `PINK` `#D988B4` | `#3F3545` |
+| Bitmap, light | `YELLOW` `#F0E442` | `#434631` |
+| Model, sky, HUD, UI, globals, cinematics | `SKY` `#56B4E9` | `#273D4F` |
+| Shader, scenario, BSP, device | `GREEN` `#1DB88A` | `#1D3E3E` |
+| Weapon, equipment, animation, game type | `ORANGE` `#E69F00` | `#413925` |
+| Vehicle | `BLUE` `#3D9BDB` (a glyph only: 4.4:1 on a card) | `#23394C` |
+| Biped, character, effect | `VERMILION` `#F07A2B` | `#43332D` |
+| Scenery, crate, strings, unclassified | `STEEL` `#C9D1DC` | `#3C424D` |
+
+The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
+`theme::bytes_cell(ink)` is a hex cell's tint for the role, the ink at
+32 % on the well, for `TEXT` digits.
+
+| Role | Token | Ink |
+|---|---|---|
+| number | `BYTES_NUMBER` | `#5C8FDB` |
+| enum, flags | `BYTES_CHOICE` | `#9E73D9` |
+| string id | `BYTES_TEXT` | `#59B885` |
+| reference | `BYTES_REFERENCE` | `#E6944D` |
+| block, data | `BYTES_POINTER` | `#D96679` |
+| data bytes | `BYTES_PAYLOAD` | `#7AB3BD` |
+| padding | `BYTES_PAD` | `#747C88` |
+| unknown | `BYTES_UNKNOWN` | `#BFB859` |
+
+## Motion
+
+A frame is drawn only while something changes: an animation asks for
+frames while it runs and stops when it ends. Nothing loops at rest. With
+the system's Reduce Motion on every duration is 0 and the looping forms
+are still. The timings are the constants `theme::ANIM_*`, in seconds; the
+controls do not animate with them yet.
+
+| What | Motion | Time |
+|---|---|---|
+| Hover fill on rows, ghost buttons, tabs | fade in, fade out | 0.08, 0.14 (`ANIM_HOVER_IN`, `_OUT`) |
+| A press, a selection moving, an error on a field | none: at once | 0 |
+| A tab's underline, a segmented pill | slides to the new place, ease-out cubic | 0.16 (`ANIM_MOVE`) |
+| A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
+| A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
+| A popup, a menu, a tooltip | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
+| A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
+| A toast | slides in 12 pt and fades; fades out | 0.16, 0.20 (`ANIM_TOAST_IN`, `_OUT`) |
+| A determinate bar | eases to each new value | 0.12 (`ANIM_PROGRESS`) |
+| An indeterminate bar, a spinner, a live dot | a 30 % `ACTIVITY` sweep, 8 trailing dots, alpha 1 to 0.55 | 1.2, 0.9, 1.6 a cycle (`ANIM_SWEEP`, `_SPIN`, `_PULSE`) |
+| A finished job | its fill turns `OK`, holds, fades | 0.6, 0.2 (`ANIM_DONE_HOLD`, `_FADE`) |
+
+The three looping forms run only while what they report runs and its row
+is on screen.

@@ -36,7 +36,7 @@ pub(super) fn draw(
                 let bg = if cell.inverse {
                     colour(cell.fg, theme::TEXT)
                 } else {
-                    colour(cell.bg, theme::PANEL)
+                    colour(cell.bg, theme::CANVAS)
                 };
                 list.add_rect([x, y], [x + width, y + height], bg)
                     .filled(true)
@@ -52,7 +52,7 @@ pub(super) fn draw(
                 continue;
             }
             let mut fg = if cell.inverse {
-                colour(cell.bg, theme::PANEL)
+                colour(cell.bg, theme::CANVAS)
             } else {
                 colour(cell.fg, theme::TEXT)
             };
@@ -66,7 +66,7 @@ pub(super) fn draw(
                 fg = if cell.inverse {
                     colour(cell.fg, theme::TEXT)
                 } else {
-                    colour(cell.bg, theme::PANEL)
+                    colour(cell.bg, theme::CANVAS)
                 };
                 // Keep the cursor glyph legible on an identically coloured cell.
                 if fg == cursor_colour {

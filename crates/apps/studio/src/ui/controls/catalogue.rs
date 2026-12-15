@@ -28,7 +28,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             let width = ui.content_region_avail()[0];
             let across = width >= 680.0;
             let column = if across { ((width - space.item_spacing[0]) * 0.5).floor() } else { width };
-            let _panel = ui.push_style_color(StyleColor::ChildBg, theme::PANEL);
+            let _panel = ui.push_style_color(StyleColor::ChildBg, theme::CANVAS);
             kit_pane(ui, "##choices", column, || {
                 theme::group_header(ui, "Selection");
                 let _ = segmented(ui, &["Path", "Related", "Similar"], "catalogue-tabs", 0);

@@ -439,7 +439,7 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
             ui.set_scroll_y((top + g as f32 * row_h).max(0.0));
         }
         let back = ui.cursor_screen_pos();
-        theme::paint().add_rect([x, band_y], [x + w, band_y + row_h], theme::PANEL).filled(true).build();
+        theme::paint().add_rect([x, band_y], [x + w, band_y + row_h], theme::CANVAS).filled(true).build();
         ui.set_cursor_screen_pos([x, band_y]);
         let mut row = drawer::Row::new("##outline-pinned-row", &l.title).meta(&l.meta, theme::FAINT).fold(true).tip("Close the group");
         if let Some((glyph, tone)) = l.glyph {

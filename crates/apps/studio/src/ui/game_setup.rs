@@ -152,7 +152,7 @@ const SILVER: [f32; 4] = theme::SKULL_SILVER;
 /// and the teeth, in the skull's tier's colour.
 fn paint_skull(dl: &theme::Paint, c: [f32; 2], r: f32, colour: [f32; 4], on: bool) {
     let ink = if on { colour } else { [colour[0], colour[1], colour[2], 0.35] };
-    let hole = theme::PANEL;
+    let hole = theme::CANVAS;
     dl.add_circle([c[0], c[1] - r * 0.12], r * 0.5, ink).filled(true).build();
     dl.add_rect([c[0] - r * 0.28, c[1] + r * 0.18], [c[0] + r * 0.28, c[1] + r * 0.5], ink).rounding(r * 0.08).filled(true).build();
     for dx in [-0.2, 0.2] {
