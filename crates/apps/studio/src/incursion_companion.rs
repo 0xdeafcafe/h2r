@@ -124,6 +124,35 @@ fn ready(endpoint: &Endpoint, stop: &Receiver<()>) -> Result<bool> {
     Ok(false)
 }
 
+/// Announce our own baked revision. Do not touch the socket until the
+/// launching h2 has verified the entire line and echoed it on its pipe.
+fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<()> {
+    ensure!(
+        (7..=64).contains(&sha.len())
+            && sha.bytes().all(|c| c.is_ascii_hexdigit())
+            && sha.bytes().any(|c| c != b'0'),
+        "Incursion requires a known h2-editor build revision"
+    );
+    let hello = format!(
+        "incursion-native-v2 {} {} {} {} {sha}\n",
+        env!("CARGO_PKG_VERSION"),
+        agent_proto::PROTOCOL,
+        starter_map::VERSION,
+        firefight_kit::KIT_VERSION
+    );
+    output.write_all(hello.as_bytes())?;
+    output.flush()?;
+    let mut reply = vec![0; hello.len()];
+    input
+        .read_exact(&mut reply)
+        .context("h2 did not confirm the Incursion build identity")?;
+    ensure!(
+        reply == hello.as_bytes(),
+        "Incursion build identity mismatch"
+    );
+    Ok(())
+}
+
 pub(super) fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(2);
     let endpoint = Endpoint::Unix(PathBuf::from(args.next().context("missing game socket")?));
@@ -132,6 +161,11 @@ pub(super) fn run() -> Result<()> {
         args.next().is_none(),
         "unexpected Incursion companion arguments"
     );
+    handshake(
+        app::BuildInfo::baked().sha,
+        std::io::stdin().lock(),
+        std::io::stdout().lock(),
+    )?;
     let (tx, stop) = mpsc::channel();
     std::thread::Builder::new()
         .name("incursion-parent".into())
@@ -139,15 +173,6 @@ pub(super) fn run() -> Result<()> {
             let _ = std::io::stdin().read(&mut [0u8]);
             let _ = tx.send(());
         })?;
-    println!(
-        "incursion-native-v1 {} {} {} {} {}",
-        env!("CARGO_PKG_VERSION"),
-        agent_proto::PROTOCOL,
-        starter_map::VERSION,
-        firefight_kit::KIT_VERSION,
-        option_env!("H2_BUILD_SHA").unwrap_or("local")
-    );
-    std::io::stdout().flush()?;
     boot::install_tag_definitions();
     if !ready(&endpoint, &stop)? {
         return Ok(());
@@ -195,6 +220,20 @@ pub(super) fn run() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attachment_requires_acknowledgement_of_this_baked_revision() {
+        let mut hello = Vec::new();
+        assert!(handshake("12abcde", &[][..], &mut hello).is_err());
+        assert!(hello.ends_with(b" 12abcde\n"));
+        assert!(handshake("12abcde", hello.as_slice(), std::io::sink()).is_ok());
+        assert!(handshake("12abcd0", hello.as_slice(), std::io::sink()).is_err());
+        for sha in ["unknown", "local", "", "0000000", "1234xyz"] {
+            let mut out = Vec::new();
+            assert!(handshake(sha, &[][..], &mut out).is_err());
+            assert!(out.is_empty());
+        }
+    }
 
     #[test]
     fn only_a_fresh_native_host_on_the_requested_epoch_can_start() {

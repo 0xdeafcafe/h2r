@@ -1,12 +1,43 @@
 //! Own the child from before the game opens until the window returns.
 //! Only the matching Studio binary runs the Director. No editor or lab boot.
-use anyhow::{Context, Result, bail, ensure};
-use std::io::{BufRead, BufReader};
+use anyhow::{Context, Result, ensure};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+/// The app crate bakes the revision even when the caller supplied no
+/// build environment. A missing revision must never pair two local builds.
+fn identity(sha: &str) -> Result<String> {
+    ensure!(
+        (7..=64).contains(&sha.len())
+            && sha.bytes().all(|c| c.is_ascii_hexdigit())
+            && sha.bytes().any(|c| c != b'0'),
+        "Incursion requires a known h2 build revision. Rebuild h2 and h2-editor from the same commit"
+    );
+    Ok(format!(
+        "incursion-native-v2 {} {} {} {} {sha}\n",
+        env!("CARGO_PKG_VERSION"),
+        agent_proto::PROTOCOL,
+        starter_map::VERSION,
+        firefight_kit::KIT_VERSION
+    ))
+}
+
+/// Only a verified child gets the acknowledgement that permits attachment.
+fn acknowledge(expected: &str, hello: &str, mut pipe: impl Write) -> Result<()> {
+    ensure!(
+        hello == expected,
+        "Incursion needs a matching h2-editor (expected {:?}, received {:?}). Rebuild both binaries from the same commit",
+        expected.trim_end(),
+        hello.trim_end()
+    );
+    pipe.write_all(expected.as_bytes())
+        .context("acknowledging the Incursion companion")?;
+    Ok(())
+}
 
 pub(super) struct Companion {
     stop: mpsc::Sender<()>,
@@ -15,6 +46,7 @@ pub(super) struct Companion {
 
 impl Companion {
     pub fn start(data: &Path, closer: app::Closer) -> Result<Self> {
+        let want = identity(app::BuildInfo::baked().sha)?;
         let path = boot::agent_glue::socket_from_env()
             .or_else(boot::agent_glue::discoverable_socket)
             .context(
@@ -38,50 +70,45 @@ impl Companion {
         );
 
         let mut command = crate::tools::studio::companion()?;
-        let mut child = command
-            .arg("--incursion-companion")
-            .arg(&path)
-            .arg(data)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .context("starting the Incursion Studio companion")?;
-        let output = child
+        let editor = command.get_program().to_owned();
+        let mut process = OwnedChild(
+            command
+                .arg("--incursion-companion")
+                .arg(&path)
+                .arg(data)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .context("starting the Incursion Studio companion")?,
+        );
+        let output = process
+            .0
             .stdout
             .take()
             .context("missing Incursion companion output")?;
         let (ready, hello) = mpsc::sync_channel(1);
-        let reader = thread::Builder::new()
+        thread::Builder::new()
             .name("incursion-hello".into())
             .spawn(move || {
                 let mut reader = BufReader::new(output);
                 let mut line = String::new();
-                if reader.read_line(&mut line).is_ok() {
+                if reader.by_ref().take(512).read_line(&mut line).is_ok() {
                     let _ = ready.send(line);
                 }
                 // Never strand a worker that logs on stdout after the handshake.
                 let _ = std::io::copy(&mut reader, &mut std::io::stderr());
-            });
-        let want = format!(
-            "incursion-native-v1 {} {} {} {} {}",
-            env!("CARGO_PKG_VERSION"),
-            agent_proto::PROTOCOL,
-            starter_map::VERSION,
-            firefight_kit::KIT_VERSION,
-            option_env!("H2_BUILD_SHA").unwrap_or("local")
-        );
-        if reader.is_err()
-            || !hello
-                .recv_timeout(Duration::from_secs(10))
-                .is_ok_and(|s| s.trim_end() == want)
-        {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!("Incursion needs a matching h2-editor beside h2 or on PATH (expected {want})");
-        }
+            })?;
+        let hello = hello
+            .recv_timeout(Duration::from_secs(10))
+            .with_context(|| format!("waiting for the Incursion build identity from {editor:?}"))?;
+        let pipe = process
+            .0
+            .stdin
+            .as_mut()
+            .context("missing Incursion companion input")?;
+        acknowledge(&want, &hello, pipe).with_context(|| format!("checking {editor:?}"))?;
         let (stop, rx) = mpsc::channel();
-        let process = OwnedChild(child);
         let worker = thread::Builder::new()
             .name("incursion-companion".into())
             .spawn(move || {
@@ -151,4 +178,38 @@ fn supervise(mut child: OwnedChild, stop: Receiver<()>) -> Result<()> {
         thread::sleep(Duration::from_millis(25));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_matching_revision_gets_permission_to_attach() {
+        let expected = identity("12abcde").unwrap();
+        let mut reply = Vec::new();
+        for stale in [
+            identity("12abcdf").unwrap(),
+            expected.replace("12abcde", "local"),
+            expected.replace("12abcde", "unknown"),
+            expected.replace("native-v2", "native-v1"),
+            expected.trim_end().to_owned(),
+        ] {
+            assert!(acknowledge(&expected, &stale, &mut reply).is_err());
+            assert!(reply.is_empty());
+        }
+        acknowledge(&expected, &expected, &mut reply).unwrap();
+        assert_eq!(reply, expected.as_bytes());
+        for sha in [
+            "",
+            "unknown",
+            "local",
+            "0000000",
+            "xyz1234",
+            "123456",
+            "1234567\n",
+        ] {
+            assert!(identity(sha).is_err());
+        }
+    }
 }

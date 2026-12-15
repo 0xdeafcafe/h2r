@@ -25,7 +25,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:resvg", "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:pathfind", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
@@ -72,6 +72,8 @@ portable-pty = { workspace = true, optional = true }
 vt100 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 anyhow.workspace = true
+# The same baked revision as h2 for the local Incursion companion handshake.
+app = { path = "../app", default-features = false, optional = true }
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
 rfd = { version = "0.18", optional = true }

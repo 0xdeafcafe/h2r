@@ -406,7 +406,9 @@ Default private play and `--endless` serve
 the starter and packs navigation. One player joins a private loopback
 Team Slayer host with unlimited lives, no time or score limit and friendly
 fire off. The matching `h2-editor` beside `h2` or on PATH runs the neural
-Director headlessly over the game's own local agent socket.
+Director headlessly over the game's own local agent socket. Both binaries
+must carry the same known Git revision from `app::BuildInfo`. Direct play
+refuses a mismatch before opening the window or attaching the Director.
 [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 own the native squad slots. Firefight waves stay off. Lab jobs such as
 `h2 lab run --level incursion --serve` leave the Director to the lab client.
