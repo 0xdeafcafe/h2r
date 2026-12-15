@@ -1169,7 +1169,7 @@ fn a_stored_tag_carries_its_games_format_marker() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
     let a = TagKey::new(g(b"bipd"), "halo1\\a");
-    // eqip: a group with no Halo 3 extension, so an empty root lays out.
+    // eqip carries a Halo 3 engine extension: its root is written with the definition.
     let b = TagKey::new(g(b"eqip"), "halo3\\b");
     let mut s1 = Store::open(d.path()).unwrap();
     assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
@@ -1180,7 +1180,15 @@ fn a_stored_tag_carries_its_games_format_marker() {
     assert_eq!(s1.repo().group_label(&a), "bipd\u{b7}h1");
     s1.commit().unwrap();
     let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
-    let marked = tag(&b, 1, &[]);
+    let eqip = tags::defs::Defs::builtin().group(g(b"eqip")).unwrap();
+    let marked = tags::defs::encode_as(
+        eqip,
+        b.clone(),
+        &tags::defs::default_record(eqip),
+        tags::repo::Region::Metadata,
+        TagFormat::Halo3,
+    )
+    .unwrap();
     assert_eq!(marked.format(), TagFormat::Halo3);
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
