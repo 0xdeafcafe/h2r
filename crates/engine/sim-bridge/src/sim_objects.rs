@@ -94,10 +94,20 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().observe_before(&points::CACHE_TAGS_LOAD, FUNCTION_ARM_RESET, |_| {
         engine::sim_objects::functions::arm::reset()
     });
+    // `sim.pools`' counts are the map's too (docs/extensions/agent/agent-api-world.md,
+    // "`sim.pools`"): the collector's, and the physics pressure check's, whose
+    // own module (`crate::sim_physics`) hooks no map load.
+    b.raw().observe_before(&points::CACHE_TAGS_LOAD, POOL_COUNTS_RESET, |_| {
+        sim_objects::object_callouts::collect_counts::reset();
+        engine::havok_pressure::counts::reset();
+    });
 }
 
 /// The map-load observer that clears the curve evaluator's counters.
 const CURVE_ARM_RESET: &str = "objects: reset the curve arm";
+/// The map-load observer that clears the collector's and the pressure
+/// check's counts.
+const POOL_COUNTS_RESET: &str = "objects: reset the pool counts";
 /// The map-load observer that clears the function arm and its data.
 const FUNCTION_ARM_RESET: &str = "objects: reset the function arm";
 
@@ -456,7 +466,7 @@ mod tests {
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
         let load = &plan.chains[&points::CACHE_TAGS_LOAD.base];
-        for label in [CURVE_ARM_RESET, FUNCTION_ARM_RESET] {
+        for label in [CURVE_ARM_RESET, FUNCTION_ARM_RESET, POOL_COUNTS_RESET] {
             assert!(load.observe_before.iter().any(|h| h.label == label), "{label}");
         }
     }

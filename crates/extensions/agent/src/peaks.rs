@@ -1,4 +1,4 @@
-//! The high-water marks `memory.state`, `memory.tags` and `world.ai` report
+//! The high-water marks `memory.state`, `memory.tags`, `world.ai` and `sim.pools` report
 //! (docs/extensions/agent/agent-api-world.md, "`memory.state`"). The guest
 //! keeps none: a datum array's `+0x38` is one past the highest slot in use
 //! and falls again when the top slot is deleted (`0x16ba40`), and the block

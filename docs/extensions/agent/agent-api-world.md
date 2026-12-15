@@ -305,8 +305,8 @@ h2 agent memory.state '{"arrays":true}'
 ### Marks
 
 The guest keeps no high-water marks: a datum array's `+0x38` falls again
-when its top slot is deleted (`0x16ba40`). `memory.state`, `memory.tags` and
-`world.ai` note their figures at every game tick (`memory.tags`' pool once a
+when its top slot is deleted (`0x16ba40`). `memory.state`, `memory.tags`,
+`world.ai` and `sim.pools` note their figures at every game tick (`memory.tags`' pool once a
 second) and at every call, and report the largest seen
 (`crates/extensions/agent/src/peaks.rs`). A mark belongs to one game, the
 map and the game start (`at.map`, `at.activation`): a checkpoint revert
@@ -376,6 +376,76 @@ below `pages` means the pool never filled.
 ```sh
 h2 agent memory.tags '{}'
 ```
+
+## `sim.pools`
+
+`h2 agent sim.pools` returns how full the object pool, the physics
+components and the Havok heap run, with their marks and the counts of
+the systems that free them (`crates/extensions/agent/src/sim_pools.rs`).
+It takes no parameters and reads a few headers and the body heap's block
+chain (up to one read per object), so poll it about once a second, not
+every frame. A word that cannot be read, and every figure built from it,
+is `null`.
+
+| Part | Read from | Answers |
+|---|---|---|
+| `objects` | the objects array `[0x4e0300]`; the body heap `[0x4de2ec]`; `sim_objects::limits::LIMITS`; `object_callouts::collect_counts` | fill, heap, limits, collector counts, room for 4,096 |
+| `components` | the physics component array `[0x51e9b8]` (`0xa0` bytes, `0x1cec30`) | fill |
+| `havok` | the class pool `[0x479898]`; `engine::havok_pressure` | pages, bytes, level, pressure counts |
+| `cluster_lists` | `[0x4de2e0]`, `[0x4de2e4]`, `[0x4de2d4]`, `[0x4de2d8]` (`0x1cabc0`) | each list's fill, if it is a datum array |
+
+An array (`objects`, `components`, each `cluster_lists` row) has `header`,
+`name`, `capacity`, `element_size`, `live`, `high_water`, `peak_live` and
+`peak_high_water` ([marks](#marks)). The rest:
+
+| Field | Meaning |
+|---|---|
+| `objects.slots_free` | `limits.slots` less `live`: what `bf380` holds against `collect_slots_free` |
+| `objects.slots_above_high_water` | `capacity - high_water`: what `bf1c0` holds against `pass_slots_free` and `gated_slots_free` |
+| `objects.heap` | `state`, `base`, `size`; `free` (`+30`) and `used` (`size - free`); `top`, the bytes from the base to the highest block's end, and `free_above_top` (`size - top`, what `bf380` and `bf1c0` call free); `blocks` and `largest_free_block` from a walk of the chain (null when it does not climb inside the region); `peak_used`, `peak_top`; `in_game_state` |
+| `objects.limits` | `slots`, `heap_bytes` and the six thresholds ([object-update.md](../../engine/sim-objects/object-update.md#object-limits)) |
+| `objects.collector` | Since the map load: `runs` by mode (`"0"` to `"3"`), mode 3 split as `mode_3_by_heap` and `mode_3_by_slots`, `idle` (no mode), `gate_no` (the gate ended the run), `passes` (`main` calls) |
+| `objects.game_state` | `free` and `least_free` of the game-state block ([`memory.state`](#memorystate)) |
+| `objects.raise` | `{slots: 4096, heap_bytes: 0x200000}`, `extra_bytes` (the added slots' elements and bitmap and the added heap; the cluster lists not counted), `fits_now` and `fits_at_peak` against `free` and `least_free` |
+| `havok.pages_used`, `page_limit`, `pages_free`, `peak_pages` | The class pool's page count `+0xf0340` against `0x76`, the page `22c830` stops at (`page_bytes` `0x2000`) |
+| `havok.bytes_used` | `0x22cb90`'s sum before its scale: bytes handed out over the 16 size classes |
+| `havok.level`, `thresholds` | The pressure level `0x146fd0` (0 to 3) and its floats: `pages_scale`, `pages_limit`, `usage_scale`, `usage_limits` (levels 1, 2, 3) |
+| `havok.overflow_entries`, `borrowed_entries` | The entry counts of `[0x4798a0]` and `[0x47989c]`; above 0 is level 3 |
+| `havok.pressure` | Since the map load, from the Rust check (`engine::havok_pressure::counts`): `checks`, `at_level_2` (found the level at 2 or more), `evict_tries`, `evictions` (freed something), `teardowns` |
+
+The counts are plain counters a map load clears (`sim_bridge::sim_objects`,
+`CACHE_TAGS_LOAD`); a checkpoint revert keeps them, as it keeps the marks.
+
+```sh
+h2 agent sim.pools '{}'
+```
+
+```json
+{
+  "at": {"tick": 9000, "map": "...", "activation": 1},
+  "objects": {
+    "global": 5112576, "header": 2197815296, "name": "...", "capacity": 2048, "element_size": 12,
+    "live": 0, "high_water": 0, "peak_live": 0, "peak_high_water": 0,
+    "slots_free": 2048, "slots_above_high_water": 2048,
+    "heap": {"size": 1048576, "free": 0, "used": 0, "top": 0, "free_above_top": 0,
+             "blocks": 0, "largest_free_block": 0, "peak_used": 0, "peak_top": 0, "in_game_state": true},
+    "limits": {"slots": 2048, "heap_bytes": 1048576, "collect_heap_free": 52428, "collect_slots_free": 102,
+               "pass_heap_free": 104857, "pass_slots_free": 204, "gated_heap_free": 26214, "gated_slots_free": 51},
+    "collector": {"runs": {"0": 0, "1": 0, "2": 0, "3": 0}, "mode_3_by_heap": 0, "mode_3_by_slots": 0,
+                  "idle": 0, "gate_no": 0, "passes": 0},
+    "game_state": {"free": 0, "least_free": 0},
+    "raise": {"slots": 4096, "heap_bytes": 2097152, "extra_bytes": 0, "fits_now": false, "fits_at_peak": false}
+  },
+  "components": {"global": 5368248, "capacity": 512, "element_size": 160, "live": 0, "peak_live": 0},
+  "havok": {"pages_used": 0, "page_limit": 118, "page_bytes": 8192, "pages_free": 118, "peak_pages": 0,
+            "bytes_used": 0, "level": 0, "thresholds": {}, "overflow_entries": null, "borrowed_entries": null,
+            "pressure": {"checks": 0, "at_level_2": 0, "evict_tries": 0, "evictions": 0, "teardowns": 0}},
+  "cluster_lists": [{"list": "collideable_heads", "global": 5104352, "readable": false}]
+}
+```
+
+The example shows the shape (abridged); its counts and sizes are
+placeholders, not a measurement.
 
 ## `world.ai`
 

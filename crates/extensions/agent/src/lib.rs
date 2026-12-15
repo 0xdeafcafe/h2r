@@ -111,6 +111,7 @@ mod server;
 pub mod hs_eval;
 pub mod hs_state;
 pub mod sim_arms;
+pub mod sim_pools;
 pub mod sim;
 mod guest_watch;
 mod tap;
