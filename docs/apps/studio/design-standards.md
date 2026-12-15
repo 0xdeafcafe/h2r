@@ -31,7 +31,10 @@ items. All dimensions are in logical points.
 
 Use `controls::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
-Both share the focus ring and disabled appearance.
+Both share the focus ring and disabled appearance. Every text field
+being typed in carries the same 1 pt accent ring inside its frame, drawn
+once a frame for whichever field has the keys (`theme::active_field_ring`),
+so focus stays visible between caret blinks and moves no text.
 
 The primary action
 has a filled face. Destructive commands use an explicit verb in red.

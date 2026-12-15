@@ -699,6 +699,8 @@ impl Studio {
         self.busy_notice(ui);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
+        // The text field being typed in keeps one steady outline.
+        theme::active_field_ring();
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;

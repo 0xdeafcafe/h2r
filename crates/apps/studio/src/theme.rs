@@ -3487,6 +3487,51 @@ pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
 const SHADOW_RINGS: usize = 6;
 const SHADOW_ALPHA: f32 = 0.22;
 
+/// The focus stroke of the text field being typed in, in whichever window
+/// holds it: every `input_text` gets the search box's outline
+/// ([`focus_ring`]) for as long as it has the keys, steady between the
+/// caret's blinks and painted inside its frame, so focus moves neither its
+/// width nor its text. Call once after the frame's last window has ended
+/// (`ui::Studio::frame`), as [`float_shadows`].
+pub fn active_field_ring() {
+    use dear_imgui_rs::sys;
+    // SAFETY: as `float_shadows`: reads the UI thread's context after every
+    // window of the frame has ended and appends to the live draw list of
+    // the active field's window before the frame is rendered; the clip
+    // push is popped in turn.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let g = &*ctx;
+        let w = g.ActiveIdWindow;
+        // A text field has the keys: the active item is the one the text
+        // state edits, and activating it made it the nav item, whose rect
+        // (kept each frame) is its frame.
+        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId {
+            return;
+        }
+        if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
+            return;
+        }
+        let layer = g.NavLayer.clamp(0, 1) as usize;
+        let (r, off) = ((*w).NavRectRel[layer], (*w).DC.CursorStartPos);
+        let inset = FOCUS_RING_W * 0.5;
+        let a = [r.Min.x + off.x + inset, r.Min.y + off.y + inset];
+        let b = [r.Max.x + off.x - inset, r.Max.y + off.y - inset];
+        if b[0] <= a[0] || b[1] <= a[1] {
+            return;
+        }
+        // The menu bar's layer lies outside the inner clip.
+        let clip = if layer == 0 { (*w).InnerClipRect } else { (*w).OuterRectClipped };
+        let dl = Paint((*w).DrawList);
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.add_rect(a, b, ACCENT).rounding(CONTROL_R).thickness(FOCUS_RING_W).build();
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
+}
+
 /// Draw a soft shadow round every popup, menu, combo list, context menu
 /// and tooltip shown this frame, so each reads as a surface floating over
 /// the panes. Call once after the frame's last window has ended
