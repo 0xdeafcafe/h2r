@@ -442,6 +442,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 | A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
+| A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
 | Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
 | The live view on another level | `Live view of <map>` with **Open in Studio** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
