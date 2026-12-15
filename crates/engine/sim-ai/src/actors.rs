@@ -1697,7 +1697,8 @@ mod perception_rate_tests {
         let mut objects = crate::cx::Objects::default();
         let players = crate::cx::Players::default();
         let game = crate::cx::Game::default();
-        let (mut rng, tags, nav, mut host) = (Rng::new(1), AiTags::default(), Nav::default(), Quiet);
+        let tags = AiTags::default().with_scenario_ai(None);
+        let (mut rng, nav, mut host) = (Rng::new(1), Nav::default(), Quiet);
         let mut cx = AiCx {
             ai,
             objects: &mut objects,
