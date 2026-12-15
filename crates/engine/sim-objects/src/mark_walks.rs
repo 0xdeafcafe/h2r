@@ -883,7 +883,8 @@ mod tests {
         let marks = Marks::RETAIL;
         let mut m = cluster_objects_world(&[0xe200_0800, 0xe200_0001], &[], 1, 16);
         let before = globals(&m);
-        let eax = cluster_objects(&mut m, &marks, ENTRY);
+        // Slot 0x800 is past the marks: a gap, carried on from.
+        let eax = logging::gap::carry_on(|| cluster_objects(&mut m, &marks, ENTRY));
         assert_eq!(eax & 0xffff, 1);
         assert_eq!(m.read_u32(OUT), 0xe200_0001);
         assert_eq!(globals(&m), before, "nothing past retail's slots");
@@ -905,7 +906,8 @@ mod tests {
         let before = globals(&m);
         assert_eq!(mark_object(&mut m, &marks, 0xe200_0abc), 0x0a00 | 1);
         assert_eq!(m.read_u32(MOVED + 4 * 0xabc), 9);
-        assert_eq!(mark_object(&mut m, &Marks::RETAIL, 0xe200_0abc), 0x0a00, "past retail's marks: not marked");
+        let past = logging::gap::carry_on(|| mark_object(&mut m, &Marks::RETAIL, 0xe200_0abc));
+        assert_eq!(past, 0x0a00, "past retail's marks: not marked, a gap");
         assert_eq!(globals(&m), before, "0x4e0300..0x4e0340");
     }
 

@@ -391,7 +391,8 @@ mod tests {
         let used = GAME_STATE_SIZE - 0x1_4000 - arena_bytes(&ObjectLimits::RETAIL) - 0x100;
         let mut h = host(used, 0x1_4000);
         assert!(matches!(check_room(&h, &limits), Err(Refusal::NoRoom { .. })));
-        let s = block_on(initialize(&mut h, &limits, ENTRY, 0));
+        // The fallback is a gap, carried on from.
+        let s = logging::gap::carry_on(|| block_on(initialize(&mut h, &limits, ENTRY, 0)));
         assert_eq!((s.limits, s.marks), (ObjectLimits::RETAIL, None));
         assert_eq!(counts(&h), (0x800, 0x10_0000, vec![0x800; 4]));
     }
