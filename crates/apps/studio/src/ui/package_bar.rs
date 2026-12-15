@@ -1,7 +1,7 @@
 //! The package part of the global bar (docs/apps/studio/frame.md, "The global
-//! bar"): **Package ▾**, labelled with the package edits go to (**Unsaved
-//! content package** when none is chosen: the local `scratch`), lists
-//! **Scratch**, the other local packages, **New package…** and **Enabled
+//! bar"): **Package ▾**, labelled with the package edits go to (**Local
+//! scratch** when none is chosen: the local `scratch`), lists
+//! **Local scratch**, the other local packages, **New package…** and **Enabled
 //! packages…**, the way to the Packages bench, where the stack is in load
 //! order with each package's switch, order, export and what overrides what, and
 //! **Import…** reads a `.h2pkg` and shows its preflight before anything is
@@ -37,22 +37,13 @@ enum Ask {
 }
 
 /// What the Package menu says before its ▾: the package edits go to, or
-/// **Unsaved content package** while they go to the scratch one.
+/// **Local scratch** while they go to the scratch one, as the pages' write
+/// chips say it (`patch_store::package_label`).
 fn writes_label(app: &App) -> String {
     match app.edit_target() {
-        None => UNSAVED.to_owned(),
+        None => crate::app::patch_store::SCRATCH_LABEL.to_owned(),
         Some(_) => app.write_target_name(),
     }
-}
-
-/// The Package menu's words while no package is chosen.
-const UNSAVED: &str = "Unsaved content package";
-
-/// What the bar calls package `id`: **Unsaved content package** for the
-/// local `scratch`, else the id. A page's write chip names its target with
-/// it, so the chip and the bar agree.
-pub(super) fn target_label(id: &str) -> &str {
-    if id == crate::app::patch_store::SCRATCH { UNSAVED } else { id }
 }
 
 // Leave space for command search and the game link on a laptop.
@@ -90,7 +81,7 @@ pub(super) fn draw(
     let picked = controls::rich_menu(ui, &label, "bar-writes", &tip, || {
         let target = app.edit_target();
         let mut rows = vec![
-            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "Scratch", "Studio's own local package, made on the first edit")
+            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Studio's own local package, made on the first edit")
                 .current(target.is_none())
                 .row(),
         ];
@@ -331,8 +322,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_scratch_package_reads_as_the_bar_says_it() {
-        assert_eq!(target_label(crate::app::patch_store::SCRATCH), UNSAVED);
-        assert_eq!(target_label("ivory_tower_overhaul"), "ivory_tower_overhaul");
+    fn the_bar_names_scratch_as_the_pages_do() {
+        let t = crate::app::map_cards_tests::Temp::new("bar-scratch");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        assert_eq!(app.edit_target(), None);
+        assert_eq!(writes_label(&app), crate::app::patch_store::package_label(crate::app::patch_store::SCRATCH));
     }
 }
