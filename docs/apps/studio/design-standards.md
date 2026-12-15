@@ -342,7 +342,7 @@ one fill.
 |---|---|
 | Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13, cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
 | Fold | `CardHead::fold`: a chevron before the title, and the band left of the commands is one hit area. Folded, the card is its band alone |
-| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls. A card as tall as its body draws nothing on the frame it first appears, while its body is measured, so it never shows as an empty box |
+| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls. On the frame a card as tall as its body first appears, its band and frame are not drawn as its body is laid out and measured, so it never shows as an empty box and its content is never held back a frame |
 | Between | `card_gap()` (12). The first card in a pane stands at its top |
 
 ## Docked columns and stage corners
@@ -351,7 +351,7 @@ A page with a stage between side panels docks them (`ui/controls/dock.rs`).
 
 | Part | Rule |
 |---|---|
-| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While more of it is below its foot, a fade to the sidebar and a down chevron sit over its last 28 pt (they take no input) |
+| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While more of it is below its foot, a fade to the sidebar and a down chevron sit over its last 28 pt. They are drawn on the foreground, so they take no input and add nothing to the column's height, and are not drawn when a popup is open |
 | Rail | `dock::rail`: the column folded to 28 pt, its parts as `icon_tool`s one under another, the one shown selected |
 | Corner bar | `dock::corner`: controls pinned 8 pt in from a corner of the stage on the overlay surface with a 1 pt `LINE_STRONG` edge, growing away from the corner as they change; its rectangle comes back so the stage keeps clicks on it off the picture |
 
