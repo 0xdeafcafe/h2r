@@ -3,7 +3,7 @@
 //! ([`crate::app::assets::NewTagContext`]). It creates a package-authored
 //! tag and opens it through `App::go`.
 use crate::theme;
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{InputTextCallback, Key, Ui};
 
 use crate::app::assets::{CopyRefusal, NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, new_tag_path};
 use crate::app::new_asset::keep_words;
@@ -99,12 +99,16 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         ui.set_keyboard_focus_here();
     }
     ui.set_next_item_width(width);
+    // The prefilled folder stays: the caret goes after it, so the first
+    // key starts the name rather than replacing the folder.
     let enter = ui.input_text("##create-tag-path", &mut draft.path)
         .hint("Tag path")
         .enter_returns_true(true)
+        .callback(super::palette::keys::CaretEnd(&mut draft.caret_end))
+        .callback_flags(InputTextCallback::ALWAYS)
         .build();
     draft.destination.draw(ui, app, width, &mut draft.package);
-    let path = new_tag_path(&draft.path);
+    let path = new_tag_path(&draft.path, draft.group);
     let blocked = draft.destination.blocked(&draft.package);
     // The disk check follows the current inputs, including a selection made
     // this frame. The write rechecks them in case another editor got there
@@ -126,14 +130,14 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         controls::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
     } else if let Some(why) = refusal {
         controls::note(ui, why, Some(theme::ERROR));
-    } else if let Err(why) = &path
-        && !draft.path.trim().is_empty() && !draft.path.ends_with('\\')
-    {
-        controls::note(ui, why, Some(theme::WARN));
+    } else if let Err(why) = &path {
+        // A path with no name yet is guidance; a wrong one is a warning.
+        let unfinished = draft.path.trim().is_empty() || draft.path.trim_end().ends_with(['\\', '/']);
+        controls::note(ui, why, (!unfinished).then_some(theme::WARN));
     } else if let Some(reason) = blocked {
         controls::note(ui, reason, None);
-    } else {
-        controls::note(ui, "The new tag opens with its default values.", None);
+    } else if let Ok(path) = &path {
+        controls::note(ui, &format!("Creates {path}. It opens with its default values."), None);
     }
     let submit = if draft.failure.is_some() { "Retry" } else { "Create tag" };
     let (cancel, create) = controls::action_group(ui, |row| {
@@ -236,4 +240,32 @@ fn written_view(ui: &Ui, app: &mut App, draft: &mut NewTagDraft, written: &NewTa
 fn group_label(group: map::FourCC) -> String {
     let name = kinds::extension(group).replace('_', " ");
     format!("{} ({})", name, kinds::group_id(group))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::assets::{NewTagContext, NewTagScope, new_tag_path};
+    use crate::headless::Headless;
+    use crate::script::Step;
+
+    /// New screen tag keeps its folder: the first key starts the name
+    /// after it, and until there is one the dialog asks for it.
+    #[test]
+    fn a_new_screen_tag_types_its_name_after_the_folder() {
+        let wgit = map::FourCC(*b"wgit");
+        assert_eq!(new_tag_path("ui\\screens\\", wgit), Err("Enter a name after ui\\screens\\.".to_owned()));
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 900.0], 1.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("new-screen-caret");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.open_new_tag(NewTagScope::Screens, NewTagContext::default());
+        h.capture(&mut app, 3).unwrap();
+        h.step(&mut app, &Step::Type("Test".into())).unwrap();
+        let draft = app.edits.new_tag.as_ref().expect("New tag is open");
+        assert_eq!(draft.path, "ui\\screens\\Test");
+        assert!(!draft.caret_end, "the caret moved once");
+    }
 }

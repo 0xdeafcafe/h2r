@@ -22,7 +22,14 @@ pub(super) fn tree(root: &std::path::Path) {
     let rifle = key(b"weap", "objects\\weapons\\rifle");
     let pixels = key(b"bitm", "objects\\pixels");
     let place = |repo: &TagRepo, k: &TagKey, v: Option<&str>| {
-        let p = repo.path_of(k, v);
+        let p = repo.path    // The path: each mistake named, with an example of the type.
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/la:mp").map(|_| ()), "\u{201c}la:mp\u{201d} holds :");
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels//lamp").map(|_| ()), "Remove the empty folder");
+    refused(
+        app.submit_new_tag(&all, "kit-test", ligh, "../test").map(|_| ()),
+        "Use a relative tag path without \u{201c}..\u{201d}, such as my_tags\\new_light.",
+    );
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/").map(|_| ()), "Enter a name after levels\\.");of(k, v);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"placeholder").unwrap();
     };
@@ -259,9 +266,14 @@ fn new_tag_refuses_a_duplicate_an_unsupported_type_and_a_bad_package_or_path() {
     refused(app.submit_new_tag(&all, "", ligh, "levels/lamp").map(|_| ()), "Choose or create a local package");
     refused(app.submit_new_tag(&all, "nope", ligh, "levels/lamp").map(|_| ()), "no package");
     refused(app.submit_new_tag(&all, "pogo", ligh, "levels/lamp").map(|_| ()), "built in");
-    // The path.
-    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/la:mp").map(|_| ()), "Enter a tag path");
-    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels//lamp").map(|_| ()), "Enter a tag path");
+    // The path: each mistake named, with an example of the type.
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/la:mp").map(|_| ()), "\u{201c}la:mp\u{201d} holds :");
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels//lamp").map(|_| ()), "Remove the empty folder");
+    refused(
+        app.submit_new_tag(&all, "kit-test", ligh, "../test").map(|_| ()),
+        "Use a relative tag path without \u{201c}..\u{201d}, such as my_tags\\new_light.",
+    );
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/").map(|_| ()), "Enter a name after levels\\.");
     assert_eq!(std::fs::read(&manifest).unwrap(), before);
     assert!(app.front_doc().is_none());
 }
