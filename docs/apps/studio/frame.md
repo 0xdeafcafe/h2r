@@ -165,7 +165,10 @@ tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 the inspector's, on the Bench of the page in front. A link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
-link back; a middle-click or **Close page** takes it off the strip. None
+link back; a middle-click or **Close page** takes it off the strip, and the
+front goes to the front tab, else the newest page left in the strip, else
+World with a level open, else Get Started (`App::close_link_page`); closing
+the last tag or tool tab with no level open lands on Get Started too. None
 draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
 Imports, Pose, Extract and the tool pages draw their own page, the others
 the full-width Bench.
