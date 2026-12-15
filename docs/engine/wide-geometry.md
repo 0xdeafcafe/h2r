@@ -1,6 +1,6 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), and the collision entries on an installed wide BSP ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)). No loader installs a level yet, so admission refuses a map that places a collision block. Of W5, the decal store and the builder's setup, gather and clip are built and not yet called (see "Decals"). Not built: the rest of W3 (the three readers, the rest record's hold at `0x10b850`, the volume search's wide arm, the loader's install), W4, the rest of W5, W6 and W7.
+Status: Partly built. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission and the part-count check, `u32` section and part indices through the renderer, the map-file readers of "What the guest keeps", and the render twin writer (`h2 maps widen`): slice W1, less its converters (W7); of W3, the `wgeo` collision block's codec and its query side (`Bsp::from_wide`, `u32` hit ids, `WideHit` and its store with held hits, `wide_level::install`), and the collision entries on an installed wide BSP ([The entries on a wide BSP](#the-entries-on-a-wide-bsp)). No loader installs a level yet, so admission refuses a map that places a collision block. Of W5, the decal store, the builder's setup, gather, clip and emit, the decal shade and the draw over the store are built and not yet called (see "Decals"). Not built: the rest of W3 (the three readers, the rest record's hold at `0x10b850`, the volume search's wide arm, the loader's install), W4, the rest of W5, W6 and W7.
 Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo::Root`, `wgeo::encode_render`, `store::structure_geo`, `store::StructureSections`, `twin::write`), `h2 maps widen` (`crates/apps/h2-tools/src/maps.rs`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`, `Bsp::from_wide`), `crates/engine/sim-collision/src/wide_level.rs` (`WideLevel`, `install`, `named`, `WideHit`, `WideHits`), `CollisionWorld::bsp`, `crates/engine/sim-collision-bridge/src/queries/query.rs` (`Record::structure_hit`, `Pending`) and `query/native.rs` (`keep_wide_hit`, `game_tick`), `native_render::load::wide_geometry`. The decal store `crates/engine/sim-effects/src/decals/` and builder `crates/engine/sim-effects/src/decal_build/`, with their tests beside them. Tests: `level-geo`'s unit tests (`the_twin_moves_every_section_into_its_wgeo_tag` in `src/twin_tests.rs`), `every_disc_section_survives_the_wide_block` and `every_disc_map_twin_builds_its_source_world` (`crates/engine/native-render/tests/wide_twin.rs`), `every_disc_bsp_survives_the_wide_block` (`crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`), the last three on the disc.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
@@ -334,13 +334,15 @@ shared edge.
 | The frame, the plane point, a surface's plane and reach | `decal_build::frame` | `0x17d9a0`, `0x120790`, `0x17d900` (`0x120850`, `0x11cf50`, `0x14a300`) |
 | Clip: the angle and distance tests, the edge half-planes, the lift, the neighbour queue, the kind table | `decal_build::clip` | `0x17dd80`, `0x23a6f0` (`0x11e5e0`), `0x444a38` |
 | Gather: the surface flood and the bend round a shared edge | `decal_build::gather` | `0x17fd20` |
+| Emit: the lift, the quads, the record, the vertex words, the fan, the object transform, the colour, the spread | `decal_build::emit` | `0x180d80`, `0x180c60`, `0x30bf0`, `0x131c20`, `0x1318d0`, `0x131a00`, `0x131ed0` |
+| The shade: the default colour, the structure hit, the lightmap texel; a wide surface logs a gap and takes the default | `engine::sim_lightmap::decal`, `sim_lightmap::sample::lightmap_sample` | `0x0d47d0`, `0x0d16d0` |
+| The draw over the store, chosen by `install_store` | `scene_extract::decals` | the guest walk of `0x4c152c` and the pool |
 
 Nothing calls them yet: the game runs the lifted island and the lifted
 updates over the guest arena. The vertex pool's allocator (`0x13d170`
 at `[0x509448]`) stays outside the store, reached through
 `decals::Allocator`; the store answers its two callbacks (`0x43820`,
-`0x43850`). Emit, the shade, the draw over the store, the entry, the
-hooks and the checkpoint save are not built.
+`0x43850`). The entry, the hooks and the checkpoint save are not built.
 
 ## Interfaces
 

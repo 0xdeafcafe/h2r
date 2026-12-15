@@ -16,7 +16,7 @@
 //! | `+0x28` | a byte nothing writes | |
 //! | `+0x29` | image | emit |
 //! | `+0x2a` | quads | emit |
-//! | `+0x2c` | bitmap tag | emit |
+//! | `+0x2c` | the `deca` tag datum (emit stores its own tag argument); the draw reads the bitmap through it (`deca +0x8c`, `0x4409c..0x440b9`) | emit |
 //! | `+0x30`, `+0x34` | bucket links, previous and next | link, unlink |
 //! | `+0x38` | root: the record itself for a root | `record_new`, `record_clone` |
 //! | `+0x3c` | chain: the next record of the root's spread | `record_new`, `spread_clusters` |
@@ -52,6 +52,8 @@ pub struct DecalRecord {
     pub unused_28: u8,
     pub image: u8,
     pub quads: u16,
+    /// `+0x2c`: the `deca` tag datum, not a bitmap: the draw reads the
+    /// bitmap through it (`0x4409c..0x440b9`).
     pub bitmap: u32,
     pub prev: u32,
     pub next: u32,

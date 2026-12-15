@@ -67,6 +67,8 @@ flowchart LR
 
 A call before the pool exists panics, `decal pool: ...`. Tests: `render-bridge/src/decal_pool.rs`.
 
+`scene_extract::decals` has two sources. The guest source reads the records at `0x004c152c` and the pool from guest memory. The store source reads the Rust decal store (`sim_effects::decals::Decals`) and the pool through its `Allocator`, and is used when the game installs one with `install_store`. The two make the same items; `the_store_draws_what_the_guest_draws` compares them over one arena ([decal-builder-port.md](../../sim-effects/decal-builder-port.md), "Render side").
+
 `0x0002c370` (`points::RENDER_DECAL_MODE`, EAX the mode) is the only caller of the state wrapper `0x00043a40` and supplies `0x00044040` as the callback to `0x00163cd0`. Its seven call sites in `render_scene_passes`, for view kinds 1 and 2 only, sit in this order:
 
 | Order | Stage in `render_scene_passes` | Decal modes called |
@@ -93,7 +95,7 @@ resolved draw packets after their recording has succeeded.
 | `+0x2a` | signed quad count; `0x00044189` passes primitive type 8 (`D3DPT_QUADLIST`, not quad strip) to `D3DDevice_DrawVertices`, so the vertex count is `4 * count` with no indices. The native expansion is the quad-list rule `[0,1,2, 0,2,3]` per quad |
 | `+0x4` | geometry allocation. The byte offset is the allocation's `+8` value shifted left by `[[0x509448]+0x34]`; the guest vertex address is `([[0x509444]+0x4] | 0x80000000) + offset`, and the start vertex is `offset >> 4` |
 | `+0x24` | vertex default `v10`; `v11` is zero. Any other unsupplied vertex input is a refusal |
-| `+0x2c`, `+0x29` | bitmap datum and signed image selector. `0x000144f0` takes the selector modulo the image count and accepts only a 2D image, else the engine's default bitmap. `0x00014390` resolves the live texture header through `0x00012310`. Admission consumes the resolved stage view; an unresolved image, fallback or streaming case stays on D3D |
+| `+0x2c`, `+0x29` | the decal's `deca` tag datum and signed image selector. The callback reads the bitmap from the tag's `+0x8c` (`0x0004409c`). `0x000144f0` takes the selector modulo the image count and accepts only a 2D image, else the engine's default bitmap. `0x00014390` resolves the live texture header through `0x00012310`. Admission consumes the resolved stage view; an unresolved image, fallback or streaming case stays on D3D |
 
 The attribute list at `0x0043f7b9` binds 16 bytes per vertex: a float3 position at `+0` in `v0`, and a `NORMPACKED3` dword at `+12` for semantic 3. The declaration builder at `0x0001c3b0` maps semantics to the register slots the vertex shader classification lists, and Colossus's decal program assigns semantic 3 to `v1`. Native pipelines bind the decoded field at the non-position register the declaration selects (`v1` through `v15`). Format code 16 maps through the table at `0x0035790` to `D3DVSDT 0x16`, an 11:11:10 signed normalised vector the NV2A fetches with `w = 1`; the native pass decodes it to three floats, as `gfx::repack` and the D3D translation do.
 
