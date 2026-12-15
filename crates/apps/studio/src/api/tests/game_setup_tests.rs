@@ -114,6 +114,82 @@ fn a_campaign_mixes_games_reorders_and_saves() {
     assert_eq!(code_of(r), code::REFUSED);
 }
 
+/// skulls.save and campaign.save over a different set or campaign: left
+/// out, `replace` refuses naming the one there, which stays; false saves a
+/// copy under a free name; true overwrites it, as the page's Replace.
+#[test]
+fn a_save_over_a_different_set_or_campaign_takes_the_pages_choice() {
+    let t = Temp::new("save-replace");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "r", "name": "r"}));
+    let set_name = |api: &mut Api, app: &mut App, name: &str, skull: &str| {
+        call(api, app, m::SKULLS_OPEN, json!({"new": true}));
+        call(api, app, m::SKULLS_SET, json!({"name": name, "skull": skull, "on": true}));
+    };
+    set_name(&mut api, &mut app, "Winter Storm", "iron");
+    let first = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r"}))["path"].as_str().unwrap().to_owned();
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let r = api.call(&mut app, m::SKULLS_SAVE, json!({"package": "r"}));
+    match r {
+        Err(e) => assert!(e.code == code::REFUSED && e.message.contains("Winter Storm"), "{}", e.message),
+        Ok(v) => panic!("saved over Winter Storm: {v}"),
+    }
+    let copy = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": false}));
+    assert_ne!(copy["path"].as_str(), Some(first.as_str()), "a copy beside it");
+    assert_eq!(call(&mut api, &mut app, m::SKULLS_LIST, json!({}))["name"], "Winter-Storm 2");
+    let kept = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(kept["on"], json!(["iron"]), "Winter Storm is kept");
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let replaced = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"].as_str(), Some(first.as_str()));
+    let now = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(now["on"], json!(["low_gravity"]), "replaced, as chosen");
+
+    let tour = |api: &mut Api, app: &mut App, name: &str| {
+        call(api, app, m::CAMPAIGN_EDIT, json!({"new": true, "info": {"key": "tour", "name": name}, "add": {"game": "halo1", "map": "a10"}}));
+    };
+    tour(&mut api, &mut app, "Winter tour");
+    call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}));
+    tour(&mut api, &mut app, "Summer tour");
+    assert_eq!(code_of(api.call(&mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}))), code::REFUSED);
+    let copy = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": false}));
+    assert_eq!(copy["path"], "campaigns/tour_2/campaign.toml");
+    tour(&mut api, &mut app, "Autumn tour");
+    let replaced = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"], "campaigns/tour/campaign.toml");
+    let name_at = |api: &mut Api, app: &mut App, path: &str| {
+        call(api, app, m::CAMPAIGN_OPEN, json!({"package": "r", "path": path}))["campaign"]["name"].clone()
+    };
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour/campaign.toml"), "Autumn tour", "replaced, as chosen");
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour_2/campaign.toml"), "Summer tour");
+}
+
+/// campaign.edit's `undo_remove` is the page's Undo Remove: the removed
+/// mission back in its place with its settings; with none removed it is
+/// refused and changes nothing.
+#[test]
+fn campaign_edit_undoes_a_remove() {
+    let t = Temp::new("campaign-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for map in ["a10", "b30", "c10"] {
+        call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo1", "map": map}}));
+    }
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"mission": 1, "set": {"difficulty": "heroic", "coop": 2}}));
+    let before = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}))["missions"].clone();
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"remove": 1}));
+    assert_eq!(r["missions"].as_array().unwrap().len(), 2);
+    assert_eq!(r["removed"], json!({"map": "b30", "at": 1}));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"undo_remove": true}));
+    assert_eq!(r["missions"], before, "back in its place with its settings");
+    assert_eq!(r["removed"], Value::Null);
+    let r = api.call(&mut app, m::CAMPAIGN_EDIT, json!({"move": {"from": 0, "to": 2}, "undo_remove": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let s = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}));
+    assert_eq!(s["missions"], before, "a refused call changes nothing");
+}
+
 #[test]
 fn firefight_places_marks_edits_waves_and_saves_a_variant() {
     let t = Temp::new("firefight");
