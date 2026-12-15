@@ -647,6 +647,38 @@ fn halogram_picks(over: &[(&str, &str)]) -> Picks {
         .collect()
 }
 
+#[test]
+fn wispy_snow_keeps_both_scrolling_details_and_the_alpha_overlay() {
+    let snow = halogram_picks(&[("albedo", "two_detail_overlay"), ("blend_mode", "alpha_blend")]);
+    let params = Params {
+        blend_mode: BlendMode::ALPHA_BLEND,
+        textures: vec![
+            ("detail_map2".into(), Some("a\\second".into()), None),
+            ("detail_map_overlay".into(), Some("a\\overlay".into()), None),
+        ],
+        animated: vec![
+            ("detail_map".into(), 5, [0.0, -1.0, 15.0]),
+            ("detail_map".into(), 6, [0.0, 1.0, 3.0]),
+            ("detail_map2".into(), 5, [0.0, 1.0, 12.0]),
+            ("detail_map2".into(), 6, [0.0, 1.0, 2.0]),
+        ],
+        ..Default::default()
+    };
+    let family = family_for(RMHG, &snow).unwrap();
+    assert_eq!(family, Family::Halogram);
+    let s = stored(family, &snow, &params, Chart::None).shader;
+    let s = Halo3Shader::parse(&s.to_bytes()).unwrap();
+    assert_eq!(s.albedo, h3_tags::shader::Albedo::TwoDetailOverlay);
+    assert_eq!(s.blend_mode, BlendMode::ALPHA_BLEND);
+    assert_eq!(s.second, Some(h3_tags::shader::map_key("a\\second")));
+    assert_eq!(s.third, Some(h3_tags::shader::map_key("a\\overlay")));
+    assert_eq!(s.scroll.unwrap().map(|r| r[2]), [15.0, 3.0, 12.0, 2.0, 0.0, 0.0]);
+    for conflict in [("overlay", "additive"), ("self_illumination", "plasma")] {
+        let picks = halogram_picks(&[("albedo", "two_detail_overlay"), conflict]);
+        assert!(family_for(RMHG, &picks).is_err());
+    }
+}
+
 /// The halogram draws plasma, from_diffuse and scope_blur glows, a
 /// constant_color albedo and the two additive overlays; the scope's
 /// heat colour and the overlay's maps and tint are stored.
