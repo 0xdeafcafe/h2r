@@ -76,7 +76,7 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 | `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
-| `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
+| `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts. A row's label keeps its words before its note: the note shows only after the whole label, and a label or note that does not fit is the row's tooltip |
 | `group_header` | Medium `DIM` text, then a 1 pt `RULE` to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
 | `kv`, `kv_link`, `key_hint` | label and value rows; key caps |

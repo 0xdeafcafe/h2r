@@ -503,8 +503,8 @@ Notes on some:
   a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
   scroll, class, own_first, drawer, widths, panes}`, `selected` the
   selected row's address `{tag, path, at, len}`, `path_bar` the path
-  bar's crumbs as drawn and `top_row` the path of the form's topmost
-  visible row they name, `scroll` each pane's (`form`, `outline`,
+  bar's crumbs as drawn (the kind name alone while nothing is selected),
+  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
   `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
   `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
   `form`, `aside`, `rail` while folded, `second`, `drawer`)

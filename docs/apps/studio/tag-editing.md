@@ -165,12 +165,12 @@ What a row shows depends on the game link (`app.pairing.published`):
 | Link | Row | Header line |
 |---|---|---|
 | No game, or a game on another map | No chip. | `Changes are saved with the map.` |
-| Connected, View | Chip on fields whose effect is known or `reload`. A changed field shows `Waiting`. | `Game connected, viewing. Changes wait in Pending until you turn Edit on.` |
+| Connected, View | A changed field shows `Waiting`; an unchanged one has no chip, its effect in its help and tooltip. | `Game connected, viewing. Changes wait in Pending until you turn Edit on.` |
 | Connected, Edit | The same chips. A changed field shows `Sent`, `Waiting for reload` or `Not sent`, with the reason in the tooltip. | `Game connected. Changes are sent as you make them.` |
 
-A `not_known` field has no chip until it is changed (**Design**): with
-`applies` on so few fields, a chip on every row is the built panel's
-noise in other words. The unknown is still named in three places: the
+No row has a chip until it is changed: a chip on every row says
+nothing. The effect of an unchanged row is in its help, its tooltip and
+`tag.data`. The unknown is still named in three places: the
 header adds `Fields with no mark are sent at once; when the game reads
 them is not known. Reload the map to be sure.`, the changed row reads
 `Sent · Not known`, and the details pane and `tag.data` give the
@@ -183,8 +183,8 @@ evidence in that line's meaning text
 ([tag-definitions.md](../../formats/tags/tag-definitions.md)). A block whose
 engine reader runs on each use is marked once.
 
-Block and data rows have the `reload` effect when a game is connected and
-no chip otherwise. The word `Reload` leaves the block header.
+Block and data rows have the `reload` effect when a game is connected,
+and a chip only once changed. The word `Reload` leaves the block header.
 
 ### Names, labels and units
 
@@ -479,7 +479,9 @@ After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
 the unsaved count, while the tag has changes) and **Unnamed** (show the
 unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
 [Compare](#compare)); at the right end, two chevrons open or fold every
-list when the element has lists.
+list when the element has lists. Where they do not all fit, **Unnamed**,
+**Compare** and the lists' buttons go into `⋯` at the right
+(`tag-toolbar-more`) and the search keeps at least 160.
 
 | Toolbar at 1440 | |
 |---|---|
@@ -634,7 +636,7 @@ The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
 
 | Page width | Outline | Form | Second pane | Aside |
 |---|---|---|---|---|
-| under 1100 (a 900 window) | **Sections ▾** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
+| under 1100 (a 900 window) | **Jump to** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
 | 1100 to 1700 (1280) | 200, dragged 160 to 320 | the rest, at least 560 | none | 320, dragged 240 to 400 |
 | 1700 and up (1920) | 240 | 760 | what is left, when a pane holds something | 320 |
 
@@ -758,19 +760,20 @@ a time.
 ### The path bar
 
 Pinned under the toolbar, from the grid's edge, it names where the form
-is (`path_bar::trail`). With a field selected: its section, each list and
-element it is in, then the field
-(`Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`). With
-nothing selected it stops at the place of the topmost visible row (its
-section, lists and elements), never naming a field nobody picked.
+is (`path_bar::trail`).
+
+| State | Shows |
+|---|---|
+| A field selected | Its section, each list and element it is in, then the field: `Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`, and `⎘` (**Copy path**, the `tag.set` path) at the right |
+| Nothing selected | The tag's kind name alone in faint text (`Weapon`): no crumbs and no Copy, never a place nobody picked |
 
 The last crumb is plain emphasised text, the ones above it dim; none
 carries a tab's underline. A list's crumb goes to the list; an element's
 opens that list's element picker. Too long, the middle crumbs fold to
-`… ▾`; the first and the last two always show.
+`…`, whose menu lists them; the first and the last two always show.
 
-`⎘` copies the field's path. On a narrow page **Sections ▾**
-leads it, the outline's sections and lists as a menu.
+On a narrow page **Jump to** leads it: the outline's sections and lists
+as a menu hung from it.
 
 ### The designed panel
 

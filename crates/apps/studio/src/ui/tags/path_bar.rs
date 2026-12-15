@@ -1,14 +1,13 @@
 //! The path bar (docs/apps/studio/tag-editing.md, "The path bar"): pinned
-//! under the head, it names where the form is: the selected field with its
-//! section, blocks and elements, or, with nothing selected, the section,
-//! blocks and elements of the topmost visible row
-//! (`Item › Predicted resources 23 › 4 battle_rifle_lod`), so the form
-//! never loses its ancestry when it scrolls. The last crumb is plain
-//! emphasised text, never a tab's underline. A block's crumb goes to the
-//! block; an element's opens that level's element picker; `⎘` copies the
-//! path. Too long, the middle crumbs fold to `… ▾`; the first and the last
-//! two always show. On a narrow page, where there is no outline column,
-//! a **Sections ▾** menu leads it.
+//! under the toolbar, it names the selected field with its section, blocks
+//! and elements (`Item › Predicted resources 23 › 4 battle_rifle_lod ›
+//! Weight`). With nothing selected it reads the tag's kind name alone, in
+//! faint text: no crumbs and no Copy. The last crumb is plain emphasised
+//! text, never a tab's underline. A block's crumb goes to the block; an
+//! element's opens that level's element picker; `⎘` at the right copies
+//! the path. Too long, the middle crumbs fold to `…`; the first and the
+//! last two always show. On a narrow page, where there is no outline
+//! column, **Jump to** leads it.
 
 use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
@@ -33,6 +32,8 @@ pub enum CrumbKind {
     Element { list: String, index: u32, count: u32 },
     /// The row itself.
     Field,
+    /// The tag's kind name, alone while nothing is selected.
+    Kind,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,33 +128,41 @@ pub fn shown_path(app: &App, st: &super::TagsUi, id: TagId) -> (String, bool) {
 }
 
 /// The crumbs the bar shows for `path`: every one for a field the author
-/// selected, else the place alone (the section, and the lists and
-/// elements the form's top row is in), never a field nobody picked.
+/// selected, else the tag's kind name alone, never a place nobody picked.
 pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb> {
-    let mut list = crumbs(doc, tag, path);
-    if !selected {
-        list.retain(|c| c.kind != CrumbKind::Field);
+    if selected {
+        return crumbs(doc, tag, path);
     }
-    list
+    let text = doc.tag(tag).map(|t| row::kind_name(doc, t.group)).unwrap_or_default();
+    vec![Crumb { text, kind: CrumbKind::Kind }]
 }
 
 /// The bar, `width` wide, from the document grid's edge (`grid::EDGE`):
-/// **Sections ▾** on a narrow page, the crumbs of the selected field or of
-/// the form's place, and `⎘`. The last crumb, where the form is, reads in
-/// plain emphasised text; no crumb carries a tab's underline.
+/// **Jump to** on a narrow page, then the crumbs of the selected field and
+/// `⎘` at the right, or the kind name alone in faint text. The last crumb,
+/// where the form is, reads in plain emphasised text; no crumb carries a
+/// tab's underline.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: bool, actions: &mut Vec<Action>) {
     let [x0, y0] = ui.cursor_pos();
     let width = ui.content_region_avail()[0];
-    if narrow {
-        sections_menu(ui, app, st, id, actions);
-        ui.same_line();
-    } else {
-        // The first crumb's text, not its hover fill, stands on the edge.
-        ui.set_cursor_pos([x0 - theme::space().bar_control_pad, y0]);
-    }
     let (path, selected) = shown_path(app, st, id);
     let list = trail(app.shown_tags(), id, &path, selected);
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
+    if narrow {
+        sections_menu(ui, app, st, id, actions);
+        ui.same_line();
+    } else if selected {
+        // The first crumb's text, not its hover fill, stands on the edge.
+        ui.set_cursor_pos([x0 - theme::space().bar_control_pad, y0]);
+    }
+    if !selected {
+        // Nothing picked: the kind name, faint, and nothing to copy, on
+        // the controls' line.
+        ui.align_text_to_frame_padding();
+        let name = list.first().map_or("", |c| c.text.as_str());
+        ui.text_colored(theme::FAINT, name);
+        return;
+    }
     let copy_w = theme::control_h();
     let sep = 13.0;
     let widths: Vec<f32> = list.iter().map(|c| theme::tab_width(ui, &c.text, None) + sep).collect();
@@ -175,8 +184,6 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
                 }
                 controls::crumb_separator(ui);
             }
-        } else {
-            ui.same_line_with_spacing(0.0, 0.0);
         }
         last = Some(i);
         let c = &list[i];
@@ -205,12 +212,12 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: b
     if controls::tool(ui, theme::icon::COPY, "tag-path-bar-copy", false, false) && !path.is_empty() {
         crate::ui::interact::set_system_text(ui, &path);
     }
-    ui.set_item_tooltip("Copy the field's path");
+    ui.set_item_tooltip("Copy path");
     if let Some(i) = go {
         match &list[i].kind {
             CrumbKind::Block { path } => super::go_to(app, id, path, actions),
             CrumbKind::Element { list: block, index, .. } => pick(app, st, id, block, *index, actions),
-            CrumbKind::Section | CrumbKind::Field => {
+            CrumbKind::Section | CrumbKind::Field | CrumbKind::Kind => {
                 if !path.is_empty() {
                     super::go_to(app, id, &path, actions);
                 }
@@ -258,10 +265,10 @@ fn pick(app: &mut App, st: &mut super::TagsUi, id: TagId, list: &str, index: u32
     super::go_to(app, id, list, actions);
 }
 
-/// **Sections ▾**: the outline's sections and their lists, for a page
-/// with no room for the outline column.
+/// **Jump to**: the outline's sections and their lists, hung from the
+/// button, for a page with no room for the outline column.
 fn sections_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
-    let Some(_menu) = controls::menu(ui, "Sections", "tag-path-sections", "Go to a section or a list of this tag") else {
+    let Some(_menu) = controls::menu(ui, "Jump to", "tag-path-sections", "Go to a section or a list of this tag") else {
         return;
     };
     let empty = std::collections::BTreeSet::new();

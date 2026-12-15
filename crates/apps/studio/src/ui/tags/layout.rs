@@ -39,7 +39,7 @@ pub const SECOND_MIN: f32 = 320.0;
 /// The page's width class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// Under 1100 (a 900 window): the form alone, a **Sections** menu in
+    /// Under 1100 (a 900 window): the form alone, a **Jump to** menu in
     /// the path bar and the aside's parts in a drawer.
     Narrow,
     /// 1100 to 1700 (a 1280 window): outline, form and aside.
