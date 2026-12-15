@@ -47,6 +47,7 @@ mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
 mod tag_header;
+mod tag_tabs;
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
