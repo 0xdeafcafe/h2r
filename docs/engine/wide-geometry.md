@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Design. Of the decal slice, the store and the builder's setup are built and not yet called (see "Decals"); the rest is not built.
-Code: the decal store `crates/engine/sim-effects/src/decals/`, the builder `crates/engine/sim-effects/src/decal_build/`; the geometry store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`. Tests: the decal store's and setup's, beside them.
+Status: Design. Of the decal slice, the store and the builder's setup, gather and clip are built and not yet called (see "Decals"); the rest is not built.
+Code: the decal store `crates/engine/sim-effects/src/decals/`, the builder `crates/engine/sim-effects/src/decal_build/`; the geometry store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`. Tests: the decal store's and the builder's, beside them.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -184,9 +184,9 @@ the 18 functions stays the reference for behaviour.
 | Draw | `scene_extract::decals` reads guest records and the pool per view | reads the store |
 
 `DecalLimits::RETAIL` holds the kept counts (128 and 256), the work list
-(`0x400` vertices), the clip capacity (12 points), the cluster spread
-(`0x200`) and the vertex bytes. Under it the store holds the records and
-vertices retail would.
+(`0x400` vertices), gather's two surface lists (`0x400` each), the clip
+capacity (12 points), the cluster spread (`0x200`) and the vertex bytes.
+Under it the store holds the records and vertices retail would.
 
 Three things stay retail's on every map: the order of random draws on the
 stream word (setup's angle, sprite and radius; the keep draw and any trim
@@ -201,13 +201,16 @@ shared edge.
 | `record_new`, `keep_trim`, `record_clone`, `spread_clusters` | `decals::records` | `0x17cfa0`, `0x17ce60`, `0x17d100`, `0x180b60` |
 | `DecalWorld`, `DecalRng`, `Fpu`, `Frame`, `DrawCache`, `WorkList`, `ClipScratch`, `Refusal` | `sim_effects::decal_build` | `add_chain`'s frames, the stream word, the BSP reads |
 | Setup: the overlap gate and history slot, the basis, the three draws, the sprite or square extents, the residency refusal | `decal_build::setup` | `0x17ef10`, `0x17cb00`, `0x142390`, `0x11d000` |
+| The frame, the plane point, a surface's plane and reach | `decal_build::frame` | `0x17d9a0`, `0x120790`, `0x17d900` (`0x120850`, `0x11cf50`, `0x14a300`) |
+| Clip: the angle and distance tests, the edge half-planes, the lift, the neighbour queue, the kind table | `decal_build::clip` | `0x17dd80`, `0x23a6f0` (`0x11e5e0`), `0x444a38` |
+| Gather: the surface flood and the bend round a shared edge | `decal_build::gather` | `0x17fd20` |
 
 Nothing calls them yet: the game runs the lifted island and the lifted
 updates over the guest arena. The vertex pool's allocator (`0x13d170`
 at `[0x509448]`) stays outside the store, reached through
 `decals::Allocator`; the store answers its two callbacks (`0x43820`,
-`0x43850`). Gather, clip, emit, the shade, the draw over the store, the
-entry, the hooks and the checkpoint save are not built.
+`0x43850`). Emit, the shade, the draw over the store, the entry, the
+hooks and the checkpoint save are not built.
 
 ## Interfaces
 
