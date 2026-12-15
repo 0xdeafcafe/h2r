@@ -26,6 +26,7 @@ mod reflections;
 pub use reflections::{Reflections, split_reflections};
 use reflections::Group;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use level_packs::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use level_packs::texture_pack::Curve;
@@ -138,6 +139,36 @@ pub fn alt_exposure(bundle: Option<&Bundle>) -> f32 {
 pub struct H3Look {
     pub tag: map::TagId,
     pub shader: Halo3Shader,
+}
+
+/// Imported structure parts use the same mask as object shadow casters.
+/// Separate charts can bind the same texture and transform. Share the
+/// decoded alpha and its GPU buffer across those material slots.
+pub fn sun_cutouts(
+    looks: &HashMap<u16, H3Look>,
+    pack: &level_packs::texture_pack::Pack,
+) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
+    let mut masks = HashMap::new();
+    let mut slots = HashMap::new();
+    for (&material, look) in looks {
+        let shader = &look.shader;
+        let Some(map) = shader.alpha_test else { continue };
+        let key = (
+            map.map(|k| (k, shader.alpha_test_transform.map(f32::to_bits))),
+            shader.alpha_multiply.map(|k| (k, shader.alpha_multiply_transform.map(f32::to_bits))),
+        );
+        let mask = masks.entry(key).or_insert_with(|| match crate::objects::alpha_cutout(shader, pack) {
+            Ok(mask) => mask.map(Arc::new),
+            Err(why) => {
+                logging::warn!(target: "native_world", "structure material {material} casts solid: {why}");
+                None
+            }
+        });
+        if let Some(mask) = mask {
+            slots.insert(material, Arc::clone(mask));
+        }
+    }
+    slots
 }
 
 /// The four SH layers of one page, made one texture of four array layers
@@ -323,7 +354,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
     }
-    // A waterfall's scrolling layers (standard.wgsl's `scroll`).
+    // Scrolling detail or waterfall layers (standard.wgsl's `scroll`).
     if let Some(r) = &shader.scroll {
         for (k, ramp) in r.iter().enumerate() {
             u[SCROLL + 4 * k..SCROLL + 4 * k + 3].copy_from_slice(ramp);
@@ -363,13 +394,31 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     // A terrain's environment map (`standard.wgsl`'s `env`, `env_k`,
     // `env_s`): the tint with w 1 when the cube is drawn, then each
     // layer's contribution and Fresnel steepness, and its specular tint.
-    if let Some(e) = shader.env.as_ref().filter(|e| e.map.is_some()) {
-        u[ENV..ENV + 3].copy_from_slice(&e.tint);
-        u[ENV + 3] = 1.0;
+    if let Some(e) = shader.env.as_ref() {
+        if e.map.is_some() {
+            u[ENV..ENV + 3].copy_from_slice(&e.tint);
+            u[ENV + 3] = 1.0;
+        }
         for (l, row) in e.layers.iter().enumerate() {
             u[ENV + 4 + 4 * l] = row[0];
             u[ENV + 5 + 4 * l] = row[1];
             u[ENV + 20 + 4 * l..ENV + 23 + 4 * l].copy_from_slice(&row[2..5]);
+        }
+        // Terrain has no self-illumination. Reuse its four extra vectors
+        // as channel masks, powers and the two pre-scaled light gains.
+        // Zero-strength specular layers still share the blended exponent.
+        if lit && shader.family == Family::Terrain {
+            for (i, slot) in shader.terrain_specular.iter().enumerate() {
+                let Some(s) = slot else { continue };
+                u[GLOW + i] = 1.0;
+                u[GLOW + 4 + i] = s.power;
+                u[GLOW + 8 + i] = s.coefficient * s.area;
+                u[GLOW + 12 + i] = s.coefficient * s.analytical;
+                u[ENV + 23 + 4 * i] = s.albedo_blend;
+                if s.coefficient > 0.0 && (s.area > 0.0 || s.analytical > 0.0) {
+                    u[4] = 1.0;
+                }
+            }
         }
     }
     // The change colours: white, a part with no object's
@@ -569,11 +618,6 @@ impl MapCache {
         Self::default()
     }
 
-    /// The textures held (a map the pack lacks is not one).
-    pub(crate) fn textures(&self) -> u64 {
-        self.textures
-    }
-
     /// Drops the maps of another device: its textures are of no use here.
     pub(crate) fn for_device(&mut self, device: &wgpu::Device) {
         if self.device.as_ref() != Some(device) {
@@ -632,7 +676,8 @@ impl MapCache {
 /// `map_image` through `maps`, else its default in `d`), the four SH
 /// layers `sh` and the SH sampler; with the material's moving colours
 /// ([`crate::colour_fns::Live`]) when it has any, for the caller to write
-/// each frame.
+/// each frame. Charted panels also retain the handles needed to bind a
+/// live cube in place of the local pair.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_group(
     device: &wgpu::Device,
@@ -645,7 +690,7 @@ pub(crate) fn batch_group(
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     reflection_keys: Option<[u64; 2]>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
-) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer) {
+) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer, Option<reflections::Panel>) {
     let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
     // A map the pack lacks reads the default, which is stored
     // linear-to-gamma-2 like the maps it stands for.
@@ -759,6 +804,16 @@ pub(crate) fn batch_group(
     let mut cube_view = |key: Option<u64>| key.and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
     let cube = cube_view(first);
     let second_cube = cube_view(reflection_keys.map(|k| k[1]));
+    if u[PHONG + 15] > 0.0 {
+        // Preserve the authored limit on blur even though the live cube
+        // has a complete mip chain. Without local probes, use all levels.
+        let levels = if reflection_keys.is_some() {
+            cube.texture().mip_level_count().max(second_cube.texture().mip_level_count())
+        } else {
+            native_render::frame_graph::probe::LEVELS
+        };
+        u[ENV + 11] = (levels - 1) as f32;
+    }
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("h3 batch"),
         size: (BATCH_FLOATS * 4) as u64,
@@ -772,15 +827,30 @@ pub(crate) fn batch_group(
         }
     }
     queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&u));
+    let group = material_group(device, layouts, &buffer, &views, &d.clamped, &cube, &second_cube);
+    let live = crate::colour_fns::Live::of(s, &buffer);
+    let panel = (u[PHONG + 15] > 0.0).then(|| reflections::Panel {
+        buffer: buffer.clone(), views, clamped: d.clamped.clone(),
+    });
+    (group, live, buffer, panel)
+}
+
+fn material_group(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    buffer: &wgpu::Buffer,
+    views: &[wgpu::TextureView],
+    clamped: &wgpu::Sampler,
+    cube: &wgpu::TextureView,
+    second_cube: &wgpu::TextureView,
+) -> wgpu::BindGroup {
     let tv = wgpu::BindingResource::TextureView;
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
-    entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(&cube) });
-    entries.push(wgpu::BindGroupEntry { binding: ENV_SECOND, resource: tv(&second_cube) });
-    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
-    let live = crate::colour_fns::Live::of(s, &buffer);
-    (group, live, buffer)
+    entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(cube) });
+    entries.push(wgpu::BindGroupEntry { binding: ENV_SECOND, resource: tv(second_cube) });
+    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(clamped) });
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
 }
 
 /// The floats of the per-batch uniform block.
@@ -814,7 +884,7 @@ pub const SWAY: usize = 244;
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
 /// (contribution, steepness, 0, 0), one a layer; four of the specular
-/// tints.
+/// tints with the albedo blend in w.
 pub const ENV: usize = 208;
 
 /// Where the block's `ext` starts (`standard.wgsl`'s `ext`): x 1 when the
@@ -868,6 +938,25 @@ const EYE_BYTES: u64 = 16;
 pub fn eye_of(view: &ViewInputs) -> [f32; 4] {
     let c = view.constants[7];
     [c[0], c[1], c[2], 1.0]
+}
+
+/// Only reflected world draws use distance LOD. An active panel in
+/// the main pass must never make the cube sample itself on replay.
+fn eye_mode(replay: bool, live: bool) -> f32 {
+    match (replay, live) {
+        (true, _) => 0.0,
+        (false, true) => -1.0,
+        (false, false) => 1.0,
+    }
+}
+
+#[test]
+fn reflected_terrain_detail_is_separate_from_the_main_camera_and_live_panels() {
+    assert_eq!(eye_mode(false, false), 1.0);
+    assert_eq!(eye_mode(false, true), -1.0);
+    for active in [false, true] {
+        assert_eq!(eye_mode(true, active), 0.0);
+    }
 }
 
 /// The two bind group layouts: group 0 the view block, the maps' sampler
@@ -1041,6 +1130,101 @@ fn sorted_world_culls_backs_and_keeps_the_blend_and_depth_test() {
     }
 }
 
+/// The stored shader determines the opaque fragment entry point. The
+/// pipeline key includes it so plain walls, panels and animated materials
+/// in the same family can never inherit one another's programs.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum Fragment {
+    General,
+    Solid,
+    Cutout,
+    Panel,
+    Ground,
+}
+
+impl Fragment {
+    fn of(s: &Halo3Shader) -> Self {
+        if s.blend_mode.blended() || s.self_illum.is_some()
+            || s.fresnel.is_some() || s.overlay.is_some() || s.warp.is_some() || s.scroll.is_some()
+            || s.cook.is_some() || s.albedo != h3_tags::shader::Albedo::Default
+        {
+            return Self::General;
+        }
+        if s.alpha_test.is_some() {
+            // A single alpha map and a flat diffuse layer (including
+            // swaying foliage). Other looks can need a second mask,
+            // perturbed coordinates or a specular lobe.
+            return if s.family == Family::Standard && s.alpha_multiply.is_none()
+                && s.layers.first().is_some_and(|l| !l.bump)
+                && s.parallax.is_none() && s.phong.is_none() && s.env.is_none()
+            {
+                Self::Cutout
+            } else {
+                Self::General
+            };
+        }
+        match s.family {
+            Family::Standard if s.env.is_none() => {
+                if s.phong.is_some() { Self::Panel } else { Self::Solid }
+            }
+            Family::Terrain if s.phong.is_none() => Self::Ground,
+            _ => Self::General,
+        }
+    }
+
+    fn entry(self) -> &'static str {
+        match self {
+            Self::General => "fs_main",
+            Self::Solid => "fs_solid",
+            Self::Cutout => "fs_cutout",
+            Self::Panel => "fs_panel",
+            Self::Ground => "fs_ground",
+        }
+    }
+}
+
+#[test]
+fn opaque_entries_only_route_simple_diffuse_cutouts_to_the_coverage_test() {
+    use h3_tags::shader::{Albedo, SelfIllum};
+    let solid = Halo3Shader::default();
+    assert_eq!(Fragment::of(&solid), Fragment::Solid);
+    let ground = Halo3Shader { family: Family::Terrain, ..solid.clone() };
+    assert_eq!(Fragment::of(&ground), Fragment::Ground);
+    let foliage = Halo3Shader { alpha_test: Some(Some(1)), sway: Some(0.3), ..solid.clone() };
+    assert_eq!(Fragment::of(&foliage), Fragment::Cutout);
+    let mut bumped = foliage.clone();
+    bumped.layers[0].bump = true;
+    for other in [
+        bumped,
+        Halo3Shader { alpha_multiply: Some(2), ..foliage.clone() },
+        Halo3Shader { family: Family::Terrain, ..foliage.clone() },
+        Halo3Shader { self_illum: Some(SelfIllum::default()), ..foliage },
+        Halo3Shader { self_illum: Some(SelfIllum::default()), ..solid.clone() },
+        Halo3Shader { albedo: Albedo::DetailBlend, ..solid.clone() },
+        Halo3Shader { family: Family::Decal, ..solid.clone() },
+        Halo3Shader { family: Family::Halogram, ..solid },
+        Halo3Shader { blend_mode: BlendMode::ALPHA_BLEND, ..ground },
+    ] {
+        assert_eq!(Fragment::of(&other), Fragment::General);
+    }
+}
+
+#[test]
+fn opaque_entries_validate_with_the_shared_lighting_functions() {
+    let code = opaque_source(Family::Standard);
+    let module = naga::front::wgsl::parse_str(&code).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
+    for choice in [Fragment::General, Fragment::Solid, Fragment::Cutout, Fragment::Panel, Fragment::Ground] {
+        assert!(module.entry_points.iter().any(|e| e.name == choice.entry() && e.stage == naga::ShaderStage::Fragment));
+    }
+}
+
+fn opaque_source(family: Family) -> String {
+    format!("{}\n{}", source(family), include_str!("opaque.wgsl"))
+}
+
 /// The pipeline of `family` drawn with blend `mode` over the structure's
 /// vertices ([`states`]).
 pub fn pipeline(
@@ -1052,9 +1236,23 @@ pub fn pipeline(
     depth: Option<wgpu::TextureFormat>,
     stencil: &wgpu::StencilState,
 ) -> wgpu::RenderPipeline {
+    pipeline_for(device, layouts, family, mode, color, depth, stencil, Fragment::General)
+}
+
+fn pipeline_for(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    family: Family,
+    mode: BlendMode,
+    color: wgpu::TextureFormat,
+    depth: Option<wgpu::TextureFormat>,
+    stencil: &wgpu::StencilState,
+    fragment: Fragment,
+) -> wgpu::RenderPipeline {
+    let code = if fragment == Fragment::General { source(family) } else { opaque_source(family) };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("h3 standard"),
-        source: wgpu::ShaderSource::Wgsl(source(family).into()),
+        label: Some(fragment.entry()),
+        source: wgpu::ShaderSource::Wgsl(code.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("h3 layout"),
@@ -1078,7 +1276,7 @@ pub fn pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment.entry()),
             compilation_options: Default::default(),
             targets: &[Some(target)],
         }),
@@ -1090,7 +1288,7 @@ pub fn pipeline(
     })
 }
 
-type Built = (Family, BlendMode, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
+type Built = (Family, BlendMode, Fragment, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
 
 /// The Texture Filtering row's anisotropy clamps, in the order of
 /// [`H3World`]'s view groups: Retail's own (none), then 4x, 8x and 16x.
@@ -1131,6 +1329,7 @@ pub struct H3World {
     /// batches' and its transparent parts'. Index 0 reads the level's own
     /// bundle, index 1 ours (empty when ours is not baked).
     material_groups: [HashMap<Group, wgpu::BindGroup>; 2],
+    panels: reflections::Panels,
     /// The materials whose self-illumination colours move with time: their
     /// batch blocks, written each frame ([`H3World::frame_write`]).
     lives: Vec<crate::colour_fns::Live>,
@@ -1298,7 +1497,8 @@ impl H3World {
         // Each bundle's groups: the level's own (Halo 3's converted
         // bundle) and ours, which the Lighting row picks between
         // ([`H3World::bound`]).
-        let mut groups_of = |bundle: Option<&Bundle>| {
+        let mut panels = reflections::Panels::default();
+        let mut groups_of = |bundle: Option<&Bundle>, index: usize| {
             let mut material_groups = HashMap::with_capacity(drawn.len());
             let mut lives: Vec<crate::colour_fns::Live> = Vec::new();
             let mut cameras: Vec<(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)> = Vec::new();
@@ -1322,11 +1522,11 @@ impl H3World {
             for (&(m, keys), &pair) in &drawn {
                 let s = &looks[&m].shader;
                 let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
-                    if !pages.contains_key(&p) {
+                    if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(p) {
                         let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
                         let l = sp.mips.first()?;
                         let layers = sh_texture(device, queue, sp.width, sp.height, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 sh page");
-                        pages.insert(p, Page { layers });
+                        e.insert(Page { layers });
                     }
                     pages.get(&p).cloned()
                 }) };
@@ -1335,10 +1535,14 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, keys, |curves, bumps| {
+                let (group, live, buffer, panel) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, keys, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     if let Some(phong) = s.phong {
                         u[PHONG..COOK].copy_from_slice(phong.rows().as_flattened());
+                        if let Some(tint) = phong.dynamic && reflections::panel(s, lit) {
+                            u[PHONG + 15] = 1.0;
+                            u[ENV + 4..ENV + 8].copy_from_slice(&tint);
+                        }
                         if let (Some(tint), Some(pair)) = (phong.dynamic, pair) {
                             reflections::put(&mut u, tint, pair);
                         }
@@ -1347,6 +1551,9 @@ impl H3World {
                     u
                 });
                 lives.extend(live);
+                if let Some(panel) = panel {
+                    panels.insert(index, (m, keys), panel);
+                }
                 // A material that follows the camera's cluster takes its
                 // slot's setting each frame ([`H3World::frame_write`]).
                 if fog == LevelFog::Halo3 && s.camera_atmospheres.len() > 1 {
@@ -1356,10 +1563,10 @@ impl H3World {
             }
             (material_groups, lives, cameras)
         };
-        let (own, mut lives, mut cameras) = groups_of(bundle);
+        let (own, mut lives, mut cameras) = groups_of(bundle, 0);
         let ours = match ours {
             Some(o) => {
-                let (groups, more, more_cameras) = groups_of(Some(o));
+                let (groups, more, more_cameras) = groups_of(Some(o), 1);
                 lives.extend(more);
                 cameras.extend(more_cameras);
                 groups
@@ -1367,13 +1574,14 @@ impl H3World {
             None => HashMap::new(),
         };
         let material_groups = [own, ours];
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, panels, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
     /// Binds the view group again when the device's sun or the latest
     /// published local lights are other objects than the group's
     /// ([`crate::lights::Bound`]).
     fn rebind(&mut self, device: &wgpu::Device) {
+        self.panels.rebind(device, &self.layouts);
         let now = crate::lights::Bound::now(device, &self.lights.fallback);
         if now != self.lights.bound {
             self.lights.bound = now;
@@ -1418,10 +1626,15 @@ impl H3World {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
         let s = &self.looks.get(&key.0)?.shader;
-        let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
-        let ours = crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours;
-        let group = if ours { self.material_groups[1].get(&key) } else { None };
-        Some((pipeline, &self.frame_groups[wrap_index()], group.or_else(|| self.material_groups[0].get(&key))?))
+        let pipeline = self.pipelines.get(&(s.family, s.blend_mode, Fragment::of(s), color, depth, stencil.clone()))?;
+        let index = self.bundle_index();
+        let group = self.panels.bound(index, &key).or_else(|| self.material_groups[index].get(&key))
+            .or_else(|| self.material_groups[0].get(&key))?;
+        Some((pipeline, &self.frame_groups[wrap_index()], group))
+    }
+
+    fn bundle_index(&self) -> usize {
+        usize::from(crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours)
     }
 
     /// The view block's buffer, offset and bytes for `view` (Halo 1's
@@ -1429,9 +1642,15 @@ impl H3World {
     /// ([`eye_of`]) after it: what the sorted pass writes, the camera
     /// block being the world pass's for the frame.
     pub fn view_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
+        self.view_write_for(view, false)
+    }
+
+    fn view_write_for(&self, view: &ViewInputs, replay: bool) -> (wgpu::Buffer, u64, Vec<u8>) {
         let mut bytes = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
         bytes.resize(EYE_OFFSET as usize, 0);
-        bytes.extend_from_slice(bytemuck::cast_slice(&eye_of(view)));
+        let mut eye = eye_of(view);
+        eye[3] = eye_mode(replay, self.panels.active);
+        bytes.extend_from_slice(bytemuck::cast_slice(&eye));
         (self.frame.clone(), 0, bytes)
     }
 
@@ -1447,7 +1666,7 @@ impl H3World {
         world: &World,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        parts: &[(native_render::world::Owner, u8)],
+        parts: &[(native_render::world::Owner, u32)],
     ) -> Option<Vec<TransparentDraw>> {
         let stencil = wgpu::StencilState::default();
         if !self.pipelines(device, color, depth, &stencil) {
@@ -1473,6 +1692,10 @@ impl H3World {
 }
 
 impl ShaderFamily for H3World {
+    fn live_probe(&self, material: u16) -> bool {
+        self.panels.requested(self.bundle_index(), material)
+    }
+
     fn name(&self) -> &'static str {
         NAME
     }
@@ -1522,9 +1745,10 @@ impl ShaderFamily for H3World {
         self.rebind(device);
         for look in self.looks.values() {
             let (family, mode) = (look.shader.family, look.shader.blend_mode);
+            let fragment = Fragment::of(&look.shader);
             self.pipelines
-                .entry((family, mode, color, depth, stencil.clone()))
-                .or_insert_with(|| pipeline(device, &self.layouts, family, mode, color, Some(depth), stencil));
+                .entry((family, mode, fragment, color, depth, stencil.clone()))
+                .or_insert_with(|| pipeline_for(device, &self.layouts, family, mode, color, Some(depth), stencil, fragment));
         }
         true
     }
@@ -1585,6 +1809,13 @@ impl ShaderFamily for H3World {
         writes
     }
 
+    /// The opaque pass has already set the exposure, animation time and
+    /// light list. Running frame_write again would clear the live sun and
+    /// shadow slots for both the reflection and the later transparent pass.
+    fn replay_write(&self, view: &ViewInputs) -> Vec<Write> {
+        vec![self.view_write_for(view, true)]
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1634,7 +1865,7 @@ pub fn transparents(
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     view: &ViewInputs,
-    parts: &[(native_render::world::Owner, u8)],
+    parts: &[(native_render::world::Owner, u32)],
 ) -> Option<Transparents> {
     gpu.with_family(|h3: &mut H3World, world, vertices, indices| {
         let draws = h3.transparent_draws(device, world, color, depth, parts)?;
@@ -1657,7 +1888,9 @@ pub struct TransparentDraw {
 /// The class word of a Halo 3 transparent part's sort key: the guest's
 /// normal sort layer's, 2, which a Halo 1 world transparent takes too
 /// (`h1_render::look::SortClass::guest_class`: the guest takes the class
-/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0).
+/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0). It sorts
+/// before the effects' class (`layer_sort::EFFECT_CLASS`), so every Halo 3
+/// transparent part draws before the view's particles, whatever its depth.
 pub const SORT_CLASS: i32 = 2;
 
 /// The sort key of a Halo 3 transparent part in the sorted list, as the
@@ -1845,6 +2078,41 @@ mod map_tests {
 
     fn pack(width: u32, height: u32, format: Format, levels: Vec<Vec<u8>>) -> Pack {
         Pack { structure_checksum: 0, textures: vec![Texture { key: 7, width, height, format, curve: Curve::Gamma2, levels }] }
+    }
+
+    #[test]
+    fn structure_shadow_masks_follow_material_slots_and_share_only_matching_transforms() {
+        let p = pack(2, 1, Format::Rgba8, vec![vec![0, 0, 0, 127, 0, 0, 0, 128]]);
+        let leaf = |key, scale| H3Look {
+            tag: map::TagId(42),
+            shader: Halo3Shader {
+                alpha_test: Some(Some(key)),
+                alpha_test_transform: [scale, 1.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        };
+        let mut product = leaf(7, 1.0);
+        product.shader.alpha_multiply = Some(7);
+        let mut shifted = product.clone();
+        shifted.shader.alpha_multiply_transform[2] = 0.5;
+        let mut second_only = shifted.clone();
+        second_only.shader.alpha_test = Some(None);
+        let looks = HashMap::from([
+            (102, leaf(7, 1.0)), (9, leaf(7, 1.0)), (19, leaf(7, 2.0)),
+            (3, leaf(8, 1.0)), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+            (140, product.clone()), (141, shifted), (142, product), (143, second_only),
+        ]);
+        let slots = sun_cutouts(&looks, &p);
+        assert_eq!(slots.len(), 7);
+        assert!(Arc::ptr_eq(&slots[&102], &slots[&9]));
+        assert_eq!(slots[&19].map.transform[0], 2.0);
+        assert!(Arc::ptr_eq(&slots[&140], &slots[&142]));
+        assert!(!Arc::ptr_eq(&slots[&140], &slots[&141]));
+        assert_eq!(slots[&141].multiply.as_ref().unwrap().transform[2], 0.5);
+        assert_eq!(slots[&143].map.transform[2], 0.5);
+        let mask = &slots[&102];
+        assert!(!mask.compare.passes(mask.map.alpha[0], mask.reference));
+        assert!(mask.compare.passes(mask.map.alpha[1], mask.reference));
     }
 
     /// 8 x 8 BC1: 4 + 1 + 1 + 1 blocks of 8 bytes.

@@ -23,6 +23,7 @@ pub mod embedded;
 pub mod forge_overlay;
 pub mod fps;
 pub mod frame;
+pub mod incursion_feedback;
 pub mod input_pump;
 #[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub mod keymap;
@@ -73,6 +74,8 @@ pub struct AppConfig {
     pub status_in_title: bool,
     /// Initial inner size in logical points.
     pub window_size: (u32, u32),
+    /// Exact drawable size requested by the editor, in physical pixels.
+    pub editor_pixels: Option<(u32, u32)>,
     /// Fit the initial window inside `window_size` at the monitor aspect.
     pub window_matches_monitor_aspect: bool,
     /// Column `.0` of `.1` across the primary screen ([`tile::tile`]),
@@ -164,6 +167,7 @@ impl Default for AppConfig {
             title: "h2recomp".into(),
             status_in_title: true,
             window_size: (1280, 960),
+            editor_pixels: None,
             window_matches_monitor_aspect: false,
             tile: None,
             fullscreen: false,
@@ -295,7 +299,6 @@ pub struct GuestHost {
     native_size: scale::NativeSize,
     gfx: GfxContext,
     sink: FrameSink,
-    hidden_editor: bool,
     input: Option<InputManager>,
     keyboard: Option<KeyboardMouse>,
     mixer: Arc<Mutex<audio::Mixer>>,
@@ -329,7 +332,6 @@ impl GuestHost {
             native_size: scale::NativeSize::new(DisplayAspect::Source, Scaling::Fit, (0, 0)),
             gfx: ctx,
             sink,
-            hidden_editor: false,
             input: Some(input),
             keyboard,
             _discard: Some(audio_out::DiscardRenderer::start(
@@ -379,16 +381,12 @@ impl GuestHost {
     /// ([`FrameSink::submit_presented`]).
     pub fn presenter(&mut self, marks: fn() -> overlay::marks::FrameMarks) -> gfx::Presenter {
         let mut sink = self.sink.another().with_frame_marks(marks);
-        let mut pace = self.hidden_editor.then(picture::FramePace::default);
         let size = self.native_size.get().drawable;
         gfx::Presenter::sink(
             &self.gfx,
             size,
-            Box::new(move |ctx, view, size, made| {
+            Box::new(move |_, view, size, made| {
                 sink.submit_presented(view, size, made);
-                if let Some(pace) = &mut pace {
-                    pace.submitted(ctx);
-                }
             }),
         )
     }

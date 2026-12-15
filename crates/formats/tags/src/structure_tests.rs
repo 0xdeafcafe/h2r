@@ -517,6 +517,22 @@ fn an_empty_stream_set_is_not_a_vertex_count() {
         .unwrap()
         .unwrap();
     assert_eq!((s.vertex_count(), s.parts.len()), (0, 0));
+    // A wide map's part table: the part, its ranges zero, and nothing else.
+    let mut part = default_resources().remove(0);
+    for at in [6, 8, 0xa, 0xc] {
+        put16(&mut part.3, at, 0);
+    }
+    let (mut p, mut raw) = bsp_with(&[part]);
+    for o in [0, 2] {
+        put16(&mut p, 0x200 + o, 0);
+    }
+    let s = decode(&p).unwrap().clusters[0]
+        .geometry
+        .load(&mut raw, Some(8))
+        .unwrap()
+        .unwrap();
+    assert_eq!((s.vertex_count(), s.parts.len(), s.indices.len()), (0, 1, 0));
+    assert_eq!(s.parts[0].material, 7);
 }
 
 // ---- B3: tiling -----------------------------------------------------------
@@ -932,6 +948,11 @@ fn an_instance_definitions_collision_reads_back() {
     let placed = InstancedGeometryInstance::placements(&view, defs.len()).unwrap();
     assert_eq!(placed[0].definition, 0);
     assert_eq!(placed[0].transform([1.0, 1.0, 0.0]), [11.0, 21.0, 30.0]);
+    let rings = crate::structure::instance_collision_rings(&view).unwrap();
+    assert_eq!(rings.len(), 1);
+    let want: Vec<[f32; 3]> = (0..4).map(|v| placed[0].transform(quad.vertices[v].point)).collect();
+    assert_eq!(rings[0], want);
+    assert_eq!(rings[0][0], [10.0 + quad.vertices[0].point[0], 20.0 + quad.vertices[0].point[1], 30.0]);
     // A slice from another buffer is refused, not misread.
     let other = vec![0u8; InstancedGeometryDefinition::SIZE];
     assert!(InstancedGeometryDefinition::collision(&view, &other).is_err());

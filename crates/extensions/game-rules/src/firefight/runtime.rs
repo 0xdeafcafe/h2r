@@ -152,6 +152,27 @@ pub enum Call {
     PodEject { unit: u32 },
     /// The pod goes back to its parking place.
     PodPark { object: u32, at: [f32; 3] },
+    /// A squad pod's fall to the ground under a point
+    /// (`super::ship::fall_at`): the flight is in [`Made::launches`].
+    PodFall { object: u32, spot: ::firefight::Spot },
+    /// A squad's arrival by ship at a point (`super::ship::drop_squad_at`):
+    /// the flight in is in [`Made::launches`].
+    DropAt { boarding: super::ship::Boarding, fly_in: Vec<[f32; 3]> },
+}
+
+/// What the async body before a tick made of its [`Work`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Made {
+    /// The calls the engine refused, by entry.
+    pub refused: Vec<(u32, String)>,
+    /// The sight pass, if one ran.
+    pub sight: Option<Vec<bool>>,
+    /// The flights the calls began once the ground under their point was
+    /// found: a pod's fall to it, a ship's way in.
+    pub launches: Vec<super::ship::Launch>,
+    /// The entries whose point has no ground under it. Each is in
+    /// `refused` too, with the point named.
+    pub no_ground: Vec<u32>,
 }
 
 /// What the async body before a tick does.
@@ -398,6 +419,20 @@ pub fn read_actors(m: &dyn GuestMemory, kit: &KitLayout) -> [u16; SQUAD_SLOTS] {
     by_squad
 }
 
+/// Living actors in each kit squad slot whose combat status is 0 or 1
+/// (asleep or idle), counted as [`read_actors`] counts.
+pub fn read_idle_actors(m: &dyn GuestMemory, kit: &KitLayout) -> [u16; SQUAD_SLOTS] {
+    let mut by_squad = [0u16; SQUAD_SLOTS];
+    let _ = sim_state::visit_ai_units(m, false, |a| {
+        if (0..=1).contains(&a.combat_status)
+            && let Some(slot) = kit.squads.iter().position(|s| *s == Some(a.squad))
+        {
+            by_squad[slot] = by_squad[slot].saturating_add(1);
+        }
+    });
+    by_squad
+}
+
 /// The game, as the host runtime reads and changes it at one boundary.
 /// Reads and memory writes happen at once; the engine calls are kept in
 /// `calls`, tagged with their entry, for the tick's async body.
@@ -474,6 +509,10 @@ impl Game for GuestGame<'_> {
     fn actors_by_squad(&self) -> [u16; SQUAD_SLOTS] {
         self.kit
             .map_or([0; SQUAD_SLOTS], |kit| read_actors(&*self.m, kit))
+    }
+    fn actors_idle_by_squad(&self) -> [u16; SQUAD_SLOTS] {
+        self.kit
+            .map_or([0; SQUAD_SLOTS], |kit| read_idle_actors(&*self.m, kit))
     }
     fn sees(&self, point: [f32; 3]) -> bool {
         self.kit
@@ -574,13 +613,30 @@ impl Game for GuestGame<'_> {
     fn falls(&self) -> Vec<Option<guest::PodFall>> {
         self.kit.map_or_else(Vec::new, |kit| kit.falls.clone())
     }
-    /// Pods park where the kit's first fall begins, as the players' do.
+    /// Pods park where the kit's first fall begins, as the players' do; on
+    /// a kit with no zone, where the first open start's fall begins.
     fn park_pod(&mut self, pod: u32) -> anyhow::Result<()> {
         let at = self
             .kit
-            .and_then(|kit| kit.falls.iter().flatten().next())
+            .and_then(|kit| {
+                let zone = kit.falls.iter().flatten().next();
+                zone.or_else(|| kit.player_falls.first().map(|(_, fall)| fall))
+            })
             .map_or([0.0; 3], |f| f.top);
         self.defer(Call::PodPark { object: pod, at })
+    }
+    fn world_box(&self) -> Option<[[f32; 3]; 2]> {
+        guest::world_box(&*self.m)
+    }
+    fn fall_at(&mut self, pod: u32, at: ::firefight::Spot) -> anyhow::Result<()> {
+        self.defer(Call::PodFall { object: pod, spot: at })
+    }
+    fn drop_squad_at(
+        &mut self,
+        boarding: super::ship::Boarding,
+        fly_in: Vec<[f32; 3]>,
+    ) -> anyhow::Result<()> {
+        self.defer(Call::DropAt { boarding, fly_in })
     }
 }
 
@@ -1427,11 +1483,27 @@ impl Runtime {
         })
     }
 
-    /// The async body's outcome: the calls the engine refused and the sight
-    /// pass, if one ran.
-    pub fn finish(&mut self, tick: u32, refused: Vec<(u32, String)>, sight: Option<Vec<bool>>) {
+    /// The async body's outcome ([`Made`]): the calls the engine refused,
+    /// the flights the arrivals at a point began, the entries whose point
+    /// has no ground, and the sight pass, if one ran.
+    pub fn finish(&mut self, tick: u32, made: Made) {
+        let Made { refused, sight, launches, no_ground } = made;
         let mut errors = Vec::new();
         if let Status::Running(game) = &mut self.status {
+            // An arrival with no ground under its point began nothing.
+            for seq in no_ground {
+                game.host.no_ground(seq);
+            }
+            #[cfg(feature = "rules")]
+            for launch in launches {
+                if let Err(e) = game.flights.begin(launch.ship, &launch.path, tick, launch.ticks) {
+                    errors.push((None, format!("fly to a point: {e}")));
+                }
+            }
+            #[cfg(not(feature = "rules"))]
+            if !launches.is_empty() {
+                errors.push((None, "fly to a point: the rules feature is off, so nothing flies".to_string()));
+            }
             let pod_drops = std::mem::take(&mut game.pod_drops);
             for (pod, launch) in pod_drops {
                 let seq = super::pods::SEQ + pod as u32;
@@ -1643,6 +1715,7 @@ impl Runtime {
                 log: Some(log(&game.host)),
                 errors,
                 placements_unseen: game.host.placements_unseen(),
+                hunt_renewals: game.host.hunt_renewals(),
                 pods: Some(pods_state(game)),
             },
         }
@@ -1677,11 +1750,20 @@ impl Runtime {
         let op = p.command.map(command).transpose()?;
         let kit = game.host.kit();
         match &op {
-            Some(Command::PlaceSquad { class, zone, .. } | Command::DropSquad { class, zone, .. }) => {
+            Some(
+                op @ (Command::PlaceSquad { class, zone, .. }
+                | Command::DropSquad { class, zone, .. }
+                | Command::DropSquadAt { class, zone, .. }),
+            ) => {
                 if !kit.classes.contains_key(class) {
                     return Err(Refused::Invalid(format!("the kit has no class {class}")));
                 }
-                if usize::from(*zone) >= kit.zones.len() {
+                // A squad at a point may name no zone.
+                let at_a_point = matches!(
+                    op,
+                    Command::PlaceSquad { at: Some(_), .. } | Command::DropSquadAt { .. }
+                );
+                if !(at_a_point && *zone == ::firefight::NO_ZONE) && usize::from(*zone) >= kit.zones.len() {
                     return Err(Refused::Invalid(format!(
                         "the kit has no zone {zone} (it has {})",
                         kit.zones.len()
@@ -1798,6 +1880,7 @@ pub fn kit_reply(m: &dyn GuestMemory) -> Result<wire::Kit, MemFault> {
     let Some(kit) = guest::read_kit(m)? else {
         return Ok(wire::Kit::default());
     };
+    let volume = guest::world_box(m);
     Ok(wire::Kit {
         kit: true,
         slots: kit.squads.to_vec(),
@@ -1816,14 +1899,121 @@ pub fn kit_reply(m: &dyn GuestMemory) -> Result<wire::Kit, MemFault> {
         characters: kit.characters,
         hunt_orders: kit.hunt_orders.clone(),
         hold_orders: kit.hold_orders.clone(),
+        ships: kit_ships(&kit, volume.is_some()),
+        pods: kit_pods(&kit),
+        open: kit.zones.is_empty(),
+        volume,
     })
 }
 
-/// The wire command as the director's: they share one shape.
+/// The drop ships the kit parks, with the zones whose path is cleared for
+/// each; a kind the kit does not park is left out. A parked ship is ready
+/// with a path to a zone, or with the play volume read (`volume`): it
+/// flies to a point with no path.
+fn kit_ships(kit: &guest::KitLayout, volume: bool) -> Vec<wire::KitShip> {
+    ::firefight::ShipKind::ALL
+        .iter()
+        .filter_map(|k| {
+            kit.ships[k.index()]?;
+            let zones_with_path =
+                kit.paths.iter().flatten().filter(|p| p.hovers[k.index()].is_some()).count();
+            Some(wire::KitShip {
+                kind: match k {
+                    ::firefight::ShipKind::Phantom => wire::ShipKind::Phantom,
+                    ::firefight::ShipKind::Pelican => wire::ShipKind::Pelican,
+                },
+                ready: zones_with_path > 0 || volume,
+                zones_with_path,
+            })
+        })
+        .collect()
+}
+
+/// The pods the kit parks (squad pods include the Flood's) and the zones
+/// with a fall.
+fn kit_pods(kit: &guest::KitLayout) -> wire::KitPods {
+    wire::KitPods {
+        squad: kit.pods.len() + kit.flood_pods.len(),
+        player: kit.player_pods.len(),
+        falls: kit.falls.iter().flatten().count(),
+    }
+}
+
+/// The wire command as the director's: they share one shape, but for a
+/// squad placed at a point or dropped to one, whose world units become the
+/// log's fixed point (`firefight::Spot`) and whose absent zone becomes
+/// [`::firefight::NO_ZONE`]. A point that is not finite, a radius out of
+/// range and a squad the radius cannot hold are refused here, before the
+/// log. A drop to a point that names no ship goes by the Pelican for the
+/// `pelican` arrival and the Phantom for any other; an arrival that names
+/// one ship with `ship` naming the other is refused.
 pub fn command(c: wire::Command) -> Result<Command, agent::firefight::Refused> {
-    let value = serde_json::to_value(c).expect("a wire command serialises");
-    serde_json::from_value(value)
-        .map_err(|e| agent::firefight::Refused::Invalid(format!("not a director command: {e}")))
+    use agent::firefight::Refused;
+    let spot_of = |name: &str, at: [wire::Real; 3], radius: Option<wire::Real>, facing: Option<wire::Real>, count: u16| {
+        let invalid = |e: ::firefight::SpotRefusal| Refused::Invalid(format!("{name}: {e}"));
+        let spot = ::firefight::Spot::from_world(at.map(|c| c.0), radius.map(|r| r.0), facing.map(|f| f.0))
+            .map_err(invalid)?;
+        spot.check_count(count).map_err(invalid)?;
+        Ok::<_, Refused>(spot)
+    };
+    match c {
+        wire::Command::PlaceSquadAtPoint { slot, class, count, zone, weapon_tier, at, radius, facing } => {
+            let spot = spot_of("place_squad", at, radius, facing, count)?;
+            Ok(Command::PlaceSquad {
+                slot,
+                class,
+                count,
+                zone: zone.unwrap_or(::firefight::NO_ZONE),
+                weapon_tier,
+                at: Some(spot),
+            })
+        }
+        wire::Command::DropSquadAtPoint { slot, class, count, zone, weapon_tier, arrival, ship, at, radius, facing } => {
+            use ::firefight::{Arrival, ShipKind};
+            let spot = spot_of("drop_squad", at, radius, facing, count)?;
+            let arrival = match arrival {
+                wire::Arrival::Auto => Arrival::Auto,
+                wire::Arrival::Foot => Arrival::Foot,
+                wire::Arrival::Ship => Arrival::Ship,
+                wire::Arrival::Pod => Arrival::Pod,
+                wire::Arrival::Phantom => Arrival::Phantom,
+                wire::Arrival::Pelican => Arrival::Pelican,
+            };
+            let named = ship.map(|kind| match kind {
+                wire::ShipKind::Phantom => ShipKind::Phantom,
+                wire::ShipKind::Pelican => ShipKind::Pelican,
+            });
+            let by_arrival = match arrival {
+                Arrival::Phantom => Some(ShipKind::Phantom),
+                Arrival::Pelican => Some(ShipKind::Pelican),
+                _ => None,
+            };
+            let ship = match (by_arrival, named) {
+                (Some(a), Some(b)) if a != b => {
+                    return Err(Refused::Invalid(format!(
+                        "drop_squad: the arrival is by the {} and `ship` names the {}",
+                        a.name(),
+                        b.name()
+                    )));
+                }
+                (a, b) => a.or(b).unwrap_or(ShipKind::Phantom),
+            };
+            Ok(Command::DropSquadAt {
+                slot,
+                class,
+                count,
+                zone: zone.unwrap_or(::firefight::NO_ZONE),
+                weapon_tier,
+                arrival,
+                ship,
+                at: spot,
+            })
+        }
+        c => {
+            let value = serde_json::to_value(c).expect("a wire command serialises");
+            serde_json::from_value(value).map_err(|e| Refused::Invalid(format!("not a director command: {e}")))
+        }
+    }
 }
 
 fn wire_role(role: Role) -> wire::Role {
@@ -1918,16 +2108,16 @@ fn director(d: &crate::rules::firefight::FirefightHost, game: &Match) -> wire::D
 }
 
 /// Before the tick: make the entries' engine calls in order, then the sight
-/// pass. Returns the calls the engine refused, by entry, and the pass.
-pub async fn make_calls(
-    cx: &Cx,
-    work: &Work,
-    scratch: u32,
-) -> (Vec<(u32, String)>, Option<Vec<bool>>) {
-    let mut refused = Vec::new();
+/// pass. The answer names the calls the engine refused, by entry, the
+/// flights the arrivals at a point began and the pass.
+pub async fn make_calls(cx: &Cx, work: &Work, scratch: u32) -> Made {
+    let mut made = Made::default();
     for (seq, call) in &work.calls {
         let result = match *call {
-            Call::Squad(SquadOp::Place(p)) => guest::place_squad(cx, &work.kit, p).await,
+            Call::Squad(SquadOp::Place(p)) => match p.at {
+                Some(spot) => guest::place_squad_around(cx, &work.kit, p, spot, scratch).await,
+                None => guest::place_squad(cx, &work.kit, p).await,
+            },
             Call::Squad(SquadOp::Hunt { slot, base }) => {
                 guest::hunt(cx, &work.kit, slot, base).await
             }
@@ -1939,7 +2129,7 @@ pub async fn make_calls(
             Call::Respawn(player) => guest::respawn(cx, player).await,
             Call::End => guest::end_game(cx).await,
             Call::Ship(p) => super::ship::put_ship(cx, p).await,
-            Call::Drop(b) => super::ship::drop_squad(cx, &work.kit, b).await.map(drop),
+            Call::Drop(b) => super::ship::drop_squad(cx, &work.kit, b, scratch).await.map(drop),
             Call::Hover { ship, on } => super::ship::hover(cx, ship, on).await,
             Call::Unload { ship } => super::ship::unload(cx, ship).await,
             Call::PodDrop { object, unit, fall, park } => {
@@ -1947,12 +2137,23 @@ pub async fn make_calls(
             }
             Call::PodEject { unit } => super::pods::eject(cx, unit).await,
             Call::PodPark { object, at } => super::pods::park(cx, object, at).await,
+            Call::PodFall { object, spot } => super::ship::fall_at(cx, scratch, object, spot)
+                .await
+                .map(|launch| made.launches.push(launch)),
+            Call::DropAt { boarding, ref fly_in } => {
+                super::ship::drop_squad_at(cx, &work.kit, boarding, fly_in, scratch)
+                    .await
+                    .map(|launch| made.launches.push(launch))
+            }
         };
         if let Err(e) = result {
-            refused.push((*seq, e.to_string()));
+            if e.downcast_ref::<super::ship::NoGround>().is_some() {
+                made.no_ground.push(*seq);
+            }
+            made.refused.push((*seq, e.to_string()));
         }
     }
-    let sight = match &work.sight {
+    made.sight = match &work.sight {
         Some(s) => {
             let mut seen = vec![false; s.zones.len()];
             for (i, &zone) in s.zones.iter().enumerate() {
@@ -1971,7 +2172,7 @@ pub async fn make_calls(
         }
         None => None,
     };
-    (refused, sight)
+    made
 }
 
 /// The async body before a tick with work: the calls, the sight pass, then
@@ -1983,8 +2184,8 @@ pub async fn run_work(
     scratch: u32,
 ) -> Result<Ret, EntryError> {
     use std::sync::atomic::Ordering;
-    let (refused, sight) = make_calls(&cx, &work, scratch).await;
-    shared.lock().finish(work.tick, refused, sight);
+    let made = make_calls(&cx, &work, scratch).await;
+    shared.lock().finish(work.tick, made);
     shared.reentry.store(true, Ordering::SeqCst);
     let r = cx.call(GuestCall::new(points::GAME_TICK.base)).await;
     shared.reentry.store(false, Ordering::SeqCst);

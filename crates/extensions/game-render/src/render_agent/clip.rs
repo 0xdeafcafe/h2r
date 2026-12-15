@@ -38,10 +38,10 @@ struct Clip {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Start {
-    tick: u64,
-    ticks: u64,
-    fps: u32,
+pub struct Start {
+    pub tick: u64,
+    pub ticks: u64,
+    pub fps: u32,
 }
 
 #[derive(Deserialize)]
@@ -51,11 +51,11 @@ struct Status {
 }
 
 #[derive(Serialize)]
-struct Progress {
-    id: u64,
-    path: PathBuf,
-    frames: u64,
-    written: u64,
+pub struct Progress {
+    pub id: u64,
+    pub path: PathBuf,
+    pub frames: u64,
+    pub written: u64,
 }
 
 impl Clip {
@@ -74,8 +74,14 @@ impl Clip {
     }
 }
 
+impl Default for ClipCapture {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ClipCapture {
-    const fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             active: AtomicBool::new(false),
             state: Mutex::new(State {
@@ -90,7 +96,7 @@ impl ClipCapture {
         self.state.lock().unwrap().output = Some((dir, max_slots));
     }
 
-    fn start(&self, p: Start, last_tick: Option<u64>) -> Result<Progress, RpcError> {
+    pub fn start(&self, p: Start, last_tick: Option<u64>) -> Result<Progress, RpcError> {
         let invalid = |message| RpcError::new(code::INVALID_PARAMS, message);
         let slots = match p.fps {
             30 | 60 | 120 => p.fps / 30,
@@ -158,7 +164,7 @@ impl ClipCapture {
         Ok(progress)
     }
 
-    fn status(&self, id: u64) -> Result<Progress, RpcError> {
+    pub fn status(&self, id: u64) -> Result<Progress, RpcError> {
         let state = self.state.lock().unwrap();
         let clip = state
             .clip
@@ -178,7 +184,7 @@ impl ClipCapture {
         }
     }
 
-    fn bind(&self, present: u64, tick: Option<u64>) {
+    pub fn bind(&self, present: u64, tick: Option<u64>) {
         let Some(tick) = tick else { return };
         let mut state = self.state.lock().unwrap();
         let Some(clip) = state.clip.as_mut() else {

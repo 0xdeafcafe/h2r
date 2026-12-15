@@ -14,6 +14,7 @@ use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::map_cards::MapEntry;
+use crate::app::edit_owner::EditOwner;
 use crate::app::{Action, Doc, SaveTarget, ToolKind};
 
 /// A `doc` param as a tool (default: the tool shown).
@@ -61,7 +62,8 @@ fn is_open(app: &App, t: ToolKind) -> bool {
         ToolKind::Scenario => app.session.is_open(),
         ToolKind::Playlists => app.hoppers.is_open(),
         ToolKind::UiScreens => app.ui_screens.pick.is_some(),
-        ToolKind::Tags => app.session.is_open(),
+        // A browsed map's tags are open with no map open too.
+        ToolKind::Tags => app.session.is_open() || app.browsing().is_some(),
         ToolKind::Hud => app.hud.session.is_some(),
         ToolKind::Scripts => app.scripts_loaded().is_ok(),
         ToolKind::Textures => app.session.is_open(),
@@ -70,32 +72,7 @@ fn is_open(app: &App, t: ToolKind) -> bool {
 }
 
 fn can(app: &App, t: ToolKind) -> (bool, bool) {
-    match t {
-        // A target in edit mode takes the map's undo (docs/tools/mesh-edit/modeling.md).
-        ToolKind::Scenario if app.modeling.session.active.is_some() => {
-            let g = &app.modeling.session;
-            (g.can_undo(), g.can_redo())
-        }
-        ToolKind::Scenario => (app.session.can_undo(), app.session.can_redo()),
-        ToolKind::Playlists => (app.hoppers.can_undo(), app.hoppers.can_redo()),
-        ToolKind::UiScreens | ToolKind::Package => (false, false),
-        // The compiles into the map's scripts are the Scripts surface's stack.
-        ToolKind::Scripts => app
-            .scripts
-            .edit
-            .as_ref()
-            .map_or((false, false), |d| {
-                let (undo, redo) = d.depth();
-                (undo > 0, redo > 0)
-            }),
-        ToolKind::Tags => (app.tags.can_undo(), app.tags.can_redo()),
-        ToolKind::Textures => (app.textures.can_undo(), app.textures.can_redo()),
-        ToolKind::Hud => app
-            .hud
-            .session
-            .as_ref()
-            .map_or((false, false), |s| (s.can_undo(), s.can_redo())),
-    }
+    app.edit_can(EditOwner::Tool(t))
 }
 
 fn name_of(app: &App, t: ToolKind) -> Option<String> {
@@ -274,15 +251,20 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 return Ok(json!({ "done": done, "can_undo": u, "can_redo": r, "log": log }));
             }
             let t = doc_kind(app, p)?;
-            let before = can(app, t);
-            let action = if undo {
-                Action::UndoIn(t)
-            } else {
-                Action::RedoIn(t)
+            // With no `doc`, the one owner of the front edit answers, as the
+            // menu and the key do (`app::edit_owner`); a named `doc` is that tool.
+            let front = p.opt_str("doc")?.is_none();
+            let now = |app: &App| if front { (app.can_undo(), app.can_redo()) } else { can(app, t) };
+            let before = now(app);
+            let action = match (front, undo) {
+                (true, true) => Action::Undo,
+                (true, false) => Action::Redo,
+                (false, true) => Action::UndoIn(t),
+                (false, false) => Action::RedoIn(t),
             };
             let log = run(app, action, false)?;
             let done = if undo { before.0 } else { before.1 };
-            let (u, r) = can(app, t);
+            let (u, r) = now(app);
             Ok(json!({ "done": done, "can_undo": u, "can_redo": r, "log": log }))
         }
         m::DOC_CLOSE => {
@@ -423,6 +405,13 @@ fn need_open(app: &App, t: ToolKind) -> Result<(), RpcError> {
 fn save(app: &mut App, t: ToolKind) -> Reply {
     need_open(app, t)?;
     match t {
+        // A browsed map's edits with no map open: Save files them alone,
+        // as patches over that map in the edit target.
+        ToolKind::Tags if !app.session.is_open() => {
+            let target = app.patch_package(None);
+            let log = run(app, Action::Save, false)?;
+            Ok(json!({ "saved": true, "edit_target": target, "log": log }))
+        }
         // The bitmaps are the map's: its save encodes the edited images
         // and writes them with the rest (`App::push_bitmap_changes`).
         ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => {

@@ -535,6 +535,10 @@ pub fn draw_widget(
         };
         if let Some(argb) = widget.colour {
             tint(&mut p.words, argb);
+        } else if let Some(rgb) = widget.meter_colour {
+            tint_meter(&mut p.words, rgb);
+        } else if let Some(argb) = widget.warning {
+            blend(&mut p.words, argb);
         }
         let Some(one) = build(&p, &at, size, clip) else {
             refuse("a widget quad does not build", &widget.shader);
@@ -585,9 +589,59 @@ fn tint(words: &mut [u32; 60], argb: u32) {
     }
 }
 
+/// `widget_legacy_meter` selects its RGB in stages 2 and 3. Keep the
+/// alpha inputs, including stage 1's fill threshold and stage 3's mask.
+fn tint_meter(words: &mut [u32; 60], rgb: u32) {
+    for index in [10 + 2, 18 + 2, 10 + 3] {
+        words[index] = (words[index] & 0xff00_0000) | (rgb & 0x00ff_ffff);
+    }
+}
+
+/// Moves the RGB of the tinted stages' endpoints ([`TINT_STAGES`]) toward
+/// `argb`'s by its alpha (255 all the way), keeping each word's own alpha:
+/// a frame's warning (`walk::frame_warning`).
+fn blend(words: &mut [u32; 60], argb: u32) {
+    let by = argb >> 24;
+    for stage in TINT_STAGES {
+        for index in [10 + stage, 18 + stage] {
+            let mut word = words[index] & 0xff00_0000;
+            for shift in [0, 8, 16] {
+                let (from, to) = ((words[index] >> shift) & 0xff, (argb >> shift) & 0xff);
+                word |= ((from * (255 - by) + to * by + 127) / 255) << shift;
+            }
+            words[index] = word;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tint_tests {
     use super::*;
+
+    #[test]
+    fn a_warning_moves_the_tinted_endpoints_and_keeps_their_alpha() {
+        let mut words = [0x8000_78f0u32; 60];
+        blend(&mut words, 0x00f0_2525);
+        assert!(words.iter().all(|&w| w == 0x8000_78f0));
+        blend(&mut words, 0xfff0_2525);
+        for (i, w) in words.iter().enumerate() {
+            let moved = [11, 12, 14, 19, 20, 22].contains(&i);
+            assert_eq!(*w, if moved { 0x80f0_2525 } else { 0x8000_78f0 }, "word {i}");
+        }
+        let mut half = [0x8000_78f0u32; 60];
+        blend(&mut half, 0x80f0_2525);
+        assert_eq!(half[11], 0x8078_4e8a);
+    }
+
+    #[test]
+    fn the_meter_warning_preserves_fill_mask_and_opacity() {
+        let mut words = [0x1700_0000; 60];
+        tint_meter(&mut words, 0xfff0_2525);
+        for (i, w) in words.iter().enumerate() {
+            let expected = if [12, 20, 13].contains(&i) { 0x17f0_2525 } else { 0x1700_0000 };
+            assert_eq!(*w, expected, "word {i}");
+        }
+    }
 
     #[test]
     fn a_colour_replaces_both_endpoints_of_the_tinted_stages_only() {

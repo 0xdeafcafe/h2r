@@ -5,7 +5,7 @@ Switch: none.
 
 `crates/formats/variants` is the game variant editor of the editor suite: the
 0x130-byte variant record, the settings schema, saved-variant files and the
-editor's state and commands (`VariantEditor`, drawn by `h2-editor`). No
+editor's state and commands (`VariantEditor`, drawn by `h2studio`). No
 game data is in the repository: the schema and the built-in variants are
 read from the user's disc at run time, tests use synthetic bytes, and the
 checks against the retail XBE and disc are `#[ignore]` tests that read
@@ -155,7 +155,7 @@ creates it with `0x2ad020` → XCreateSaveGame, CREATE_NEW and flags 0 (no
 `<data root>/disk/Partition1/UDATA/4D530064/`. The editor's default data
 root is the one `h2 play` and `h2 run` use without `--data`,
 `~/Library/Application Support/h2recomp/data` (`content::store::default_data_root`), so variants
-saved in the editor are the ones the game finds; `h2-editor --data <dir>`
+saved in the editor are the ones the game finds; `h2studio --data <dir>`
 matches a run with `--data <dir>`. (`vfs::Config::for_title` names
 `~/Library/Application Support/h2recomp`, which no run uses today.)
 

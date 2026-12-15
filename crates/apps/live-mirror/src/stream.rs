@@ -36,7 +36,7 @@ impl Stream {
         let state = Arc::new(Mutex::new(State::default()));
         let worker = Arc::clone(&state);
         let started = thread::Builder::new()
-            .name("h2-editor-mirror".into())
+            .name("h2studio-mirror".into())
             .spawn(move || {
                 let result = receive(&endpoint, &worker);
                 let mut state = worker.lock().unwrap();

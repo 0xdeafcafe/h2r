@@ -16,6 +16,8 @@ hostfs.workspace = true
 timeline = { path = "../../runtime/timeline" }
 # The Halo 1 weapon glyphs the `glyphs` kit adds to every font (`font::patch::Patcher`), and the invented fonts its tests patch.
 font = { path = "../../formats/font" }
+# The silhouette a foreign weapon's HUD panel picture is drawn from (`sandbox_weapon_icon`), and the glyph sets the kit tests patch in.
+weapon-glyph.workspace = true
 # Manifest, lock, PackageId and the set's order (PK1), Sha256 and canonical JSON.
 content-hash.workspace = true
 level-packs.workspace = true
@@ -30,6 +32,9 @@ tags.workspace = true
 tag-repo-build.workspace = true
 # The animation builder reads authored keys and bakes the jmad stream.
 anim-edit.workspace = true
+# The level build asks the Weapons axis's game whether a match dual wields
+# (`sandbox_source::dual_wield`, docs/dev/game-capabilities.md).
+game-registry.workspace = true
 # The sound builder renders a sidecar's edit list before it encodes.
 sound-edit.workspace = true
 serde.workspace = true
@@ -98,6 +103,11 @@ live-proto.workspace = true
 
 [dev-dependencies]
 tag-defs-data.workspace = true
+# The games' manifests, registered as the composition roots do, for the
+# dual wield tests (`sandbox_dual_wield_tests`).
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).
@@ -106,7 +116,6 @@ game-facade = { package = "game", path = "../../extensions/game", default-featur
 content-kit = { path = "../content-kit", features = ["fixture"] }
 # The Halo 1 weapon glyph set the glyphs kit test patches in, and the shared sets the two-game test builds.
 h1-tags.workspace = true
-weapon-glyph.workspace = true
 
 [lints]
 workspace = true

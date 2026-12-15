@@ -113,16 +113,15 @@ pub fn new_location(table: &mut ParticleTable, r: &dyn Retail, stream: &mut u32,
 pub fn link_location(table: &mut ParticleTable, system: Handle, loc: Handle) {
     let word = loc.raw();
     table.locations.get_mut(loc).expect("a live location").set_next(NONE);
-    let (first, last) = {
-        let s = table.systems.get(system).unwrap_or_else(|| panic!("particles: a location linked to system {:#x}, which is not live", system.raw()));
-        (s.word(0x30), s.word(0x34))
-    };
+    let Some(s) = table.systems.live(system, "link_location: system") else { return };
+    let (first, last) = (s.word(0x30), s.word(0x34));
     if first == NONE {
         table.systems.get_mut(system).expect("a live system").set_word(0x30, word);
     }
     if last != NONE {
-        let before = table.locations.at_chain(last).unwrap_or_else(|| panic!("particles: system {:#x}'s last location {last:#x} is not live", system.raw()));
-        table.locations.get_mut(before).expect("a live location").set_next(word);
+        if let Some(before) = table.locations.chain(last, "link_location: the system's last location") {
+            table.locations.get_mut(before).expect("a live location").set_next(word);
+        }
     }
     table.systems.get_mut(system).expect("a live system").set_word(0x34, word);
 }
@@ -235,7 +234,7 @@ pub struct Tick {
 pub fn system_tick(c: &mut Ctx<'_>, k: &Tick, lod: &Lod) -> u32 {
     let r = c.r;
     {
-        let s = c.table.systems.get_mut(k.system).unwrap_or_else(|| panic!("particles: a system tick on system {:#x}, which is not live", k.system.raw()));
+        let Some(s) = c.table.systems.live_mut(k.system, "system_tick: system") else { return NONE };
         s.set_flags(s.flags() | TICKED);
     }
     let mut cursor = k.cursor;
@@ -247,7 +246,7 @@ pub fn system_tick(c: &mut Ctx<'_>, k: &Tick, lod: &Lod) -> u32 {
         c.table.locations.get_mut(made).expect("a live location").set_position(k.place.position);
         cursor = made.raw();
     }
-    let loc = c.table.locations.at_chain(cursor).unwrap_or_else(|| panic!("particles: a system tick on location {cursor:#x}, which is not live"));
+    let Some(loc) = c.table.locations.chain(cursor, "system_tick: location") else { return NONE };
     let system = {
         let s = c.table.systems.get_mut(k.system).expect("a live system");
         s.set_age(mulss(addss(k.b, k.a), s.rate()));
@@ -280,9 +279,7 @@ pub fn system_tick(c: &mut Ctx<'_>, k: &Tick, lod: &Lod) -> u32 {
             let Some(made) = new_emitter(c.table, loc) else { break };
             next = made.raw();
         }
-        let Some(em) = c.table.emitters.at_chain(next) else {
-            panic!("particles: location {cursor:#x}'s emitter {next:#x} is not live");
-        };
+        let Some(em) = c.table.emitters.chain(next, "system_tick: the location's emitter") else { break };
         let call = StepCall {
             emitter: em,
             system: k.system,
@@ -326,8 +323,9 @@ fn new_emitter(table: &mut ParticleTable, loc: Handle) -> Option<Handle> {
         table.locations.get_mut(loc).expect("a live location").set_first(word);
     }
     if last != NONE {
-        let before = table.emitters.at_chain(last).unwrap_or_else(|| panic!("particles: location's last emitter {last:#x} is not live"));
-        table.emitters.get_mut(before).expect("a live emitter").set_next(word);
+        if let Some(before) = table.emitters.chain(last, "new_emitter: the location's last emitter") {
+            table.emitters.get_mut(before).expect("a live emitter").set_next(word);
+        }
     }
     table.locations.get_mut(loc).expect("a live location").set_last(word);
     Some(h)

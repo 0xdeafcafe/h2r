@@ -72,9 +72,7 @@ fn def(g: &[u8; 4]) -> &'static StructDef {
 }
 
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if h1_objects::convert::local_index(id).is_none() {
-        return None;
-    }
+    h1_objects::convert::local_index(id)?;
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)
 }
 

@@ -76,25 +76,23 @@ fn collection<R: Read + Seek>(
 }
 
 pub(super) fn read<R: Read + Seek>(
-    view: &TagView<'_>,
+    scenario: &[u8],
     map: &mut Map<R>,
 ) -> Result<Vec<PowerPad>, String> {
     let mut collections = std::collections::HashMap::new();
     let mut pads = Vec::new();
-    for (site, e) in view
-        .block(view.bytes(), 0x120, 0x90)
-        .map_err(|e| e.to_string())?
+    for (site, e) in super::traversals::rows(map, scenario, 0x120, 0x90)?
         .into_iter()
         .take(100)
         .enumerate()
     {
-        let id = TagId(word(e, 0x5c));
+        let id = TagId(word(&e, 0x5c));
         let Some((powerup, model, role, default)) =
             *collections.entry(id).or_insert_with(|| collection(map, id))
         else {
             continue;
         };
-        let at: [f32; 3] = std::array::from_fn(|i| f32::from_bits(word(e, 0x40 + i * 4)));
+        let at: [f32; 3] = std::array::from_fn(|i| f32::from_bits(word(&e, 0x40 + i * 4)));
         if !at.iter().all(|v| v.is_finite()) {
             continue;
         }

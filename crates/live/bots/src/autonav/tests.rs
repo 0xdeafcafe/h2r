@@ -86,6 +86,64 @@ const MP: u32 = 1;
 const CAMPAIGN: u32 = 0;
 
 #[test]
+fn builder_relocated_equipment_and_starts_still_seed_navigation() {
+    use map::build::{Block, TagPayload::Built, TagSet};
+    use map::{CacheType, FourCC, Map};
+    use std::io::Cursor;
+
+    let mut set = TagSet::new(CacheType::Multiplayer, "pad", "pad");
+    for group in [b"eqip", b"itmc", b"matg", b"scnr"] {
+        set.add_group(FourCC(*group), None, None);
+    }
+    let item = set
+        .add_tag(FourCC(*b"eqip"), "overshield", Built(Block::zeroed(4)))
+        .unwrap();
+    let mut choice = Block::zeroed(0x10);
+    choice.tag_id(8, item);
+    let mut collection = Block::zeroed(0x10);
+    collection.block(0, 1, choice);
+    let id = set
+        .add_tag(FourCC(*b"itmc"), "shield", Built(collection))
+        .unwrap();
+
+    // Match Incursion's two equipment records and eight starts. The builder
+    // stores shared blocks only in their first owner, outside the scenario.
+    let mut equipment = Block::zeroed(2 * 0x90).shared(1);
+    equipment.tag_id(0x90 + 0x5c, id).put_f32(0x90 + 0x40, 1.);
+    let mut starts = Block::zeroed(8 * 0x34).shared(2);
+    starts.put_f32(7 * 0x34, -4.5);
+    let mut owner = Block::zeroed(16);
+    owner
+        .block(0, 2, equipment.clone())
+        .block(8, 8, starts.clone());
+    set.globals = set
+        .add_tag(FourCC(*b"matg"), "globals", Built(owner))
+        .unwrap();
+    let mut scenario = Block::zeroed(0x338);
+    scenario.block(0x120, 2, equipment).block(0x100, 8, starts);
+    set.scenario = set
+        .add_tag(FourCC(*b"scnr"), "pad", Built(scenario))
+        .unwrap();
+
+    let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+    let mut bytes = map.read_tag_bytes(set.scenario).unwrap();
+    assert_eq!(bytes.len(), 0x338);
+    let pads = pads::read(&bytes, &mut map).unwrap();
+    assert_eq!(pads.len(), 1);
+    assert_eq!((pads[0].site, pads[0].at), (1, [1., 0., 0.]));
+    let points = scenario_starts(&bytes, &mut map).unwrap();
+    assert_eq!(points.len(), 8);
+    assert_eq!(points[7], [-4.5, 0., 0.]);
+    mark_in_map(&mut map, &mut data(0.)).unwrap();
+
+    // A pointer outside the map's metadata must still fail the build.
+    bytes[0x124..0x128].fill(0xff);
+    assert!(pads::read(&bytes, &mut map).is_err());
+    bytes[0x104..0x108].fill(0xff);
+    assert!(scenario_starts(&bytes, &mut map).is_err());
+}
+
+#[test]
 fn the_switch_is_on_unless_set_to_off() {
     assert!(enabled(None));
     assert!(enabled(Some("")));

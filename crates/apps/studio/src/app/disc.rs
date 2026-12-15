@@ -111,16 +111,24 @@ impl App {
                 .map(|b| &b.doc)
                 .unwrap_or_else(|| self.shown_tags())
         };
-        doc.tag(tag)
-            .ok_or_else(|| format!("Tag is missing from {map}"))?;
-        if let Some(path) = &field {
-            tag_api::field_focus(doc, tag, path)?;
+        let checked = doc
+            .tag(tag)
+            .ok_or_else(|| format!("Tag is missing from {map}"))
+            .and_then(|_| field.as_ref().map_or(Ok(()), |path| tag_api::field_focus(doc, tag, path).map(|_| ())));
+        if let Err(e) = checked {
+            // A browse kept aside with its edits stays kept.
+            if let Some(b) = next {
+                self.keep_browse(b);
+            }
+            return Err(e);
+        }
+        if field.is_some() {
             self.tag_fields.tab.clear();
             self.tag_fields.search.clear();
             self.tag_fields.changed = false;
         }
         if local {
-            self.tag_browse = None;
+            self.set_browse(None);
             self.navigate(NavAction::SelectTag(tag))?;
             if field.is_some() {
                 self.navigate(NavAction::Go {
@@ -132,7 +140,7 @@ impl App {
             self.disc.browse_field = None;
         } else {
             if let Some(browse) = next {
-                self.tag_browse = Some(browse);
+                self.set_browse(Some(browse));
             }
             self.run_tag(TagAction::Select(tag));
             self.disc.browse_field = field.map(|path| (map.to_owned(), tag, path));

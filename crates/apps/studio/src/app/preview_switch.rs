@@ -13,6 +13,11 @@ use serde_json::{Value, json};
 use super::kinds;
 use super::{App, Doc, Pick};
 
+/// Why In game waits with no game paired, as the API says it.
+const NO_SESSION: &str = "no game session: start one (game.start) or connect (game.list, game.connect)";
+/// Why In game waits on a paused game, as the API says it.
+const PAUSED: &str = "the paired game is paused: resume it (game.control) to preview";
+
 /// What `game.preview` is asked for a document: its `what` and `target`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GamePreview {
@@ -125,16 +130,22 @@ impl App {
             }),
             Doc::Map => Err("a map previews in the Scene tab; Playtests and Simulations runs it in the game".into()),
             Doc::Rules => Err(
-                "a script reloads into Studio's own game".into(),
+                "a script reloads into ick's own game".into(),
             ),
-            Doc::GameSetup => Err(
-                "a skull set or a campaign has no preview: Play from here starts a mission".into(),
-            ),
+            Doc::Skulls => Err("a skull set has no preview: Play from here starts a mission with it".into()),
+            Doc::Campaigns => Err("a campaign has no preview: Play from here starts one of its missions".into()),
+            Doc::GameVariants if self.session.is_open() => {
+                Err("a game variant previews by playing it: Save and launch in the open level".into())
+            }
+            Doc::GameVariants => {
+                Err("a game variant previews by playing it: open a level, then Save and launch in it".into())
+            }
+            Doc::GameContent => Err("Game content has no preview: open a row in its editor to preview it".into()),
             Doc::Voice => Err(
                 "a voice has no preview in the game: a line previews as the sound it replaces".into(),
             ),
             Doc::Forge => Err(
-                "a map variant plays in Studio's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
+                "a map variant plays in ick's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
             Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(
@@ -150,17 +161,31 @@ impl App {
         }
     }
 
+    /// Why In game cannot run for `doc`, in the window's words: the
+    /// controls a person can see, where [`Self::in_game_available`] names
+    /// the API's methods. None when it can run.
+    pub(crate) fn in_game_off(&self, doc: Doc) -> Option<String> {
+        match self.in_game_available(doc) {
+            Ok(()) => None,
+            Err(why) if why == NO_SESSION => {
+                Some("No game is running: start one with Play, or pair one from the game link at the right of the bar".into())
+            }
+            Err(why) if why == PAUSED => Some("The game is paused: Resume it in the game link menu to preview".into()),
+            Err(why) => Some(why),
+        }
+    }
+
     pub(crate) fn in_game_available(&self, doc: Doc) -> Result<(), String> {
         let route = self.preview_route(doc)?;
         match route {
             Route::Paired(plan) => {
                 if !self.game_paired() {
-                    return Err("no game session: start one (game.start) or connect (game.list, game.connect)".into());
+                    return Err(NO_SESSION.into());
                 }
                 if plan.what != "ui"
                     && self.pairing.published.as_ref().is_some_and(|s| s["paused"] == true)
                 {
-                    return Err("the paired game is paused: resume it (game.control) to preview".into());
+                    return Err(PAUSED.into());
                 }
                 Ok(())
             }
@@ -184,9 +209,9 @@ impl App {
         let Some(doc) = doc.or_else(|| self.front_doc()) else {
             return self.error("no document is open to preview");
         };
-        match self.in_game_available(doc) {
-            Ok(()) => self.preview.ask = Some(doc),
-            Err(why) => self.error(why),
+        match self.in_game_off(doc) {
+            None => self.preview.ask = Some(doc),
+            Some(why) => self.error(why),
         }
     }
 }

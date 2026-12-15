@@ -390,13 +390,22 @@ fn entry_frame(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, draw: u32, fon
 }
 
 /// List the whole entry atomically, including both art and label for buttons.
-fn part(mem: &dyn GuestRead, e: &ListEntry, viewport: u32, fonts: &dyn UiText) -> Result<(Overlay, bool), MenuRefusal> {
+fn part(
+    mem: &dyn GuestRead,
+    e: &ListEntry,
+    viewport: u32,
+    fonts: &dyn UiText,
+    bitmap: &dyn Fn(u32, &mut Overlay),
+) -> Result<(Overlay, bool), MenuRefusal> {
     let draw = walk::widget_draw(mem, e.widget)?;
     let frame = entry_frame(mem, e, viewport, draw, fonts)?;
     let mut part = Overlay::new(walk::CANVAS);
     let listed = walk::draw_list(&frame, fonts, &mut part);
     if let Some(note) = listed.iter().find_map(|l| l.note.as_deref()) {
         return Err(MenuRefusal::Layout(layout_cause(note)));
+    }
+    if draw == walk::draws::BITMAP && !part.items.is_empty() {
+        bitmap(e.widget, &mut part);
     }
     Ok((part, draw == walk::draws::MODEL))
 }
@@ -431,7 +440,7 @@ fn layout_cause(note: &str) -> &'static str {
 /// of consecutive drawn entries, and each drawn entry the game keeps, with
 /// why. An entry outside the window is not drawn and ends no run.
 pub fn plan(mem: &dyn GuestRead, list: &UiList) -> (Claim, Vec<(u32, MenuRefusal)>) {
-    plan_with_text(mem, list, &NoText, &|_| false)
+    plan_with_text(mem, list, &NoText, &|_| false, &|_, _| {})
 }
 
 fn plan_with_text(
@@ -439,6 +448,7 @@ fn plan_with_text(
     list: &UiList,
     fonts: &dyn UiText,
     custom: &dyn Fn(u32) -> bool,
+    bitmap: &dyn Fn(u32, &mut Overlay),
 ) -> (Claim, Vec<(u32, MenuRefusal)>) {
     let mut runs: Vec<Run> = Vec::new();
     let mut refused = Vec::new();
@@ -452,7 +462,7 @@ fn plan_with_text(
             open = false;
             continue;
         }
-        let (items, model) = match part(mem, e, list.user, fonts) {
+        let (items, model) = match part(mem, e, list.user, fonts, bitmap) {
             Ok(items) => items,
             Err(MenuRefusal::Widget(Gap { draw: Unread::Shader, .. })) => {
                 // A shader bitmap: the game draws it, and its quad is drawn
@@ -576,7 +586,9 @@ pub fn run_part(frame: u32, run: usize, mem: &dyn GuestMemory) -> Result<Overlay
         }
         // Its tokens read the players: the sim's (`crate::sim_view`).
         let items = crate::sim_view::with_sim_owned(mem, |mem| {
-            part(&Ro(mem), &entry, list.user, fonts.as_deref().unwrap_or(&NoText))
+            part(&Ro(mem), &entry, list.user, fonts.as_deref().unwrap_or(&NoText), &|widget, part| {
+                host.ui_bitmap(mem, widget, part)
+            })
         });
         // An entry that no longer lists is a gap of its own: it draws as
         // nothing, and the run's other entries still draw.
@@ -679,7 +691,10 @@ pub(super) fn claim_list(mem: &dyn GuestMemory, list: &UiList, host: &dyn super:
     };
     let custom = |widget| host.ui_custom_widget(mem, widget);
     // The tokens read the players: the sim's (`crate::sim_view`).
-    let (mut claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| plan_with_text(&Ro(mem), list, &*fonts, &custom));
+    let bitmap = |widget, part: &mut Overlay| host.ui_bitmap(mem, widget, part);
+    let (mut claim, refused) = crate::sim_view::with_sim_owned(mem, |mem| {
+        plan_with_text(&Ro(mem), list, &*fonts, &custom, &bitmap)
+    });
     for (i, why) in refused.into_iter().filter(|(_, why)| !host_draws(*why)) {
         why.gap();
         claim.leave_out(i);
@@ -937,7 +952,7 @@ mod tests {
     fn a_custom_picture_splits_the_run_even_when_its_guest_draw_has_no_pixels() {
         let mut mem = widgets();
         mem.w(0x1200, NONE_VTABLE);
-        let (claim, refused) = plan_with_text(&mem, &list(0x8000, [0.0; 5]), &NoText, &|w| w == 0x1200);
+        let (claim, refused) = plan_with_text(&mem, &list(0x8000, [0.0; 5]), &NoText, &|w| w == 0x1200, &|_, _| {});
         assert_eq!(refused, [(2, MenuRefusal::from(Gap::class("draw_custom")))]);
         assert_eq!(claim.run_of, [Some(0), Some(0), None, Some(1), Some(1)]);
         assert!(refused.iter().all(|(_, why)| host_draws(*why)), "the custom picture is the host's, not a gap");
@@ -1056,6 +1071,13 @@ mod tests {
                 image: 1
             }
         );
+        let (hidden, refused) = plan_with_text(&mem, &list, &NoText, &|_| false, &|widget, part| {
+            assert_eq!(widget, WIDGET);
+            part.items.clear();
+        });
+        assert!(refused.is_empty());
+        assert_eq!(hidden.claimed(), 1);
+        assert!(hidden.runs[0].part.items.is_empty());
         mem.w(DEF + 0x14, 0.5f32.to_bits());
         mem.w(WIDGET + 0x7c, 0.25f32.to_bits());
         mem.w(WIDGET + 0x80, 0.5f32.to_bits());

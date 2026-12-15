@@ -1,0 +1,159 @@
+//! Overlaps on one plane cut apart.
+
+use crate::disjoint::{Shape, conflict};
+use crate::fixtures::cube;
+use crate::geom;
+use crate::{Error, Polygon, build, disjoint};
+
+/// A rectangle on `z`, facing +z.
+fn rect(x0: f32, y0: f32, x1: f32, y1: f32, z: f32) -> Polygon {
+    Polygon::new(vec![[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], 0)
+}
+
+fn flipped(mut p: Polygon) -> Polygon {
+    p.points.reverse();
+    p
+}
+
+fn area(p: &Polygon) -> f64 {
+    let pts: Vec<geom::V3> = p.points.iter().map(|&q| geom::wide(q)).collect();
+    geom::area(&pts)
+}
+
+fn total(ps: &[Polygon]) -> f64 {
+    ps.iter().map(area).sum()
+}
+
+fn no_pair_conflicts(ps: &[Polygon]) {
+    let shapes: Vec<Shape> = ps.iter().map(|p| Shape::of(p).expect("a shape")).collect();
+    for (i, a) in shapes.iter().enumerate() {
+        for (j, b) in shapes.iter().enumerate() {
+            assert!(
+                i == j || !conflict(a, b),
+                "outputs {i} and {j} conflict: {ps:#?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_decal_inside_a_wall_is_covered_and_the_wall_untouched() {
+    let wall = rect(0.0, 0.0, 4.0, 4.0, 0.0);
+    let decal = rect(1.0, 1.0, 2.0, 2.0, 0.0);
+    for (input, wall_at, decal_at) in [
+        (vec![wall.clone(), decal.clone()], 0, 1),
+        (vec![decal, wall.clone()], 1, 0),
+    ] {
+        let d = disjoint(&input);
+        assert_eq!(d.polygons, vec![wall.clone()]);
+        assert_eq!(d.source, vec![wall_at]);
+        assert_eq!(d.covered, vec![decal_at]);
+        assert!(d.cut.is_empty());
+    }
+}
+
+#[test]
+fn two_rectangles_overlapping_partly_cover_their_union() {
+    let a = rect(0.0, 0.0, 2.0, 2.0, 1.0);
+    let b = rect(1.0, 1.0, 4.0, 3.0, 1.0);
+    let d = disjoint(&[a, b.clone()]);
+    assert_eq!(d.cut, vec![0]);
+    assert!(d.covered.is_empty());
+    assert!(d.source.iter().filter(|&&s| s == 0).count() >= 1);
+    assert_eq!(
+        d.polygons[d.source.iter().position(|&s| s == 1).unwrap()],
+        b
+    );
+    assert!(
+        (total(&d.polygons) - 9.0).abs() < 1e-6,
+        "{}",
+        total(&d.polygons)
+    );
+    no_pair_conflicts(&d.polygons);
+    assert!(d.polygons.iter().all(|p| p.material == 0 && p.flags == 0));
+}
+
+#[test]
+fn a_coplanar_opposite_facing_one_sided_pair_is_untouched() {
+    let a = rect(0.0, 0.0, 2.0, 2.0, 0.0);
+    let b = flipped(rect(1.0, 1.0, 3.0, 3.0, 0.0));
+    let input = vec![a, b];
+    let d = disjoint(&input);
+    assert_eq!(d.polygons, input);
+    assert!(d.cut.is_empty() && d.covered.is_empty());
+}
+
+#[test]
+fn a_two_sided_polygon_cuts_a_one_sided_one_facing_away() {
+    let sheet = rect(0.0, 0.0, 4.0, 4.0, 0.0).two_sided();
+    let mut tab = flipped(rect(3.0, 1.0, 6.0, 2.0, 0.0));
+    tab.material = 3;
+    let d = disjoint(&[sheet.clone(), tab]);
+    assert_eq!(d.cut, vec![1]);
+    assert_eq!(d.polygons[0], sheet);
+    assert!(
+        d.polygons[1..]
+            .iter()
+            .all(|p| p.material == 3 && p.flags == 0)
+    );
+    assert!((total(&d.polygons[1..]) - 2.0).abs() < 1e-6);
+    no_pair_conflicts(&d.polygons);
+}
+
+#[test]
+fn disjoint_inputs_come_back_identical() {
+    let mut input = vec![
+        rect(0.0, 0.0, 1.0, 1.0, 0.0),
+        rect(1.0, 0.0, 2.0, 1.0, 0.0),
+        rect(0.0, 0.0, 1.0, 1.0, 0.5),
+        Polygon::new(
+            vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 1.0, 1.0],
+                [0.0, 0.0, 1.0],
+            ],
+            1,
+        ),
+    ];
+    input.extend(cube([3.0; 3], [4.0; 3]));
+    let d = disjoint(&input);
+    assert_eq!(d.polygons, input);
+    assert_eq!(d.source, (0..input.len()).collect::<Vec<_>>());
+    assert!(d.cut.is_empty() && d.covered.is_empty());
+}
+
+#[test]
+fn a_degenerate_input_passes_through() {
+    let flat = Polygon::new(vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]], 0);
+    let wall = rect(0.0, 0.0, 4.0, 4.0, 0.0);
+    let d = disjoint(&[flat.clone(), wall.clone()]);
+    assert_eq!(d.polygons, vec![flat, wall]);
+}
+
+#[test]
+fn what_the_build_refuses_as_an_overlap_compiles_once_disjoint() {
+    let mut doubled = cube([-1.0; 3], [1.0; 3]);
+    doubled.push(doubled[5].clone());
+    let mut decal = cube([-1.0; 3], [1.0; 3]);
+    let top = &decal[5];
+    let c = geom::centroid(
+        &top.points
+            .iter()
+            .map(|&q| geom::wide(q))
+            .collect::<Vec<_>>(),
+    );
+    let small: Vec<[f32; 3]> = top
+        .points
+        .iter()
+        .map(|q| std::array::from_fn(|a| (c[a] + (f64::from(q[a]) - c[a]) * 0.25) as f32))
+        .collect();
+    decal.push(Polygon::new(small, 0));
+    for p in [doubled, decal] {
+        assert!(matches!(build(&p).unwrap_err(), Error::Overlap { .. }));
+        let d = disjoint(&p);
+        assert!(!d.cut.is_empty() || !d.covered.is_empty());
+        build(&d.polygons).expect("compiles once disjoint");
+        no_pair_conflicts(&d.polygons);
+    }
+}

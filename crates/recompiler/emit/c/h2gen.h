@@ -791,9 +791,10 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
 #define H2_ST(T, n, pc, addr, value) H2_ST_(T, n, pc, addr, value, (void)0)
 #define H2_STR(T, n, pc, addr, value) H2_ST_(T, n, pc, addr, value, (fl = rfl_, fd = rfd_))
 
-/* The emitter proved each member uses the same base plus its literal
- * displacement. No selector, gate drop or host call occurs inside a
- * successful group. A rejected group still executes each access separately
+/* Each member uses the group's entry base plus a literal displacement.
+ * No selector, gate drop or host call can intervene between two executed
+ * members. An SSE exception exits the handler before the next member.
+ * A rejected group still executes each access separately
  * at its original PC, including MMIO and the first fault. */
 #if H2_FASTMEM && !H2_FLAT_ && !H2_FLAT_SPAN && !H2_COLD_STATS && !defined(H2_FLAT_STATS_OWNER)
 static H2_ALWAYS_INLINE uint8_t *

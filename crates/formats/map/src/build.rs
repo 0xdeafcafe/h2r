@@ -273,7 +273,9 @@ impl FixupKind {
             _ => None,
         }
     }
-    fn width(&self) -> u32 {
+    /// Bytes the fixup writes: 8 for a block, a data reference, a tag
+    /// reference and a tag offset, 4 for the rest.
+    pub fn width(&self) -> u32 {
         match self {
             Self::Block { .. } | Self::Data(_) | Self::TagRef(_) | Self::TagOffset { .. } => 8,
             _ => 4,
@@ -474,6 +476,12 @@ pub struct TagSet {
     /// built from a registered store entry passes
     /// [`crate::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT`].
     pub file_size_limit: Option<u64>,
+    /// The tag-memory bound [`TagSet::check_tag_memory`] enforces, when not
+    /// this engine's for the cache type ([`max_metadata_size`], or a
+    /// pinned source map's own total if that is larger). An export for
+    /// retail passes retail's ([`crate::target::CacheTarget::metadata_limit`]):
+    /// the bound then holds whatever size the source map had.
+    pub metadata_limit: Option<u32>,
     /// Refuse BSP regions larger than a pinned map's BSP space (default
     /// true). Pinned metadata keeps its addresses, so its base cannot move
     /// up to make room: a larger region runs into the metadata's virtual
@@ -584,6 +592,7 @@ impl TagSet {
             check_tag_memory: true,
             check_file_size: true,
             file_size_limit: None,
+            metadata_limit: None,
             check_bsp_space: true,
             relocate_groups: false,
         }
@@ -1003,6 +1012,7 @@ impl TagSet {
             check_tag_memory: true,
             check_file_size: true,
             file_size_limit: None,
+            metadata_limit: None,
             check_bsp_space: true,
             relocate_groups: false,
             header_template: None,
@@ -1894,7 +1904,10 @@ impl<'a> Builder<'a> {
         let source = pin.map_or(0, |p| {
             u64::from(p.metadata_base) - u64::from(INDEX_VIRTUAL_BASE) + u64::from(p.metadata_size)
         });
-        let bound = u64::from(max_metadata_size(set.cache_type)?).max(source);
+        let bound = match set.metadata_limit {
+            Some(limit) => u64::from(limit),
+            None => u64::from(max_metadata_size(set.cache_type)?).max(source),
+        };
         if set.check_tag_memory && u64::from(memory_size) > bound {
             return Err(Error::TagMemory(tag_memory_report(
                 set,

@@ -67,7 +67,7 @@ struct Options {
     /// docs/apps/studio/films.md): its window is hidden and it ends with the
     /// tool.
     editor: bool,
-    /// `--editor-size WxH`: the hidden window's size, in points.
+    /// `--editor-size WxH`: the hidden window's size, in pixels.
     editor_size: Option<(u32, u32)>,
 }
 impl Options {
@@ -128,7 +128,7 @@ impl Options {
     }
 }
 
-/// `--editor-size WxH`, each 64 to 8192 points (as `h2 play --editor-size`).
+/// `--editor-size WxH`, each 64 to 8192 pixels (as `h2 play --editor-size`).
 fn parse_size(text: &str) -> Result<(u32, u32)> {
     let bad = || anyhow::anyhow!("--editor-size {text}: WIDTHxHEIGHT, each 64 to 8192");
     let (w, h) = text.split_once(['x', 'X']).ok_or_else(bad)?;
@@ -443,7 +443,7 @@ fn child_with_start(
             config.tool_owned = true;
             config.pause_on_focus_loss = false;
             if let Some(size) = editor_size {
-                config.window_size = size;
+                config.editor_pixels = Some(size);
                 config.window_matches_monitor_aspect = false;
             }
             #[cfg(unix)]

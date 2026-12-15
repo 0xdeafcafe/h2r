@@ -4,10 +4,11 @@
 //! a [`WeaponStep`] it registers at startup. Halo 2's update
 //! ([`crate::weapon`]) runs every weapon: its trigger loop, barrels, heat and
 //! charge read the converted tag's Halo 2 fields. It asks the registry only
-//! for the few rules a step adds, for a weapon whose definition's format a
-//! step claims and the match's model enables. The engine names no game here:
-//! a step says which [`MovementModel`] key it serves and claims a definition
-//! by the format the loaded map's table records for it (rule 5, by content).
+//! for the few rules a step adds, for a weapon the shared router
+//! ([`crate::bridge`], `weapon.fire`) gives a step: its definition's model
+//! word and the match's model are the step's ([`step_for`]). The engine names
+//! no game here: a step is registered under its [`MovementModel`] word, and
+//! Halo 2's update is the native entry ([`crate::native`]).
 //!
 //! | Question | Asked by | Default (no step) |
 //! |---|---|---|
@@ -15,12 +16,12 @@
 //! | [`WeaponStep::charge`]: does a charge trigger need a fresh press, fire its first barrel while charging | `weapon/triggers.rs`, the charge arm and state 1 | Halo 2's arm |
 //! | [`WeaponStep::melee`], [`WeaponStep::lunge`]: the blow, the clang, the dash | the melee hook | Halo 2's blow and lunge |
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use sim_tags::formats::TagFormat;
 use sim_tags::generated::Weap;
 use sim_world::Store;
 
+use crate::bridge::{self, Capability, Entry, Registry, Route, Why};
 use crate::movement::MovementModel;
 
 /// Why a step did not run: a named gap the caller logs before Halo 2's
@@ -141,12 +142,10 @@ pub struct MeleeOut {
     pub clang: Option<u32>,
 }
 
-/// A game's weapon behaviour for the weapons whose definitions it claims.
+/// A game's weapon behaviour for the weapons whose definitions carry its data.
 pub trait WeaponStep: Send + Sync {
-    /// The sandbox key this step runs under ([`MovementModel::word`]).
+    /// The model word this step is registered under ([`MovementModel::word`]).
     fn model(&self) -> MovementModel;
-    /// Whether a definition in `format` carries this game's data.
-    fn claims(&self, format: TagFormat) -> bool;
     /// The overheat rule for `weapon` this tick, asked at the heat limit.
     /// A step without one answers Halo 2's.
     fn heat(&self, _weapon: u32, _barrels: &[BarrelNow], _host: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
@@ -171,68 +170,104 @@ pub trait WeaponStep: Send + Sync {
     }
 }
 
-/// Whose rules a weapon's update takes this tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Route {
-    /// Halo 2's.
-    Halo2,
-    /// The model's registered step's; Halo 2's where it is unported.
-    Registered(MovementModel),
-    /// The weapon has a game's data and the match's model does not enable
-    /// it: a named gap, and Halo 2's rules.
-    Gap(MovementModel),
-}
-
-/// The registered steps, one per model key.
+/// The registered entries, one per model word, and the games whose
+/// triggers cancel a repeat on release.
 #[derive(Clone, Default)]
-pub struct WeaponSteps(Vec<Arc<dyn WeaponStep>>);
+pub struct WeaponSteps {
+    steps: Registry<dyn WeaponStep>,
+    release_cancels_repeat: Vec<MovementModel>,
+}
 
 impl WeaponSteps {
-    /// Registers `step`, replacing an earlier step for the same model.
+    /// Registers `step` under its model word, replacing an earlier entry.
     pub fn register(&mut self, step: Arc<dyn WeaponStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
+        self.steps.insert(step.model(), Entry::Step(step));
     }
 
-    /// The step `model` runs under, if one is registered.
-    pub fn for_model(&self, model: MovementModel) -> Option<&dyn WeaponStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
+    /// Sets `model`'s entry other than a step ([`Entry::Native`]: the
+    /// engine's weapon update; [`Entry::Host`]: the native entry's).
+    pub fn insert(&mut self, model: MovementModel, entry: Entry<dyn WeaponStep>) {
+        self.steps.insert(model, entry);
     }
 
-    /// Whether any registered step claims a definition in `format`.
-    pub fn claims_any(&self, format: TagFormat) -> bool {
-        self.0.iter().any(|s| s.claims(format))
-    }
-
-    /// What a weapon in `format` runs under the match's `model` (decision 1
-    /// of docs/games/h3/weapon-sim.md): the data and the model must both
-    /// be the game's. An empty registry, or a definition no step claims, is
-    /// Halo 2's with no gap.
-    pub fn route(&self, model: MovementModel, format: TagFormat) -> Route {
-        if !self.claims_any(format) {
-            return Route::Halo2;
+    /// A game whose source triggers' automatic repeat depends on the
+    /// current input even under another gameplay model: a weapon whose
+    /// data is in `data` keeps the rule.
+    pub fn cancel_repeat_on_release(&mut self, data: MovementModel) {
+        if !self.release_cancels_repeat.contains(&data) {
+            self.release_cancels_repeat.push(data);
         }
-        match self.for_model(model) {
-            Some(s) if s.claims(format) => Route::Registered(model),
-            _ => Route::Gap(model),
-        }
+    }
+
+    pub(crate) fn cancels_repeat(&self, data: MovementModel) -> bool {
+        self.release_cancels_repeat.contains(&data)
+    }
+
+    /// The entries the router reads.
+    pub fn routes(&self) -> &Registry<dyn WeaponStep> {
+        &self.steps
+    }
+
+    /// `model`'s own step, if it registered one.
+    pub fn step(&self, model: MovementModel) -> Option<&dyn WeaponStep> {
+        self.steps.step(model)
+    }
+
+    /// Whether any game registered a step of its own.
+    pub fn has_steps(&self) -> bool {
+        self.steps.has_steps()
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<WeaponSteps>>> = Mutex::new(None);
+/// The step a weapon of `definition` (its full datum) whose data is in
+/// `data` takes under the match's `model` (decision 1 of
+/// docs/games/h3/weapon-sim.md, the shared router, `weapon.fire`): the data
+/// and the model must both be the game's. Halo 2's update is the native
+/// entry (`None`); another game's weapon is a named gap, then Halo 2's.
+pub fn step_for(
+    steps: &WeaponSteps,
+    model: MovementModel,
+    data: MovementModel,
+    definition: u32,
+) -> Option<(MovementModel, &dyn WeaponStep)> {
+    match bridge::route_data(&steps.steps, Capability::WeaponFire, model, data, definition) {
+        Route::Step(m, s) => Some((m, s)),
+        // A named gap (a test run panics on it, `H2_GAPS=panic`).
+        Route::Gap(m) if m.why == Why::Refused => logging::gap!(
+            None,
+            "{model} weapon (definition {definition:#010x}): the weapon has another game's data and the match's movement model does not enable it"
+        ),
+        Route::Native(_) | Route::Off | Route::Gap(_) => None,
+    }
+}
+
+static REGISTERED: crate::bridge::Published<WeaponSteps> = crate::bridge::Published::new();
 
 /// The process's registry, which the composition root fills at startup
-/// ([`register`]); the hosts' default `weapon_steps`.
+/// ([`register`], [`register_entry`]); the hosts' default `weapon_steps`.
 pub fn registered() -> Arc<WeaponSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.load().clone()
+}
+
+fn update(f: impl FnOnce(&mut WeaponSteps)) {
+    REGISTERED.update(f);
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn WeaponStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    update(|s| s.register(step));
+}
+
+/// Registers `model`'s entry other than a step in the process's registry.
+pub fn register_entry(model: MovementModel, entry: Entry<dyn WeaponStep>) {
+    update(|s| s.insert(model, entry));
+}
+
+/// Register a trigger release rule for the weapons whose data is in
+/// `data`, without opting into a gameplay model's heat, charge or melee
+/// simulation.
+pub fn register_release_cancels_repeat(data: MovementModel) {
+    update(|s| s.cancel_repeat_on_release(data));
 }
 
 /// A step's answer: the value when it ran. An unported step logs its gap
@@ -257,39 +292,29 @@ mod tests {
         fn model(&self) -> MovementModel {
             self.0
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
-        }
         fn heat(&self, _: u32, _: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
             Err("fake")
         }
     }
 
     #[test]
-    fn an_empty_registry_is_halo_2_for_every_format() {
-        let steps = WeaponSteps::default();
-        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
-            for format in [TagFormat::Halo1, TagFormat::Halo2, TagFormat::Halo3] {
-                assert_eq!(steps.route(model, format), Route::Halo2);
-            }
-        }
+    fn weapons_route_by_the_shared_table() {
+        bridge::check_table::<dyn WeaponStep>(Capability::WeaponFire, || Arc::new(Fake(MovementModel::Halo1)));
     }
 
     #[test]
-    fn a_claimed_format_needs_the_model_that_enables_it() {
+    fn a_weapons_data_needs_the_model_that_enables_it() {
+        use MovementModel::{Halo1, Halo2, Halo3};
         let mut steps = WeaponSteps::default();
-        steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-        assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-        assert_eq!(steps.route(MovementModel::Halo1, TagFormat::Halo3), Route::Gap(MovementModel::Halo1));
-    }
-
-    #[test]
-    fn a_format_no_step_claims_is_halo_2_under_every_model() {
-        let mut steps = WeaponSteps::default();
-        steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
-            assert_eq!(steps.route(model, TagFormat::Halo2), Route::Halo2);
+        steps.insert(Halo2, Entry::Native);
+        steps.insert(Halo1, Entry::Host);
+        steps.register(Arc::new(Fake(Halo3)));
+        assert_eq!(step_for(&steps, Halo3, Halo3, 1).map(|(m, _)| m), Some(Halo3));
+        assert!(matches!(steps.routes().route(Halo2, Halo3), bridge::Route::Gap(m) if m.why == bridge::Why::Refused));
+        assert!(matches!(steps.routes().route(Halo1, Halo3), bridge::Route::Gap(_)));
+        assert!(matches!(steps.routes().route(Halo3, Halo2), bridge::Route::Gap(_)), "Halo 2's weapon under Halo 3's match");
+        for (want, data) in [(Halo2, Halo2), (Halo1, Halo1), (Halo1, Halo2), (Halo2, Halo1)] {
+            assert!(matches!(steps.routes().route(want, data), bridge::Route::Native(Halo2)), "{want} {data}");
         }
     }
 
@@ -298,8 +323,8 @@ mod tests {
         let mut steps = WeaponSteps::default();
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        assert_eq!(steps.0.len(), 1);
-        let step = steps.for_model(MovementModel::Halo3).unwrap();
+        assert_eq!(steps.routes().steps().count(), 1);
+        let step = steps.step(MovementModel::Halo3).unwrap();
         assert_eq!(step.heat(1, &[], &mut NoHost), Err("fake"));
         assert_eq!(step.charge(1, 0, &mut NoHost), Ok(ChargeRule::default()));
     }
@@ -317,9 +342,6 @@ mod tests {
         impl WeaponStep for Bare {
             fn model(&self) -> MovementModel {
                 MovementModel::Halo3
-            }
-            fn claims(&self, _: TagFormat) -> bool {
-                true
             }
         }
         assert_eq!(Bare.heat(1, &[], &mut NoHost), Ok(HeatRule::default()));

@@ -140,8 +140,10 @@ impl Texels {
 /// (`native_render::water::look_block`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WaveLook {
-    /// The displacement array's transform: scale x, y, offset x, y.
+    /// The displacement array's transform: scale x, y, offset x, y; the
+    /// main wave's, its offset scrolling by `displ_scroll` a second.
     pub displ_xform: [f32; 4],
+    pub displ_scroll: [f32; 2],
     /// The aux wave's transform, its offset scrolling by `slope_scroll` a second.
     pub slope_xform: [f32; 4],
     pub slope_scroll: [f32; 2],
@@ -166,6 +168,15 @@ impl WaveLook {
         [warp(self.periods[0], seconds), warp(self.periods[1], seconds)]
     }
 
+    /// The main wave's transform at `seconds`: its offset scrolled and
+    /// wrapped.
+    pub fn main_xform(&self, seconds: f32) -> [f32; 4] {
+        let mut x = self.displ_xform;
+        x[2] = (x[2] + self.displ_scroll[0] * seconds).rem_euclid(1.0);
+        x[3] = (x[3] + self.displ_scroll[1] * seconds).rem_euclid(1.0);
+        x
+    }
+
     /// The aux wave's transform at `seconds`: its offset scrolled and
     /// wrapped.
     pub fn aux_xform(&self, seconds: f32) -> [f32; 4] {
@@ -185,7 +196,7 @@ impl WaveLook {
             displacement_texel([t[0], t[1], t[2]], self.range)
         };
         displace(&Wave {
-            main: at(self.displ_xform, main_slice),
+            main: at(self.main_xform(seconds), main_slice),
             aux: at(self.aux_xform(seconds), aux_slice),
             heights: self.heights,
             scale: [self.displ_xform[0], self.displ_xform[1]],
@@ -409,6 +420,7 @@ mod tests {
     fn look() -> WaveLook {
         WaveLook {
             displ_xform: [4.0, 4.0, 0.0, 0.0],
+            displ_scroll: [0.0, 0.0],
             slope_xform: [2.0, 2.0, 0.25, 0.5],
             slope_scroll: [0.1, -0.2],
             range: [1.0, 1.0, 2.0],

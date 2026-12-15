@@ -262,15 +262,10 @@ fn definitions(
             .map(|(n, _)| (item, *n, true));
         actions.push(Action::Script(ScriptAction::Select(item)));
     }
-    if hits.is_empty() {
-        states::empty(
-            ui,
-            if l.entries.is_empty() {
-                "This scenario has no scripts or globals"
-            } else {
-                "Nothing matches the search"
-            },
-        );
+    // A scenario with none says so in the source pane, the large one;
+    // the list says only that a search hides every row.
+    if hits.is_empty() && !l.entries.is_empty() {
+        states::empty(ui, "Nothing matches the search");
     }
     let ordered = st.filter.trim().is_empty();
     let mut section = None;
@@ -294,9 +289,20 @@ fn definitions(
             format!("{} · {}", e.kind, e.type_name)
         };
         let dot = if unsaved { "\u{2022} " } else { "" };
-        let label = format!("{dot}{}  {meta}##script-{:?}", e.source.name, h.item);
+        let name = format!("{dot}{}", e.source.name);
         let on = selected == Some(h.item);
-        let clicked = ui.selectable_config(label).selected(on).build();
+        let clicked = ui.selectable_config(format!("{name}##script-{:?}", h.item)).selected(on).build();
+        // The type is secondary: right-aligned in the row, in a quieter
+        // colour, apart from the name.
+        {
+            let ([x0, y0], [x1, y1]) = (ui.item_rect_min(), ui.item_rect_max());
+            let room = x1 - x0 - ui.calc_text_size(&name)[0] - 16.0;
+            if room > 24.0 {
+                let meta = theme::fit(ui, &meta, room);
+                let at = [x1 - ui.calc_text_size(&meta)[0] - 4.0, y0 + ((y1 - y0 - ui.text_line_height()) * 0.5).round()];
+                ui.get_window_draw_list().add_text(at, theme::FAINT, &meta);
+            }
+        }
         if unsaved && ui.is_item_hovered() {
             ui.tooltip_text("It has an unsaved draft");
         }
@@ -514,7 +520,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
         ui,
         "scripts-external",
         "The working copy opens at the script shown. The extension checks it against this \
-         map's builtins and names, and asks Studio where a name is used; install it with \
+         map's builtins and names, and asks ick where a name is used; install it with \
          h2 rules editors install. Each save there comes back here, and Compile working copy \
          writes what it changed into the map.",
     );
@@ -527,7 +533,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     if w.stale {
         ui.text_colored(
             theme::WARN,
-            "The map's scripts changed since the working copy was written; Studio left your edits in it.",
+            "The map's scripts changed since the working copy was written; ick left your edits in it.",
         );
     }
     let nothing = (w.changes.changed.is_empty() && w.changes.added.is_empty())
@@ -710,6 +716,10 @@ pub fn source(
         }
     };
     sync(app, st, l);
+    if l.entries.is_empty() {
+        states::empty(ui, "This scenario has no scripts or globals. Its level runs with no script of its own");
+        return;
+    }
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
         states::panel(ui, app, Panel::Inspector);
         return;
@@ -912,7 +922,7 @@ fn editor(
     key: &DraftKey,
     d: &mut Draft,
 ) -> bool {
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = d.text.split('\n').count().max(1);
@@ -1098,10 +1108,10 @@ fn insert_picker(
     const POPUP: &str = "##script-insert";
     if controls::picker(ui, "Insert", "script-insert") {
         *pick = InsertPick { focus: true, ..InsertPick::default() };
-        ui.open_popup(POPUP);
+        crate::ui::controls::open_popup_below(ui, POPUP);
     }
     ui.set_item_tooltip("Search scripts, globals, builtins and names, and put one in at the cursor");
-    let Some(_popup) = ui.begin_popup(POPUP) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPUP) else {
         return;
     };
     let width = 460.0f32.min(ui.main_viewport().work_size()[0] * 0.8);

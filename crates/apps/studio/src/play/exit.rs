@@ -4,13 +4,13 @@
 //! ```text
 //! exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 //!   at rest, no restart yet ─> restart after BACKOFF (restarts = 1)
-//!   at rest, restarted once  ─> stop: the reason and Restart
-//!   playing (sim mounted)    ─> stop: the reason and Restart
+//!   at rest, restarted once  ─> stop: the reason and Retry
+//!   playing (sim mounted)    ─> stop: the reason and Retry
 //! ```
 //!
-//! At rest, once the one restart is spent, the World keeps the Draft and
-//! shows the reason along its foot with Restart (`PlayUi::world_note`); no
-//! last frame is held.
+//! Once the one restart is spent, the World shows the loading and recovery
+//! screen's crash (`play::recovery`): the reason, the log's last lines, the
+//! crash report and Retry; no last frame is held.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -37,6 +37,12 @@ pub struct Exited {
     /// The log's last lines (the game's stdout and stderr), oldest first.
     pub tail: Vec<String>,
     pub log: Option<PathBuf>,
+    /// The game's pid and when it started: its crash report is looked for
+    /// by them (`play::crash_report`).
+    pub pid: Option<u32>,
+    pub since: Option<std::time::SystemTime>,
+    /// The macOS crash report of a game stopped by a signal, once found.
+    pub report: Option<super::crash_report::CrashReport>,
 }
 
 impl Exited {
@@ -58,11 +64,13 @@ impl Exited {
             (Some(c), None) => format!("The game exited with code {c}"),
             (None, None) => "The game exited".to_owned(),
         };
+        // An h2 older than Studio refused a `--set`: one sentence, not its
+        // list of settings (`play::h2_settings`); the raw line stays in the tail.
         let why = match tail.last() {
-            Some(line) => format!("{how}: {line}"),
+            Some(line) => super::h2_settings::older_reason(line).unwrap_or_else(|| format!("{how}: {line}")),
             None => how,
         };
-        Self { code, signal, why, tail, log: log.map(Path::to_path_buf) }
+        Self { code, signal, why, tail, log: log.map(Path::to_path_buf), ..Self::default() }
     }
 
     /// `game.status`' and `view.stats`' `exited`.
@@ -73,6 +81,8 @@ impl Exited {
             "why": self.why,
             "log": self.log,
             "restarts": restarts,
+            "pid": self.pid,
+            "report": self.report.as_ref().map(super::crash_report::CrashReport::json),
         })
     }
 
@@ -93,7 +103,7 @@ impl Exited {
 pub enum After {
     /// Start the game at rest again after the delay.
     Restart(Duration),
-    /// Show the reason and **Restart**; start nothing.
+    /// Show the reason and **Retry**; start nothing.
     Stop,
 }
 
@@ -109,7 +119,7 @@ pub fn tail(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| (*l).to_owned()).collect()
 }
 
-fn signal_name(s: i32) -> Option<&'static str> {
+pub(crate) fn signal_name(s: i32) -> Option<&'static str> {
     Some(match s {
         4 => "SIGILL",
         5 => "SIGTRAP",

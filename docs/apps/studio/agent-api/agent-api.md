@@ -1,4 +1,4 @@
-# h2-editor's agent API
+# h2studio's agent API
 
 Status: Built. Code: `crates/apps/studio-proto/src`, `crates/apps/studio/src`. Tests: in-source unit tests.
 Switch: `H2_STUDIO` (the socket path), `H2_STUDIO_AGENT` (an agent session's grant; [The agent socket](#the-agent-socket)) (`crates/apps/studio-proto/src/lib.rs`).
@@ -33,7 +33,7 @@ uses the active target. The Modeling inspector uses the same mesh operations.
 
 Two ways to have an editor to talk to:
 
-- **The window listens.** `h2-editor` opens its socket at start-up and
+- **The window listens.** `h2studio` opens its socket at start-up and
   answers between frames, on the documents the window shows, so the user
   sees each edit land (the outliner, inspector, viewport and title update;
   the log has a line per call that logs). `--no-listen` turns it off. When
@@ -45,7 +45,7 @@ Two ways to have an editor to talk to:
   call after it waits its turn until then, so no call sees a half-open
   level ([loading.md](../loading.md), "The agent API"). Headless, opens
   run inline.
-- **Headless.** `h2-editor --serve [--socket PATH] [--data DIR] [--map
+- **Headless.** `h2studio --serve [--socket PATH] [--data DIR] [--map
   file.map | --disc iso ...]` runs the same API with no window and no GPU
   session. Every start-up flag still applies (`--map`, `--pick`,
   `--hopper`, ...), so a run can begin with a map open. Between requests
@@ -58,7 +58,7 @@ game's cache directory beside `agent.sock`. The editor accepts local AF_UNIX
 connections. The socket has mode 0600 on Unix. On Windows 10 version 1803
 or later it inherits the directory's ACL. The client refuses a `tcp://` path.
 
-Use `h2 studio <call>` or `h2-editor call <call>` for the same client.
+Use `h2 studio <call>` or `h2studio call <call>` for the same client.
 Calls, stdin scripts and socket options connect directly. Bare `h2 studio`
 [opens a local editor](../editor.md#running-it) outside agent grants.
 
@@ -100,12 +100,74 @@ the session's project; [Studio agent](../studio-agent.md#the-scoped-read)
 has the rules, the refusals and the journal. Tokenless clients of the
 ordinary socket keep the whole API.
 
+## session.safe_start
+
+After a run that did not end, Studio starts safe and holds the last
+session back ([frame.md](../frame.md#the-session-and-a-safe-start)).
+`session.status` reads the offer as `safe_start`: `null` when there is
+none, else `{held}`, with `held` true when a session waits for Restore.
+`session.safe_start {choice}` answers it as Get Started's buttons do
+(`api/mod.rs`, `app/restore.rs`):
+
+| `choice` | Effect | Answer |
+|---|---|---|
+| `safe` | `App::keep_safe_start`: the default layout stays and no game starts; the next clean close writes over the held session | `restored: false` |
+| `restore` | `App::restore_after_crash`: Get Started's Continue on the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
+
+Each answer also gives `tool` and `home` as they stand after it. With no
+offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
+`INVALID_PARAMS`. The offer is answered once: a second call is `REFUSED`.
+`api/tests/gate1_tests.rs` tests both choices.
+
+## get_started.read and get_started.continue
+
+Get Started as the window shows it ([home.md](../home.md#get-started),
+`api/mod.rs`). `get_started.read {}` answers `home`, `content` (the
+install's `state`: `looking`, `empty`, `installing`, `missing_content` or
+`ready`, with `levels`, `to_import`, `installing` and `source_open`),
+`safe_start` as `session.status` has it, `continue` and
+`continue_failed`. `continue` is `null` when no session is held, else
+what Continue reopens (`title`, `line`, `source`, `level`, `package`,
+`repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
+keep it off and the parts `left_out`.
+
+`get_started.continue {}` runs Continue (`App::continue_session`) and
+answers the plan it applied with `home` and `tool`. It never starts the
+game. It is `REFUSED`, with the blockers, when the session does not
+check out or none is held. `api/tests/gate1_tests.rs` tests both.
+
+## content.list
+
+The Maps page's My, Official and Downloaded tabs as cards
+([home.md](../home.md#the-maps-page), `api/content.rs` over
+`app/content_library.rs`). Read-only.
+
+| Param | Type | Effect |
+|---|---|---|
+| `section` | `my`, `official` or `downloaded` | whose cards `items` lists; every tab's when absent. Any other value is `INVALID_PARAMS` |
+| `query` | string | keeps the cards holding every word of it, in the title, kind, game, mode, source or detail |
+| `wait` | boolean | holds the call up to 10 s for the first look at the disc folder |
+
+| Result | Holds |
+|---|---|
+| `sections` | `[{section, label, count}]`, one per tab in its order; `count` is the cards `query` keeps |
+| `items` | `[{id, section, title, kind, game, mode, source, detail, description, picture, modified, opens, why_not}]`; the fields are in [The disc folder](agent-api-workspace.md#the-disc-folder) |
+
+`h2 studio content.list '{"section":"my","query":"lockout"}'`.
+`api/tests/content_tests.rs` (`content_list_splits_the_library_into_sections`)
+and `app/content_library_tests.rs` test it.
+
 ## studio.perf
 
 Frame time, p95, max, fps, allocations a frame, the costliest stages and
 the redraw mode, as View > Performance shows them:
 [agent-api-perf.md](agent-api-perf.md). Measure with
 `h2 studio studio.perf '{"reset":true}'`, act, then `h2 studio studio.perf`.
+
+## studio.threads
+
+CPU per thread name since the last call:
+[agent-api-perf.md](agent-api-perf.md#studiothreads).
 
 ## studio.update and studio.restart
 
@@ -124,8 +186,12 @@ Every edit the window makes is an `Action` on the `App`
 `App::dispatch`es them (an action that would drop unsaved edits waits for
 the prompt). The API turns calls into the same actions and
 `App::perform`s them: the action runs through the same `App::run`, and
-the caller gets the log lines it wrote or why it failed. An action that
-would drop unsaved edits is refused (`UNSAVED`) unless the call passes
+the caller gets the log lines it wrote or why it failed. A notice line
+(`App::notice`: the action was done, and the line says what of it is not
+kept, such as a tag change no package line can say) is one of the lines,
+not a failure.
+
+An action that would drop unsaved edits is refused (`UNSAVED`) unless the call passes
 `"discard": true`; the API never holds one for a prompt.
 
 What goes through actions, from both sides:
@@ -134,7 +200,7 @@ What goes through actions, from both sides:
 |---|---|---|---|
 | Open a source, map, package, Halo 1 map | `OpenSource`, `SelectMap`, `OpenPackageEntry` | menus, Browser, map grid | `source.open`, `doc.open` |
 | A placement's field | `EditSelection {field, edit, merge}` (every selected placement), `SetField {block, index, field, value, merge}` (one), `SealEdit` | the inspector dispatches `EditSelection` (a drag merges under one key, sealed when it ends) | `scenario.set`, `tag.set` |
-| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; named field writes can be packaged from the document with `package.patch.add` or journaled into the edit target | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
+| Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; named field writes can be packaged from the document with `package.patch.add`; Save files the draft in the edit target (`tag.save` for one tag) | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
 | Inspect tag fields | read the registry layout | the Bench's Fields lens and the inspector | `tag.fields {tag, path?, unnamed?}` |
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Search fields** and **Changed only** | `tag.view`, `tag.find` |
 | What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
@@ -201,7 +267,7 @@ its id is a `doc`, and `doc.list` lists it after the tools' documents.
 Every open document is a tab of the shell's state (`app/shell.rs`), listed
 by `shell.tabs`. The strip below the global bar switches documents and
 ends with **Open level**. The global bar shows followed links as breadcrumbs,
-and **Workspace → Home** opens Home.
+and **Go → Get Started** opens Home.
 
 A tool's document (`map`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
@@ -222,15 +288,15 @@ Each tab has its own undo stack:
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | the tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true) and the `scope` shown; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
+| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true), the `scope` shown and the `body` the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:imports`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with World pinned first while a level is open and the link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `vr`, `films`, `packages`, `strings`, `fonts`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
 | `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab` (`doc` names the same), brings that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
-| `shell.state` | `tool` (the tool shown) and each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
-| `shell.capture {size?, scale?, frames?, out?, chat?, menu?, components?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the panels drawn), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so the provider chooser or conversation has painted ([studio-chat.md](../studio-chat.md)). `REFUSED` in the window (one Dear ImGui context per process): use `h2-editor --serve`; `NO_GPU` with no renderer |
-| `shell.open {asset?, fields?, tag?, map?, discard?, preview?}` | opens the tag and shows its editor on the next frame, or brings a map's tab forward. With `map`, that map opens first (refused over unsaved edits unless `discard`). `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. Playlist fragments are refused. `forge:<map>:<file>` opens a Forge map variant. With `fields`, a `tag:` asset opens as fields (the Browser's **Open as fields**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: field_panel` and `fields: true` until the tag is opened without `fields` or the tab closes; a scenario and an asset that is no tag are refused. With `preview`, a `tag` opens in the preview tab as a single click in a tag list does ([frame.md](../frame.md#opening-tags)). The call answers the `tab`, the `front` and the `log` |
+| `shell.state` | `tool` (the tool shown) and each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, an `empty` the window draws as nothing (a panel beside it asks for the same thing) adds `quiet: true`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
+| `shell.capture {size?, scale?, frames?, out?, chat?, menu?, components?, items?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the windows drawn), `panels` (each docked panel with its `rect` and `width`), `items` (each labelled widget with its `label`, `window` and `rect`; `items: false` leaves them out), `body` (as `shell.tabs`), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so the provider chooser or conversation has painted ([studio-chat.md](../studio-chat.md)). `REFUSED` in the window (one Dear ImGui context per process): use `h2studio --serve`; `NO_GPU` with no renderer |
+| `shell.open {asset?, fields?, tag?, map?, page?, discard?, preview?}` | opens the tag and shows its editor on the next frame, or brings a map's tab forward. With `map`, that map opens first (refused over unsaved edits unless `discard`). `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. An item with no editor of its own (a playlist fragment, a wave set) opens its package's tab and the log says why, naming its file. `forge:<map>:<file>` opens a Forge map variant. With `fields`, a `tag:` asset opens as fields (the Browser's **Open as fields**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: field_panel` and `fields: true` until the tag is opened without `fields` or the tab closes; a scenario and an asset that is no tag are refused. With `preview`, a `tag` opens in the preview tab as a single click in a tag list does ([frame.md](../frame.md#opening-tags)). `page` opens a page by its key as `shell.tabs` lists it under `frame.strip`, and takes nothing else. It runs the menu rows' and the strip's own open (`App::open_page`, `Action::OpenPage`), and there is one of each page, so an open page comes forward: `home`, `world`, `tags`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `imports`, `vr`, `films`, `packages`, `strings`, `fonts`, the single tabs `ui`, `hud`, `playlists`, `rules`, `skulls`, `campaigns`, `game-variants` and `game-content` (opened empty with nothing in them), `game-content:<kind>` (Game content showing one kind of row), `game-type:<game type>` (the game type page on that game type, through Save, Discard or Cancel when the script has edits), `scripts:<map>` and `cinematics:<map>` (the open level's only), an item's id (`tag:`, `package:`, `item:`, `voice:`, `forge:`, `film:`, `shot:`, `clip:`) that opens where any other link to it opens, an open tab's key or id, or a tool document's name (`forge`, `package`) that opens it. None needs a game, headset or screen ([frame.md](../frame.md#pages-and-focus)). An unknown key is `INVALID_PARAMS` with the strip's keys; a page that cannot open now (World with no level) is `REFUSED`. With `page` the call answers `page` (the key in front), `front` (the tab in front, null for a link page), `home`, `tab`, `frame` (as `shell.tabs`) and `log`; otherwise the `tab`, the `front` and the `log` |
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor. `tab` names the same as `doc`, as in `shell.front` and `shell.close` |
-| `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits; the nearest tab left open, to its left first, comes forward. `tab` names the same as `doc` |
+| `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits. Closing the front tab brings forward the most recently used tab left open, then World, then Home; a tab behind the front, or any tab while Home is in front, closes without moving the front. `world` is refused (`REFUSED`): World is pinned, and the scenario closes as `map`. `tab` names the same as `doc`. A link page's key (`session`, `devices`, `films`, ...) as `doc`, `tab` or `page` takes the page out of the strip, as its **Close page** does, and the page under it shows again; the answer is `closed`, `page` (the key in front) and `frame` |
 
-A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`), `game-setup:<page>` for the Game setup page shown (`skulls`, `campaigns`, `game-variants`; the page's title in lower case with spaces, `game-setup:game variants`, names it too), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game variants`).
+A tab's id is one form: a tool document's name (`map`, `variant`, `playlists`, `skulls`, `campaigns`, `game-variants`, `game-content`), `voice:<id>`, `item:<package>:<n>` or a tag's `group:path`; its `title` is what the tab says (`Game variants`).
 
 On a private serve session, `shell.capture {"components":"compact","size":[900,640]}`
 draws a sample of the native controls without opening a document. Use
@@ -247,7 +313,7 @@ In the window `shell.capture` waits for the window to draw three frames after th
 
 | Method | Does |
 |---|---|
-| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `new-map`, `new-asset`, `lightmaps` (Generate lightmaps), `imports`, `new-tag`, and the window's own `scenarios` (the picker) and `open-package`; `window` marks the two only the Studio window draws |
+| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `new-map`, `new-asset`, `imports` (the Imports page, open while it is in front), `new-tag`, and the window's own `scenarios` (the picker), `open-package` and `about` (ick's About window, [native-menu.md](../native-menu.md#about)); `window` marks the three only the Studio window draws |
 | `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name); press its Build with `map.new`. The window's own popups queue for its next frame and are `REFUSED` without a window. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
 
 The window's buttons run the same switches
@@ -265,8 +331,8 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 | Call | Writes |
 |---|---|
 | `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
-| `doc.save` on a base map | nothing new: the edits are already lines in the edit target (`app::edit_target`); returns `{saved: true, edit_target}` |
-| `doc.save` on another map | the target `App::save_target` chooses: the open package, the last standalone output (**Export map...**) or the edit target |
+| `doc.save` on a base map | the tag edits are already lines in the edit target (`app::edit_target`) and the level geometry goes in as its map patch; returns `{saved: true, edit_target}`. Edits a package cannot hold (placements first, `Session::edits_beyond_lines`) are refused by name and the map stays unsaved: `doc.save_as` writes the whole map (`App::save_to_edit_target`) |
+| `doc.save` on another map | the target `App::save_target` chooses: the open package, the file the last `doc.save_as` wrote, or the edit target. **Export map...** writes a copy and leaves it |
 
 Saves to an unset edit target and structural edits through `tag.block.*` answer `NO_TARGET`. Field writes through `tag.set` stay in the document until packaged or discarded. The API keeps map outputs outside Git checkouts and uses a destination separate from the base source. Renders (`ui.render`, `view.snapshot`) default to `studio/` in the cache directory and refuse paths in Git checkouts.
 
@@ -285,6 +351,10 @@ It also lists what the Open level picker offers from the disc folder (`content.s
 - `map_pack` and `packages` entries also report `group` (`map_pack`, `packages` or `halo1_sandbox`) and use display-name order within each group.
 - `maps` remains the array of Halo 2 file stems in source order.
 
+Use [`campaign-evolved.open`](campaign-evolved.md) for a single container or
+[`campaign-evolved.scan.open`](campaign-evolved.md#live-folder-scans) to watch a folder load.
+Poll `campaign-evolved.scan.state` with the last cursor for new rows.
+
 ## Go to anything
 
 Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination mode. The prefix filters and keyboard controls are in [The shell](../studio-redesign.md#the-shell).
@@ -293,11 +363,11 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 |---|---|
 | `shell.dialog {id:"play-setup"}` | Open the current map's [Play setup](../playtest.md#play-setup) in World or Playtest. `game.settings` changes the choices. |
 | `shell.dialog {id:"command-bar", fields:{query?,mode?}}` | Opens Cmd+K with a query in `all` or `open` mode. No result runs. Use `shell.capture` to inspect it and `open:false` to close it. |
-| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. |
+| `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last section of the bar. In `open` mode (Go to) commands are left out, except a menu command whose label is the query exactly, which comes first ("Save" lists File > Save). |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
-| `shell.panel` | The footer ids `console`, `problems`, `jobs`, `patches` and `imports` open their drawers in the current scope. Pass another `panel` id to show its layout and focus its dock tab (`review` floats: this shows it; `chat` opens the Console's Chat). The panels that are the open scenario's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no scenario open. Returns `{panel, scope}`. |
-| `shell.menus` | Lists `{items: [{id, menu, bar_menu?, group?, label, shortcut, kind, enabled, reason?, methods?}]}`. A disabled window command gives its reason when the window has reported one. Window commands queue for the next frame, bar commands run directly and method entries name their calls. `menu` filters both the native menu and its bar shortcut. `match` filters by id or label. The Account menu holds Live. Picture settings belong to Content. Rules includes `game-modes` (Browse rules), `firefight` and `siege` (layout editors or their entry in Browse rules). |
-| `shell.menu` | Pass an `item`, its id or its label in any case. A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs an open scenario and has none (`Open a scenario first: ...`); `maps` (the Scenarios picker) opens in the window only; `account` answers `live.status`. An unknown item is refused naming every valid id. |
+| `shell.panel` | The footer ids `console`, `problems`, `jobs`, `patches` and `review` open their drawers in the current scope; `imports` opens the Imports page ([imports.md](../imports.md)). Pass another `panel` id to show its layout and focus its dock tab (`chat` opens the Console's Chat). The panels that are the open scenario's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no scenario open. Returns `{panel, scope}`. |
+| `shell.menus` | Lists the command catalogue ([frame.md](../frame.md#menus)) as `{items: [{id, menu, group?, label, explain, shortcut, kind, enabled, reason?, current, methods?}]}`, in menu order: the menu bar's menus, then Content, Engine, Devices, Account and the command bar's own rows (`menu` "Command bar"). `kind` is `window` (queued for the window's next frame; `reason` is the one the window reported), `bar` (runs at once) or `method` (an agent-only row naming its calls in `methods`). `current` marks the row whose page is in front. `menu` filters by a word of the menu's name, `match` by id or label. Cut, Copy, Paste and the system's items are not listed. |
+| `shell.menu` | Pass an `item`, its id or its label in any case. An id the menus had before resolves to its command (`game-modes` is `game-content`). A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs an open scenario and has none (`Open a scenario first: ...`); `maps` (the Scenarios picker) opens in the window only; `account` answers `live.status`. An unknown item is refused naming every valid id. |
 | `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Studio's conversation is the [Chat](../studio-chat.md). |
 
 For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
@@ -394,6 +464,7 @@ shown.
 | [agent-api-media.md](agent-api-media.md) | Image generation, reviews, content checks, the announcer and voice methods. |
 | [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, game setup (skulls, campaigns, Firefight and Siege), new maps, game type markers and block-out pieces. |
 | [agent-api-models.md](agent-api-models.md) | `model.*`, model poses, and the planned `model.colors`, `model.emblem` and `custom.*`. |
+| [agent-api-pose.md](agent-api-pose.md) | `pose.*`: the Pose page as calls (open a character, pose its bones, mirror, presets, the mouth, render). |
 | [agent-api-sweep.md](agent-api-sweep.md) | `check.sweep`: one content check over many items as a job, a picture or a named failure each and a contact sheet (`held-weapons`). |
 
 ## Methods
@@ -411,6 +482,109 @@ Moved to [agent-api-pairing.md](agent-api-pairing.md#previewing-in-the-session) 
 ### Generating images
 
 Moved to [agent-api-media.md](agent-api-media.md#generating-images).
+
+### Director
+
+`director.incursion` runs
+[adaptive Incursion](../director.md#incursion-api). Call `check` offline
+or omit the action for `status`. Only the owner can `start` or `stop`.
+
+On the owner socket, try [neural traversal](../incursion-neural.md)
+offline with `{"action":"compose","seed":42,"signals":[[0.5,0.5,0,0,0,0]]}`.
+Supply an unsigned 32-bit seed and 1–4 rows of six numbers in [0, 1].
+The [six signals](../incursion-neural.md#what-informs-a-proposal) distinguish
+travel along a fork road from a voluntary visit to the lookout or deck.
+
+Replay each `journey` row with `geometry` using its `index` and
+`plan.design`, including all eight `shape` bytes. Its `policy` reports
+[layout selection](../incursion-neural.md#how-studio-chooses-a-layout).
+Top-level `counts` sums patches and instances across the canyon and
+accepted destinations, including gates before removal.
+
+`{"action":"start","source":"neural","seed":42}` runs **active traversal**
+on a paired private host with zero Clankers. Studio measures the signals
+from play.
+
+Status includes `seed`, `mode` and `traversal`. After publication,
+`journey_counts` gives cumulative totals and `counts` holds the latest
+host receipt. No Rush account, language model or native actors take part.
+This source requires a seed and
+refuses `observe_only: true` and `traversal: false`.
+
+For live objectives without Clankers the other sources accept
+`{"action":"start","source":"scripted","traversal":true}` or choose
+`rush` as the source. These sources default to the historical opposing bot
+pilot. Use `observe_only: true` alone to record proposals without publishing.
+
+On the owner socket, `{"action":"geometry","index":0}` solves the canyon.
+Indices 1–4 solve destinations and accept an optional `design` and exported
+`model`. Geometry returns `report` and the full `patches` and `instances` wire
+arrays without a game or file writes.
+
+A short `check` returns the fallback's features. With `all: true`, `check`
+covers the 48 fixed designs in each slot. Its `sweep` reports `slots`, `designs`,
+`checked`, `joins` and the worst-case `max_patches`, `max_instances` and
+`max_hulls` for a complete run.
+
+The full check also trains the [offline environment scorer](../incursion-scorer.md).
+Optional `preferences` replace the defaults for that call. Pass the returned
+`neural.model` to destination geometry to replay a score.
+
+The Rush match's private socket admits only
+`director.incursion.obs` and `director.incursion.act`, each bound to
+that run. These tools also work on the ordinary owner socket.
+
+Plans accept
+`sequence` (`single`, `relay` or `either`). Observations include voluntary
+visit evidence, the current control, secured zones and any warned patrol
+target. See [decisions and observations](../director.md#incursion-api).
+
+`director.expedition {action?}` runs [Falls Road](../director.md#falls-road) on a paired Incursion game. Use `check` to build offline and `status` (default) for the current order and progress. Only the owner can `start` or `stop` the expedition.
+
+The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Firefight Director's socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
+
+### Cinematics
+
+The open map's cutscenes (`crates/apps/studio/src/api/cinematics.rs`) and its
+package cinematics (`crates/apps/studio/src/api/cinematic_authored.rs`).
+Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
+
+| Method | Params | Answers |
+|---|---|---|
+| `cinematic.list` | `{}` | each cutscene's `ticks` and `open`, and the map's camera points, flags and titles; `authored`: each package cinematic's `name`, `title`, `ticks`, `saved` |
+| `cinematic.read` | `{name}` | the timeline: each call's `tick`, `track`, `ticks?` and source `span`, `after_open` |
+| `cinematic.play` | `{name}` | runs it in the paired game; `REFUSED` without one |
+| `cinematic.stop` | `{name?}` | `{stopped, note}` |
+| `cinematic.scrub` | `{name?, tick?, look_through?, in_game?, pause?, step?, restore?}` | the playhead and the camera there; with `in_game`, the held game's seek |
+| `cinematic.point.set` | `{index or name, position?, orientation?, cinematic?}` | the point, `edited`, `live`; on a package cinematic (`cinematic`, or the shown one), its point and the document |
+| `cinematic.undo` | `{redo?}` | `{changed}`; the document's last edit while a package cinematic is shown |
+| `cinematic.skim` | `{tick?, game?}` | `{skim, game, playhead, camera}`: the viewport and the stage show `tick` while the playhead stays; no `tick` ends it; `game` sets **Skim the game**, which lets a skim seek the own game (off by default; `game` alone leaves the skim) ([Skim](../cinematics.md#skim)) |
+| `cinematic.markers` | none | `{name, markers: [{index, tick, name}]}` ([Markers](../cinematics.md#markers)) |
+| `cinematic.marker.add` | `{tick?, name?}` | `{index, marker, markers}`; at the playhead by default, named `Marker N` |
+| `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |
+| `cinematic.marker.remove` | `{index}` | `{removed, markers}` |
+| `cinematic.stage` | `{step_out?, time?: timecode\|frames\|seconds}` | `{step_out, time, tick, shown_time, setups: [{index, tick, end, point, lens}], active}` ([Live in a frame](../cinematics.md#live-in-a-frame)) |
+| `cinematic.point.add` | `{cinematic?, name?, position?, orientation?}` | `{index, cinematic}`: a camera point, at the World view by default |
+| `cinematic.point.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while a cut names it |
+| `cinematic.flag.add` | `{cinematic?, name?, position?, facing?}` | `{index, cinematic}`: a cutscene flag, at the World view by default |
+| `cinematic.flag.set` | `{cinematic?, index or name, position?, facing?}` | `{index, cinematic}` |
+| `cinematic.flag.remove` | `{cinematic?, index or name}` | `{index, cinematic}`; `REFUSED` while an animation shot is anchored at it |
+| `cinematic.title.set` | `{cinematic?, index?, name?, text?, tick?, seconds?}` | `{index, cinematic}`: no `index` adds a title |
+| `cinematic.title.remove` | `{cinematic?, index}` | `{index, cinematic}` |
+| `cine.read` | `{name?, tick?}` | the set piece: shots, actors, lines, calls, `tracks`, `studio`; `authored` for a package cinematic |
+| `cine.set` | `{name?}` and one edit | `{landed, why?, piece}`; `landed: document` for a package cinematic |
+| `cine.new` | `{title, template?, map?}` | `{name, cinematic}`: a package cinematic from `empty`, `establishing`, `two-shot` or `orbit`, shown and unsaved |
+| `cine.save` | `{name?}` | `{name, package, source, saved, cinematic}`; `NO_TARGET` without an edit target |
+| `cine.shot.import` | `{name?, file, node?, marker?, anchor?, after?}` | `{shot, ticks, frames, frame_rate, node, marker, conjugated, cinematic}`: a JMA's camera as a shot |
+
+Each package cinematic edit is one undo step of the cinematic's history.
+`cinematic` (point, flag and title methods) and `name` (`cine.*`) name the
+package cinematic; without one, the shown one. See
+[cinematics.md](../cinematics.md#package-cinematics).
+
+A Halo 2 cutscene is timed from the map: a camera or actor animation lasts
+its frame count, and a sleep on `(camera_time)` or a global no script sets
+is counted ([cinematics.md](../cinematics.md#halo-2s-own-cutscenes)).
 
 ### Reviews
 
@@ -506,9 +680,63 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#pictures-into-a-package).
 
+### Extract
+
+The Extract page as two calls (`crates/apps/studio/src/api/extract.rs`;
+[extract.md](../extract.md)). Both work on the map in front: the open
+level, or the map the Tags tool browses.
+
+| Method | Params | Result |
+|---|---|---|
+| `extract.plan` | `{tags?, query?, kinds?, out?, options?}` | `{out, options, items: [{tag, kind, files, notes}], skipped: [{tag, why}], files}`. Writes nothing |
+| `extract.run` | `extract.plan`'s, and `wait?` (default `true`) | `{out, written: [{tag, kind, files, notes, error}], skipped, files, failed}`: every file is on disk before the answer. `wait: false` starts the window's run instead (a tag a frame, progress in the footer's activity) and answers `{out, started}`; `REFUSED` while a run is under way |
+
+- **Picking.** `tags` lists names as the Tags tool writes them
+  (`snd!:objects\weapons\rifle\fire`), bare paths or ids. Without
+  `tags`, `query` (words of the path; a folder is its words) and
+  `kinds` (`sound`, `model`, `bitmap`, `strings`, `scenario`) filter
+  every tag Extract writes. A tag of another group is in `skipped`, with
+  why.
+- **`out`.** A folder; the default is `<data>/extract/<map>`. Each tag
+  writes under its own path there (`objects/weapons/rifle/rifle.glb`).
+- **`options`.** The keys are in [extract.md](../extract.md#interfaces). An
+  unknown key or word is `INVALID_PARAMS`, naming the keys.
+
+```sh
+h2 studio extract.plan '{"kinds":["model"],"query":"warthog"}'
+h2 studio extract.run '{"tags":["bipd:objects\\characters\\masterchief\\masterchief"],"options":{"animations":["combat:rifle:idle"],"obj":true}}'
+```
+
 ### Errors
 
 Moved to [agent-api-workspace.md](agent-api-workspace.md#errors).
+
+## Campaign Evolved imports
+
+`campaign-evolved.import` starts a level import on a worker and immediately returns
+`{"id": integer}`. Its parameters are `container` (the source `.utoc`),
+`stem` (the level stem), optional `data` (the tag store root; defaults to
+Studio’s data root), and optional `definitions` (the directory of public
+Campaign Evolved definitions). When supplied, `data` also selects Studio’s data root for opening the result.
+
+Studio remembers a supplied definitions path
+for subsequent imports and saves it under the selected data root for later Studio sessions. Only `e10` is supported. With no definitions path set,
+the method returns `REFUSED`.
+
+`campaign-evolved.import.progress` takes `{"id": integer}` and returns `id`,
+`status` (`running`, `done` or `failed`), `stage`, `done` and `total`
+(stage counts), `losses` (reason to count), `error` (null or a message),
+and `level`. Once tag writing finishes, `counts` also holds BSP, triangle,
+collision-surface, placement and substitution counts. `cleanup_warning` is
+present if removal of superseded files fails.
+
+The stages are `read_scenario`, `write_tags`, `sweep`, `index`,
+`store_scenario`, and `done`. An unknown id returns `REFUSED`. When done,
+open the imported level with `imports.open {"game":"campaign-evolved","map":"e10"}`.
+
+The provider tests in `crates/apps/studio/src/api/campaign_evolved_import.rs` cover
+missing parameters and unknown job ids.
+
 
 ## The Content tree
 
@@ -593,7 +821,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
 ## Code
 
 - `crates/apps/studio-proto`: method names, error codes, the socket path,
-  the short forms and the client (`h2 studio`, `h2-editor call`). No
+  the short forms and the client (`h2 studio`, `h2studio call`). No
   editor dependencies, so the `h2` CLI links it without wgpu.
 - `crates/apps/studio/src/api/mod.rs`: `METHODS` (every method's shape and
   example), `Api::call` (shape check, providers, built-ins),
@@ -622,14 +850,14 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   `api/ui_check.rs` and `api/checks.rs`: the content checks. `api/voice.rs`
   (with `app/announcer.rs` and `src/voice*`): the Announcer.
   `api/voice_clone.rs` (with `app/voices.rs`, `voice/dataset.rs`,
-  `voice/clone.rs`, `voice/sidecar.rs` and `sidecar/voice_clone.py`):
+  `voice/clone.rs` and `voice/sidecar.rs`):
   Voices, tested in `api/voice_clone/tests.rs` with a fake sidecar.
 - `app/commands.rs`: the actions added for the API and the window
   (`SetField`, `EditSelection`, `MovePlacement`, `EditPlaylist`,
   `UndoIn`), `PlaylistEdit`, and `App::perform`. The viewport gizmo
   dispatches `GestureSet`, `GestureScale` and `EndGesture` (one undo step
-  per drag); the playlist title and description fields apply
-  `PlaylistEdit`s; the inspector dispatches `EditSelection`.
+  per drag); the playlist title and description fields write the typed
+  text, and `PlaylistEdit`s refuse text past its room; the inspector dispatches `EditSelection`.
 
 Tests (`api::tests`, on the scenario crate's invented map, the playlist
 crate's sample file; outputs in the

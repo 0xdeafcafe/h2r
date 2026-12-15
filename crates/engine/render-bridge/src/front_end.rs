@@ -242,9 +242,11 @@ const TEXT_DRAW: u32 = 0x0001_fa50;
 const VIRTUAL_ALLOC: u32 = 0x0033_12cc;
 /// The object iterator: ESP+4 its state, EAX the next body or 0.
 const OBJECT_NEXT: u32 = 0x000b_aeb0;
-/// `0x13d170`: a data array made in a given allocator.
+/// `0x13d170`: the page pool's constructor, a Rust entry
+/// (`sim_bridge::sim_page_pool`, docs/engine/sim-effects/page-pool.md) the
+/// call reaches.
 const POOL_CREATE: u32 = 0x0013_d170;
-/// `0x13d230`: the decal pool's stamp reset.
+/// `0x13d230`: the page pool's renumber, also a Rust entry.
 const POOL_RESET: u32 = 0x0013_d230;
 /// `0x15b70`, `0x1e1c0`, `0x36ab0`: the render map's per-BSP rebuilds.
 const LISTS_REBUILD: u32 = 0x0001_5b70;

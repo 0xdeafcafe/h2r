@@ -110,6 +110,8 @@ pub enum Opened {
     Select(String),
     /// A map of the Halo 1 source the user opened.
     Halo1(String),
+    /// A Campaign Evolved level in a Windows IoStore source.
+    Evolved { path: String, map: String },
 }
 
 impl Opened {
@@ -120,6 +122,7 @@ impl Opened {
             }
             OpenWith::Select(stem) => Self::Select(stem.clone()),
             OpenWith::SelectHalo1(stem) => Self::Halo1(stem.clone()),
+            OpenWith::Evolved { path, map } => Self::Evolved { path: path.to_string_lossy().into_owned(), map: map.clone() },
         }
     }
 
@@ -130,16 +133,19 @@ impl Opened {
                 a == b && p == q && m.eq_ignore_ascii_case(n)
             }
             (Self::Select(a), Self::Select(b)) | (Self::Halo1(a), Self::Halo1(b)) => a.eq_ignore_ascii_case(b),
+            (Self::Evolved { path: a, map: m }, Self::Evolved { path: b, map: n }) => a == b && m.eq_ignore_ascii_case(n),
             _ => false,
         }
     }
 
-    /// The game and stem this opens, whichever source it came from.
+    /// The game and stem this opens, whichever source it came from. A
+    /// Campaign Evolved level is named by its container and its level.
     pub fn identity(&self) -> Option<(cmd_import::Game, String)> {
         Some(match self {
             Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game(), map.to_ascii_lowercase()),
             Self::Select(stem) => (cmd_import::Game::Halo2, stem.to_ascii_lowercase()),
             Self::Halo1(stem) => (cmd_import::Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Evolved { path, map } => (cmd_import::Game::CampaignEvolved, format!("{path}:{map}").to_ascii_lowercase()),
         })
     }
 
@@ -153,6 +159,9 @@ impl Opened {
                 }
                 (Self::Halo1(stem), OpenWith::Content { kind, map, .. }) => {
                     kind.game() == cmd_import::Game::Halo1 && stem.eq_ignore_ascii_case(map)
+                }
+                (Self::Evolved { path, map }, OpenWith::Evolved { path: other_path, map: other_map }) => {
+                    path == &other_path.to_string_lossy() && map.eq_ignore_ascii_case(other_map)
                 }
                 _ => false,
             }
@@ -168,6 +177,7 @@ impl Opened {
             Self::Content { slug, path, map } => json!({"with": "content", "slug": slug, "path": path, "map": map}),
             Self::Select(stem) => json!({"with": "select", "map": stem}),
             Self::Halo1(stem) => json!({"with": "halo1", "map": stem}),
+            Self::Evolved { path, map } => json!({"with": "campaign-evolved", "path": path, "map": map}),
         }
     }
 
@@ -177,6 +187,7 @@ impl Opened {
             "content" => Self::Content { slug: v["slug"].as_str()?.to_owned(), path: v["path"].as_str()?.to_owned(), map },
             "select" => Self::Select(map),
             "halo1" => Self::Halo1(map),
+            "campaign-evolved" => Self::Evolved { path: v["path"].as_str()?.to_owned(), map },
             _ => return None,
         })
     }
@@ -676,6 +687,158 @@ pub fn waveform_picture(peaks: &[[i16; 2]], width: u32, height: u32) -> Picture 
     Picture { width: w as u32, height: h as u32, rgba }
 }
 
+// ---- The Tags tab with no tag open (docs/apps/studio/editor-tags.md, "Empty and first-run states") ----
+
+/// The tag library as the Tags tab finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Library<'a> {
+    /// Listed: the tree has the tags.
+    Ready,
+    /// Not set up: no tags tree to index.
+    Missing,
+    /// Being built: how far (`3 of 31 maps read`).
+    Building(&'a str),
+    /// The index failed: why.
+    Failed(&'a str),
+}
+
+impl<'a> Library<'a> {
+    /// The library from the list's read error, if the list has one.
+    pub fn of(error: Option<&'a str>) -> Self {
+        match error {
+            None => Library::Ready,
+            Some(e) if e.contains("is building") => Library::Building(building_progress(e)),
+            Some(e) if e.starts_with("the Index failed") => Library::Failed(e),
+            Some(_) => Library::Missing,
+        }
+    }
+}
+
+/// How far a building index is, from its error: `3 of 31 maps read`, or
+/// `Reading the disc…` before anything is counted.
+pub fn building_progress(error: &str) -> &str {
+    let rest = error.split_once(": ").map_or(error, |(_, rest)| rest.split(" (").next().unwrap_or(rest));
+    if rest.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { rest }
+}
+
+/// The one state the Tags tab draws with no tag open, across the list and
+/// the centre, so the two never disagree. The setup task has one name
+/// everywhere: **Set up tag library**.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TagsEmpty {
+    /// No level, no library.
+    NoTags,
+    /// A level is open, no library: its tags need none.
+    LevelReady { level: String, tags: usize },
+    /// The library is building; an open level's tags are browsable meanwhile.
+    Building { progress: String, level: Option<String> },
+    /// The library's index failed.
+    Failed { reason: String },
+    /// The tags are listed: pick one.
+    PickTag,
+}
+
+/// What a [`TagsEmpty`] action does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmptyAction {
+    OpenLevel,
+    SetUpLibrary,
+    BrowseLevel,
+}
+
+/// The setup task's one name.
+pub const SET_UP_LIBRARY: &str = "Set up tag library";
+
+impl TagsEmpty {
+    /// The state for an open level (its name and tag count) and the library.
+    pub fn of(level: Option<(&str, usize)>, library: Library) -> Self {
+        match (library, level) {
+            (Library::Ready, _) => TagsEmpty::PickTag,
+            (Library::Building(p), l) => TagsEmpty::Building { progress: p.to_owned(), level: l.map(|(n, _)| n.to_owned()) },
+            (Library::Failed(r), _) => TagsEmpty::Failed { reason: r.to_owned() },
+            (Library::Missing, Some((level, tags))) => TagsEmpty::LevelReady { level: level.to_owned(), tags },
+            (Library::Missing, None) => TagsEmpty::NoTags,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self {
+            TagsEmpty::NoTags => "No tags to browse".to_owned(),
+            TagsEmpty::LevelReady { level, .. } => format!("{level}'s tags are ready"),
+            TagsEmpty::Building { .. } => "Building the tag library".to_owned(),
+            TagsEmpty::Failed { .. } => "Tags are unavailable".to_owned(),
+            TagsEmpty::PickTag => "Pick a tag".to_owned(),
+        }
+    }
+
+    /// The hint under the title. `recent` is whether recent tags follow.
+    pub fn hint(&self, recent: bool) -> String {
+        match self {
+            TagsEmpty::NoTags => "Open a level, or set up the tag library to browse every map's tags.".to_owned(),
+            TagsEmpty::LevelReady { tags, .. } => {
+                let n = grouped(*tags);
+                let what = if *tags == 1 { "tag" } else { "tags" };
+                format!("{n} {what} in this level. The library adds every other map.")
+            }
+            TagsEmpty::Building { progress, level: Some(level) } => {
+                format!("{progress}. {level}'s tags are browsable meanwhile.")
+            }
+            TagsEmpty::Building { progress, level: None } => progress.clone(),
+            TagsEmpty::Failed { reason } => reason.clone(),
+            TagsEmpty::PickTag if recent => "Pick one in the list, or a recent one:".to_owned(),
+            TagsEmpty::PickTag => "Pick a folder or a tag in the list.".to_owned(),
+        }
+    }
+
+    /// Its actions, the primary first: each a label with a stable id
+    /// (`text###id`) and what it does.
+    pub fn actions(&self) -> Vec<(String, EmptyAction)> {
+        let set_up = (format!("{SET_UP_LIBRARY}###tags-setup"), EmptyAction::SetUpLibrary);
+        let browse = |level: &str| (format!("Browse {level}'s tags###tags-browse-level"), EmptyAction::BrowseLevel);
+        match self {
+            TagsEmpty::NoTags => vec![("Open level\u{2026}###tags-open-level".to_owned(), EmptyAction::OpenLevel), set_up],
+            TagsEmpty::LevelReady { level, .. } => vec![browse(level), set_up],
+            TagsEmpty::Building { level: Some(level), .. } => vec![browse(level)],
+            TagsEmpty::Building { level: None, .. } | TagsEmpty::PickTag => Vec::new(),
+            TagsEmpty::Failed { .. } => vec![set_up],
+        }
+    }
+
+    /// Whether the list beside stays quiet while the centre draws this
+    /// state: always, but for a listed library, whose list is the pick.
+    pub fn list_quiet(&self) -> bool {
+        !matches!(self, TagsEmpty::PickTag)
+    }
+}
+
+/// A tab whose tag the open map does not hold: its title and hint
+/// (docs/apps/studio/editor-tags.md, "Empty and first-run states").
+pub fn lost_tag(map: &str) -> (String, String) {
+    (format!("This tag is not in {map}"), "Its map was closed, or it was never in this one.".to_owned())
+}
+
+/// The lost tab's actions, the primary first: close it, or find the tag
+/// by its name.
+pub const LOST_ACTIONS: [&str; 2] = ["Close tab###tag-lost-close", "Find by name###tag-lost-find"];
+
+/// The name **Find by name** searches for: the path's last part.
+pub fn lost_query(path: &str) -> &str {
+    path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path)
+}
+
+/// `n` with a comma between thousands (`4,505`).
+fn grouped(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -840,5 +1003,57 @@ mod tests {
         assert_eq!(at(1, 3), [0x1D, 0x1D, 0x1D]);
         assert_eq!(at(1, 4), [0xCC, 0x79, 0xA7]);
         assert_eq!(waveform_picture(&[], 4, 4).rgba.len(), 64);
+    }
+
+    /// Every state of the Tags tab with no tag open: one title, one hint,
+    /// the primary action first, and the setup task named one way.
+    #[test]
+    fn the_tags_tab_says_one_state_with_one_primary_action() {
+        let building = "the Index is building: 3 of 31 maps read (workspace.status has it under `index`)";
+        assert_eq!(Library::of(Some(building)), Library::Building("3 of 31 maps read"));
+        assert_eq!(building_progress("the Index is building: 0 of 0 maps read (x)"), "Reading the disc\u{2026}");
+        assert_eq!(Library::of(Some("the Index failed: disc gone")), Library::Failed("the Index failed: disc gone"));
+        assert_eq!(Library::of(Some("no tags tree")), Library::Missing);
+        assert_eq!(Library::of(None), Library::Ready);
+
+        let none = TagsEmpty::of(None, Library::Missing);
+        assert_eq!(none.title(), "No tags to browse");
+        let acts = none.actions();
+        assert_eq!(acts.iter().map(|a| a.1).collect::<Vec<_>>(), [EmptyAction::OpenLevel, EmptyAction::SetUpLibrary]);
+        assert!(acts[1].0.starts_with("Set up tag library###"));
+
+        let level = TagsEmpty::of(Some(("ascension", 4505)), Library::Missing);
+        assert_eq!(level.title(), "ascension's tags are ready");
+        assert_eq!(level.hint(false), "4,505 tags in this level. The library adds every other map.");
+        assert_eq!(level.actions()[0].1, EmptyAction::BrowseLevel);
+        assert!(level.list_quiet(), "the list and the centre are one state");
+
+        let b = TagsEmpty::of(Some(("ascension", 4505)), Library::Building("3 of 31 maps read"));
+        assert_eq!(b.title(), "Building the tag library");
+        assert!(b.hint(false).starts_with("3 of 31 maps read."));
+        assert_eq!(b.actions().len(), 1);
+
+        let pick = TagsEmpty::of(Some(("ascension", 4505)), Library::Ready);
+        assert_eq!(pick.title(), "Pick a tag");
+        assert!(pick.actions().is_empty() && !pick.list_quiet());
+        assert_ne!(pick.hint(true), pick.hint(false));
+
+        // No state names the setup any other way.
+        for s in [none, level, b, pick, TagsEmpty::Failed { reason: "x".into() }] {
+            let words = format!("{} {} {:?}", s.title(), s.hint(true), s.actions());
+            assert!(!words.contains("Set up Tags") && !words.contains("repository"), "{words}");
+        }
+    }
+
+    /// A lost tab names the map, offers Close tab first and finds the tag
+    /// by its last name.
+    #[test]
+    fn a_lost_tab_names_the_map_and_finds_by_name() {
+        let (title, hint) = lost_tag("ascension");
+        assert_eq!(title, "This tag is not in ascension");
+        assert!(!hint.is_empty());
+        assert!(LOST_ACTIONS[0].starts_with("Close tab###"));
+        assert_eq!(lost_query(r"objects\weapons\rifle\battle_rifle"), "battle_rifle");
+        assert_eq!(lost_query("rifle"), "rifle");
     }
 }

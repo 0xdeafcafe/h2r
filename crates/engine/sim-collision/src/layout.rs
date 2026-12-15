@@ -9,6 +9,20 @@ pub const BSP_INDEX: u32 = 0x0046_86c4;
 pub const STRUCTURE_BSP: u32 = 0x004e_033c;
 /// The active structure BSP tag.
 pub const ACTIVE_STRUCTURE: u32 = 0x004e_0348;
+/// In it, the structure's material table count (a tag block's count;
+/// `0x1ee410` never reads it).
+pub const STRUCTURE_MATERIAL_COUNT: u32 = 0x0c;
+/// In it, the pointer to the material table (`0x1ee410`: `[[0x4e0348]+0x10]`).
+pub const STRUCTURE_MATERIALS: u32 = 0x10;
+/// A structure material row, in bytes (`0x1ee43a`: `lea ecx,[ecx+ecx*4]`, scaled by 4).
+pub const STRUCTURE_MATERIAL_ROW: u32 = 20;
+/// In a row, the `i16` global material id (`0x1ee460`).
+pub const STRUCTURE_MATERIAL_ID: u32 = 8;
+/// The scenario's record pointer (`0x182bd0`); the global materials are its
+/// `{count at +0x150, pointer at +0x154}`, 0xb4 bytes each.
+pub const SCENARIO: u32 = 0x004e_034c;
+/// In it, the global material count (`0x182bd6`).
+pub const GLOBAL_MATERIAL_COUNT: u32 = 0x150;
 /// Structure leaf block count, used to bound the decoded cluster table.
 pub const STRUCTURE_LEAF_COUNT: u32 = 0x2c;
 /// In it, the pointer to the leaves (8 bytes each, cluster `i16` at `+0`).
@@ -52,10 +66,14 @@ pub const CLUSTER_MARKS: u32 = 0x004e_7418;
 pub const VISIT_ACTIVE: u32 = 0x004d_e2f8;
 /// `u32`: the object visit's generation, bumped once per visit.
 pub const VISIT_GENERATION: u32 = 0x004d_e2fc;
-/// One `u32` mark per object slot (the handle's low half).
+/// Retail's object marks: one `u32` per object slot (the handle's low
+/// half). The visits take the array and its slot count from
+/// `sim_objects::marks` (passed in as `VisitQuery::object_marks` and
+/// `slots`), which a pool past 2,048 slots moves elsewhere.
 pub const OBJECT_MARKS: u32 = 0x004d_e300;
-/// Object mark slots the native visit writes. A higher slot's mark would
-/// reach the structure globals at `0x004e_033c`; the visit declines it.
+/// Retail's object mark slots. A higher slot's mark in retail's array
+/// would reach `[0x4e0300]` and the structure globals after it; a visit
+/// declines a slot past the slots it is given.
 pub const OBJECT_MARK_SLOTS: u32 = 0x800;
 /// The collideable reference list: the per-cluster head table pointer and
 /// the datum array header pointer (`0x000b8940`).

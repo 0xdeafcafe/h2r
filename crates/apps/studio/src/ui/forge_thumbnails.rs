@@ -64,9 +64,7 @@ impl Thumbnails {
             pictures.forget(gpu, PREFIX);
             self.models = Models::default();
         }
-        let Some((method, mut params)) = render_request(row, self.context.1.as_deref()) else {
-            return None;
-        };
+        let (method, mut params) = render_request(row, self.context.1.as_deref())?;
         let key = format!("{PREFIX}{method}{params}");
         if !self.pictures.contains_key(&key) && self.rendered_frame != Some(ui.frame_count()) {
             self.rendered_frame = Some(ui.frame_count());

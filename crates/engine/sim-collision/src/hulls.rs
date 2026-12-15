@@ -35,9 +35,18 @@ static REGISTERED: AtomicBool = AtomicBool::new(false);
 
 /// Replaces the set. An empty one clears it.
 pub fn publish(hulls: Vec<Hull>) {
+    crate::live_floor::clear();
+    crate::live_faces::publish(&hulls);
     let any = !hulls.is_empty();
     *HULLS.write().unwrap_or_else(|e| e.into_inner()) = any.then(|| Arc::new(hulls));
     ANY.store(any, Ordering::Release);
+}
+
+/// The face polygons of `hull`, one per plane, counter-clockwise seen from
+/// outside and at most [`crate::live_faces::MAX_RING`] corners each (a larger
+/// face is a fan of them). A plane with no area is left out.
+pub fn faces(hull: &Hull) -> Vec<crate::live_faces::Face> {
+    crate::live_faces::faces_of(hull)
 }
 
 /// The hulls now, or none.
@@ -95,12 +104,17 @@ pub fn enter(hull: &Hull, start: [f32; 3], delta: [f32; 3], limit: f32) -> Optio
 
 /// The nearest entry of any hull in `hulls` before `limit`.
 pub fn segment(hulls: &[Hull], start: [f32; 3], delta: [f32; 3], limit: f32) -> Option<HullHit> {
-    let mut best: Option<HullHit> = None;
-    for hull in hulls {
-        let bound = best.map_or(limit, |b| b.fraction);
+    segment_indexed(hulls, start, delta, limit).map(|(_, hit)| hit)
+}
+
+/// Same winner, preserving its identity in this immutable hull snapshot.
+pub fn segment_indexed(hulls: &[Hull], start: [f32; 3], delta: [f32; 3], limit: f32) -> Option<(usize, HullHit)> {
+    let mut best: Option<(usize, HullHit)> = None;
+    for (i, hull) in hulls.iter().enumerate() {
+        let bound = best.map_or(limit, |(_, b)| b.fraction);
         if let Some(hit) = enter(hull, start, delta, bound) {
             if hit.fraction < bound {
-                best = Some(hit);
+                best = Some((i, hit));
             }
         }
     }

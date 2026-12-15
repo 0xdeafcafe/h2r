@@ -272,7 +272,7 @@ impl App {
     ) -> Result<MouthWrite, SoundError> {
         if self.browsing().is_some() || !self.session.is_open() {
             return Err(SoundError::Refused(
-                "open the map in the Scenario tool first: a browsed map's sounds are shown, not edited"
+                "open the map in the Scenario tool first: a mouth curve is written into the map's raw data, which only the open map's save writes"
                     .into(),
             ));
         }

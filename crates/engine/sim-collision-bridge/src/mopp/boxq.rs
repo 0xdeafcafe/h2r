@@ -54,10 +54,10 @@ struct Plan {
     growth: Option<Growth>,
 }
 
-struct Growth {
-    data: u32,
-    capacity: u32,
-    stores: Vec<(u32, u32)>,
+pub(crate) struct Growth {
+    pub(crate) data: u32,
+    pub(crate) capacity: u32,
+    pub(crate) stores: Vec<(u32, u32)>,
 }
 
 struct View<'a, M>(&'a M);
@@ -103,7 +103,7 @@ fn expand(j: &mut Journal, array: u32) -> Option<u32> {
 /// The keys appended one at a time as the interpreter's leaves do
 /// (`0x002ffe62`): grow when the size equals the capacity, store, then
 /// the new size.
-fn grow(g: &impl CollisionMemory, array: u32, data: u32, size: u32, keys: &[u32]) -> Result<Growth, Bail> {
+pub(crate) fn grow(g: &impl CollisionMemory, array: u32, data: u32, size: u32, keys: &[u32]) -> Result<Growth, Bail> {
     let view = View(g);
     let mut j = Journal::new(&view);
     let mut data = data;

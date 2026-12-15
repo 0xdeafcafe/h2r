@@ -2,7 +2,7 @@
 //! "Losses"). A loss is a thing a conversion leaves out or changes and
 //! names: a shader's detail map drawn with the base map alone, a start
 //! placed without its grenades. It is not an error, and a retail import
-//! has thousands, so the console gets a summary ([`summary`]): one line per
+//! has thousands. Only `--verbose` prints the summary ([`summary`]), one line per
 //! kind with its count and up to [`EXAMPLES`] example tags. The full list,
 //! tag by tag, is `<store>/halo3/losses.txt` ([`merge_file`]: one `== level ==`
 //! section per level; a run replaces the sections of the levels it
@@ -35,8 +35,8 @@ pub fn is_placement(why: &str) -> bool {
 /// Differences that are Halo 2's design, not conversion errors: a field,
 /// zone or mode Halo 2's game has no concept of, so nothing it shows or
 /// plays is left out. They are kept in `losses.txt` and printed with
-/// `--verbose`, and are not recorded as errors in `errors.txt` nor counted in
-/// the console summary (docs/games/h3/scenario.md, "By-design differences").
+/// `--verbose`. They stay out of `errors.txt`
+/// (docs/games/h3/scenario.md, "By-design differences").
 const BY_DESIGN: &[&str] = &[
     "a respawn zone (a spawn influence volume)",
     "symmetric_placement",

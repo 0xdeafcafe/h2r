@@ -3,7 +3,7 @@ title: "The Halo array"
 faction: forerunner
 kind: technology
 summary: "Seven ring installations designed to starve the Flood by ending all sentient life in range."
-see_also: [forerunner-history, delta-halo, the-ark, monitors, flood, covenant-history]
+see_also: [forerunner-history, delta-halo, the-ark, monitors, flood, covenant-history, forerunner-architecture]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}
@@ -19,7 +19,7 @@ The Halo array is the largest thing the Forerunners built and the reason they ar
 
 ## The rings
 
-A ring is a band several thousand kilometres across, with a rim, an inner surface that holds air and a full ecology, and a sky made of the ring's own curve. In the first game the ring is called Installation 04; in the second, the ring called [[delta-halo]], Installation 05. There are seven in total, and the third game places their remote firing control at [[the-ark]].
+A ring is a band several thousand kilometres across, with a rim, an inner surface that holds air and a full ecology, and a sky made of the ring's own curve. Alpha Halo is Installation 04. [[delta-halo|Delta Halo]] is Installation 05. There are seven in total, and the third game places their remote firing control at [[the-ark]].
 
 ## Anatomy
 
@@ -41,11 +41,11 @@ A ring is fired by a key, an artefact known as the Index, which a visitor must c
 
 The rings give the series its signature view: a landscape that curves up and away, to a distant bright band across the sky. That one image is the mark of a Halo set. It needs soft light, haze, and a consistent horizon that rises on both sides.
 
+## Incursion across installations
+
+Choose the ring and the facility independently. For a Library, carry a family of deep thresholds across the two installations. Vary the section with the site. An exposed Delta approach can grow cooler and more enclosed until the last bay feels close to Alpha. Change present use by opening a crossing. Change condition by letting a breach weather one wall. Neither change needs to alter the whole ring's palette. See [[forerunner-architecture]].
+
 ## Look
 
-- Sky: the ring arc as a thin lighter band, #B7CBE3 to #E8F0F8, with haze that thickens toward the horizon.
-- Ground: green and tan, with Forerunner stone breaking through (see [[forerunner-terrain]]).
-- Ring surface: pale, fine-grained, the same palette as [[forerunner-materials]].
-- Interior lighting: warm daylight, cool bounce; deep control rooms in cyan.
-- Scale cues: always place one huge object (a tower, a ring segment) far away, with haze, for distance.
-- Avoid: a flat sky, stars at noon, a ring segment drawn as a solid line, and any text on the surface.
+- Fade the ring arc into haze. In Incursion, sink dark blue-grey masses into Alpha Halo and raise grand stone terraces on Delta Halo.
+- Relate Libraries by deep repeated thresholds. Fit each plan to the site, each opening to use and each stain to exposure.

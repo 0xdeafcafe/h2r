@@ -156,6 +156,10 @@ impl Loader {
                 return;
             };
             let current = || generation == native_map_work::generation();
+            // The lights' own lane, beside the object preload: this load
+            // opens its own map and never compiles through the object pass
+            // memo (`object_program::clear_pass_memo`). A change that makes
+            // it do so moves it into the objects' lane.
             let Some(_load) = crate::native_map::begin_load(timeline::setup::Stage::Lights, current) else {
                 return;
             };

@@ -18,7 +18,7 @@
 //! (`render_bridge::frame_world_ratchet`); the frame's `FrameWorld` rides
 //! along so the tables the frame step read live as long as the plan.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use frame_scene::{FrameScene, Instance, InstanceKey, LayerOwner, ObjectPlanInputs, View};
@@ -43,8 +43,9 @@ pub(super) struct ObjectsPlan {
     pub token: u64,
     /// The view's own player, whose body (the third-person model, opaque
     /// parts) the plan keeps out of the view's draws and into the mirrors'
-    /// ([`split_by`]); `None` when the mirrors do not draw it.
-    pub own_body: Option<u32>,
+    /// ([`split_by`]) with each object attached to it (a held weapon);
+    /// empty when the mirrors do not draw it.
+    pub own_body: Vec<u32>,
     /// The layers besides 3.
     pub layers: LayerPlans,
     /// The Halo 1 opaque parts' ops, drawn after layer 3's.
@@ -170,7 +171,7 @@ impl Plan for ObjectsPlan {
                 let (draws, _, waits) = issue(draws, &states, &held, view);
                 render_bridge::frame_wait::planned(frame, "objects", waiting || waits);
                 // The owner's body draws in the mirrors alone.
-                let (draws, own) = split_by(draws, |(_, d)| d.instance, own_body.map(InstanceKey));
+                let (draws, own) = split_by(draws, |(_, d)| d.instance, &own_body.iter().map(|&h| InstanceKey(h)).collect::<Vec<_>>());
                 if !draws.is_empty() || !own.is_empty() {
                     let texaccum = frame_accumulation(&draws);
                     let pass = ObjectsPass {
@@ -202,14 +203,9 @@ impl Plan for ObjectsPlan {
 
 /// `items` without the ones whose instance is `own`, and those alone: the
 /// view's draws and the mirrors'. With no `own` every item is the view's.
-pub(super) fn split_by<T>(items: Vec<T>, instance: impl Fn(&T) -> InstanceKey, own: Option<InstanceKey>) -> (Vec<T>, Vec<T>) {
-    match own {
-        None => (items, Vec::new()),
-        Some(own) => {
-            let (mine, rest): (Vec<T>, Vec<T>) = items.into_iter().partition(|item| instance(item) == own);
-            (rest, mine)
-        }
-    }
+pub(super) fn split_by<T>(items: Vec<T>, instance: impl Fn(&T) -> InstanceKey, own: &[InstanceKey]) -> (Vec<T>, Vec<T>) {
+    let (mine, rest): (Vec<T>, Vec<T>) = items.into_iter().partition(|item| own.contains(&instance(item)));
+    (rest, mine)
 }
 
 /// Plans `instances` (`view`'s, the objects stage's) from `scene` and
@@ -386,6 +382,10 @@ pub(super) fn layered(
     if passes.is_empty() {
         return Outcome::Draws(Vec::new());
     }
+    // The mounted PRT streams layer 5's PRT items read, taken before the
+    // draw set is locked (the coverage is never read under it here).
+    let prt_streams = prt_streams(models, scene, passes);
+    let formats = inputs.stream_formats.as_deref().map(StreamFormats::from_bytes);
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let Some(lit) = lit.as_mut() else {
         render_bridge::gap::once("one_frame: mounted object geometry unavailable");
@@ -413,6 +413,15 @@ pub(super) fn layered(
                     continue;
                 }
             };
+            if item.prt.is_some()
+                && let Err(why) = fill_prt(lit, item.model, &mut made, prt_streams.get(&item.model), formats.as_ref())
+            {
+                log_render_gap(format!(
+                    "model {:#x} section {} part {} shader {:#x} layer {layer} pass {}: PRT stream: {why}",
+                    item.model, item.key.section, item.key.part, item.key.shader, item.pass
+                ));
+                continue;
+            }
             if let LayerOwner::Object(key) = item.owner {
                 let rows = if layer == 1 { inputs.fade(key.0, item.key.section) } else { None };
                 made.iter_mut().for_each(|draw| draw.stipple = rows);
@@ -446,6 +455,41 @@ fn gather(
     let streams = Streams { colour: taken.colour.map(stream), lighting: taken.lighting.map(stream) };
     let formats = formats.ok_or("the stream format table does not read")?;
     lit.fill_structure_lit(model, draw, streams, formats, &|at, len| inputs.bytes(at, len).map(<[u8]>::to_vec))
+}
+
+/// The mounted PRT stream of each model whose layer items in `passes`
+/// carry one (`ModelCoverage::prt`), or why it is missing.
+fn prt_streams(
+    models: &Models, scene: &FrameScene, passes: &[(u8, u32, Vec<usize>)],
+) -> HashMap<u32, Result<Arc<tags::model::PrtGeometry>, String>> {
+    let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
+    let mut out = HashMap::new();
+    for (_, index, _) in passes {
+        let Some(pass) = scene.layer_passes.get(*index as usize) else { continue };
+        for item in scene.items_of(pass).iter().filter(|item| item.prt.is_some()) {
+            out.entry(item.model).or_insert_with(|| {
+                match coverage.get(&map::TagId(item.model)).map(|c| c.prt.clone()) {
+                    Some(Some(stream)) => stream,
+                    Some(None) => Err("its model has no PRT stream".to_owned()),
+                    None => Err("its model has no coverage".to_owned()),
+                }
+            });
+        }
+    }
+    out
+}
+
+/// Gathers the PRT stream of each of a layer-5 item's draws
+/// (`LitObjects::fill_prt`) from the model's mounted stream: the item's
+/// `PrtStream::data` is the byte offset of its section's vertices in it.
+fn fill_prt(
+    lit: &LitObjects, model: u32, draws: &mut [PlannedDraw], stream: Option<&Result<Arc<tags::model::PrtGeometry>, String>>,
+    formats: Option<&StreamFormats>,
+) -> Result<(), String> {
+    let stream = stream.ok_or("its model's stream was not taken")?.as_ref().map_err(String::clone)?;
+    let formats = formats.ok_or("the stream format table does not read")?;
+    let read = |at: u32, len: usize| stream.vertices.get(at as usize..).and_then(|v| v.get(..len)).map(<[u8]>::to_vec);
+    draws.iter_mut().try_for_each(|draw| lit.fill_prt(model, draw, formats, &read))
 }
 
 #[cfg(test)]
@@ -491,7 +535,7 @@ mod tests {
             plan,
             view: 0,
             token: 0,
-            own_body: None,
+            own_body: Vec::new(),
             layers: LayerPlans { passes: Vec::new(), entry: entry(), sorted_of: Vec::new(), sorted: None },
             h1: vec![bind(), bind()],
             world: None,
@@ -583,10 +627,21 @@ mod own_body_tests {
     #[test]
     fn the_owners_draws_leave_the_view_and_go_to_the_mirrors() {
         let draws = vec![(0u32, InstanceKey(1)), (1, InstanceKey(9)), (2, InstanceKey(2)), (3, InstanceKey(9))];
-        let (view, mirrors) = split_by(draws.clone(), |d| d.1, Some(InstanceKey(9)));
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, &[InstanceKey(9)]);
         assert_eq!(view, [(0, InstanceKey(1)), (2, InstanceKey(2))]);
         assert_eq!(mirrors, [(1, InstanceKey(9)), (3, InstanceKey(9))]);
-        let (view, mirrors) = split_by(draws.clone(), |d| d.1, None);
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, &[]);
         assert_eq!((view, mirrors.len()), (draws, 0), "no owner to keep out: the view draws all");
+    }
+
+    /// The owner's body walk takes its attachments: the held weapons (one
+    /// a hand when dual wielding) draw with the body in the mirrors, never
+    /// in the view.
+    #[test]
+    fn the_weapons_the_owner_holds_leave_the_view_with_its_body() {
+        let draws = vec![(0u32, InstanceKey(1)), (1, InstanceKey(9)), (2, InstanceKey(5)), (3, InstanceKey(6))];
+        let (view, mirrors) = split_by(draws, |d| d.1, &[InstanceKey(9), InstanceKey(5), InstanceKey(6)]);
+        assert_eq!(view, [(0, InstanceKey(1))]);
+        assert_eq!(mirrors.len(), 3, "the body and both hands' weapons");
     }
 }

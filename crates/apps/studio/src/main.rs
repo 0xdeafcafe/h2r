@@ -1,4 +1,4 @@
-//! h2-editor: the Dear ImGui editor suite. See crates/apps/studio/README.md.
+//! h2studio: the Dear ImGui editor suite. See crates/apps/studio/README.md.
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -28,8 +28,8 @@ mod rules_window;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...] | h2-editor <file.h2film | screenshot.png>
-       h2-editor [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
+const USAGE: &str = "usage: h2studio call <call> [args] | h2studio --serve [--socket PATH] [...] | h2studio <file.h2film | screenshot.png>
+       h2studio [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
 [--playlist <1..16>] [--preset <n>] \
@@ -38,7 +38,7 @@ const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--
 [--crop <target>]... [--pad <points>] [--crop-height <points>] [--callout <target>=<badge>]...]
 --serve: the agent API with no window (docs/apps/studio/agent-api/agent-api.md); the window listens too, \
 on --socket, else $H2_STUDIO, else the cache directory's studio.sock (--no-listen: not at all). \
-`h2-editor call` (or `h2 studio`) is the client.
+`h2studio call` (or `h2 studio`) is the client.
 --do steps (separated by ;): hover|click|rclick|dclick|move <target>, down, up, \
 type <text>, key <name>[*n], wait <frames>, sleep <ms>, wheel <dy>. A target: x,y | win:<name> | \
 [<window>>]<label>[#n], each optionally @dx,dy from its top left (see studio::script).";
@@ -98,7 +98,7 @@ struct Args {
     /// The level and chain a restart kept (`studio::update`).
     restore: Option<PathBuf>,
     /// A film or screenshot to open in its player or viewer
-    /// (`h2-editor <file.h2film|file.png>`, docs/apps/studio/films.md).
+    /// (`h2studio <file.h2film|file.png>`, docs/apps/studio/films.md).
     open: Option<PathBuf>,
 }
 
@@ -249,7 +249,7 @@ fn args() -> Result<Args> {
             _ if !flag.starts_with('-') && a.open.is_none() => {
                 let path = PathBuf::from(&flag);
                 if studio::app::films::opens(&path).is_none() {
-                    bail!("{flag}: h2-editor opens a .h2film or a screenshot PNG\n{USAGE}");
+                    bail!("{flag}: h2studio opens a .h2film or a screenshot PNG\n{USAGE}");
                 }
                 a.open = Some(path);
             }
@@ -298,13 +298,18 @@ fn imgui_err(e: impl std::fmt::Display) -> anyhow::Error {
 }
 
 fn ini_path() -> PathBuf {
-    content::store::default_data_root().join("h2-editor.ini")
+    content::store::default_data_root().join("h2studio.ini")
 }
 
+mod incursion_companion;
+
 fn main() -> Result<()> {
-    // The agent API's client: `h2-editor call <call> [args]`.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
+        return incursion_companion::run();
+    }
+    // The agent API's client: `h2studio call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
-        return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
+        return studio_proto::cli::run("h2studio call", std::env::args().skip(2).collect());
     }
     // Expired captures, old bakes and dead sockets, in the background at
     // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
@@ -316,7 +321,7 @@ fn main() -> Result<()> {
     // The UI screens' docs are the checkout's `ui` package's (boot installs
     // the loaded set's when it runs a game).
     if let Err(e) = boot::packages::install_ui_docs_for_tool() {
-        eprintln!("h2-editor: the ui package's docs: {e}");
+        eprintln!("h2studio: the ui package's docs: {e}");
     }
     // Phase 0 of the sim in Studio's process (studio::sim_spike): a hidden entry.
     if studio::sim_spike::requested() {
@@ -335,12 +340,13 @@ fn main() -> Result<()> {
         app.set_data_root(d.clone());
     }
     app.scripts.doc_path = args.hs_doc.clone();
-    // The field panel's and the workspace's settings live in the layout's
+    // The field panel's, the workspace's and the frame's settings live in the layout's
     // file (`shutdown`).
     let ini = std::fs::read_to_string(ini_path()).unwrap_or_default();
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
+    app.frame.aside_folded = studio::app::frame::aside_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -374,9 +380,17 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
-    // A plain start shows the window first, then opens the sources and the
-    // last level from it, the level on its worker (docs/apps/studio/loading.md,
-    // "Starting"). A start that names what to show reads it all here.
+    // A run that did not end last time offers a safe start (Get Started,
+    // the default layout, no game) over its session; this run's marker
+    // goes down now and comes up at a clean exit (`App::begin_run`).
+    if normal_session {
+        app.begin_run(!explicit_document && args.restore.is_none());
+    }
+    // A plain start shows the window first, then opens the sources and
+    // holds the last session for Get Started's Continue, which checks it
+    // before it reopens anything (docs/apps/studio/home.md, "Get Started").
+    // A start that names what to show (`--map`, `--tool`, ...) skips Get
+    // Started and reads it all here; `--restore` (a restart) applies at once.
     let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
     let mut startup = None;
     if window_session && !names_document && !scripted {
@@ -557,12 +571,15 @@ fn main() -> Result<()> {
     }
     // The window listens too, so an agent drives what the user sees.
     let mut chat_listener = None;
+    let mut director_listener = None;
     let listening = if args.no_listen {
         None
     } else {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
                 app.set_agent_socket(Some(socket.clone()));
+                app.incursion_door = Some(l.0.incursion_door());
+                studio::director::live::Config::recover(app.data_root());
                 // The Chat's listener: the whole API but the owner's
                 // verdicts (docs/apps/studio/studio-chat.md, "Scope").
                 let chat = studio::app::chat_session::chat_socket(&socket);
@@ -572,6 +589,16 @@ fn main() -> Result<()> {
                         chat_listener = Some(c);
                     }
                     Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                }
+                // The Director's listener: director.act, director.obs, director.terrain, director.site, director.places and director.templates
+                // only (docs/apps/studio/director.md).
+                let director = studio::api::server::director_socket(&socket);
+                match l.0.director(&director) {
+                    Ok(d) => {
+                        app.set_director_socket(Some(director));
+                        director_listener = Some(d);
+                    }
+                    Err(e) => app.info(format!("the Director's socket is off: {e}")),
                 }
                 Some(l)
             }
@@ -586,6 +613,8 @@ fn main() -> Result<()> {
     // The window watches its own executable, and can start itself again.
     app.update.watch_studio(studio::update::Watch::from_current_exe());
     app.update.set_can_relaunch(true);
+    // The app menu and the Dock read the process name (src/brand.rs).
+    Studio::name_process();
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     // An agent request wakes an idle window (studio::perf::Redraw).
@@ -598,6 +627,7 @@ fn main() -> Result<()> {
     // The window reads levels on a worker and stays live while they load
     // (docs/apps/studio/loading.md).
     app.loads.background = true;
+    app.loads.keep_renderer_warm = normal_session;
     let mut runner = Runner {
         startup,
         drawn: false,
@@ -606,6 +636,7 @@ fn main() -> Result<()> {
         api,
         listening,
         _chat_listener: chat_listener,
+        _director_listener: director_listener,
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
@@ -620,7 +651,7 @@ fn main() -> Result<()> {
         let written = std::fs::write(&restore, runner.app.restore_snapshot().to_string());
         drop(runner);
         if let Err(e) = written {
-            eprintln!("h2-editor: restart: the level and chain were not kept: {e}");
+            eprintln!("h2studio: restart: the level and chain were not kept: {e}");
         }
         studio::update::relaunch(&restore)?;
     }
@@ -630,11 +661,26 @@ fn main() -> Result<()> {
 /// How long `--serve` waits for a request before running the game link.
 const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
-/// `h2-editor --serve`: the agent API with no window, until killed.
+/// `h2studio --serve`: the agent API with no window, until killed.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
-    let (_listener, rx) = studio::api::server::listen(socket)
+    let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
-    eprintln!("h2-editor: agent API on {} (no window)", socket.display());
+    eprintln!("h2studio: agent API on {} (no window)", socket.display());
+    app.incursion_door = Some(listener.incursion_door());
+    studio::director::live::Config::recover(app.data_root());
+    // The Director's listener, as the window opens it: a headless run can
+    // put the Director's own session on a game (docs/apps/studio/director.md).
+    let director = studio::api::server::director_socket(socket);
+    let _director_listener = match listener.director(&director) {
+        Ok(d) => {
+            app.set_director_socket(Some(director));
+            Some(d)
+        }
+        Err(e) => {
+            eprintln!("h2studio: the Director's socket is off: {e}");
+            None
+        }
+    };
     let mut api = studio::api::Api::new();
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
@@ -656,8 +702,8 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
 }
 
 /// What a plain start opens once the window is on screen: the sources,
-/// then the restart's level or the last session's (its level loads on its
-/// worker, `studio::app::loading`).
+/// then the restart's level (its level loads on its worker,
+/// `studio::app::loading`), or Get Started with the last session held.
 struct Startup {
     sources: Vec<PathBuf>,
     restore: Option<PathBuf>,
@@ -695,6 +741,8 @@ struct Runner {
     )>,
     /// The Chat's listener, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
+    /// The Director's listener, beside the agent API's socket on its queue.
+    _director_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
     /// The next frame tried while the window is covered ([`Win::covered`]).
@@ -753,8 +801,15 @@ impl Win {
         if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
             studio::play::picture::set_display_hz(mhz.div_ceil(1000));
         }
-        // The editor runs unbundled: give its Dock tile the app icon.
-        app_icon::set_dock_icon();
+        // Unbundled, the editor gives its Dock tile ick's mark, the icon
+        // ick.app carries. Run from ick.app (its launcher sets
+        // H2_STUDIO_APP), the bundle's icon stays
+        // (crates/apps/cli/src/studio_app.rs).
+        if std::env::var_os("H2_STUDIO_APP").is_none()
+            && let Ok(png) = app_icon::ick::png(512)
+        {
+            app_icon::set_dock_icon_png(&png);
+        }
         let instance = gfx::instance();
         let surface = instance.create_surface(window.clone())?;
         // The game's own device setup (`gfx::GfxContext`): the World viewport
@@ -856,7 +911,7 @@ impl Win {
         };
         let _t = studio::perf::span("game_window.frame");
         if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, &self.gfx, app, &mut self.studio) {
-            eprintln!("h2-editor: the Game window: {e:#}");
+            eprintln!("h2studio: the Game window: {e:#}");
         }
     }
 
@@ -981,7 +1036,7 @@ impl Win {
         // is not shown (the next frame is).
         let shot = capture.as_ref().map(|_| {
             self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("h2-editor window capture"),
+                label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
                     width: self.config.width,
                     height: self.config.height,
@@ -1004,7 +1059,7 @@ impl Win {
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("h2-editor"),
+                label: Some("h2studio"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,
@@ -1054,7 +1109,7 @@ impl Win {
                 Ok((rgba, [w, h])) => {
                     // The PNG is encoded off the UI thread: the window keeps drawing.
                     let (tx, rx) = std::sync::mpsc::channel();
-                    let spawned = std::thread::Builder::new().name("h2-editor-capture".into()).spawn(move || {
+                    let spawned = std::thread::Builder::new().name("h2studio-capture".into()).spawn(move || {
                         let r = studio::headless::write_png(&out, &rgba, w, h)
                             .map(|()| [w, h])
                             .map_err(|e| format!("{}: {e:#}", out.display()));
@@ -1109,7 +1164,7 @@ impl Win {
             game.close(&mut self.ctx);
         }
         let Some(ctx) = self.ctx.as_mut() else {
-            eprintln!("h2-editor: the layout was not saved: Studio's context is not current");
+            eprintln!("h2studio: the layout was not saved: ick's context is not current");
             return;
         };
         let mut ini = String::new();
@@ -1120,8 +1175,9 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
+        ini.push_str(&studio::app::frame::aside_ini(app.frame.aside_folded));
         if let Err(e) = std::fs::write(ini_path(), ini) {
-            eprintln!("h2-editor: the layout was not saved: {e}");
+            eprintln!("h2studio: the layout was not saved: {e}");
         }
         let _ = ctx.end_frame();
         if let Err(e) = self.renderer.shutdown(ctx) {
@@ -1140,7 +1196,7 @@ const MAIN_STALE: std::time::Duration = std::time::Duration::from_millis(250);
 /// Studio's own context, current except inside [`with_game_ctx`].
 fn main_ctx(ctx: &mut Option<Context>) -> Result<&mut Context> {
     ctx.as_mut()
-        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))
+        .ok_or_else(|| anyhow!("ick's Dear ImGui context is not current"))
 }
 
 /// Runs `f` with the Game window's context current. One context is current
@@ -1153,7 +1209,7 @@ fn with_game_ctx<T>(
 ) -> Result<T> {
     let ctx = main
         .take()
-        .ok_or_else(|| anyhow!("Studio's Dear ImGui context is not current"))?;
+        .ok_or_else(|| anyhow!("ick's Dear ImGui context is not current"))?;
     let suspended = match ctx.suspend() {
         Ok(suspended) => suspended,
         Err(e) => {
@@ -1292,7 +1348,7 @@ impl GameWin {
         };
         let Self { window, platform, renderer, ui: game_ui, ctx, .. } = self;
         with_game_ctx(main, ctx, |ctx| {
-            platform.prepare_frame(ctx, &**window).map_err(imgui_err)?;
+            platform.prepare_frame(ctx, window).map_err(imgui_err)?;
             let ui = ctx.frame();
             {
                 let mut gpu = Gpu {
@@ -1305,12 +1361,12 @@ impl GameWin {
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }
-            platform.prepare_render(ui, &**window).map_err(imgui_err)?;
+            platform.prepare_render(ui, window).map_err(imgui_err)?;
             let view = frame.texture.create_view(&Default::default());
             let mut enc = device.create_command_encoder(&Default::default());
             {
                 let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("h2-editor game window"),
+                    label: Some("h2studio game window"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,
@@ -1355,7 +1411,7 @@ impl GameWin {
             Ok(())
         });
         if let Err(e) = shut {
-            eprintln!("h2-editor: the Game window's shutdown: {e:#}");
+            eprintln!("h2studio: the Game window's shutdown: {e:#}");
         }
         drop(ui);
         drop(renderer);
@@ -1378,7 +1434,7 @@ impl Runner {
         if let Some(game) = win.game.as_mut()
             && let Err(e) = game.handle(&mut win.ctx, &event)
         {
-            eprintln!("h2-editor: the Game window: {e:#}");
+            eprintln!("h2studio: the Game window: {e:#}");
         }
         match &event {
             WindowEvent::KeyboardInput { event: key, .. } => {
@@ -1451,7 +1507,7 @@ impl ApplicationHandler for Runner {
                     self.app.game_window.set_hosted(true);
                 }
                 Err(e) => {
-                    eprintln!("h2-editor: {e:#}");
+                    eprintln!("h2studio: {e:#}");
                     event_loop.exit();
                 }
             }
@@ -1474,7 +1530,7 @@ impl ApplicationHandler for Runner {
             return;
         };
         if let Err(e) = win.platform.handle_window_event(ctx, id, &event) {
-            eprintln!("h2-editor: {e}");
+            eprintln!("h2studio: {e}");
             event_loop.exit();
             return;
         }
@@ -1519,6 +1575,9 @@ impl ApplicationHandler for Runner {
             WindowEvent::CloseRequested => self.app.dispatch(Action::Quit),
             // Files from the Finder over the window: it is outlined, with
             // what it takes (`ui::interact::files_overlay`).
+            // A trackpad pinch: the panel under the pointer zooms by it
+            // (`ui::interact::pinch_take`).
+            WindowEvent::PinchGesture { delta, .. } => studio::ui::interact::pinch(delta),
             WindowEvent::HoveredFile(_) => studio::ui::interact::files_hover(true),
             WindowEvent::HoveredFileCancelled => studio::ui::interact::files_hover(false),
             // A source file (a WAV, a PNG, a model YAML) goes into the
@@ -1549,7 +1608,7 @@ impl ApplicationHandler for Runner {
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.redraw(&mut self.app, &mut self.api) {
-                    eprintln!("h2-editor: {e:#}");
+                    eprintln!("h2studio: {e:#}");
                 }
                 self.drawn = true;
             }
@@ -1557,7 +1616,10 @@ impl ApplicationHandler for Runner {
         }
         if self.app.should_quit() {
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
-                eprintln!("h2-editor: the workspace was not saved: {why}");
+                eprintln!("h2studio: the workspace was not saved: {why}");
+            }
+            if self.save_session {
+                self.app.end_run();
             }
             win.shutdown(&self.app);
             event_loop.exit();
@@ -1578,6 +1640,10 @@ impl ApplicationHandler for Runner {
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
         }
+        // A Continue whose level did not land returns to Get Started.
+        if self.app.settle_continue() {
+            self.redraw.wake(std::time::Instant::now(), "continue settled");
+        }
         // A seek of the game lands, a release included, whether or not the
         // preview plays or the Cinematics panel is open.
         if self.app.cinematic_seek_pump() {
@@ -1585,7 +1651,7 @@ impl ApplicationHandler for Runner {
         }
         if self.app.update.poll() {
             self.app
-                .info("Studio update ready. Restart from the bar to use it.");
+                .info("ick update ready. Restart from the bar to use it.");
             self.redraw
                 .wake(std::time::Instant::now(), "release update");
         }
@@ -1633,7 +1699,7 @@ impl ApplicationHandler for Runner {
             && let Some(w) = self.win.as_mut()
         {
             if let Err(e) = w.redraw(&mut self.app, &mut self.api) {
-                eprintln!("h2-editor: capture frame: {e:#}");
+                eprintln!("h2studio: capture frame: {e:#}");
             }
             self.redraw.wake(now, "capture");
             event_loop.set_control_flow(ControlFlow::Poll);

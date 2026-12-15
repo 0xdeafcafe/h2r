@@ -6,6 +6,7 @@ use agent_proto::RpcError;
 use agent_proto::forge::{BlockCapacity, ObjectPool};
 use guest_layout::{GuestMemory, datum::{DatumArray, layout}};
 use guest_layout::global;
+use map::limits::Limits;
 
 use super::{fault, scenario, unavailable};
 
@@ -24,12 +25,16 @@ struct Block {
     marker: Marker,
 }
 
-const fn placement(name: &'static str, offset: u32, stride: u32, limit: Option<u32>) -> Block {
+/// A placement block, limited to the placements of its object type this
+/// engine holds (`map::limits::Limits::ENGINE`; the respawn pass sizes its
+/// mask from the scenario, docs/tools/scenario-edit/scenario-editor.md,
+/// "Object placement limits").
+const fn placement(name: &'static str, offset: u32, stride: u32, object_type: usize) -> Block {
     Block {
         name,
         offset,
         stride,
-        limit,
+        limit: Some(Limits::ENGINE.placements_of(object_type) as u32),
         marker: Marker::I16(0),
     }
 }
@@ -52,11 +57,11 @@ const BLOCKS: &[Block] = &[
         limit: Some(640),
         marker: Marker::I16(0x22),
     },
-    placement("scenery", 0x50, 0x5c, Some(2000)),
-    placement("bipeds", 0x60, 0x54, None),
-    placement("vehicles", 0x70, 0x54, Some(256)),
-    placement("equipment", 0x80, 0x38, Some(256)),
-    placement("weapons", 0x90, 0x54, Some(128)),
+    placement("scenery", 0x50, 0x5c, 6),
+    placement("bipeds", 0x60, 0x54, 0),
+    placement("vehicles", 0x70, 0x54, 1),
+    placement("equipment", 0x80, 0x38, 3),
+    placement("weapons", 0x90, 0x54, 2),
     Block {
         name: "device_groups",
         offset: 0xa0,
@@ -64,10 +69,10 @@ const BLOCKS: &[Block] = &[
         limit: None,
         marker: Marker::Unknown,
     },
-    placement("machines", 0xa8, 0x48, Some(400)),
-    placement("controls", 0xb8, 0x44, None),
-    placement("light_fixtures", 0xc8, 0x54, None),
-    placement("sound_scenery", 0xd8, 0x50, Some(256)),
+    placement("machines", 0xa8, 0x48, 7),
+    placement("controls", 0xb8, 0x44, 8),
+    placement("light_fixtures", 0xc8, 0x54, 9),
+    placement("sound_scenery", 0xd8, 0x50, 10),
     STARTS,
     Block {
         name: "netgame_flags",
@@ -104,8 +109,8 @@ const BLOCKS: &[Block] = &[
         limit: None,
         marker: Marker::Unknown,
     },
-    placement("crates", 0x328, 0x4c, Some(1024)),
-    placement("creatures", 0x368, 0x34, None),
+    placement("crates", 0x328, 0x4c, 11),
+    placement("creatures", 0x368, 0x34, 12),
 ];
 
 impl Block {
@@ -231,4 +236,23 @@ pub(super) fn probe_position(m: &dyn GuestMemory) -> Result<[f64; 3], RpcError> 
         ]);
     }
     Err(unavailable("no eligible starting location, supply pos"))
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use map::limits::{Limits, PLACEMENT_BLOCKS};
+
+    use super::BLOCKS;
+
+    #[test]
+    fn each_placement_block_reports_its_types_engine_limit() {
+        let mut seen = 0;
+        for (t, at) in PLACEMENT_BLOCKS.iter().enumerate() {
+            let Some(at) = at else { continue };
+            let block = BLOCKS.iter().find(|b| b.offset == *at).expect("placement block listed");
+            assert_eq!(block.limit, Some(Limits::ENGINE.placements_of(t) as u32), "{}", block.name);
+            seen += 1;
+        }
+        assert_eq!(seen, 11);
+    }
 }

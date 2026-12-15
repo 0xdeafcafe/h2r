@@ -94,6 +94,11 @@ fn content_root(data_root: &Path) -> PathBuf {
 /// the VFS lock when the disc has no such map.
 fn lookup(vfs: &SharedVfs, content: &Path, name: &str, source: Option<&str>) -> Option<Box<dyn Source>> {
     let _stage = timeline::setup::Stage::Nav.worker();
+    // A store level not ready is left to the game's own first open, as a
+    // cold map package is: no VFS call here waits for a level to resolve
+    // with the VFS held (docs/games/h1/asset-store.md, "Resolved ahead").
+    vfs::level_map::background_reader();
+
     if !played(name) || name.contains(['/', '\\']) {
         return None;
     }

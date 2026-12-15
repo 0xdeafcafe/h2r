@@ -60,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 50;
+pub const LEVEL_CONVERTER: u32 = 52;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -535,9 +535,10 @@ fn text_donors(
 
 /// What Halo 1's own menu says of each level (`ui.map` on the Xbox disc,
 /// [`h1_convert::ui`]): the English name and description the map list shows
-/// a level by, by stem. A level the disc's lists lack (Halo PC's own) has
-/// none and is listed by its stem; no disc, no cards. A `ui.map` that does
-/// not read is said.
+/// a level by, by stem, and each level's menu picture, kept in the store
+/// ([`write_menu_picture`]). A level the disc's lists lack (Halo PC's own)
+/// has none and is listed by its stem; no disc, no cards. A `ui.map` that
+/// does not read is said.
 fn menu_cards(
     game_dir: &Path,
     disc: Option<&mut DiscSource>,
@@ -561,13 +562,12 @@ fn menu_cards(
     };
     for stem in stems {
         let lower = stem.to_ascii_lowercase();
-        // This runs before source memoization, so a warm tag store can
-        // acquire missing previews without rebuilding the level. Studio
-        // cards and user-supplied previews always take precedence.
-        if h1_store::preview_path(game_dir, &lower).is_none()
-            && let Err(e) = write_campaign_preview(&ui, game_dir, &lower)
-        {
-            say(format!("{lower}: no campaign preview: {e:#}"));
+        // This runs before source memoization, so a warm tag store gets
+        // the picture without rebuilding the level. The menu's own picture
+        // is the level's picture; a rendered card (`preview.png`) stands in
+        // only where the menu has none (docs/games/h1/level-cards.md).
+        if let Err(e) = write_menu_picture(&ui, game_dir, &lower) {
+            say(format!("{lower}: no menu picture: {e:#}"));
         }
         let card = match h1_convert::ui::mp_card(&ui, &lower) {
             Ok(Some(c)) => Some(c),
@@ -613,14 +613,17 @@ pub fn campaign_options(scripts: Option<&h1_campaign::Scripting>) -> h1_campaign
     }
 }
 
-fn write_campaign_preview(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
-    let Some(rgba) = h1_convert::ui::campaign_preview(ui, stem)? else {
+/// The picture Halo 1's menu shows for `stem` (`h1_convert::ui::menu_preview`),
+/// kept as the level's [`h1_store::MENU_PICTURE`]; nothing for a map the
+/// menu lists do not name.
+fn write_menu_picture(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
+    let Some(png) = h1_convert::ui::menu_preview_png(ui, stem)? else {
         return Ok(());
     };
-    let [w, h] = h1_convert::ui::PREVIEW_SIZE;
-    let mut png = Vec::new();
-    assets::png::write_rgba(&mut png, w, h, &rgba)?;
-    let path = h1_store::level_dir(game_dir, stem).join("preview.png");
+    let path = h1_store::level_dir(game_dir, stem).join(h1_store::MENU_PICTURE);
+    if hostfs::read(&path).is_ok_and(|old| old == png) {
+        return Ok(());
+    }
     content::store::write_atomic(&path, &png).with_context(|| path.display().to_string())
 }
 
@@ -718,14 +721,17 @@ pub fn import_discs(
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included.
-    if stale {
-        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
-    }
     // Errors carry the converters' version; `--force` or a new version
     // drops those of an older one, and what still fails is found again.
     store.start_import(&version, r.force || stale);
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included. The new
+    // version is recorded now, with the errors of the old one dropped, so
+    // each source this run finishes (`add_source` commits) stays done when
+    // the run is stopped part way.
+    if stale {
+        store.forget_sources(&version).map_err(|e| anyhow!("{e}"))?;
+    }
     // `--force` converts again: the memo starts empty, and serves a tag
     // only once a source of this run converted it.
     if r.force {
@@ -883,11 +889,22 @@ pub fn import_discs(
         say_out_lines(&mut say, "notes (a line said by several maps is printed once; every line is in the log):", notes.lines(MAX_NOTES));
     }
     let committing = Instant::now();
-    if r.only.is_empty() {
-        store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
-    }
     store.commit().map_err(|e| anyhow!("{e}"))?;
     timings.add("store commit", committing.elapsed());
+    // What this run superseded, now that the index no longer names it
+    // (docs/games/h1/asset-store.md, "Sweeping old variants").
+    match store.sweep(h1_store::SWEEP_GRACE) {
+        Ok(swept) if !swept.is_empty() => say(format!("store: {}", swept.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: superseded versions not removed: {e}")),
+    }
+    // The raw files the swept tags and any rewritten texture pack were the
+    // last to name (docs/formats/tags/tag-repo.md, "Pruning raw resources").
+    match store.prune_raws(h1_store::RAW_GRACE) {
+        Ok(pruned) if !pruned.removed.is_empty() => say(format!("store: {}", pruned.line())),
+        Ok(_) => {}
+        Err(e) => say(format!("store: raw files nothing names not removed: {e}")),
+    }
     let file = root.join(key::Game::Halo1.dir()).join("import.log");
     match full.write(&file) {
         Ok(()) => say(format!("the full detail of every map is in {}", file.display())),
@@ -1367,6 +1384,12 @@ impl<'a> Cx<'a> {
                     .and_then(|doc| self.store.put_level_clouds(&stem, doc.as_deref()).map_err(|e| e.to_string()));
                 if let Err(e) = put {
                     eprintln!("{stem}: clouds not converted: {e}");
+                }
+                // The level's world, what the day cycle moves its sun by
+                // (h1_convert::sky_world): the image takes no package's
+                // `wrld` tag, so the game reads this file instead.
+                if let Err(e) = self.store.put_level_world(&stem, h1_convert::sky_world::document(&stem).as_deref()) {
+                    eprintln!("{stem}: world not written: {e}");
                 }
                 LevelResult::Entered
             }

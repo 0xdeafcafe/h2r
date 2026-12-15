@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 timeline = { path = "../timeline" }
+# Background QoS for the level worker (level_map/ahead.rs).
+background.workspace = true
 xiso.workspace = true
 memmap2 = "0.9"
 thiserror.workspace = true

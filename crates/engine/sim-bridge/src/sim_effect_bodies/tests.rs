@@ -81,6 +81,8 @@ fn row(g: FakeGuest) -> (Vec<Seen>, Option<u16>) {
     let shared: Shared = Arc::new(Mutex::new(table));
     let mut world = World::new(1);
     world.attach(Box::new(EffectsStore(Arc::clone(&shared)))).unwrap();
+    // The row reads the Players store: the update scatters its first-person block.
+    world.attach(Box::new(sim_players::PlayersState::default())).unwrap();
     let lend: &'static Lend = Box::leak(Box::new(Lend(Mutex::new(Some(world)))));
     let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
     let rows: &'static Rows<'static> = Box::leak(Box::new(Rows {

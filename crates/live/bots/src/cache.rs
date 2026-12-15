@@ -52,7 +52,7 @@ pub const VERSION: u32 = 4;
 /// generator. Every file built by another version is stale and is built
 /// again (`crate::autonav`); the `generator_output_is_pinned` test in
 /// `nav/tests.rs` fails when the output changes and this does not.
-pub const GENERATOR: u32 = 7;
+pub const GENERATOR: u32 = 8;
 
 /// The header's length: magic, format version, [`Stamp`].
 pub const HEADER_LEN: usize = 20;
@@ -113,66 +113,41 @@ pub fn dir(data_root: &std::path::Path) -> std::path::PathBuf {
     data_root.join("bots")
 }
 
-/// The games whose imported levels carry their game in their nav key.
-/// Halo 2's own maps keep their plain name.
-pub const QUALIFIED_GAMES: [&str; 2] = ["halo1", "halo3"];
-
 /// The nav key of the level `name` (the map header's name) of `game`
-/// (`halo1`, `halo3`, or `""`/`halo2` for a Halo 2 map): the one name
-/// every nav, visibility, spots, verified, ghosts and learned file of the
-/// map is keyed by, unique across games. Halo 2's is the plain name; an
-/// imported level's carries its game (`halo1_beavercreek`), as the game
-/// opens it, so Halo 1's Beaver Creek and Halo 2's never share a file.
+/// (a store game's folder, `halo1`, or `""`/`halo2` for a Halo 2 map): the
+/// one name every nav, visibility, spots, verified, ghosts and learned file
+/// of the map is keyed by, unique across games. Halo 2's is the plain name;
+/// an imported level's carries its game (`halo1_beavercreek`,
+/// `level_store::key::Game::map_name`), as the game opens it, so Halo 1's
+/// Beaver Creek and Halo 2's never share a file. The store games are the
+/// registered ones (`level_store::key::Game::all`).
 pub fn nav_key(game: &str, name: &str) -> String {
-    let game = game.trim().to_ascii_lowercase();
-    if QUALIFIED_GAMES.contains(&game.as_str()) {
-        format!("{game}_{name}")
-    } else {
-        name.to_owned()
+    match level_store::key::Game::from_dir(game.trim()) {
+        Some(g) => g.map_name(name),
+        None => name.to_owned(),
     }
 }
 
-/// The nav key of a map as a person or a match file names it: `halo2/x`
-/// and a bare `x` are Halo 2's (`x`), `halo1/x`, `halo1\\x` and `halo1_x`
-/// are Halo 1's level (`halo1_x`), likewise Halo 3's; a `.map` ending and
-/// the edge spaces are dropped. A bare name that both Halo 2 and an
-/// imported level hold is Halo 2's here; `h2 bots nav` refuses it as
-/// ambiguous before any file is written.
+/// The nav key of a map as a person or a match file names it
+/// (`level_store::key::parse_map_ref`): `halo2/x` and a bare `x` are Halo
+/// 2's (`x`), `halo1/x`, `halo1\\x` and `halo1_x` are Halo 1's level
+/// (`halo1_x`), likewise every store game's; a `.map` ending and the edge
+/// spaces are dropped. A bare name that both Halo 2 and an imported level
+/// hold is Halo 2's here; `h2 bots nav` refuses it as ambiguous before any
+/// file is written.
 pub fn nav_key_of(map: &str) -> String {
-    let m = map.trim();
-    let m = match m.len().checked_sub(4).and_then(|at| m.get(at..)) {
-        Some(tail) if tail.eq_ignore_ascii_case(".map") => &m[..m.len() - 4],
-        _ => m,
-    };
-    if let Some((source, bare)) = m.split_once(['/', '\\'])
-        && !bare.is_empty()
-        && !bare.contains(['/', '\\'])
-    {
-        if source.eq_ignore_ascii_case("halo2") {
-            return bare.to_owned();
-        }
-        if let Some(game) = QUALIFIED_GAMES.iter().find(|g| g.eq_ignore_ascii_case(source)) {
-            return nav_key(game, bare);
-        }
+    match level_store::key::parse_map_ref(map) {
+        level_store::key::MapRef::Store(game, bare) => game.map_name(bare),
+        level_store::key::MapRef::Disc(bare) | level_store::key::MapRef::Bare(bare) => bare.to_owned(),
     }
-    for game in QUALIFIED_GAMES {
-        if let Some(prefix) = m.get(..game.len() + 1)
-            && prefix[..game.len()].eq_ignore_ascii_case(game)
-            && prefix.ends_with('_')
-            && m.len() > prefix.len()
-        {
-            return nav_key(game, &m[prefix.len()..]);
-        }
-    }
-    m.to_owned()
 }
 
 /// The nav key of a map read from a source named `key` whose header names
 /// it `header_name`: `key` when it is the qualified key of that name
 /// (`halo1_beavercreek` for `beavercreek`), else the header's own name.
 pub fn source_key(key: &str, header_name: &str) -> String {
-    for game in QUALIFIED_GAMES {
-        let qualified = nav_key(game, header_name);
+    for game in level_store::key::Game::all() {
+        let qualified = game.map_name(header_name);
         if key.eq_ignore_ascii_case(&qualified) {
             return qualified;
         }
@@ -204,28 +179,38 @@ pub fn file_name_for(map: &str, bsp: usize, profile: &crate::movement::MovementP
     format!("{safe}.{bsp}.bots")
 }
 
-/// Builds a structure BSP's data from its collision.
-pub fn build(bsp: &Bsp) -> Result<MapData, String> {
-    build_with(bsp, crate::vis::Threads::foreground())
+/// Builds a structure BSP's data from its collision and the world-space
+/// rings of its instanced geometry (`tags::structure::instance_collision_rings`;
+/// none for a caller with only a collision BSP).
+pub fn build(bsp: &Bsp, obstacles: &[Vec<[f32; 3]>]) -> Result<MapData, String> {
+    build_with(bsp, obstacles, crate::vis::Threads::foreground())
 }
 
-pub(crate) fn build_with(bsp: &Bsp, threads: crate::vis::Threads) -> Result<MapData, String> {
-    Ok(build_geometry(bsp, 0, 0, threads)?.1)
+pub(crate) fn build_with(
+    bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
+    threads: crate::vis::Threads,
+) -> Result<MapData, String> {
+    Ok(build_geometry(bsp, obstacles, 0, 0, threads)?.1)
 }
 
 /// Generate the engine's pathfinding element alongside the bot mesh that
 /// uses its sector indices. The element carries the owning BSP's checksum
 /// and one reference per instanced-geometry placement.
+/// `obstacles` are the placements' world-space collision rings: fanned into the
+/// walls after the structure's, so sight, standing room and crossings see them.
 pub fn build_with_pathfinding(
     bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
     instances: usize,
     checksum: u32,
 ) -> Result<(PathfindingData, MapData), String> {
-    build_geometry(bsp, instances, checksum, crate::vis::Threads::foreground())
+    build_geometry(bsp, obstacles, instances, checksum, crate::vis::Threads::foreground())
 }
 
 fn build_geometry(
     bsp: &Bsp,
+    obstacles: &[Vec<[f32; 3]>],
     instances: usize,
     checksum: u32,
     threads: crate::vis::Threads,
@@ -239,6 +224,9 @@ fn build_geometry(
         |ring| Walls::fan_polygon(ring.iter().map(|&(_, v)| bsp.vertices[v].point), &mut tris),
     )
     .map_err(|e| e.to_string())?;
+    for ring in obstacles {
+        Walls::fan_polygon(ring.iter().copied(), &mut tris);
+    }
     let walls = Walls::new(tris).with_glass(crate::glass::panes(bsp));
     let nav = NavMesh::from_collision(
         &pf,

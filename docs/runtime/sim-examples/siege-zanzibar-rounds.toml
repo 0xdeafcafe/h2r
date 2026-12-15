@@ -8,7 +8,7 @@
 # The run makes Zanzibar's bot nav mesh and visibility grid in its data
 # first when they are not there (sim.md, "The nav mesh"), so no
 # `h2 bots nav` is needed.
-map = "zanzibar"
+map = "halo2/zanzibar"
 game_type = "slayer"
 time_limit_s = 3600   # longer than max_ticks: the script or the tick limit ends it
 score_limit = 50      # a round's winners score one each; nobody gets near it

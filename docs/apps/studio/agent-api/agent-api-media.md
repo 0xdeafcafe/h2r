@@ -145,9 +145,12 @@ AI-made art and may go in the repository with its provenance; every PNG
 there is stored in LFS.
 
 **The source.** `imagegen::ImageSource` makes the picture.
-Studio selects the OpenAI Images API when the macOS Keychain has a generic
-password for the service `openai`. Otherwise it selects Codex. The source,
-OpenAI model and quality are configurable in [switches](../../../runtime/switches.md).
+Studio uses Codex unless `H2_IMAGEGEN` names another source
+(`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
+or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+Codex signed out is refused with `unauthenticated` and a message naming
+`codex login`; nothing falls back to OpenAI. The source, OpenAI model and
+quality are configurable in [switches](../../../runtime/switches.md).
 
 - **OpenAI** sends prompt-only requests to the image generations endpoint.
   Edits send the source bitmap, a PNG mask and any references to the image
@@ -238,20 +241,22 @@ h2 studio asset.new.keep '{"package":"mine"}'
 
 | Method | Does |
 |---|---|
+| `make.kinds {kind?}` | The capability table: each kind (bitmap, sound, model, shader, material, effect) by its Classic and AI maker, with methods, prerequisites met or missing, `state` (`ready`, `needs`, `none`) and the image source. Makes nothing ([asset-makers.md](../asset-makers.md#what-each-kind-is-made-with-makekinds)). |
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
-| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. |
-| `make.like.keep {set, candidate, package, tag}` | Owner's. `import.bitmap` plus provenance with the cards cited. |
+| `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |
+| `make.like.keep {set, candidate, package, tag}` | Owner's, once `make.like.result` has built the sheet (REFUSED before). `import.bitmap` plus provenance with the cards cited. |
 | `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
-| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
-| `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
+| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
+| `make.code.keep {id, package, tag, replace?}` | Owner's. The output item, and the script, params and provenance in the asset's own recipe folder (`generators/bitmaps/<name>/`), both or neither. A recipe already there needs `replace`; a script edited since the run is refused. |
 
 ```sh
+h2 studio make.kinds
 h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
 h2 studio make.like.result '{"scale":2}'
 h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'
-h2 studio make.code.run '{"script":"content/mine/generators/radar.py","values":{"size":24}}'
+h2 studio make.code.run '{"script":"content/mine/generators/radar.go","values":{"size":24}}'
 h2 studio make.code.result
 ```
 
@@ -534,7 +539,7 @@ them at once.
 embeds them: `pogo/compress`, `pogo/spring`, `pogo/settle` from
 `boot::pogo_sound::CLIPS`, `announcer/<medal>` from
 `boot::medal_announcer::CLIPS`) or `path` (a WAV file, such as one
-`scripts/pogo-sounds.py` just wrote). WAVs are read by the game's
+`content-gen pogo-sounds` just wrote). WAVs are read by the game's
 `parse_wav`: 16-bit PCM, one or two channels; a Git LFS pointer is
 `FAILED` and names `git lfs pull`. A tag is measured in every
 permutation of `range` (default 0), or the one `permutation` names;
@@ -788,7 +793,8 @@ way round.
 | Method | Step |
 |---|---|
 | `voice.newline.voices {tag?}` | Each character with its state: `not trained`, `training` (its setup runs; `detail` and `setup.line` read `Step 3 of 4: ...`) or `ready`; `suggested` is the voice a `tag` maps to. Read-only |
-| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends |
+| `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
+| `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
 | `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
 | `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
@@ -801,7 +807,7 @@ way round.
 | `voice.newline.discard {draft}` | Drops a draft |
 
 ```text
-voices -> setup (once) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
+voices -> setup (once; cancel stops it) -> start -> write -> offer -> pick -> generate -> status {waveform} -> play -> keep
 ```
 
 ## Look

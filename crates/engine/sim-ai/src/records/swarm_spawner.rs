@@ -1,4 +1,4 @@
-//! One swarm spawner (`[0x5044c4]`, stored at `28d9a2`): five in one block, no salt.
+//! One swarm spawner (`[0x5044c4]`, stored at `28d9a2`): `Limits::swarm_spawners` in one block (retail five), no salt.
 
 guest_layout::record! {
     /// One swarm spawner, `0x50` bytes. Module `swarms`.

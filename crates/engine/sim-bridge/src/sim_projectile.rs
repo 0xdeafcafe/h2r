@@ -1,6 +1,5 @@
 //! The projectile update `f8de0` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body of `engine::sim_objects::projectile`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::projectile::update`, `async` over
 //! [`ProjectileHost`]. [`ProjectileCalls`] is the live host: it reads the
@@ -126,12 +125,17 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(1, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 2] = [&points::PROJECTILE_UPDATE, &points::PROJECTILE_STEP];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[&[MOVER_DISPLACEMENT], step::GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(&[MOVER_DISPLACEMENT]);
-    b.calls_guest_slice(step::GUEST_CALLS);
     b.raw().implement_async(&points::PROJECTILE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::PROJECTILE_STEP, LABEL, step::entry_future).replaces_guest();
 }

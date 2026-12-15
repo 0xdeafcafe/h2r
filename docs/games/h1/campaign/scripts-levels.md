@@ -93,49 +93,48 @@ use `display_scenario_help` from the HUD text family.
 
 ## Script-engine storage
 
-**Checkpoint storage.** At `0x208ff0` retail allocates 320 script threads
-(stride `0x418`) and 3,072 global cells (stride 8) in game state; the first 1,053
-cells are engine globals. a30's AI registries alone need 1,896 cells and its 59
-conversations add worker state, so the combined scenario exceeds the allocation.
+**Script storage.** Retail sizes the script stores once, whatever the map: at
+`0x208ff0` 320 script threads (stride `0x418`) and 3,072 global cells (stride 8)
+in game state, the first 1,053 cells engine globals; at `0x20a700` a syntax
+header with an occupancy bitmap for `0x9000` slots in one `0x124c`-byte
+system-heap block (`push 124Ch`, `push 9000h`). A converted level is past two of
+them. a30's AI registries alone need 1,896 cells and its 59 conversations add
+worker state. Halo 1 holds up to 19,001 nodes a scenario (a10 uses 18,735 slots,
+17,516 live); Halo 2 compiles them about one to one, but generated command
+scripts, AI controls and conversations roughly double a10: 36,845 nodes without
+AI controls or conversations, 41,229 for the whole level (both before the shared
+initializer roots below).
 
+The VM runs it under limits the level's script data sizes at load
+(`hs::vm::VmLimits::for_scenario`: node count, globals count, a thread per
+scheduled script and one free), with retail's numbers for a retail map
+([hs_vm.md](../../../formats/hs/hs_vm.md#limits)). Its threads, cells and nodes
+are Rust. The guest's arrays stay as the view the readers outside the VM use
+(guest evaluators, store hooks, this runtime's AI and conversation hooks), and
+the load sizes them first:
 
-At `0x2090a0`, before the interpreter clears threads and initializes the new map,
-`engine::hs_pool` resizes both arrays. For an oversized table the global values
-occupy the tail of the thread allocation and their bitmap uses the original global
-allocation; both headers stay at their original addresses; external values,
-salts and occupancy survive. The remaining bytes hold the maximum whole thread
-records and their bitmap. The converter checks that persistent scripts leave a
-free thread. 
+| Store | Sized by | What a converted level gets |
+|---|---|---|
+| threads, global cells | `engine::hs_pool::prepare`, from `hs_runtime::initialize` before the threads are cleared | for an oversized global table the values occupy the tail of the thread allocation and their bitmap uses the original global allocation; both headers stay at their original addresses; external values, salts and occupancy survive. The remaining bytes hold the most whole thread records and their bitmap, which is the level's thread limit |
+| syntax nodes | `engine::hs_syntax::prepare`, the `hs-runtime` feature's hook before `0x20a750` | above `0x9000` slots the header's bitmap pointer (`+0x48`) moves to an `0x2000`-byte bitmap in the feature arena; a retail-sized scenario gets the original back |
 
-A retail-sized scenario restores the original layout. All values and
-array pointers are in the game state checkpoints save.
+Nodes aren't copied: at each map load `0x20a750` passes `scnr+0x238`'s count and
+address to `0x16b6b0`, which makes the count the capacity and sets or clears one
+bitmap bit per slot; on retail's block alone a larger scenario would overrun it.
+Retail's capacity already exceeds `0x7fff`, so the interpreter reads node indices
+as unsigned 16-bit. The limit (`scripts::compile::MAX_NODES`, `hs::MAX_NODES`) is
+`0xffff` slots, the datum's own width; slot `0xffff` is excluded because its salt
+(`0x8000 | slot`) would make its datum `0xffffffff` (none). The syntax header and
+bitmap come from the default heap (`*0x468758`), not game state, so checkpoints
+neither save nor restore them; the arena is guest RAM in machine snapshots. The
+thread and cell arrays are game state, and a revert rebuilds the VM from its own
+`hs` record.
 
-**Syntax storage.** Halo 1 holds up to 19,001 nodes a scenario (a10 uses 18,735
-slots, 17,516 live). Halo 2 compiles them about one to one, but generated command
-scripts, AI controls and conversations roughly double a10: 36,845 nodes without AI
-controls or conversations, 41,229 for the whole level (both before the shared
-initializer roots below). 
-
-Retail allocates the syntax header and an occupancy
-bitmap for `0x9000` slots in one `0x124c`-byte system-heap block at `0x20a700`
-(`push 124Ch`, `push 9000h`). 
-
-Nodes aren't copied: at each map load `0x20a750`
-passes `scnr+0x238`'s count and address to `0x16b6b0`, which makes the count the
-capacity and sets or clears one bitmap bit per slot. A larger scenario overruns
-the block.
-
-`engine::hs_syntax` runs before `0x20a750`. Above `0x9000` slots, the header's
-bitmap pointer (`+0x48`) moves to an `0x2000`-byte bitmap in the feature arena; a
-retail-sized scenario gets the original back.
-
-Retail's capacity already exceeds
-`0x7fff`, so the interpreter reads node indices as unsigned 16-bit. The limit
-(`scripts::compile::MAX_NODES`, `hs::MAX_NODES`) is `0xffff` slots; slot `0xffff`
-is excluded because its salt (`0x8000 | slot`) would make its datum `0xffffffff`
-(none). The header and bitmap come from the default heap (`*0x468758`), not game
-state, so checkpoints neither save nor restore them; the arena is guest RAM in
-machine snapshots.
+The converter refuses a level by the rule the load refuses it with
+(`engine::hs_pool::limits`, `VmLimits::admit_need`): every scheduled script and
+one free thread fit the thread records left beside its globals, and the nodes fit
+`0xffff`. A level the load cannot hold is refused by name and runs with its
+scripts off (`hs_runtime::guest_limits`).
 
 Generated globals with the same literal initial value share one root node
 (command-list actor banks, conversation state). A root has no sibling, and each
@@ -176,6 +175,5 @@ filter), and with `H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso` the ignored
 
 | Item | State | Where |
 |---|---|---|
-| Syntax storage past `0x9000` slots | runs through `engine::hs_syntax`; retail's own allocation overruns above it | `crates/engine/engine` |
 | Navpoint types | all `default`; Halo 1's coloured types unmapped | `scripts::level` |
 | Script dialogue playback in game | disc and scheduler tests only | `conversations_disc` |

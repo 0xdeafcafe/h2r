@@ -835,7 +835,7 @@ const BOUNCE_PAIRS: &[(u32, i32)] = &[
 ];
 
 fn expected() -> Vec<Expected> {
-    use rules::types::Type::{Juggernaut, Koth, Oddball, Party, Siege, Slayer};
+    use rules::types::Type::{Incursion, Juggernaut, Koth, Oddball, Party, Siege, Slayer};
     let e = |name, engine, ty, uses, pairs| Expected { name, engine, ty, uses, pairs };
     vec![
         e("Zombies", 2, Party, Some(Slayer), &[
@@ -884,12 +884,13 @@ fn expected() -> Vec<Expected> {
         e("Race", 2, Party, None, &[(2, 0)]),
         e("VIP", 2, Party, None, &[(91, 1), (2, 25)]),
         e("Headhunter", 2, Party, None, &[(2, 25)]),
+        e("Incursion", 2, Incursion, None, &[(91, 1), (24, 0), (16, 0), (2, 0), (10, 0), (89, 3)]),
     ]
 }
 
 #[test]
 fn every_listed_script_compiles_and_verifies() {
-    assert_eq!(builtin::LISTED.len(), 19);
+    assert_eq!(builtin::LISTED.len(), 20);
     for b in builtin::LISTED {
         let ir = compile(b.source).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
         assert_eq!(ir.header.name, b.name);
@@ -903,6 +904,41 @@ fn every_listed_script_compiles_and_verifies() {
         // score are checked against the expected table below.
         if ir.header.uses.is_some() {
             assert!(ir.handlers.is_empty(), "{}", b.name);
+        }
+    }
+}
+
+#[test]
+fn incursion_options_fit_the_private_launch_word() {
+    use rules::ir::{OptionValue, Quick};
+    use rules::types::Type;
+
+    let (ir, _) = rules::load(&compile(builtin::INCURSION).unwrap().encode()).unwrap();
+    assert_eq!(ir.header.game_type, Type::Incursion);
+    assert_eq!(ir.header.game_type.code(), 10);
+    assert_eq!(ir.header.points, "Merit");
+    let day = rules::settings::named("day_night").unwrap().0;
+    assert!(ir.settings.iter().any(|s| s.index == day && s.value == 1));
+    assert_eq!(ir.pack_options(&[]).unwrap(), 0);
+    assert_eq!(ir.options.len(), 2);
+    let setting = |name| Quick::Setting(rules::settings::named(name).unwrap().0);
+    assert_eq!(
+        ir.quick,
+        [
+            Quick::Option(0),
+            Quick::Option(1),
+            setting("respawn_time"),
+            setting("starting_weapon"),
+            setting("shields"),
+        ]
+    );
+    for (i, objective) in ["Director", "Sweep", "Recover", "Extract"].iter().enumerate() {
+        for (j, exit) in ["Director", "Tunnels", "Passes"].iter().enumerate() {
+            let bits = ir.pack_options(&[
+                ("objectives".into(), OptionValue::Name((*objective).into())),
+                ("exits".into(), OptionValue::Name((*exit).into())),
+            ]).unwrap();
+            assert_eq!(bits, (i | j << 2) as u32);
         }
     }
 }
@@ -937,6 +973,13 @@ fn each_listed_script_sets_what_the_table_set() {
         let mut got: Vec<(u32, i32)> = ir
             .settings
             .iter()
+            .filter(|s| {
+                if want.name == "Incursion" && rules::settings::row_at(s.index).unwrap().name == "day_night" {
+                    assert_eq!(s.value, 1);
+                    return false;
+                }
+                true
+            })
             .map(|s| {
                 let row = rules::settings::row_at(s.index).unwrap();
                 let number = row

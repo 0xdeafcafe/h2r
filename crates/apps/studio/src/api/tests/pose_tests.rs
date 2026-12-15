@@ -1,0 +1,184 @@
+//! `pose.*` on the invented stickman (`api::anim::tests::anim_map`: a
+//! `bipd` whose model has `body` at the root and `arm` one unit along x,
+//! no talk overlay, no jaw and no sound).
+
+use super::*;
+
+const BIPED: &str = r"bipd:invented\stickman";
+
+fn open(test: &str) -> (Temp, App, Api) {
+    let t = Temp::new(test);
+    let mut app = app(&t);
+    let map = t.path("pose.map");
+    std::fs::write(&map, crate::api::anim::tests::anim_map(true)).unwrap();
+    app.dispatch(Action::OpenSource(map));
+    (t, app, Api::new())
+}
+
+fn bone<'a>(got: &'a Value, name: &str) -> &'a Value {
+    got["bones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == name)
+        .unwrap_or_else(|| panic!("no {name}: {got}"))
+}
+
+fn close(a: &Value, b: &[f64]) -> bool {
+    let a = a.as_array().unwrap();
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x.as_f64().unwrap() - y).abs() < 1e-3)
+}
+
+#[test]
+fn pose_open_lists_the_characters_and_brings_the_page_forward() {
+    let (_t, mut app, mut api) = open("pose-open");
+    let listed = call(&mut api, &mut app, m::POSE_OPEN, json!({}));
+    let characters = listed["characters"].as_array().unwrap();
+    assert!(characters.iter().any(|c| c["tag"] == BIPED && c["group"] == "bipd"), "{listed}");
+    assert_eq!(listed["character"], Value::Null, "nothing opened without a character");
+
+    let opened = call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    assert_eq!(opened["character"]["tag"], BIPED, "{opened}");
+    assert_eq!(opened["character"]["bones"], 2, "{opened}");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!(tabs["frame"]["front"], "pose", "{tabs}");
+
+    let e = api.call(&mut app, m::POSE_OPEN, json!({"character": r"jmad:invented\stickman"})).unwrap_err();
+    assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_get_answers_the_stickman_at_rest_and_refuses_with_no_character() {
+    let (_t, mut app, mut api) = open("pose-get");
+    let e = api.call(&mut app, m::POSE_GET, json!({})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let arm = bone(&got, "arm");
+    assert_eq!(arm["parent"], 0, "{arm}");
+    assert_eq!(arm["depth"], 1, "{arm}");
+    assert_eq!(arm["opposite"], Value::Null, "the stickman has no sides");
+    assert_eq!(arm["posed"], json!({"rotation": false, "translation": false}));
+    assert!(close(&arm["rotation"], &[0.0, 0.0, 0.0, 1.0]), "{arm}");
+    assert!(close(&arm["translation"], &[1.0, 0.0, 0.0]), "{arm}");
+    assert_eq!(got["can_undo"], false, "{got}");
+    assert_eq!(got["mouth"]["drive"], "none", "{got}");
+}
+
+#[test]
+fn pose_set_turns_a_bone_as_one_step_and_pose_undo_takes_it_back() {
+    let (_t, mut app, mut api) = open("pose-set");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [90.0, 0.0, 0.0], "select": true}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let arm = bone(&got, "arm");
+    assert_eq!(arm["posed"]["rotation"], true, "{arm}");
+    assert!((arm["angles"][0].as_f64().unwrap() - 90.0).abs() < 1e-2, "{arm}");
+    assert_eq!(got["selected"], 1, "{got}");
+    assert_eq!(got["can_undo"], true, "{got}");
+
+    // By index, a translation.
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": 1, "translation": [1.0, 0.5, 0.0]}));
+    let undone = call(&mut api, &mut app, m::POSE_UNDO, json!({}));
+    assert_eq!(undone["moved"], true, "{undone}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "arm")["posed"], json!({"rotation": true, "translation": false}));
+    let redone = call(&mut api, &mut app, m::POSE_UNDO, json!({"redo": true}));
+    assert_eq!((redone["moved"].clone(), redone["can_redo"].clone()), (json!(true), json!(false)));
+
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "tail", "angles": [1.0, 0.0, 0.0]})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "arm"})).unwrap_err();
+    assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "arm", "angles": [1.0, 2.0]})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_reset_puts_one_bone_or_the_whole_pose_back_at_rest() {
+    let (_t, mut app, mut api) = open("pose-reset");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "body", "angles": [10.0, 0.0, 0.0]}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [30.0, 0.0, 0.0]}));
+    call(&mut api, &mut app, m::POSE_RESET, json!({"node": "arm"}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "arm")["posed"]["rotation"], false, "{got}");
+    assert_eq!(bone(&got, "body")["posed"]["rotation"], true, "{got}");
+    call(&mut api, &mut app, m::POSE_RESET, json!({}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "body")["posed"]["rotation"], false, "{got}");
+}
+
+#[test]
+fn pose_mirror_refuses_a_bone_with_no_side_and_reflects_the_whole_pose() {
+    let (_t, mut app, mut api) = open("pose-mirror");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+    let e = api.call(&mut app, m::POSE_MIRROR, json!({"node": "arm"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains("other side"), "{e}");
+    let mirrored = call(&mut api, &mut app, m::POSE_MIRROR, json!({}));
+    assert_eq!(mirrored["wrote"], json!(["body", "arm"]), "{mirrored}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let yaw = bone(&got, "arm")["angles"][0].as_f64().unwrap();
+    assert!((yaw + 45.0).abs() < 1e-2, "a turn about z reflects to its opposite: {got}");
+}
+
+#[test]
+fn pose_presets_save_list_and_apply_by_bone_name() {
+    let (t, mut app, mut api) = open("pose-presets");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let e = api.call(&mut app, m::POSE_PRESET_SAVE, json!({"name": "rest"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "nothing posed: {e}");
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [0.0, 60.0, 0.0]}));
+    let saved = call(&mut api, &mut app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
+    assert_eq!(saved["bones"], 1, "{saved}");
+    assert!(saved["path"].as_str().unwrap().starts_with(&t.path("data").display().to_string()), "{saved}");
+    let listed = call(&mut api, &mut app, m::POSE_PRESETS, json!({}));
+    assert_eq!(listed["presets"], json!([{"name": "wave", "from": r"invented\stickman", "bones": ["arm"]}]), "{listed}");
+
+    call(&mut api, &mut app, m::POSE_RESET, json!({}));
+    let applied = call(&mut api, &mut app, m::POSE_PRESET_APPLY, json!({"name": "Wave"}));
+    assert_eq!(applied, json!({"bones": 1, "missing": []}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert!((bone(&got, "arm")["angles"][1].as_f64().unwrap() - 60.0).abs() < 1e-2, "{got}");
+    let e = api.call(&mut app, m::POSE_PRESET_APPLY, json!({"name": "no such"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn pose_mouth_takes_a_weight_and_the_stickman_has_nothing_to_move() {
+    let (_t, mut app, mut api) = open("pose-mouth");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut app, m::POSE_MOUTH, json!({"weight": 0.5}));
+    assert_eq!(got["drive"], "none", "{got}");
+    let e = api.call(&mut app, m::POSE_MOUTH, json!({"weight": 1.5})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    // A tag that is no sound.
+    let e = api.call(&mut app, m::POSE_LIPSYNC, json!({"sound": BIPED, "at_ms": 0})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn pose_render_draws_the_stickman_or_says_why_not() {
+    let (t, mut app, mut api) = open("pose-render");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let out = t.path("out/front.png");
+    let got = call(
+        &mut api,
+        &mut app,
+        m::POSE_RENDER,
+        json!({"path": out.display().to_string(), "view": "front", "size": [160, 120]}),
+    );
+    match got["png"].as_str() {
+        Some(png) => {
+            assert!(std::path::Path::new(png).is_file(), "{got}");
+            assert_eq!((got["width"].clone(), got["height"].clone()), (json!(160), json!(120)));
+            assert!(got["covered"].as_u64().unwrap() > 0, "the stickman covers some of it: {got}");
+        }
+        None => assert!(got["notes"].to_string().contains("renderer"), "{got}"),
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"view": "top"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}

@@ -1,4 +1,4 @@
-//! The guest leaves the generated builtins call (`scripts/hs-gen.py`,
+//! The guest leaves the generated builtins call (`cargo xtask gen hs-gen`,
 //! docs/formats/hs/hs_vm.md, "The generator"). One `leaf_<address>` per retail
 //! function, hand-written once: the generator emits the evaluator, its host
 //! method and its cases for every leaf named here, and lists the leaves it
@@ -1965,7 +1965,10 @@ pub mod object_leaves {
     /// which the time and the distance count as none.
     const HALF: f32 = 0.5;
     const TWO: f32 = 2.0;
+    // Bit-exact with the retail f32 constants, written as their f64 expansions.
+    #[allow(clippy::excessive_precision)]
     const NO_TIME: f32 = 9.999_999_747_378_752e-5;
+    #[allow(clippy::excessive_precision)]
     const NO_DISTANCE: f32 = 9.999_999_974_752_427e-7;
 
     /// `0x00107ab0(ecx = block; position, seconds, ease in, ease out, final

@@ -54,13 +54,18 @@ the window and the API stay one path.
   at most 5000) and `offset` page the rows; `truncated` says more follow.
   A span that falls outside its table is named in `problems` and its
   language is left out of that tag. A map with no readable locale tables
-  answers with no rows and `unavailable` giving the reason. The write
+  answers with no rows and `unavailable` giving the reason. `map` names
+  the map the listing read (the open scenario). The write
   target's overrides are laid over the rows: `package` names the write
   target, `texts` hold what the game will show, `overridden` lists the
   languages of a row that are the package's, and `originals` the map's own
-  text of each.
-  `strings.set {id, language, text, package?}` overrides one string of the
-  open map in one language. It writes a line of `strings/<map>.yaml` in the
+  text of each. `shared` lists the other `unic` tags that hold the row's key
+  in the languages shown, `[{tag, tag_name}]` (empty for a key one tag
+  holds alone), whatever the query or page: `strings.set` changes it in
+  each.
+  `strings.set {id, language, text, package?, map?}` overrides one string of the
+  open map in one language. A `map` (the listing's) that is not the open
+  map is `REFUSED`: the row was another map's. It writes a line of `strings/<map>.yaml` in the
   package (the write target, `scratch` when none is chosen) as a `strings`
   item whose `maps` is that map (`workspace::strings`); the map's build lays
   it over the locale table, so the game shows it from the map's next load
@@ -71,9 +76,29 @@ the window and the API stay one path.
   changes. A key the map lacks in that language is `REFUSED`, and a
   strings file that does not read is `REFUSED` and left as it is. It
   answers `{package, file, map, id, language, text, changed}`.
-  `strings.reset {id, language, package?}` takes the line out (the last
+  `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
+  Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
+  a draft is keyed by map, language, string id and package, and no switch
+  of map, language or package drops it. `strings.set {..., stage: true}`
+  checks the text and the key as a write does, then only drafts it: nothing
+  is written, and it answers `{..., staged: true, drafts}` (`drafts` is how
+  many the app holds). A write or a reset of the same key spends its draft.
+  `strings.draft.list {map?, language?, id?, package?}` answers
+  `{count, drafts: [{map, language, id, package, file, text}]}`.
+  `strings.draft.save` and `strings.draft.discard` take the same filters, or
+  `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
+  draft to its own package as `strings.set` would (a text over 255 UTF-16
+  units, which the Text pane drafts as it is typed, fails with the
+  `strings.set` reason) and answers
+  `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
+  that did not write stays. Discard answers `{discarded, remaining}`. A
+  draft typed in the Text pane is in the same store, so `strings.draft.list`
+  reads it. Quit, Restart and a map change hold for the drafts in Studio's
+  one unsaved-edits list ([studio-flow.md](../studio-flow.md), "Unsaved
+  edits at every exit"), and an action the API runs is refused over them
+  unless it discards.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a
@@ -107,6 +132,12 @@ the window and the API stay one path.
   bad mode are `INVALID_PARAMS`. `recording.path {clear?, limit?}` reads
   the path (`recording`, `player`, `count`, the last `limit` `points`,
   `truncated`) and with `clear` drops it.
+  `recording.check {name, unit?}` starts the game capturing the unit
+  (`unit.capture.start`) and plays the recording on it as
+  `recording.play` does; `{name, stop: true}` ends the capture and lines
+  it up with the open map's stream (`app::recording_check::compare`),
+  answering `matches`, `lead`, `compared` and each channel's `max` and
+  `first_off` ([cinematics.md](../cinematics.md#checks-against-the-game)).
   **Writing (rich editors K3).** `recording.write {name, initial?,
   trailer?, events?}` edits one stream, all or nothing, as one undo
   step: `initial` sets unit control fields by the names `recording.read`
@@ -147,9 +178,16 @@ the window and the API stay one path.
   The same provider answers `cine.read {name?, tick?}` (a cutscene as a
   set piece: shots, actors, lines and calls, `app/cinematics/set_piece.rs`)
   and `cine.set {name?, shot+ticks | add_shot | point | undo}`, whose shot
-  edits are source edits compiled through `script.compile`'s path, or held
-  as pending source where the scripts do not compile
+  edits are source edits compiled through `script.compile`'s path, or kept
+  as the cutscene's draft, with why, where the recompile fails
   ([cinematics.md](../cinematics.md), "Set pieces").
+- **Camera tracks.** `api/camera_track.rs` registers `CameraTracks` for
+  `camera_track.read`, `.set`, `.new`, `.import`, `.check`, `.assign`,
+  `.select`, `.scrub` and `.preview`, over `app/assets/camera_track.rs`
+  ([camera-tracks.md](../camera-tracks.md), "Interfaces"). `set`, `select`
+  and `scrub` are the editor's list, side view and World handles: one
+  selection, one undo, one pitch. `preview` writes through `tune.plan` and
+  `tune.apply` and is `REFUSED` without a paired game that takes edits.
 - **Films & Screenshots.** `api/films.rs` registers `Films` for
   `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
@@ -164,6 +202,10 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
+  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  edit Theater's saved clips (`<root>/films/theater-clips.json`), each
+  found by its film and tick range. `.open` plays the film from the
+  clip's in and pauses it at the out ([films.md](../films.md), "Clips").
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model
@@ -204,7 +246,9 @@ the window and the API stay one path.
 - **UI screen edits.** `api/ui_edit.rs` registers `UiEdit` for the
   `ui.*` edit methods over `Action::UiEdit` (`app/ui_screens/edit.rs`),
   the same edits the canvas makes. Our screens' edits change their YAML
-  docs and `ui.save` writes the sources named in the checkout’s UI package; a retail screen's
+  docs and `ui.save` writes the sources named in the checkout’s UI package (text typed into
+  the window's field and not entered, which `ui.edits` reports as `typed`, is made an edit
+  first); a retail screen's
   are tag writes on the open `mainmenu` map, undone with it and saved by
   `doc.save`. Each edit answers with the widget and the checks' findings
   on the edited view; `ui.animate` writes a transition's filmstrip PNG
@@ -324,7 +368,9 @@ the window and the API stay one path.
   `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
   outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
   Each element reports the translated offset for the selected mode,
-  anchor, rectangle, text and visibility. The HUD editor's **Extra HUD
+  anchor, rectangle, text and visibility. A HUD over the score plate
+  (`firefight`) is drawn with a stand-in of the plate under it, its second
+  score row and time left faint (`hud_kit_core::plate`). The HUD editor's **Extra HUD
   fields** selector shows the same named states. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
@@ -396,7 +442,13 @@ the window and the API stay one path.
   collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
   the hover a ray makes, with its `geometry` and `label`. Each state
   answer has `geometry` and `hover_geometry` (`render`, `collision`,
-  `both`, or null) and `collision_view`.
+  `both`, or null) and `collision_view`. `area.rendered` is the BSP the
+  paired game renders, read back from its status (`rendered`, `loading`,
+  the toolbar `label`, `refusal`, `follow`, `offer`, and each BSP with its
+  `index`, `name` and `bounds`); `area.render {bsp?, follow?}` switches it
+  by index or name through the game's `sim.bsp.switch {bsp, queue: true}`
+  and frames the camera once the game reads it
+  ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
   docs/tools/mesh-edit/modeling.md, "Picking an area";
   [bsp-editing.md](../bsp-editing.md#visual-or-collision).
 - **BSP geometry.** `api/bsp_mesh.rs`: the Geometry tool's edit mode on the
@@ -637,19 +689,24 @@ refused edit changes nothing, even when the call made several.
 | `skulls.list` | | every skull's card (`index`, `key`, `name`, `effect`, `level`, `tier`, `ours`, `multiplayer`, `on`, `dials`), the open set and the saved `sets` |
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
-| `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
-| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
-| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
+| `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`), the `destination` Save writes (`file`, `taken` when it holds a different variant, `copy` `{file, name}` Save uses then) and a `pending` replacement waiting on Save, Discard or Cancel |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?`, `discard?` | `UNSAVED` while the open variant has unsaved edits, unless `discard`; else opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
 | `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
-| `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
+| `variants.save` | `replace?` | writes `<data>/game-variants/<name>.h2variant`; when that file holds a different variant it is kept and this one is saved as a copy under a free name (renamed to match), unless `replace`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
 | `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |
-| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it; answers `target` and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
+| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it, held by the entry's key so moves never turn it into another entry; answers `target` (its row now, and a label with playlist, row, map and variant) and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
 | `variants.picker` | `which` (`builtin` or `entry`), `open` | shows or closes the Start from a built-in variant dialog or the entry dialog; with no `open` the state `{builtin, entry}`; the entry dialog is `REFUSED` with no playlist file open |
-| `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
+| `game_content.list` | `search?`, `kind?` (`game-type`, `script`, `variant`, `map-variant`, `film`) | Game content: `shown`, `pick`, `focus` and `rows` (`id`, `kind`, `title`, `source`, `settings`, `checks`, `ok`, `usage`, `game_type`, `map_mode`, `actions`) |
+| `game_content.open` | `id?`, `action?` (`edit-script`, `edit-variants`, `map-setup`, `playtest`, `open`), `discard?` | with no `id` shows Game content; else runs the action (default the row's first); `UNSAVED` when it would replace a changed script or variant, unless `discard`; answers `{said, front, game_type, lens}` |
+| `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `dirty`, `save_refused`), the `variants` that play it and `pending_replace` |
+| `game_type.lens` | `lens` (`script`, `variants`, `map-setup`) | shows that lens; answers as `game_type.status` |
+| `game_type.save` | `lens`, `package?`, `replace?` | saves that lens only: the script or the map setup to `package` or the edit target, a variant as `variants.save` does; `REFUSED` with the lens's `save_refused`; answers `{lens, path, package?}` |
+| `campaign.status` | | the open campaign, its `missions`, `dirty` (a new campaign nobody has touched is clean), `refusal`, `removed` (`{map, at}` of the mission Undo Remove puts back, or null), and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
-| `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |
+| `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
-| `campaign.save` | `package?` | writes it; `REFUSED` with no mission or a bad manifest |
+| `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |
 | `campaign.play` | `mission` | opens the mission's level (`started` false), or with it open starts the editor's game (`started` true); `settings_sent` is false |
 | `firefight.status` | | `places`, `supplies`, `home`, `waves`, `round`, `problems`, `dirty`, `checklist` (label, done, note, blocks), `blocked` (why the open level cannot take Firefight, else null) |
 | `firefight.place` | `label` (`ff_drop`, `ff_base`, `ff_cover`), `position?`, `facing?`, `team?` | adds a labelled flag and answers `{flag}` |
@@ -680,18 +737,21 @@ Maps: each package under `maps/` whose manifest says Studio made it
 map_id, derived}]}`. The game lists the same packages under Custom Maps
 in Select Map, and its `maps.list` names the same `map_id`s under
 `custom` ([map-select.md](../../../extensions/game/map-select.md#custom-maps)).
-After each map package Studio writes (File > New map, `blockout.build`,
+After each map package Studio writes (File > New scenario, `blockout.build`,
 an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
 
 `map.templates {}` lists the starters with what a map made from each holds
-(`spawns`, `modes`, flags, equipment; the campaign start, squad and firing
-positions). Every starter holds its spawns, so a new map is playable as
+(`spawns`, `modes`, flags, equipment, the base tags kept as `keep` and the
+ground `roles` with their shaders; the campaign start, squad and firing
+positions) and its `volume`, `{min, max}` in world units for a starter whose
+ground is laid live outside its built faces and null for the others
+([editor-scenario.md](../editor-scenario.md#the-play-volume)). Every starter holds its spawns, so a new map is playable as
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -700,7 +760,7 @@ opens the map.
 |---|---|
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
-| `template` | `courtyard` (default), `empty` or `range` (the weapon range for `h2 vr --range`): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
+| `template` | `courtyard` (default), `empty`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
 | `replace` | overwrite a package of that name |
 
 It answers `{custom, name, kind, dir, map_id, scenario, opened}`.
@@ -722,11 +782,41 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
-The dialog behind File > New map opens with `shell.dialog {id: "new-map",
+The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?}}` and closes with `open: false`
 ([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
 built from the dialog opens in block-out with the Plan tool on and the status
 line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
+
+`map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
+local project over a named retail map in the open source. `name` sets the
+title and the new map's directory and cache names. `package` defaults to the edit
+target. The optional `items` array names the existing package item indices
+whose map scopes are replaced with the fork's name.
+
+Use the returned `project` selector with `project.build` to write the
+derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
+The project keeps the base scenario and structure BSP.
+
+`scenery.place {project, from, tag, placements, collision?}`
+(`api/scenery.rs`) adds scenery from an extracted map `from` to a named
+local project in `onto` mode. Use `from: "halo3:guardian"` for scenery
+in the installed Guardian import. `tag` is a `scen:<path>` key.
+
+Each
+placement has `position: [x,y,z]` in world units, optional
+`rotation: [yaw,pitch,roll]` in radians and optional positive `scale`.
+The default rotation is zero and scale is one. `collision: "none"`
+(the default) uses a decorative copy and checks that it has no collision,
+physics or attached objects. `"keep"` preserves the donor's setup.
+
+The call validates the candidate project build before it saves the
+fork-scoped tag and scenario items. It returns the palette index and the
+new placement indices. Use `project.build` to write the revised map.
+
+Scenario edit recipes can set the scenery placement's `unique_id`,
+`origin_bsp_index`, `object_type`, `source` and `editor_folder_index` fields.
+Use a distinct ID for each added row and object type 6 for scenery.
 
 ### Block-out
 
@@ -746,6 +836,18 @@ Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blo
 Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` before it counts, and rebuilds the Draft preview (`blockout_build::build`); the map is rebuilt by `blockout.build`. Provider `api/blockout_edit.rs`; tests `api/tests/blockout_edit_tests.rs`.
 
 A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
+
+### Structure
+
+A mesh file in as a map's structure, and a structure BSP out as a GLB ([structure-import.md](../structure-import.md)). Provider `api/structure.rs`; tests `api/tests/structure_tests.rs`.
+
+| Method | What it does |
+|---|---|
+| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
+| `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
+| `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
+
+`structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map.
 
 ### Water
 

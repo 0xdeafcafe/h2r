@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | `badc0` lookup | `eax` handle; stack: mask | `eax` |
 //! | `1c8440` AI modifier | `ecx` actor, `edx` the amount's address; stack: record | none |
-//! | `d7ae0` owner chain | `eax` victim | `eax` |
+//! | `d7ae0` owner chain | the Rust kernel `owner_chain::owner_chain`, entered below the lowest frame | `eax` |
 //! | `15dec0` relation | `eax` the chain, `ecx` the record's `+8` | `xmm0` |
 //! | `1e9700` difficulty | stack: 0 | `xmm0` |
 //! | `b8d30` marker | `ecx` victim with `cl` cleared, `ebx` buffer; stack: victim, marker, 1 | `ax` |
@@ -22,8 +22,7 @@
 //! | `322bd8` arc cosine | `st0` | `st0` |
 //! | `d5bc0` effect scale | `ecx`, `edx`; stack: two words | `xmm0` |
 //! | `d5d20` norm | `eax` victim; stack: a word | `xmm0` |
-//! | `daaa0` section effect | stack: information, victim, owner, index, amount, frame | none |
-//! | `c9e70` unit report | stack: victim, frame flags, record, report | none |
+//! | `c9e70` unit report | ebx: report, stack: victim, frame flags, record, report | none |
 //! | `119280` special report | `eax` victim; stack: frame flags | none |
 //! | `d05c0` child step | `esi` iterator | `eax` |
 //! | `1df560` team test | `ecx`, `esi` (high halves as retail left them) | `al` |
@@ -48,7 +47,6 @@ use crate::sim_projectile::step::f80_to_f64;
 
 pub(super) const LOOKUP: u32 = 0x000b_adc0;
 pub(super) const AI_MODIFIER: u32 = 0x001c_8440;
-pub(super) const OWNER_CHAIN: u32 = 0x000d_7ae0;
 pub(super) const RELATION: u32 = 0x0015_dec0;
 pub(super) const DIFFICULTY: u32 = 0x001e_9700;
 pub(super) const MARKER: u32 = 0x000b_8d30;
@@ -56,7 +54,6 @@ pub(super) const NORMALIZE: u32 = 0x0003_0bf0;
 pub(super) const ARC_COSINE: u32 = 0x0032_2bd8;
 pub(super) const EFFECT_SCALE: u32 = 0x000d_5bc0;
 pub(super) const NORM: u32 = 0x000d_5d20;
-pub(super) const SECTION_EFFECT_AMOUNT: u32 = 0x000d_aaa0;
 pub(super) const UNIT_REPORT: u32 = 0x000c_9e70;
 pub(super) const SPECIAL_REPORT: u32 = 0x0011_9280;
 pub(super) const CHILD_STEP: u32 = 0x000d_05c0;
@@ -69,7 +66,6 @@ const DELETE_AT: u32 = 0x000b_8540;
 pub(super) const CALLS: &[u32] = &[
     LOOKUP,
     AI_MODIFIER,
-    OWNER_CHAIN,
     RELATION,
     DIFFICULTY,
     MARKER,
@@ -77,7 +73,6 @@ pub(super) const CALLS: &[u32] = &[
     ARC_COSINE,
     EFFECT_SCALE,
     NORM,
-    SECTION_EFFECT_AMOUNT,
     UNIT_REPORT,
     SPECIAL_REPORT,
     CHILD_STEP,
@@ -107,6 +102,11 @@ impl Rt {
     /// A host whose guest calls go below `low`.
     pub(crate) fn new(cx: &Cx, low: u32) -> Self {
         Rt { cx: cx.clone(), low }
+    }
+
+    /// The entry's context, for the typed leaves run as functions.
+    pub(crate) fn cx(&self) -> &Cx {
+        &self.cx
     }
 
     pub(crate) async fn go(&mut self, what: &str, c: GuestCall) -> Regs {
@@ -170,7 +170,10 @@ impl ScaleHost for Rt {
     }
 
     async fn owner_chain(&mut self, object: Datum) -> u32 {
-        self.go("damage scale owner chain d7ae0", GuestCall::new(OWNER_CHAIN).eax(object.raw())).await.eax
+        // `d7ae0` runs as Rust. It writes nothing on its stack, so where it
+        // enters only places its one callee: below the lowest frame entered.
+        let e = self.low.wrapping_sub(4);
+        sim_objects::damage::owner_chain::owner_chain(self, e, object.raw()).await
     }
 
     async fn relation(&mut self, chain: u32, owner: u32) -> f32 {
@@ -184,7 +187,7 @@ impl ScaleHost for Rt {
 
 impl ReportHost for Rt {
     async fn unit_report(&mut self, victim: Datum, flags: u32, record: u32, report: u32) {
-        let c = GuestCall::new(UNIT_REPORT).args([victim.raw(), flags, record, report]);
+        let c = GuestCall::new(UNIT_REPORT).ebx(report).args([victim.raw(), flags, record, report]);
         self.go("damage report unit c9e70", c).await;
     }
 
@@ -217,9 +220,9 @@ impl ApplyHost for Rt {
         low_f32(&self.go("damage apply norm d5d20", GuestCall::new(NORM).eax(object.raw()).args([word])).await)
     }
 
-    async fn section_effect(&mut self, info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
-        let c = GuestCall::new(SECTION_EFFECT_AMOUNT).args([info, object.raw(), owner, index, amount.to_bits(), frame]);
-        self.go("damage apply section effect daaa0", c).await;
+    async fn section_effect(&mut self, e: u32, info: u32, object: Datum, owner: u32, index: u32, amount: f32, frame: u32) {
+        // `daaa0` runs in Rust, entered where `d82e0`'s call enters it.
+        sim_objects::damage::section::amount(self, e, info, object.raw(), owner, index, amount, frame).await;
     }
 
     fn blocks_headshots(&self, object: Datum) -> bool {

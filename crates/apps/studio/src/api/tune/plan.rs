@@ -101,7 +101,7 @@ pub fn plan(group: FourCC, path: &str) -> Planned {
     match &field.kind {
         Kind::Raw | Kind::RawSize { .. } | Kind::Bsp => {
             return refused(format!(
-                "{} is resource storage: resource edits are not live here (Studio's geometry and texture tools send them as raw edits)",
+                "{} is resource storage: resource edits are not live here (ick's geometry and texture tools send them as raw edits)",
                 field.name
             ));
         }

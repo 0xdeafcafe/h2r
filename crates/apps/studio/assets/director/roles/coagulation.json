@@ -1,0 +1,9 @@
+{
+  "map": "coagulation",
+  "roles": {
+    "ground.grass": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\coag_ground",
+    "ground.dirt": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\coag_ground",
+    "ground.rock": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\blood_cliffs",
+    "cliff.rock": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\blood_cliffs"
+  }
+}

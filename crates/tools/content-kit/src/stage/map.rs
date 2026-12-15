@@ -31,6 +31,12 @@
 //!    scenario's blocks shared with no other tag, and the map built with
 //!    the builder's tag-memory check on.
 //!
+//! [`rebuild_over`] gives a map this build made a new structure: its
+//! source is that map, its scenario is kept as it is (step 2 is
+//! [`own_scenario`]: the skies block emptied, the descriptor's section
+//! words dropped), and the stage's old tags ([`rebuild_hidden`]) are
+//! hidden and installed again in steps 3 to 5.
+//!
 //! The result is a pure function of the base's tags, the YAML, the project
 //! and [`crate::stage::version()`]: the [`Report::key`] hashes them, and the same
 //! inputs give the same bytes.
@@ -46,8 +52,10 @@ use serde::{Deserialize, Serialize};
 use tags::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, TagRepo, TagSource, Tree, Value, closure};
 use tag_repo_build::{BuildOptions, MapSource, to_tag_set};
 
-use crate::stage::kit::{self, Facts, Keys, LTMP, SBSP};
+use crate::stage::brushed::Brushed;
+use crate::stage::kit::{self, Facts, Keys, LTMP, SBSP, SKY};
 use crate::stage::layout::Layout;
+use crate::stage::timing::{self, Timing};
 use crate::stage::{Error, Result};
 
 /// `scnr +0x210`: the BSP descriptors, `0x44` each: the region's file
@@ -403,10 +411,22 @@ pub fn lost_block(line: &str) -> Option<u32> {
 
 /// The base's scenario made the stage's (module docs, step 2).
 pub fn edit_scenario(
+    tag: LooseTag,
+    base: &Base,
+    keys: &Keys,
+    layout: &Layout,
+) -> Result<(LooseTag, ScenarioEdit)> {
+    edit_scenario_with_scenery(tag, base, keys, layout, false)
+}
+
+/// Keep the scenery palette for a level designer to place from. The
+/// base's placements still go away along with the rest of the old level.
+pub fn edit_scenario_with_scenery(
     mut tag: LooseTag,
     base: &Base,
     keys: &Keys,
     layout: &Layout,
+    keep_scenery: bool,
 ) -> Result<(LooseTag, ScenarioEdit)> {
     let name = tag.key.to_string();
     let Body::Tree(tree) = &mut tag.body else {
@@ -485,6 +505,9 @@ pub fn edit_scenario(
         edit.cleared.push(((*what).to_owned(), dropped));
     }
     for &(at, size) in &h1_convert::fresh::BASE_PALETTES {
+        if keep_scenery && at == 0x58 {
+            continue;
+        }
         let Some(c) = child(tree, 0, at) else {
             continue;
         };
@@ -708,6 +731,9 @@ pub struct Report {
     pub triangles: usize,
     pub vertices: usize,
     pub collision_surfaces: usize,
+    /// Clusters and portals of the structure.
+    pub clusters: usize,
+    pub portals: usize,
     /// The lightmap page's side in texels, and its texels to the unit on
     /// a day face.
     pub lightmap_side: u32,
@@ -720,6 +746,10 @@ pub struct Report {
     /// The sound gestalt cut to the sounds kept, or why it stays whole.
     pub gestalt: Option<String>,
     pub gestalt_whole: Option<String>,
+    /// Wall time of `light`, `bitmaps`, `render` and `structure` (the kit's
+    /// [`kit::Installed::timings`]), then `closure` and `pack` (the rest: the
+    /// tag set, the scenario and the map file).
+    pub timings: Vec<Timing>,
 }
 
 /// The build key (see [`Report::key`]).
@@ -809,6 +839,8 @@ pub fn build(src: &mut dyn TagSource, base: &Base, project: &Project) -> Result<
             key,
             brushed: None,
             sky: None,
+            volume: None,
+            live_surfaces: None,
         },
     )
 }
@@ -832,10 +864,24 @@ fn name_base_sky(set: &mut TagSet, keys: &Keys, k: &TagKey) -> Result<()> {
     }
 }
 
+/// A brushed structure's picture tags: the bitmap and shader of each in turn.
+pub fn picture_keys(b: &crate::stage::brushed::Brushed, keys: &Keys) -> Vec<TagKey> {
+    b.picture_keys(keys)
+        .into_iter()
+        .flat_map(|(bitmap, shader)| [bitmap, shader])
+        .collect()
+}
+
 /// Refuses a base that already holds one of the keys the build adds.
 pub fn keys_free(base: &Base, keys: &Keys) -> Result<()> {
+    keys_free_with(base, keys, &[])
+}
+
+/// [`keys_free`] over the stage's keys and `extra` ones, a brushed
+/// structure's picture tags ([`picture_keys`]).
+pub fn keys_free_with(base: &Base, keys: &Keys, extra: &[TagKey]) -> Result<()> {
     let held: HashSet<&TagKey> = base.keys.iter().collect();
-    if let Some(k) = keys.all().iter().find(|k| held.contains(k)) {
+    if let Some(k) = keys.all().iter().chain(extra).find(|k| held.contains(k)) {
         return Err(Error::Base(format!(
             "{}: the base already holds {k}; give the map another scenario path",
             base.map
@@ -868,6 +914,200 @@ pub struct Over {
     /// dome (a block-out's `mood.sky`, docs/apps/studio/blockout.md,
     /// "Mood"); a root like `roots`. `None`: the stage's dome.
     pub sky: Option<TagKey>,
+    /// The play volume, `[x min, x max, y min, y max, z min, z max]`: the
+    /// structure's world box reaches it ([`kit::world_box`]), so bodies
+    /// live on ground far from the built faces. `None`: the faces' box.
+    pub volume: Option<[f32; 6]>,
+    /// Append surface records for live queries after compiling the static tree.
+    pub live_surfaces: Option<kit::LiveSurfaces>,
+}
+
+/// What [`rebuild_over`] lays out: a new structure for a map this build
+/// made, its scenario kept as it is.
+pub struct Rebuild {
+    pub layout: Layout,
+    pub facts: Facts,
+    /// The map's own keys: `keys.scenario` is the map's scenario.
+    pub keys: Keys,
+    /// The build key the report carries.
+    pub key: String,
+    /// The new structure.
+    pub brushed: Brushed,
+    /// A `sky ` of the map the scenario names in place of the stage's
+    /// dome. `None`: the sky the scenario's skies block names, when it is
+    /// not the stage's dome; else the dome.
+    pub sky: Option<TagKey>,
+}
+
+/// The tags of a map this build made that [`rebuild_over`] hides from it:
+/// every `sbsp` and `ltmp`, every key of `keys.all()` but the scenario,
+/// and every tag under the stage's picture folders
+/// (`<dir>\bitmaps\import\`, `<dir>\shaders\import\`, [`picture_keys`]).
+/// `held` is the map's tags.
+pub fn rebuild_hidden(keys: &Keys, held: &[TagKey]) -> HashSet<TagKey> {
+    let own: HashSet<TagKey> = keys
+        .all()
+        .into_iter()
+        .filter(|k| *k != keys.scenario)
+        .collect();
+    let folders = [
+        keys.beside("bitmaps\\import\\"),
+        keys.beside("shaders\\import\\"),
+    ];
+    let under = |path: &str| {
+        folders.iter().any(|f| {
+            path.as_bytes()
+                .get(..f.len())
+                .is_some_and(|p| p.eq_ignore_ascii_case(f.as_bytes()))
+        })
+    };
+    held.iter()
+        .filter(|k| k.group == SBSP || k.group == LTMP || own.contains(*k) || under(&k.path))
+        .cloned()
+        .collect()
+}
+
+/// Refuses a picture key of the new structure that names a tag of the map
+/// [`rebuild_over`] keeps (one not in `hidden`).
+pub fn rebuild_free(base: &Base, hidden: &HashSet<TagKey>, pictures: &[TagKey]) -> Result<()> {
+    let held: HashSet<&TagKey> = base.keys.iter().collect();
+    if let Some(k) = pictures
+        .iter()
+        .find(|k| held.contains(k) && !hidden.contains(*k))
+    {
+        return Err(Error::Base(format!(
+            "{}: the map already holds {k}, which the new structure does not replace",
+            base.map
+        )));
+    }
+    Ok(())
+}
+
+/// A map's own scenario made ready for [`rebuild_over`]: its one BSP
+/// descriptor must name `keys.sbsp` and `keys.ltmp`, and loses its section
+/// words (`Value::Bsp`, which [`attach_bsp`] writes again); its skies block
+/// is emptied (`kit::install_with` names the dome again). What extraction
+/// lost that is no block (bytes no array of the tag reaches: a removed
+/// placement's old elements) comes out as the gaps a fresh build records
+/// ([`ScenarioEdit::gaps`]); a lost block stays a loss, and stops the build.
+/// Returns the scenario, the sky the skies block named that is not
+/// `keys.sky`, and the gaps.
+pub fn own_scenario(
+    mut tag: LooseTag,
+    keys: &Keys,
+) -> Result<(LooseTag, Option<TagKey>, Vec<String>)> {
+    let name = tag.key.to_string();
+    let Body::Tree(tree) = &mut tag.body else {
+        return Err(Error::Base(format!("{name} is an alias")));
+    };
+    let skies = crate::stage::sky::SKIES;
+    let mut gaps = Vec::new();
+    for line in std::mem::take(&mut tree.losses) {
+        match lost_block(&line) {
+            Some(o) if o == skies => {}
+            Some(_) => tree.losses.push(line),
+            None => gaps.push(line),
+        }
+    }
+    let desc = child(tree, 0, BSPS)
+        .ok_or_else(|| Error::Base(format!("{name}: no BSP descriptor (+{BSPS:#x})")))?;
+    {
+        let n = &mut tree.nodes[desc as usize];
+        if n.count != 1 || n.size != BSP {
+            return Err(Error::Base(format!(
+                "{name}: {} BSP descriptors of {:#x} bytes, not one",
+                n.count, n.size
+            )));
+        }
+        n.fields.retain(|(_, v)| !matches!(v, Value::Bsp));
+        for (at, want) in [(BSP_SBSP, &keys.sbsp), (BSP_LTMP, &keys.ltmp)] {
+            let named = n
+                .fields
+                .iter()
+                .any(|(o, v)| *o == at + 4 && matches!(v, Value::Ref(k) if k == want));
+            if !named {
+                return Err(Error::Base(format!(
+                    "{name}: the BSP descriptor does not name {want} at +{at:#x}"
+                )));
+            }
+        }
+    }
+    let old = child(tree, 0, skies);
+    let sky = old.and_then(|c| {
+        tree.nodes[c as usize].fields.iter().find_map(|(_, v)| match v {
+            Value::Ref(k) if k.group == SKY && *k != keys.sky => Some(k.clone()),
+            _ => None,
+        })
+    });
+    // The old element names the stage's dome, which the rebuild hides: a
+    // tag's references are every node's (`LooseTag::references`), reached
+    // or not, so the node gives its fields up with the block.
+    if let Some(c) = old {
+        tree.nodes[c as usize].fields.clear();
+    }
+    if tree.nodes[0].bytes.len() >= skies as usize + 8 {
+        empty_block(tree, 0, skies);
+    }
+    Ok((tag, sky, gaps))
+}
+
+/// Replaces the structure of a map this build made (`src` and `base` the
+/// map itself, as edited) and keeps its scenario: every placement,
+/// palette, script and name stays. Hidden from `src`: the tags of
+/// [`rebuild_hidden`]; the stage's tags are installed again from
+/// `over.brushed` and the layout. The scenario is the map's own through
+/// [`own_scenario`], not [`edit_scenario`]. The rest is [`build_over`]'s.
+pub fn rebuild_over(
+    src: &mut dyn TagSource,
+    base: &Base,
+    project: &Project,
+    over: Rebuild,
+) -> Result<Built> {
+    let Rebuild {
+        layout,
+        facts,
+        keys,
+        key,
+        brushed,
+        sky,
+    } = over;
+    if base.scenario != keys.scenario {
+        return Err(Error::Base(format!(
+            "{}: the scenario is {}, not {}",
+            base.map, base.scenario, keys.scenario
+        )));
+    }
+    let hidden = rebuild_hidden(&keys, &base.keys);
+    let scnr = src
+        .read(&base.scenario)?
+        .ok_or_else(|| Error::Base(format!("{}: no {}", base.map, base.scenario)))?;
+    let (scenario, named, gaps) = own_scenario(scnr, &keys)?;
+    let sky = sky.or(named);
+    let roots = extra_roots(base, &keys, Some(&brushed), sky.as_ref(), Vec::new(), |p| {
+        rebuild_free(base, &hidden, p)
+    })?;
+    lay_out(
+        src,
+        base,
+        project,
+        Tail {
+            layout,
+            facts,
+            keys,
+            scenario,
+            scenario_edit: ScenarioEdit {
+                gaps,
+                ..ScenarioEdit::default()
+            },
+            roots,
+            key,
+            brushed: Some(brushed),
+            sky,
+            volume: None,
+            live_surfaces: None,
+            hidden,
+        },
+    )
 }
 
 /// Steps 3 to 5 of the module docs over a prepared scenario ([`Over`]).
@@ -881,31 +1121,107 @@ pub fn build_over(
         layout,
         facts,
         keys,
-        scenario: scnr,
+        scenario,
         scenario_edit,
-        roots: mut extra_roots,
+        roots,
         key,
         brushed,
         sky,
+        volume,
+        live_surfaces,
     } = over;
-    if let Some(b) = &brushed {
-        b.check()?;
-        extra_roots.extend(b.base_keys());
-    }
-    if let Some(k) = &sky {
-        extra_roots.push(k.clone());
-    }
-    let held: HashSet<&TagKey> = base.keys.iter().collect();
-    if let Some(k) = extra_roots.iter().find(|k| !held.contains(k)) {
-        return Err(Error::Base(format!("{}: the base has no {k}", base.map)));
-    }
-
+    let roots = extra_roots(base, &keys, brushed.as_ref(), sky.as_ref(), roots, |p| {
+        keys_free_with(base, &keys, p)
+    })?;
     let mut hidden: HashSet<TagKey> = HashSet::from([base.scenario.clone()]);
     for k in &base.keys {
         if k.group == SBSP || k.group == LTMP {
             hidden.insert(k.clone());
         }
     }
+    lay_out(
+        src,
+        base,
+        project,
+        Tail {
+            layout,
+            facts,
+            keys,
+            scenario,
+            scenario_edit,
+            roots,
+            key,
+            brushed,
+            sky,
+            volume,
+            live_surfaces,
+            hidden,
+        },
+    )
+}
+
+/// The closure roots a build adds to the base's: `roots`, the base shaders
+/// a brushed structure names (after `brushed.check()` and `free` over its
+/// picture keys), and `sky`. A root the base does not hold is an error.
+fn extra_roots(
+    base: &Base,
+    keys: &Keys,
+    brushed: Option<&Brushed>,
+    sky: Option<&TagKey>,
+    mut roots: Vec<TagKey>,
+    free: impl FnOnce(&[TagKey]) -> Result<()>,
+) -> Result<Vec<TagKey>> {
+    if let Some(b) = brushed {
+        b.check()?;
+        free(&picture_keys(b, keys))?;
+        roots.extend(b.base_keys());
+    }
+    if let Some(k) = sky {
+        roots.push(k.clone());
+    }
+    let held: HashSet<&TagKey> = base.keys.iter().collect();
+    if let Some(k) = roots.iter().find(|k| !held.contains(k)) {
+        return Err(Error::Base(format!("{}: the base has no {k}", base.map)));
+    }
+    Ok(roots)
+}
+
+/// What [`lay_out`] builds: an [`Over`] whose extra roots are checked
+/// ([`extra_roots`]), with the source's tags it hides.
+struct Tail {
+    layout: Layout,
+    facts: Facts,
+    keys: Keys,
+    scenario: LooseTag,
+    scenario_edit: ScenarioEdit,
+    roots: Vec<TagKey>,
+    key: String,
+    brushed: Option<Brushed>,
+    sky: Option<TagKey>,
+    volume: Option<[f32; 6]>,
+    live_surfaces: Option<kit::LiveSurfaces>,
+    hidden: HashSet<TagKey>,
+}
+
+/// The layer over `src`, the closure, the tag set, the stage's tags and
+/// the map: what [`build_over`] and [`rebuild_over`] share.
+fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) -> Result<Built> {
+    let started = std::time::Instant::now();
+    let mut closure_rows: Vec<Timing> = Vec::new();
+    let Tail {
+        layout,
+        mut facts,
+        keys,
+        scenario: scnr,
+        scenario_edit,
+        roots: extra_roots,
+        key,
+        brushed,
+        sky,
+        volume,
+        live_surfaces,
+        hidden,
+    } = tail;
     let own = HashMap::from([
         (keys.scenario.clone(), scnr),
         (keys.sbsp.clone(), stub(keys.sbsp.clone())),
@@ -916,13 +1232,16 @@ pub fn build_over(
         own,
         hidden,
     };
+    if let Some(b) = &brushed {
+        facts.read_shaders(&mut stage, &b.base_keys());
+    }
 
     // Roots: the globals, the scenario, the base's kept groups and
     // prefixes, and what the stage's shaders bind.
     let built_here = [kit::SCNR, SBSP, LTMP];
     let mut roots = vec![base.globals.clone(), keys.scenario.clone()];
     for k in &base.keys {
-        if built_here.contains(&k.group) {
+        if built_here.contains(&k.group) || stage.hidden.contains(k) {
             continue;
         }
         let group = h1_convert::fresh::KEEP_GROUPS
@@ -941,7 +1260,7 @@ pub fn build_over(
     let mut seen = HashSet::new();
     roots.retain(|k| seen.insert(k.clone()));
 
-    let c = closure(&mut stage, &roots)?;
+    let c = timing::timed(&mut closure_rows, "closure", || closure(&mut stage, &roots))?;
     if !c.missing.is_empty() {
         let items = c
             .missing
@@ -992,7 +1311,9 @@ pub fn build_over(
         )));
     }
 
-    let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref())?;
+    let installed = kit::install_with_surfaces(
+        &mut set, &layout, &facts, &keys, brushed.as_ref(), volume, live_surfaces,
+    )?;
     if let Some(k) = &sky {
         name_base_sky(&mut set, &keys, k)?;
     }
@@ -1026,7 +1347,14 @@ pub fn build_over(
     let memory_max = map::writer::max_metadata_size(base.cache_type)
         .map_err(|e| Error::Build(format!("the tag memory bound: {e}")))?;
     let tags = set.slots.iter().filter(|s| s.tag.is_some()).count();
-    let own = keys.all();
+    let mut own = keys.all();
+    if let Some(b) = &brushed {
+        own.extend(picture_keys(b, &keys));
+    }
+    let mut timings = installed.timings.clone();
+    timings.append(&mut closure_rows);
+    let spent = timing::sum(&timings, &["light", "bitmaps", "render", "structure", "closure"]);
+    timing::add(&mut timings, "pack", (started.elapsed().as_secs_f32() - spent).max(0.0), 1);
     let report = Report {
         key,
         version: crate::stage::version(),
@@ -1043,6 +1371,8 @@ pub fn build_over(
         triangles: installed.triangles,
         vertices: installed.vertices,
         collision_surfaces: installed.surfaces,
+        clusters: installed.clusters,
+        portals: installed.portals,
         lightmap_side: installed.lightmap_side,
         lightmap_density: installed.lightmap_density,
         file_size: out.file_size,
@@ -1051,6 +1381,7 @@ pub fn build_over(
         scenario_edit,
         gestalt,
         gestalt_whole,
+        timings,
     };
     Ok(Built {
         bytes,
@@ -1116,3 +1447,7 @@ pub fn package(built: &Built, project: &Project, base: &Base, data_root: &Path) 
     )
     .map_err(|e| Error::Build(format!("writing the package: {e}")))
 }
+
+#[cfg(test)]
+#[path = "rebuild_tests.rs"]
+mod rebuild_tests;

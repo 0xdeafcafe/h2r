@@ -1,0 +1,222 @@
+//! The fixed front flights in the Incursion starter. Each strip has its
+//! own physical surface rows. No static leaf or MOPP points at these rows.
+use crate::{corridor, generate};
+use tags::{collision::Bsp, pathfinding::PathfindingData};
+
+pub type Quad = [[f32; 3]; 4];
+pub const OFFSETS: [i32; 4] = [23, -23, 34, -34];
+const COUNT: usize = 4 * OFFSETS.len();
+
+/// Keep the seam and control as navigation witnesses. Their connecting
+/// eye line hits the ramp crest. Put the ally high enough on the ramp
+/// to see the lead defender inside the control radius on the landing.
+pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
+    let [x, _, z] = q[2][0];
+    let [end, _, top] = q[2][1];
+    let y = (q[2][0][1] + q[2][3][1]) * 0.5;
+    [
+        [x + 0.875 * (end - x), y, z + 0.875 * (top - z)],
+        [q[3][1][0] - 3., y, top],
+    ]
+}
+
+/// Fill from the control back toward the crest, on the checked strip.
+pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; 3] {
+    std::array::from_fn(|i| [x - 3. * i as f32, y, z])
+}
+
+pub const EYE_HEIGHT: f32 = 0.6;
+
+/// Clip the sightline between standing eye proxies against a convex solid.
+/// The flight foundation is separately verified flat below both posts.
+pub fn obscures_posts(planes: &[[f32; 4]], [from, to]: [[f32; 3]; 2]) -> bool {
+    intersects(planes, from, to, EYE_HEIGHT, 0., 0.)
+}
+
+/// Both proposal and live binding sweep the same upright body. The toe
+/// clearance allows the shallow plates laid over the supporting surfaces.
+pub fn blocks_walk(planes: &[[f32; 4]], from: [f32; 3], to: [f32; 3]) -> bool {
+    intersects(planes, from, to, 0.12, 1.6, 0.55)
+}
+
+fn intersects(
+    planes: &[[f32; 4]],
+    from: [f32; 3],
+    to: [f32; 3],
+    lift: f32,
+    height: f32,
+    radius: f32,
+) -> bool {
+    let (mut enter, mut exit) = (0f32, 1f32);
+    for &[a, b, c, d] in planes {
+        let distance = |[x, y, z]: [f32; 3]| {
+            a * x + b * y + c * (z + lift) + c.min(0.) * height - d - radius * a.hypot(b)
+        };
+        let (u, v) = (distance(from), distance(to));
+        if u > 0. && v > 0. {
+            return false;
+        }
+        if u > 0. {
+            enter = enter.max(u / (u - v));
+        } else if v > 0. {
+            exit = exit.min(u / (u - v));
+        }
+        if enter > exit {
+            return false;
+        }
+    }
+    true
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Flight {
+    pub quads: [Quad; 5],
+    pub surfaces: [u16; 5],
+    pub sectors: [u16; 5],
+}
+
+/// The last quad is a disconnected check directly below dispatch.
+pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
+    if !(1..=4).contains(&index) || !OFFSETS.contains(&y) {
+        return Err("expected Incursion destination 1..4 and y ±23 or ±34".into());
+    }
+    let x = 224. + 256. * f32::from(index - 1);
+    let y = y as f32;
+    let strip = |a, b, low, high| {
+        [
+            [a, y - 0.6, low],
+            [b, y - 0.6, high],
+            [b, y + 0.6, high],
+            [a, y + 0.6, low],
+        ]
+    };
+    Ok([
+        strip(x + 62., x + 64., 4., 4.),
+        strip(x + 64., x + 68., 4., 4.),
+        strip(x + 68., x + 104., 4., 7.5),
+        strip(x + 104., x + 117., 7.5, 7.5),
+        strip(x + 116. - 0.6, x + 116. + 0.6, 4.03, 4.03),
+    ])
+}
+
+/// Run only after compiling the pad's physical collision.
+pub fn append(bsp: &mut Bsp) -> Result<(), String> {
+    let mut rows = Vec::with_capacity(COUNT * 5);
+    for index in 1..=4 {
+        for y in OFFSETS {
+            rows.extend(quads(index, y)?);
+        }
+    }
+    corridor::append_quads(bsp, &rows, 0)?;
+    Ok(())
+}
+
+/// Verify the pad alone is still a valid spatial tree, and the complete
+/// suffix (including winding, planes and offsets) matches this layout.
+pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
+    let mut pad = bsp.clone();
+    let prefix = |n: usize, per: usize| {
+        n.checked_sub(COUNT * per)
+            .ok_or("missing Incursion surface records")
+    };
+    pad.planes.truncate(prefix(bsp.planes.len(), 5)?);
+    pad.surfaces.truncate(prefix(bsp.surfaces.len(), 5)?);
+    pad.edges.truncate(prefix(bsp.edges.len(), 17)?);
+    pad.vertices.truncate(prefix(bsp.vertices.len(), 14)?);
+    let errors = pad.validate(1);
+    if pad.surfaces.is_empty() || !errors.is_empty() {
+        return Err(format!("invalid Incursion pad: {}", errors.join(", ")));
+    }
+    append(&mut pad)?;
+    if &pad != bsp {
+        return Err("Incursion surface rows differ from the checked layout".into());
+    }
+    let pf = generate::generate(bsp, 0, checksum, &generate::Options::default())
+        .map_err(|e| e.to_string())?;
+    let errors = pf.validate(Some(bsp.surfaces.len()));
+    if !errors.is_empty() {
+        return Err(errors.join(", "));
+    }
+    for index in 1..=4 {
+        for y in OFFSETS {
+            flight(&pf, index, y)?;
+        }
+    }
+    Ok(pf)
+}
+
+/// Resolve actual global refs from a verified table and follow both rings.
+pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String> {
+    let quads = quads(index, y)?;
+    let offset = OFFSETS.iter().position(|&v| v == y).ok_or("bad flight")?;
+    let first = pf
+        .refs
+        .len()
+        .checked_sub(COUNT * 5)
+        .ok_or("missing flight refs")?
+        + 5 * (usize::from(index - 1) * OFFSETS.len() + offset);
+    if first + 5 > 0x7fff {
+        return Err("flight surface overflow".into());
+    }
+    let surfaces = std::array::from_fn(|i| (first + i) as u16);
+    let [a, b, c, d, e] = surfaces.map(usize::from);
+    let mut route = corridor::walk(pf, &[a, b, c, d], 1.1)?;
+    corridor::walk(pf, &[d, c, b, a], 1.1)?;
+    route.extend(corridor::walk(pf, &[e], 1.1)?);
+    for (i, &k) in route.iter().enumerate() {
+        if k >= 0xffff || pf.sectors[k].flags & 1 == 0 || route[..i].contains(&k) {
+            return Err("invalid Incursion floor sector".into());
+        }
+        let ring = pf.sector_ring(k).ok_or("broken flight ring")?;
+        if ring.len() != 4
+            || ring.iter().any(|&link| {
+                let l = pf.links[link];
+                let other = if l.left_sector as usize == k {
+                    l.right_sector
+                } else {
+                    l.left_sector
+                };
+                other != u16::MAX && (i == 4 || !route[..4].contains(&usize::from(other)))
+            })
+        {
+            return Err("unexpected flight neighbour".into());
+        }
+    }
+    Ok(Flight {
+        quads,
+        surfaces,
+        sectors: std::array::from_fn(|i| route[i] as u16),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn posts_straddle_the_crest_and_detect_a_thin_obstruction_in_both_directions() {
+        for index in 1..=4 {
+            for y in OFFSETS {
+                let q = quads(index, y).unwrap();
+                let [crew, defender] = posts(&q);
+                let crest = q[3][0][0];
+                assert_eq!(crew, [crest - 4.5, y as f32, 7.0625]);
+                assert_eq!(defender, [crest + 10., y as f32, 7.5]);
+                let control = q[3][1][0] - 1.;
+                assert_eq!(defenders(defender).map(|p| control - p[0]), [2., 5., 8.]);
+                let rib = [
+                    [-1., 0., 0., -crest - 0.1],
+                    [1., 0., 0., crest + 0.11],
+                    [0., 0., -1., -7.5],
+                    [0., 0., 1., 8.],
+                ];
+                for pair in [[crew, defender], [defender, crew]] {
+                    assert!(obscures_posts(&rib, pair));
+                    let mut low = rib;
+                    low[3][3] = 7.6;
+                    assert!(!obscures_posts(&low, pair));
+                }
+            }
+        }
+    }
+}

@@ -59,7 +59,7 @@ impl super::PlayUi {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
             }
-            ui.set_item_tooltip("Stop the game Studio started");
+            ui.set_item_tooltip("Stop the game ick started");
         }
     }
 

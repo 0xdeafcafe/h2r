@@ -11,6 +11,8 @@ serde.workspace = true
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
 engine = { path = "../../engine/engine" }
+# Live walking surfaces use the collision world's published grids and hulls.
+sim-collision.workspace = true
 # A hill's area, the zone a script scores (bots::objective::Hill).
 game-markers = { path = "../../formats/game-markers" }
 # The actor pool Firefight's bots read their enemies from (bots::firefight).
@@ -32,6 +34,8 @@ background.workspace = true
 # The cache directory the shared nav cache lives in (autonav::shared_cache).
 host-dirs.workspace = true
 timeline = { path = "../../runtime/timeline" }
+# The store games whose levels carry their game in their nav key (cache::nav_key).
+level-store.workspace = true
 
 [dev-dependencies]
 h1-map = { path = "../../games/h1-map" }

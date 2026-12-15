@@ -213,10 +213,14 @@ async fn build_poses(
     objects: &Mutex<sim_objects::ObjectTable>,
 ) -> Result<usize, guest_layout::entry::EntryError> {
     let _poses = timeline::sim_loop::work("poses");
-    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    {
+        let _t = engine::seam_static!("tick poses scatter", "poses", "").time();
+        cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    }
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
+        let _t = engine::seam_static!("tick poses import", "poses", "").time();
         cx.write(|m| crate::world::import_object_table_watched(m, objects));
     }
     Ok(built)
@@ -308,7 +312,14 @@ impl sim_tick::Seam for WorldSeam {
             crate::world::import_tick_close(world, &mut *m)?;
             // The object functions that step every tick, read or not
             // (docs/engine/sim-objects/object-functions-native.md).
-            engine::sim_objects::functions::arm::tick(&*m);
+            engine::sim_objects::functions::library::tick(&*m);
+        } else if row.entry == sim_tick::EFFECTS {
+            // First-person slot notifications (168896 -> 166992) install
+            // reload and switch clips in the arena during the object
+            // walks, including the final pass over new objects. Take
+            // those writes once, before effects publishes the players'
+            // block back to the arena and would restore the old clip.
+            world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
@@ -356,6 +367,35 @@ impl sim_tick::Seam for WorldSeam {
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         crate::world::import_callout(callee.writes, world, m)
+    }
+
+    /// A `Port` row's [`before`](Self::before) over the world lent to the
+    /// row (the object walks): `WORLD` holds the placeholder meanwhile.
+    fn bracket_before(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::scatter_dirty(row.seam_before(), world, m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
+        }
+        Ok(())
+    }
+
+    /// A `Port` row's [`after`](Self::after) over the lent world.
+    fn bracket_after(
+        &self,
+        row: &sim_tick::System,
+        world: &mut sim_world::World,
+        m: &mut dyn guest_layout::memory::GuestMemory,
+    ) -> Result<(), guest_layout::memory::MemFault> {
+        crate::world::import_stores(row.writes, world, &mut *m)?;
+        if crate::world::objects_compare_on() {
+            crate::world::check_objects_level(row.name, &*m);
+        }
+        Ok(())
     }
 }
 
@@ -441,8 +481,9 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
 /// What the driver replaces and calls (docs/recompiler/emit/lift-pruning.md): the
 /// phases whose Rust body runs are replaced, with no hook at their entries
 /// (`SYSTEMS` rows owned by Rust), and the guest functions the driver and
-/// those bodies call stay in the lift. The object-walk entries declare
-/// their replacements when installing the ABI handlers.
+/// those bodies call stay in the lift. The object walks' entries are
+/// among them: the object rows run the walks, and no hook answers the
+/// entries.
 fn declare_guest(b: &mut Builder) {
     use engine::sim_tick::{Owner, SYSTEMS};
     let name = |prefix: &str, phase: &str| -> &'static str { Box::leak(format!("{prefix}{phase}").into_boxed_str()) };
@@ -450,8 +491,7 @@ fn declare_guest(b: &mut Builder) {
         // A row that is its own callee (the engine's update) keeps its
         // lifted body: the row's callout calls it.
         let own_callee = phase.callees().iter().any(|c| c.entry == phase.entry);
-        let has_entry = crate::sim_walks::REPLACED.iter().any(|point| point.base == phase.entry);
-        if matches!(phase.owner(), Owner::Rust) && !own_callee && !has_entry {
+        if matches!(phase.owner(), Owner::Rust) && !own_callee {
             b.replaces_guest_at(phase.entry, name("tick_phase_", phase.name));
         }
     }
@@ -487,6 +527,8 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        // The object rows' biped and creature post updates (`sim_object_update`).
+        crate::sim_object_update::register_unit_posts();
         engine::tick_phases::object_walks::BATCH_READS.store(
             b.switches().implementation("sim.tick-walks", true),
             std::sync::atomic::Ordering::Relaxed,
@@ -494,6 +536,7 @@ impl Feature for TickDriver {
         sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
         sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
+        engine::tick_poses::NATIVE_RENDER_ONLY.store(b.switches().implementation("sim.tick-poses", true), std::sync::atomic::Ordering::Relaxed);
         crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
@@ -582,6 +625,39 @@ pub(crate) mod tests {
     const CLOCK: u32 = 0x0052_0100;
     const RECORD: u32 = STACK - sim_tick::RECORD_SIZE;
 
+    #[test]
+    fn effects_publication_preserves_the_object_walks_reload_and_weapon_switch() {
+        use engine::sim_tick::Seam;
+        use sim_players::PlayersState;
+        use sim_players::seats::first_person::block::SLOT_BASE;
+
+        let mut g = guest(0);
+        let mut world = sim_world::World::new(1);
+        world.attach(Box::new(PlayersState::default())).unwrap();
+        let effects = SYSTEMS.iter().find(|row| row.entry == sim_tick::EFFECTS).unwrap();
+        let slot = g.u32(engine::players_phases::BLOCK).unwrap() + SLOT_BASE as u32;
+        let old = 0xe001_0001;
+        let new = 0xe002_0002;
+        g.put_u32(slot + 4, old).put_u32(slot + 0x84, 0x0400_000c); // idle
+        world.get_mut::<PlayersState>().capture_first_person(&g).unwrap();
+
+        // Each notification updates guest memory after the last player
+        // import. Exercise the first publication even with reuse off.
+        for (weapon, clip) in [
+            (old, 0x0c00_0064), // reload_empty
+            (old, 0x0b00_0065), // reload_full
+            (old, 0x0800_0025), // put_away
+            (new, 0x0500_0024), // ready
+        ] {
+            g.put_u32(slot + 4, weapon).put_u32(slot + 0x84, clip);
+            WorldSeam.enter(effects, RECORD, &mut world, &mut g).unwrap();
+            let players = world.get::<PlayersState>();
+            players.scatter_first_person(&mut g).unwrap();
+            assert_eq!(g.u32(slot + 4).unwrap(), weapon);
+            assert_eq!(g.u32(slot + 0x84).unwrap(), clip);
+        }
+    }
+
     pub(crate) fn guest(tick: u32) -> FakeGuest {
         let mut g = FakeGuest::new();
         g.map(STACK - 0x8000, 0x10000).map(0x0051_0000, 0x1000).map(TIME, 0x1000);
@@ -624,6 +700,8 @@ pub(crate) mod tests {
         // The Havok heap's globals (`sim_havok::heap::GLOBALS`): all 0, no heap reserved.
         g.map(sim_havok::heap::GLOBALS & !0xfff, 0x1000);
         seats_globals(&mut g, zero);
+        // The object rows walk an empty pool.
+        engine::tick_phases::object_walks::test_idle(&mut g);
         g
     }
 
@@ -731,6 +809,29 @@ pub(crate) mod tests {
         p.callees().iter().any(|c| c.entry == p.entry)
     }
 
+    /// The deferred fire `fd910` and the collector `bf380`: the object rows'
+    /// callouts over the empty pool (`object_walks::test_idle`).
+    const WALK_CALLOUTS: [u32; 2] = [0x000f_d910, 0x000b_f380];
+
+    /// The guest calls of the rows in table order: each guest-called row's
+    /// entry, and the object rows' callouts over the empty pool (the post
+    /// walk's deferred fire; the final walk's deferred fire and collector).
+    fn phase_calls() -> Vec<u32> {
+        use engine::tick_phases::object_walks::{FINALIZE, POST};
+        let mut calls = Vec::new();
+        for p in SYSTEMS {
+            if !matches!(p.run, sim_tick::Run::World(_)) || own_callee(p) {
+                calls.push(p.entry);
+            }
+            match p.entry {
+                POST => calls.push(WALK_CALLOUTS[0]),
+                FINALIZE => calls.extend(WALK_CALLOUTS),
+                _ => {}
+            }
+        }
+        calls
+    }
+
     fn tick(from: u32) -> (entry::testing::Run, &'static Mutex<Ledger>) {
         tick_with(from, 1, 1)
     }
@@ -745,7 +846,7 @@ pub(crate) mod tests {
         // Row 1 is a `World` row: over an empty world its system calls the
         // prologue and the co-op walk, as callouts, before the first guest row.
         want.extend(PLAYERS_CALLOUTS);
-        want.extend(called().iter().map(|p| p.entry));
+        want.extend(phase_calls());
         // The seats' `World` rows come after the last guest row (the game
         // save's update); first person calls nothing with no mapped user, and
         // the HUD's four callees are its callouts.
@@ -775,12 +876,16 @@ pub(crate) mod tests {
         for c in &run.calls {
             let callout = PLAYERS_CALLOUTS.contains(&c.target);
             let hud = hud_callouts().contains(&c.target);
+            let walk = WALK_CALLOUTS.contains(&c.target);
             // The HUD keeps the saved `esi` (a 4 byte frame) under its return
             // address; its reserve covers the frame rounded up to 16, as scratch does.
             let reserve = if callout {
                 sim_tick::GUEST_RESERVE + 0x200
             } else if hud {
                 sim_tick::below(4)
+            } else if walk {
+                // The object walks' frame word under the tick's reserve.
+                sim_tick::GUEST_RESERVE + 4
             } else {
                 sim_tick::GUEST_RESERVE
             };
@@ -792,7 +897,7 @@ pub(crate) mod tests {
         let opened = 1 + open_callouts(true).len();
         let prologue = &run.calls[opened];
         assert_eq!((prologue.target, prologue.ecx), (PLAYERS_CALLOUTS[0], Some(RECORD)));
-        let phases = &run.calls[opened + PLAYERS_CALLOUTS.len()..][..called().len()];
+        let phases = &run.calls[opened + PLAYERS_CALLOUTS.len()..][..phase_calls().len()];
         for c in phases {
             assert_eq!((c.args.len(), c.ecx, c.ebx), (0, None, Some(RECORD)), "{:#x}", c.target);
         }
@@ -822,7 +927,7 @@ pub(crate) mod tests {
     fn a_close_that_clears_the_flag_holds_the_tick() {
         let (run, _) = tick_with(5, 1, 0);
         let opened = 1 + open_callouts(true).len();
-        assert_eq!(run.calls.len(), opened + PLAYERS_CALLOUTS.len() + called().len() + hud_callouts().len() + 1);
+        assert_eq!(run.calls.len(), opened + PLAYERS_CALLOUTS.len() + phase_calls().len() + hud_callouts().len() + 1);
         assert_eq!(run.guest.u32(TIME + 8), Ok(5));
         assert_eq!(run.guest.u32(CLOCK + 0x14), Ok(4));
     }
@@ -1071,10 +1176,13 @@ pub(crate) mod tests {
         // row 1 over an empty world calls the prologue and the co-op walk, and the
         // recorder sees each as a row, before and after. The engine's update
         // is a `World` row whose callee is the lifted function of its own
-        // entry: its callout is seamed under that name.
+        // entry: its callout is seamed under that name. The object rows are
+        // `World` rows bracketed by the row's own seam (`Seam::bracket_before`,
+        // whose default is `before`); their callouts have none.
+        let bracketed = |row: &sim_tick::System| engine::tick_phases::object_walks::is_row(row.entry);
         let expected: Vec<_> = SYSTEMS
             .iter()
-            .filter(|row| row.is_seam() || own_callee(row))
+            .filter(|row| row.is_seam() || own_callee(row) || bracketed(row))
             .flat_map(|row| [(true, row.name), (false, row.name)])
             .collect();
         let callouts = [
@@ -1099,7 +1207,7 @@ pub(crate) mod tests {
             log,
             callouts.into_iter().chain(expected.iter().copied()).chain(hud).chain(close).collect::<Vec<_>>()
         );
-        assert_eq!(expected.len(), 2 * called().len());
+        assert_eq!(expected.len(), 2 * (called().len() + 3));
         for row in SYSTEMS {
             // The sound history is its own typed store, imported and scattered by
             // its phase: the row writes no store a seam would copy back.

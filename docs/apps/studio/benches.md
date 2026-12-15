@@ -257,31 +257,29 @@ cuts; a shot after a wait the walk cannot count is `open`. Record has three kind
 
 | Kind | How | Method |
 |---|---|---|
-| Performance | drive a unit in the own game; its control each tick becomes a recording | the game's `recording.capture` (rich-editors K4), `recording.write` |
-| Camera | fly the game's free camera; a key drops a point at `render.view.current` | `cinematic.point.add` |
+| Performance | drive a unit in the own game; its control each tick becomes a recording | the game's `unit.possess` and `unit.capture.*`, `recording.write` |
+| Camera | fly the game's free camera; a key drops a point at `render.view.current` | not built: Studio does not grow the camera point block |
 | Picture | play a shot and keep its frames; the first is the board | `render.capture_clip`, at most 300 ticks a clip |
 
 | AI tool | Does | Through |
 |---|---|---|
 | Board | a card for a shot with nothing built, from its text and a Draft render of its camera | `image.generate` |
 | Shot list | names and notes for each shot of an existing script; writes the shots file only | Chat over `cinematic.read` |
-| Blocking | "wide, over the shoulder, close on the speaker": points framed on named placements, shown on Stage as pending | `cinematic.point.add`, `world.query` |
+| Blocking | "wide, over the shoulder, close on the speaker": points framed on named placements, shown on Stage as pending | not built (it needs points added) |
 | Lines | a new line in a character's voice with its mouth curve | bench 5 |
 
 | API | Methods |
 |---|---|
-| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
-| Add to Studio | `cinematic.new`, `cinematic.point.add`, `cinematic.point.remove`, `cinematic.flag.set`, `cinematic.title.set`, `cinematic.call.set`, `cinematic.light.set`, `cinematic.shots`, `cinematic.shot.capture`, `cinematic.record` |
-| Add to the game | `cinematic.seek`, `cinematic.step`, `cinematic.restore`, `recording.capture` |
+| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `cinematic.undo`, `cine.read`, `cine.set`, `cine.new`, `cine.save`, `cine.shot.import`, `cinematic.point.add`, `cinematic.point.remove`, `cinematic.flag.*`, `cinematic.title.*`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*` (with `seek`, `pause`, `step`, `restore`), `unit.possess`, `unit.capture.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
 
 | Slice | What | Proof |
 |---|---|---|
-| C1 | The panel is the `cine:` bench with Timeline and Stage; a point edit is a level-local `set` patch | a moved point is one patch on that level; `bench.timeline` equals `cinematic.read` |
+| C1 | The panel is the Cinematics page (a `cine:` address opens it) with Timeline and Stage; a point edit is a level-local `set` patch | a moved point is one patch on that level; `bench.timeline` equals `cinematic.read` |
 | C2 | Plan: the shots file, **Split into shots**, a board from a capture | an invented script: one shot per cut, an open wait stays open; a capture writes `boards/<id>.png` |
 | C3 | Points, flags and titles added and removed (cinematics.md slice 4) | the block grows as a `block` patch; removing a point a script names is refused |
 | C4 | Seek, step and restore in the game (slice 5) | on a game: play from a shot's tick lands on it; stop puts the camera and letterbox back |
 | C5 | The script edited from the timeline (slice 3); new cutscene | an unedited script compiles to the same tables; a longer `sleep` moves the later bars |
-| C6 | Light | `cinematic.light.set` writes the calls; a capture with the key turned differs on the lit unit only |
+| C6 | Light | the shot's light calls are written; a capture with the key turned differs on the lit unit only |
 | C7 | Record: camera, picture, then performance | a dropped point equals `render.view.current`; a captured stream replayed from the same start ends in the same place |
 | C8 | Boards and blocking | fake provider: nothing is applied before Accept |
 

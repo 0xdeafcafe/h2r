@@ -291,130 +291,6 @@ impl Look {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A stage of the game's that a scene layer hands the frame.
-    struct Probe;
-
-    impl Stage for Probe {
-        fn name(&self) -> &'static str {
-            "probe"
-        }
-
-        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
-            unreachable!("the test builds the frame and draws nothing")
-        }
-    }
-
-    /// Pushes one item with its rows, as the sky's planner does, and hands
-    /// back its stage for the after-lights slot.
-    struct Rows;
-
-    impl SceneLayer for Rows {
-        fn name(&self) -> &'static str {
-            "rows"
-        }
-
-        fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)> {
-            use frame_scene::{InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags};
-            assert_eq!(camera.position, [1.0, 2.0, 3.0], "the frame's camera");
-            scene.push_layer(LayerPass { layer: 15, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs: Default::default() }).unwrap();
-            let item = LayerItem {
-                slot: 0,
-                owner: LayerOwner::Object(InstanceKey(7)),
-                key: ItemKey { record: 0, shader: 1, section: 0, part: 0, implementation: 0 },
-                level: 0,
-                pass: 0,
-                model: 7,
-                rows: 0..0,
-                lighting: None,
-                flags: PartFlags::STRIP,
-                subparts: None,
-                refusal: None,
-                prt: None,
-            };
-            scene.push_layer_item(item, &[[2.0, 0.0, 0.0, 9.0]; 3]).unwrap();
-            vec![(Slot::AfterLights, Box::new(Probe))]
-        }
-    }
-
-    /// A scene layer fills the scene before it is sealed, and its stage
-    /// draws after the layers of its slot: the sky after the world's later
-    /// layers, with the sealed scene's rows the graph hands its stages.
-    #[test]
-    fn a_scene_layers_stage_draws_after_its_slots_layers_with_its_rows_sealed() {
-        let world = share(FnLayer("world layers", |_: &Attached, _: &mut wgpu::CommandEncoder, _: &RenderCamera, _: &ViewInputs| 0));
-        let frame = LevelFrame {
-            camera: camera([1.0, 2.0, 3.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
-            opaque: Vec::new(),
-            after_lights: vec![world],
-            scene: vec![Arc::new(Mutex::new(Rows))],
-            look: Look::noon(),
-        };
-        let built = frame.build(1);
-        let stages: Vec<(Slot, &str)> = built
-            .ops
-            .iter()
-            .filter_map(|op| match op {
-                FrameOp::Stage { slot, stage } => Some((slot.slot, stage.name())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(stages, [(Slot::AfterLights, "world layers"), (Slot::AfterLights, "probe")]);
-        assert_eq!(built.scene.layer_passes.len(), 1);
-        assert!(built.scene.rows.contains(&[2.0, 0.0, 0.0, 9.0]), "the item's rows are in the sealed scene");
-    }
-
-    /// A capture and a hosted draw both record in the look's debug view
-    /// (the world's debug pass refuses under `lit`), and put the process's
-    /// back after.
-    #[test]
-    fn a_frame_records_in_its_looks_debug_view_and_puts_the_processs_back() {
-        use native_render::debug_mode::{self, DebugMode};
-        let frame = LevelFrame {
-            camera: camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
-            opaque: Vec::new(),
-            after_lights: Vec::new(),
-            scene: Vec::new(),
-            look: Look { debug: DebugMode::Flat, ..Look::noon() },
-        };
-        let before = debug_mode::current();
-        assert_eq!(frame.in_debug_view(debug_mode::current), DebugMode::Flat);
-        assert_eq!(debug_mode::current(), before);
-    }
-
-    /// The look puts its layer in force, and takes a
-    /// layer away with `None`: the frame draws the look, not what was there.
-    #[test]
-    fn the_look_puts_its_clouds_in_force() {
-        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), ..Look::noon() };
-        look.put_in_force();
-        assert_eq!(sky_clouds::loaded(), look.clouds);
-        assert_eq!(look.options().clouds, Clouds::On);
-        Look::noon().put_in_force();
-        assert_eq!(sky_clouds::loaded(), None, "no layer in the look, none in force");
-        assert_eq!(Look::noon().options().clouds, Clouds::Off);
-    }
-
-    /// A frame of any shape draws with square pixels and the camera's
-    /// vertical field (Hor+): the owner's wide pane (2752 by 1276) and a
-    /// narrow one (700 by 1276) at a 1:1 blit.
-    #[test]
-    fn a_frame_of_any_shape_has_square_pixels_and_keeps_the_vertical_field() {
-        let fov_y = 1.0f32;
-        for (w, h) in [(2752u32, 1276u32), (700, 1276), (640, 480), (800, 800)] {
-            let fitted = fit_aspect(camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], fov_y), w as f32 / h as f32);
-            let p = fitted.projection();
-            assert!((p[1][1] - 1.0 / (fov_y * 0.5).tan()).abs() < 1e-5, "{w}x{h}: the vertical field is the camera's");
-            // Pixels per unit of tangent, across and down: equal.
-            let (across, down) = (p[0][0] * w as f32 * 0.5, p[1][1] * h as f32 * 0.5);
-            assert!((across / down - 1.0).abs() < 1e-4, "{w}x{h}: {across} x {down}");
-        }
-    }
-}
-
 /// A level frame: the camera, the layers in the order they draw and the
 /// look.
 pub struct LevelFrame {
@@ -542,5 +418,129 @@ pub fn camera(eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32) -> Ren
         viewport: [0, 0, 480, 640],
         near: 0.05,
         far: 1000.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stage of the game's that a scene layer hands the frame.
+    struct Probe;
+
+    impl Stage for Probe {
+        fn name(&self) -> &'static str {
+            "probe"
+        }
+
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unreachable!("the test builds the frame and draws nothing")
+        }
+    }
+
+    /// Pushes one item with its rows, as the sky's planner does, and hands
+    /// back its stage for the after-lights slot.
+    struct Rows;
+
+    impl SceneLayer for Rows {
+        fn name(&self) -> &'static str {
+            "rows"
+        }
+
+        fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)> {
+            use frame_scene::{InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags};
+            assert_eq!(camera.position, [1.0, 2.0, 3.0], "the frame's camera");
+            scene.push_layer(LayerPass { layer: 15, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs: Default::default() }).unwrap();
+            let item = LayerItem {
+                slot: 0,
+                owner: LayerOwner::Object(InstanceKey(7)),
+                key: ItemKey { record: 0, shader: 1, section: 0, part: 0, implementation: 0 },
+                level: 0,
+                pass: 0,
+                model: 7,
+                rows: 0..0,
+                lighting: None,
+                flags: PartFlags::STRIP,
+                subparts: None,
+                refusal: None,
+                prt: None,
+            };
+            scene.push_layer_item(item, &[[2.0, 0.0, 0.0, 9.0]; 3]).unwrap();
+            vec![(Slot::AfterLights, Box::new(Probe))]
+        }
+    }
+
+    /// A scene layer fills the scene before it is sealed, and its stage
+    /// draws after the layers of its slot: the sky after the world's later
+    /// layers, with the sealed scene's rows the graph hands its stages.
+    #[test]
+    fn a_scene_layers_stage_draws_after_its_slots_layers_with_its_rows_sealed() {
+        let world = share(FnLayer("world layers", |_: &Attached, _: &mut wgpu::CommandEncoder, _: &RenderCamera, _: &ViewInputs| 0));
+        let frame = LevelFrame {
+            camera: camera([1.0, 2.0, 3.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
+            opaque: Vec::new(),
+            after_lights: vec![world],
+            scene: vec![Arc::new(Mutex::new(Rows))],
+            look: Look::noon(),
+        };
+        let built = frame.build(1);
+        let stages: Vec<(Slot, &str)> = built
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                FrameOp::Stage { slot, stage } => Some((slot.slot, stage.name())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stages, [(Slot::AfterLights, "world layers"), (Slot::AfterLights, "probe")]);
+        assert_eq!(built.scene.layer_passes.len(), 1);
+        assert!(built.scene.rows.contains(&[2.0, 0.0, 0.0, 9.0]), "the item's rows are in the sealed scene");
+    }
+
+    /// A capture and a hosted draw both record in the look's debug view
+    /// (the world's debug pass refuses under `lit`), and put the process's
+    /// back after.
+    #[test]
+    fn a_frame_records_in_its_looks_debug_view_and_puts_the_processs_back() {
+        use native_render::debug_mode::{self, DebugMode};
+        let frame = LevelFrame {
+            camera: camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
+            opaque: Vec::new(),
+            after_lights: Vec::new(),
+            scene: Vec::new(),
+            look: Look { debug: DebugMode::Flat, ..Look::noon() },
+        };
+        let before = debug_mode::current();
+        assert_eq!(frame.in_debug_view(debug_mode::current), DebugMode::Flat);
+        assert_eq!(debug_mode::current(), before);
+    }
+
+    /// The look puts its layer in force, and takes a
+    /// layer away with `None`: the frame draws the look, not what was there.
+    #[test]
+    fn the_look_puts_its_clouds_in_force() {
+        let look = Look { clouds: Some(sky_clouds::SkyClouds::default()), ..Look::noon() };
+        look.put_in_force();
+        assert_eq!(sky_clouds::loaded(), look.clouds);
+        assert_eq!(look.options().clouds, Clouds::On);
+        Look::noon().put_in_force();
+        assert_eq!(sky_clouds::loaded(), None, "no layer in the look, none in force");
+        assert_eq!(Look::noon().options().clouds, Clouds::Off);
+    }
+
+    /// A frame of any shape draws with square pixels and the camera's
+    /// vertical field (Hor+): the owner's wide pane (2752 by 1276) and a
+    /// narrow one (700 by 1276) at a 1:1 blit.
+    #[test]
+    fn a_frame_of_any_shape_has_square_pixels_and_keeps_the_vertical_field() {
+        let fov_y = 1.0f32;
+        for (w, h) in [(2752u32, 1276u32), (700, 1276), (640, 480), (800, 800)] {
+            let fitted = fit_aspect(camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], fov_y), w as f32 / h as f32);
+            let p = fitted.projection();
+            assert!((p[1][1] - 1.0 / (fov_y * 0.5).tan()).abs() < 1e-5, "{w}x{h}: the vertical field is the camera's");
+            // Pixels per unit of tangent, across and down: equal.
+            let (across, down) = (p[0][0] * w as f32 * 0.5, p[1][1] * h as f32 * 0.5);
+            assert!((across / down - 1.0).abs() < 1e-4, "{w}x{h}: {across} x {down}");
+        }
     }
 }

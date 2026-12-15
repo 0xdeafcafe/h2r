@@ -331,15 +331,29 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
         memory.check(out, State::SIZE, true)?;
         let opened = self.handles.get_mut(&handle).ok_or(Error::INVALID_HANDLE)?;
         let result = self.input.get_state(opened.device_handle);
-        if let Ok(state) = result {
-            opened.last_state = state;
-        }
+        // The direct look turn rides with the read: taken here, once, so
+        // the taps log, replay or replace it with the packet.
+        let mut look = match &result {
+            Ok(state) => {
+                opened.last_state = *state;
+                self.input.take_look(opened.device_handle)
+            }
+            Err(_) => [0.0; 2],
+        };
+        let port = opened.port.get();
         let mut packet = opened.last_state.to_bytes();
         let mut status = result.err().map_or(0, |error| error.win32());
         if let Some(tap) = self.input_tap.as_mut() {
             tap.read_with_memory(handle, &mut status, &mut packet, Some(memory));
+            tap.look(handle, &mut look);
         }
         memory.write(out, &packet)?;
+        if status == 0
+            && look != [0.0; 2]
+            && let Some(sink) = self.look_sink.as_mut()
+        {
+            sink(memory, port, look);
+        }
         match status {
             0 => Ok(()),
             code => Err(Error::Win32(code)),

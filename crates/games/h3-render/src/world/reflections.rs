@@ -9,6 +9,81 @@ use native_render::world::Batch;
 
 pub(super) type Group = (u16, Option<[u64; 2]>);
 
+/// Only charted, opaque two-lobe materials consume a live environment. A
+/// converted map can name one even when it supplies no local probe pair.
+pub(super) fn panel(shader: &super::Halo3Shader, lit: bool) -> bool {
+    lit && (shader.page.is_some() || shader.per_vertex)
+        && shader.blend_mode == h3_tags::shader::BlendMode::OPAQUE
+        && shader.phong.is_some_and(|p| {
+            p.coefficient > 0.0
+                && p.environment > 0.0
+                && p.dynamic.is_some_and(|t| t[..3].iter().any(|&x| x > 0.0))
+        })
+}
+
+/// Keep each pair's uniform buffer so its mip limit, camera atmosphere
+/// and animated colour writes reach both paths.
+pub(crate) struct Panel {
+    pub buffer: wgpu::Buffer,
+    pub views: Vec<wgpu::TextureView>,
+    pub clamped: wgpu::Sampler,
+}
+
+struct Cube {
+    view: wgpu::TextureView,
+    groups: [HashMap<Group, wgpu::BindGroup>; 2],
+}
+
+#[derive(Default)]
+pub(super) struct Panels {
+    materials: [std::collections::HashSet<u16>; 2],
+    inputs: [HashMap<Group, Panel>; 2],
+    cached: Vec<Cube>,
+    pub active: bool,
+}
+
+impl Panels {
+    pub fn insert(&mut self, index: usize, key: Group, panel: Panel) {
+        self.materials[index].insert(key.0);
+        self.inputs[index].insert(key, panel);
+    }
+
+    pub fn requested(&self, index: usize, material: u16) -> bool {
+        self.materials[index].contains(&material)
+    }
+
+    pub fn bound(&self, index: usize, key: &Group) -> Option<&wgpu::BindGroup> {
+        if !self.active {
+            return None;
+        }
+        self.cached.first()?.groups[index].get(key)
+    }
+
+    pub fn rebind(&mut self, device: &wgpu::Device, layouts: &super::Layouts) {
+        let probe = native_render::frame_graph::probe::current();
+        self.active = probe.is_some();
+        // Replays must never read the cube being written. Keep the cached
+        // groups through those draws so the next main view can reuse them.
+        let Some(view) = probe else { return };
+        if let Some(i) = self.cached.iter().position(|c| c.view == view) {
+            self.cached[..=i].rotate_right(1);
+            return;
+        }
+        let groups = self.inputs.each_ref().map(|inputs| {
+            inputs.iter().map(|(&key, p)| {
+                let group = super::material_group(
+                    device, layouts, &p.buffer, &p.views, &p.clamped, &view, &view,
+                );
+                (key, group)
+            }).collect()
+        });
+        // One complete cube per split-screen player. A target replacement
+        // evicts the least recently used view.
+        self.cached.truncate(3);
+        self.cached.insert(0, Cube { view, groups });
+    }
+}
+
 /// Reflection bindings indexed by the world's opaque batches.
 #[derive(Default)]
 pub struct Reflections(Vec<Option<Pair>>);
@@ -148,7 +223,8 @@ mod tests {
             );
         }
         let mut world = builder.finish();
-        let shader = Halo3Shader {
+        let mut shader = Halo3Shader {
+            page: Some(0),
             phong: Some(TwoLobePhong {
                 coefficient: 1.,
                 area: 0.,
@@ -165,6 +241,18 @@ mod tests {
             }),
             ..Default::default()
         };
+        assert!(panel(&shader, true));
+        assert!(!panel(&shader, false), "no uploaded chart");
+        shader.page = None;
+        assert!(!panel(&shader, true), "uncharted");
+        shader.per_vertex = true;
+        assert!(panel(&shader, true), "vertex atlas");
+        assert!(!panel(&shader, false), "missing vertex atlas");
+        shader.per_vertex = false;
+        shader.page = Some(0);
+        shader.phong.as_mut().unwrap().environment = 0.;
+        assert!(!panel(&shader, true), "zero reflection weight");
+        shader.phong.as_mut().unwrap().environment = 0.5;
         let looks = HashMap::from([(
             40,
             H3Look {

@@ -193,17 +193,11 @@ pub async fn f25c3a0(cx: &mut AiCx<'_>, actor: Handle, reference: u32, kind: u32
     crate::perception::f25c3a0(cx, actor, reference, kind as i16).await;
 }
 
-/// `25d740` (`ecx` a prop reference): the reference's track, none when it has none. Typed
-/// here: the callee only follows the reference's `+0x14` into the track array.
-pub fn f25d740(cx: &mut AiCx, reference: sim_world::Handle) -> Option<Handle> {
-    let track = cx.ai.prop_refs.get(reference).expect("the reference is live").track();
-    if track == u32::MAX {
-        return None;
-    }
-    match cx.ai.tracks.handle_at(track as u16) {
-        Some(h) => Some(h),
-        None => panic!("sim-ai: track slot {:#x} is free", track & 0xffff),
-    }
+/// `25d740` (`ecx` a prop reference): the slot of the reference's track, none when it has none
+/// (`perception::f25d740`).
+#[track_caller]
+pub fn f25d740(cx: &AiCx, reference: sim_world::Handle) -> Option<u32> {
+    crate::perception::f25d740(cx, reference.raw())
 }
 
 /// `25d810` (`eax` an object, stack 0 an actor, stack 1 a flag byte): the actor's prop reference to
@@ -782,9 +776,15 @@ pub async fn f1e18f0(cx: &mut AiCx<'_>, ecx: u32, edx: u32, stack: [u32; 2]) {
     call(cx, 0x1e18f0, &[(Reg::Ecx, ecx), (Reg::Edx, edx)], &stack).await;
 }
 
-/// `290250` (seven stack words, `ret 0x1c`): the swarm table's entry `1ca290` forwards its call to.
-pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) {
-    call(cx, 0x290250, &[], &words).await;
+/// `290250` (seven stack words, `ret 0x1c`): the swarm table's entry `1ca290` forwards its call to; `eax`.
+pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
+    crate::swarms::f290250(cx, words).await
+}
+
+/// `2902b0` (eight stack words, `ret 0x20`): a swarm spawned from the spawner the eighth word indexes, with the
+/// seven words `290250` was given; `eax`.
+pub async fn f2902b0(cx: &mut AiCx<'_>, words: [u32; 8]) -> u32 {
+    call(cx, 0x2902b0, &[], &words).await.eax
 }
 
 /// `1fc350` (`ebx` an object, stack 0 a pointer to the payload of a control link, written; `ret 4`): lets go of
@@ -1011,7 +1011,7 @@ pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
 
 /// `290b90` (stack 0 an object): the swarm spawners let go of the object.
 pub async fn f290b90(cx: &mut AiCx<'_>, object: u32) {
-    call(cx, 0x290b90, &[], &[object]).await;
+    crate::swarms::f290b90(cx, object);
 }
 
 /// `201a50` (`eax` a handle, `ecx` an object): the squad entry of a vehicle's passenger is dropped.

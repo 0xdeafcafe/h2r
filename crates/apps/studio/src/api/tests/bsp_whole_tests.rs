@@ -352,3 +352,108 @@ fn paint_lands_on_the_base_map_under_the_ray_as_one_stroke() {
     let r = call(&mut api, &mut app, m::BSP_WHOLE_PAINT, json!({"origin": [50, 50, 5], "dir": [0, 0, -1]}));
     assert_eq!(r["painted"], Value::Null);
 }
+
+const FLOOR_SHADER: &str = "tag:shad:levels\\test\\shaders\\floor";
+
+/// A shader dropped on the surface along a vertical ray over (x, y).
+fn surface_drop(shader: &str, x: f32, y: f32, narrow: bool) -> Value {
+    json!({"payload": {"tag": shader}, "target": {"surface": {"origin": [x, y, 5], "dir": [0, 0, -1], "narrow": narrow}}})
+}
+
+/// The BSP's list no longer names the floor's shader (as one whose list
+/// lacks a shader), so a drop of it adds a slot.
+fn forget_floor_shader(app: &mut App) {
+    let m = &mut app.bsp.whole.as_mut().unwrap().materials[0];
+    m.shader = None;
+    m.name = "material 0".into();
+}
+
+fn floor_faces(app: &App) -> Vec<geometry_edit::mesh_edit::FaceId> {
+    app.modeling.session.mesh(floor()).unwrap().selection().faces().collect()
+}
+
+#[test]
+fn a_shader_on_the_surface_says_what_it_would_do_and_changes_nothing() {
+    let t = Temp::new("bsp-whole-drop-check");
+    let (mut api, mut app) = level(&t);
+    // No level is open at all.
+    let mut bare = App::new();
+    let none = call(&mut api, &mut bare, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 1.0, 1.0, false));
+    assert_eq!((none["ok"].clone(), none["why"].clone()), (json!(false), json!("no level is open")), "{none}");
+
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    // The floor already uses its own shader.
+    let same = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
+    assert_eq!(same["ok"], false, "{same}");
+    assert!(same["why"].as_str().unwrap().contains("already uses"), "{same}");
+
+    let miss = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 50.0, 50.0, false));
+    assert!(miss["why"].as_str().unwrap().contains("no surface"), "{miss}");
+    let bitmap = call(&mut api, &mut app, m::DROP_CHECK, surface_drop("tag:bitm:levels\\test\\bitmaps\\floor", 0.5, 1.5, false));
+    assert!(bitmap["why"].as_str().unwrap().contains("not a shader"), "{bitmap}");
+
+    forget_floor_shader(&mut app);
+    let faces_before = app.whole_material_faces();
+    let wide = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
+    assert_eq!(wide["ok"], true, "{wide}");
+    let does = wide["does"].as_str().unwrap();
+    assert!(does.contains("→") && does.contains("2 faces") && !does.contains("flat area"), "{does}");
+    assert!(does.contains("added to the BSP's materials"), "a missing shader is added: {does}");
+    let narrow = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, true));
+    assert!(narrow["does"].as_str().unwrap().contains("2 faces of this flat area"), "{narrow}");
+
+    // The hit face selected: the selection is what changes.
+    call(&mut api, &mut app, m::BSP_WHOLE_PICK, json!({"origin": [0.5, 1.5, 5], "dir": [0, 0, -1], "mode": "face"}));
+    let chosen = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, true));
+    assert!(chosen["does"].as_str().unwrap().contains("the 1 selected face"), "{chosen}");
+    // The other face is not in the selection: the whole material.
+    let other = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 3.5, 2.5, false));
+    assert!(other["does"].as_str().unwrap().contains("2 faces"), "{other}");
+    assert_eq!(app.whole_material_faces(), faces_before, "a check edits nothing");
+}
+
+#[test]
+fn a_shader_drop_is_one_undo_step_keeps_the_selection_and_adds_a_missing_slot() {
+    let t = Temp::new("bsp-whole-drop-apply");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let floor_shader = app.bsp.whole.as_ref().unwrap().materials[0].shader.unwrap();
+    forget_floor_shader(&mut app);
+    call(&mut api, &mut app, m::BSP_WHOLE_PICK, json!({"origin": [0.5, 1.5, 5], "dir": [0, 0, -1], "mode": "face"}));
+    let selected = floor_faces(&app);
+    assert_eq!(selected.len(), 1);
+
+    // The other face, narrow: the flat area, both triangles.
+    let done = call(&mut api, &mut app, m::DROP_APPLY, surface_drop(FLOOR_SHADER, 3.5, 2.5, true));
+    assert!(done["did"].as_str().unwrap().contains("2 faces of this flat area"), "{done}");
+    let w = app.bsp.whole.as_ref().unwrap();
+    assert_eq!(w.materials.len(), 2, "the shader gained a slot");
+    assert_eq!(w.materials[1].shader, Some(floor_shader));
+    assert_eq!(app.whole_material_faces().into_iter().collect::<Vec<_>>(), [(1, 2)]);
+    assert_eq!(floor_faces(&app), selected, "the selection is as it was");
+
+    // One undo takes the retexture back.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(app.whole_material_faces().into_iter().collect::<Vec<_>>(), [(0, 2)]);
+    assert_eq!(floor_faces(&app), selected);
+}
+
+#[test]
+fn a_shader_drop_opens_the_whole_bsp_and_set_material_adds_a_slot() {
+    let t = Temp::new("bsp-whole-drop-open");
+    let (mut api, mut app) = level(&t);
+    // Nothing is open: the drop opens the whole BSP first.
+    let r = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
+    assert!(r["does"].as_str().unwrap_or("").contains("open the whole BSP"), "{r}");
+
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    forget_floor_shader(&mut app);
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_OP, json!({"op": "set_material", "shader": "levels\\test\\shaders\\floor"}));
+    assert_eq!(s["selected"], s["verts"], "{s}");
+    let list = call(&mut api, &mut app, m::BSP_WHOLE_MATERIALS, json!({}));
+    assert_eq!(list["materials"].as_array().unwrap().len(), 2, "{list}");
+    assert_eq!(list["materials"][1]["faces"], 2, "{list}");
+    assert_eq!(list["materials"][1]["name"], "levels\\test\\shaders\\floor");
+    assert_eq!(list["materials"][1]["base_name"], "levels\\test\\bitmaps\\floor");
+}

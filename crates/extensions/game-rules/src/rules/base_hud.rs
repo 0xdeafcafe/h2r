@@ -88,7 +88,7 @@ pub fn on_script_index(m: &dyn GuestMemory) -> bool {
 /// such a record is filed as a retail game's
 /// (`crate::community_variants::filed_type`).
 pub fn shows_type(ty: Option<Type>) -> bool {
-    ty.is_some_and(|ty| !ty.is_retail() && !matches!(ty, Type::Firefight | Type::Siege))
+    ty == Some(Type::Party)
 }
 
 /// Whether the base HUD shows in the game now: a record on the script

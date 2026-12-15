@@ -3,7 +3,7 @@
 //! first `0x12c` bytes of [`ObjectRecord::body`](crate::ObjectRecord). The
 //! readers and the table forms of the walks, the bounds and the wakes name
 //! a field here, not an offset; `guest_layout::Object` stays the view over
-//! guest memory for the register-level bodies and the lifted readers, and
+//! guest memory for the lifted readers, and
 //! a test keeps the two in step.
 //!
 //! The record is retail's layout in bytes (`storage = bytes`): bytes no

@@ -210,6 +210,7 @@ fn placement(slot: u8, character: u16, zone: u8) -> Placement {
         zone,
         team: 5,
         weapon_tier: 0,
+        at: None,
     }
 }
 
@@ -555,8 +556,14 @@ fn a_class_whose_character_has_no_movement_row_is_not_placed() {
 #[test]
 fn hunt_gives_the_bases_order_and_erase_takes_the_squad() {
     let kit = layout();
+    // Slots 2 and 5 hold living players, slot 4 a player between lives.
+    let mut m = with_players(scenario());
+    let record = |slot: u32| PLAYER_DATA + slot * 0x21c;
+    m.put_u32(record(2) + 0x2c, 0x1234_0007);
+    m.put_u16(record(4), 0xe1a6).put_u32(record(4) + 0x2c, u32::MAX);
+    m.put_u16(record(5), 0xe1a7).put_u32(record(5) + 0x2c, 0x1234_0009);
     let (result, calls, _) = drive(
-        scenario(),
+        m,
         move |cx| {
             let kit = kit.clone();
             Box::pin(async move {
@@ -572,7 +579,11 @@ fn hunt_gives_the_bases_order_and_erase_takes_the_squad() {
         calls,
         [
             GuestCall::new(points::AI_SET_ORDERS.base).eax(2).ecx(2),
+            GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0007]),
+            GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0009]),
             GuestCall::new(points::AI_SET_ORDERS.base).eax(1).ecx(1),
+            GuestCall::new(AI_SEE_OBJECT).eax(1).args([0x1234_0007]),
+            GuestCall::new(AI_SEE_OBJECT).eax(1).args([0x1234_0009]),
             GuestCall::new(points::AI_ERASE.base).args([2]),
         ]
     );
@@ -632,7 +643,10 @@ fn ally_sets_the_players_team_then_the_bases_hold_order() {
 }
 
 fn players() -> FakeGuest {
-    let mut m = FakeGuest::new();
+    with_players(FakeGuest::new())
+}
+
+fn with_players(mut m: FakeGuest) -> FakeGuest {
     m.put_u32(points::PLAYERS.base, PLAYERS)
         .put_u32(PLAYERS + 0x44, PLAYER_DATA);
     m.map(PLAYER_DATA, 16 * 0x21c);
@@ -881,4 +895,304 @@ fn the_game_reads_pods_and_falls() {
     // A set missing a point is no fall.
     let kit = read_kit(&with_pods(&["top", "hover"])).unwrap().unwrap();
     assert_eq!((kit.falls, kit.player_falls), (vec![None], vec![]));
+}
+
+/// A squad's point on a plateau, as the log holds it.
+fn plateau_spot(radius: f32, facing: Option<f32>) -> ::firefight::Spot {
+    ::firefight::Spot::from_world([100.0, 200.0, 6.25], Some(radius), facing).unwrap()
+}
+
+fn placement_at(spot: ::firefight::Spot) -> Placement {
+    Placement { at: Some(spot), ..placement(0, 0, 0) }
+}
+
+/// The cells `spot` gives slot 0, in the order they are cast.
+fn cells(spot: &::firefight::Spot) -> Vec<[f32; 2]> {
+    spot.offsets(::firefight::spot::seed(0, spot)).collect()
+}
+
+/// A callee that answers each ground cast from `ground` (the height under
+/// an `[x, y]`, none for no ground), writing the hit's position into the
+/// record as the collision query does, and otherwise answers 0, putting
+/// the idle actor in squad 1 on the placement.
+fn on_ground(
+    actor: guest_layout::actor::Actor,
+    ground: impl Fn([f32; 2]) -> Option<f32>,
+) -> impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs {
+    move |c, m| {
+        if c.target == points::AI_SQUAD_PLACE.base {
+            actor.set_squad(&mut *m, 1).unwrap();
+        }
+        if c.target != points::SIM_COLLISION_QUERY.base {
+            return Regs::default();
+        }
+        let [flags, start, vector, ignore_a, ignore_b, record] = c.args[..] else {
+            panic!("the query takes six stack arguments: {c:?}");
+        };
+        assert_eq!((flags, ignore_a, ignore_b), (GROUND_FLAGS, u32::MAX, u32::MAX));
+        assert_eq!((start, vector, record), (SCRATCH, SCRATCH + 0x10, SCRATCH + 0x20));
+        let [x, y, top] = m.vec3(start).unwrap();
+        // From a world unit above the point to six below it, straight down.
+        assert_eq!((top, m.vec3(vector).unwrap()), (7.25, [0.0, 0.0, -7.0]));
+        assert_eq!(m.u32(record + 0x24).unwrap(), 0xffff);
+        let Some(z) = ground([x, y]).filter(|z| (0.25..=7.25).contains(z)) else {
+            return Regs::default();
+        };
+        for (k, v) in [x, y, z].into_iter().enumerate() {
+            m.set_f32(record + 8 + 4 * k as u32, v).unwrap();
+        }
+        Regs { eax: 1, ..Default::default() }
+    }
+}
+
+fn place_at(
+    spot: ::firefight::Spot,
+    ground: impl Fn([f32; 2]) -> Option<f32>,
+) -> (anyhow::Result<()>, Vec<GuestCall>, FakeGuest) {
+    let kit = layout();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+        },
+        on_ground(actor, ground),
+    )
+}
+
+fn casts(calls: &[GuestCall]) -> usize {
+    calls.iter().filter(|c| c.target == points::SIM_COLLISION_QUERY.base).count()
+}
+
+#[test]
+fn incursion_marine_takes_the_players_team_only_on_the_private_route() {
+    let mut kit = layout();
+    kit.bases.clear();
+    kit.zones = vec![kit.zones[0].clone(); 16];
+    kit.classes[1] = ("marine".into(), 1);
+    kit.factions.insert(1, Faction::Human);
+    let spot = plateau_spot(1., None);
+    let p = Placement { character: 1, ..placement_at(spot) };
+    assert_eq!(kit.placement_team(1, p.team).unwrap(), Faction::Human.team());
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    let (result, calls, _) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_incursion_marine(&cx, &kit, p, spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.25)),
+    );
+    result.unwrap();
+    assert_eq!(calls.last(), Some(&GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5)));
+}
+
+#[test]
+fn a_squad_at_a_point_starts_on_the_ground_around_it() {
+    let spot = plateau_spot(1.0, Some(std::f32::consts::FRAC_PI_2));
+    let cells = cells(&spot);
+    assert_eq!(cells[0], [100.0, 200.0]);
+    // A plateau the point stands on, and lower ground past its edge.
+    let ground = |[x, _]: [f32; 2]| Some(if x <= 100.25 { 6.25 } else { 5.0 });
+    let (result, calls, m) = place_at(spot, ground);
+    result.unwrap();
+    // One cast a start, as many as the squad has actors (three, over its
+    // two start records), then the placement and the team.
+    assert_eq!(casts(&calls), 3);
+    assert_eq!(
+        calls[3..],
+        [
+            GuestCall::new(points::AI_SQUAD_PLACE.base).eax(3).args([1, u32::MAX, 0, 1]),
+            GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5),
+        ]
+    );
+    // The zone is still the squad's.
+    let squad = SQUADS + 0x74;
+    assert_eq!((m.u16(squad + 0x36).unwrap(), m.u16(squad + 0x38).unwrap()), (0, 1));
+    // Each start record is a cell at its ground's height, in world space,
+    // facing the yaw with no pitch.
+    for (i, cell) in cells.iter().take(2).enumerate() {
+        let start = STARTS + 0x64 * i as u32;
+        let z = ground(*cell).unwrap();
+        assert_eq!(m.vec3(start + 4).unwrap(), [cell[0], cell[1], z], "start {i}");
+        assert_eq!(m.u16(start + 0x10).unwrap(), 0xffff);
+        assert_eq!(m.f32(start + 0x14).unwrap(), spot.facing().unwrap());
+        assert_eq!(m.f32(start + 0x18).unwrap(), 0.0);
+    }
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.25]);
+}
+
+#[test]
+fn a_squad_at_a_point_keeps_the_kits_facing_when_it_names_none() {
+    let kit = layout();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    guest.put_f32(STARTS + 0x14, 1.5);
+    let spot = plateau_spot(1.0, None);
+    let (result, _, m) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.0)),
+    );
+    result.unwrap();
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.0]);
+    assert_eq!(m.f32(STARTS + 0x14).unwrap(), 1.5);
+}
+
+#[test]
+fn a_point_with_no_ground_under_it_is_refused_before_the_engine() {
+    // No ground at all, and ground farther below than the reach.
+    for ground in [None, Some(0.0)] {
+        let (result, calls, m) = place_at(plateau_spot(3.0, None), move |_| ground);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "no ground within 6 world units below [100, 200, 6.25] for slot 0"
+        );
+        // The point's own cast alone: no other cell, no placement.
+        assert_eq!((casts(&calls), calls.len()), (1, 1));
+        assert_eq!(m.u16(SQUADS + 0x74 + 0x36).unwrap(), 0xffff);
+        assert_eq!(m.vec3(STARTS + 4).unwrap(), [0.0; 3]);
+    }
+}
+
+#[test]
+fn a_cell_with_no_ground_is_passed_over_and_too_few_is_refused() {
+    let spot = plateau_spot(1.0, None);
+    let cells = cells(&spot);
+    // The second cell hangs over a drop: the starts are the first, the
+    // third and the fourth.
+    let gap = cells[1];
+    let (result, calls, m) = place_at(spot, move |c| (c != gap).then_some(6.25));
+    result.unwrap();
+    assert_eq!(casts(&calls), 4);
+    assert_eq!(m.vec3(STARTS + 4).unwrap(), [100.0, 200.0, 6.25]);
+    assert_eq!(m.vec3(STARTS + 0x64 + 4).unwrap(), [cells[2][0], cells[2][1], 6.25]);
+
+    // Ground under the point alone: every cell is cast, and three actors
+    // do not fit on one start.
+    let (result, calls, m) = place_at(spot, |c| (c == [100.0, 200.0]).then_some(6.25));
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "only 1 of the 3 actors of slot 0 have ground within 1 world units of [100, 200, 6.25]"
+    );
+    assert_eq!((casts(&calls), calls.len()), (7, 7));
+    assert_eq!(m.u16(SQUADS + 0x74 + 0x36).unwrap(), 0xffff);
+}
+
+#[test]
+fn a_squad_at_a_point_the_kit_or_the_radius_cannot_hold_casts_nothing() {
+    // A slot the kit lacks, a zone with no firing positions, and a radius
+    // that holds one start for three actors.
+    let narrow = plateau_spot(0.5, None);
+    for (p, spot) in [
+        (Placement { slot: 2, ..placement_at(plateau_spot(3.0, None)) }, plateau_spot(3.0, None)),
+        (Placement { zone: 1, ..placement_at(plateau_spot(3.0, None)) }, plateau_spot(3.0, None)),
+        (placement_at(narrow), narrow),
+    ] {
+        let kit = layout();
+        let mut guest = scenario();
+        guest.map(SCRATCH, GROUND_SCRATCH);
+        let (result, calls, _) = drive(
+            guest,
+            move |cx| {
+                let kit = kit.clone();
+                Box::pin(async move { place_squad_around(&cx, &kit, p, spot, SCRATCH).await })
+            },
+            returns(1),
+        );
+        assert!(result.is_err(), "{p:?}");
+        assert!(calls.is_empty(), "{p:?}");
+    }
+}
+
+/// The open kit authors no zone, base or order: a squad placed at a point
+/// names no zone, and its hunt is the players made known to it.
+#[test]
+fn a_squad_at_a_point_may_have_no_zone_and_hunts_with_no_order_on_an_open_kit() {
+    let spot = plateau_spot(1.0, None);
+    let mut kit = layout();
+    kit.zones.clear();
+    kit.bases.clear();
+    kit.hunt_orders.clear();
+    let open = kit.clone();
+    let (mut guest, actor) = with_an_idle_actor(scenario());
+    guest.map(SCRATCH, GROUND_SCRATCH);
+    let no_zone = Placement { zone: ::firefight::NO_ZONE, ..placement_at(spot) };
+    let (result, calls, m) = drive(
+        guest,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { place_squad_around(&cx, &kit, no_zone, spot, SCRATCH).await })
+        },
+        on_ground(actor, |_| Some(6.25)),
+    );
+    result.unwrap();
+    assert_eq!(
+        calls[casts(&calls)..],
+        [
+            GuestCall::new(points::AI_SQUAD_PLACE.base).eax(3).args([1, u32::MAX, 0, 1]),
+            GuestCall::new(points::AI_SET_TEAM.base).eax(1).ebx(5),
+        ]
+    );
+    // The squad record names no zone.
+    let squad = SQUADS + 0x74;
+    assert_eq!((m.u16(squad + 0x36).unwrap(), m.u16(squad + 0x38).unwrap()), (0, 0xffff));
+
+    // A squad with no zone and no point is refused before the engine, and
+    // so is a zone the kit does not have.
+    for (placement, why) in [
+        (Placement { zone: ::firefight::NO_ZONE, ..placement(0, 0, 0) }, "a squad with no zone is placed at a point"),
+        (placement(0, 0, 0), "the kit has no zone 0"),
+    ] {
+        let kit = open.clone();
+        let (result, calls, _) = drive(
+            scenario(),
+            move |cx| {
+                let kit = kit.clone();
+                Box::pin(async move { place_squad(&cx, &kit, placement).await })
+            },
+            returns(0),
+        );
+        assert_eq!(result.unwrap_err().to_string(), why);
+        assert!(calls.is_empty());
+    }
+
+    // The hunt: no order is given, and the squad is told of the players.
+    let mut m = with_players(scenario());
+    m.put_u32(PLAYER_DATA + 2 * 0x21c + 0x2c, 0x1234_0007);
+    let kit = open.clone();
+    let (result, calls, _) = drive(
+        m,
+        move |cx| {
+            let kit = kit.clone();
+            Box::pin(async move { hunt(&cx, &kit, 1, 0).await })
+        },
+        returns(0),
+    );
+    result.unwrap();
+    assert_eq!(calls, [GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0007])]);
+}
+
+#[test]
+fn the_play_volume_is_the_loaded_structures_world_box() {
+    const SBSP: u32 = 0xc_0000;
+    let mut m = scenario();
+    // No structure loaded: no volume.
+    assert_eq!(world_box(&m), None);
+    m.put_u32(0x004e_0348, SBSP).map(SBSP, 0x220);
+    for (k, v) in [-32.0f32, -224.0, -32.0, 1312.0, 224.0, 160.0].into_iter().enumerate() {
+        m.put_f32(SBSP + 0x1ec + 4 * k as u32, v);
+    }
+    assert_eq!(world_box(&m), Some([[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]]));
+    // A box with no size on an axis, or one that is not finite, is none.
+    m.put_f32(SBSP + 0x1ec + 8, 160.0);
+    assert_eq!(world_box(&m), None);
+    m.put_f32(SBSP + 0x1ec + 8, f32::NAN);
+    assert_eq!(world_box(&m), None);
 }

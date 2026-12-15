@@ -39,14 +39,12 @@ pub const LOG_LINES: usize = 200;
 /// Gaps listed on a map's row; the rest are counted.
 const GAPS_SHOWN: usize = 8;
 
-/// The store folder a game's conversions fill; `None` for Halo 2, whose
-/// extract is not an import of this view.
+/// The store folder a game's conversions fill: the registered game's store
+/// place (`game_registry::Store`, as the level store holds it); `None` for
+/// the host, whose extract is not an import of this view.
 pub fn store_game(game: Game) -> Option<StoreGame> {
-    match game {
-        Game::Halo1 => Some(StoreGame::Halo1),
-        Game::Halo3 => Some(StoreGame::Halo3),
-        Game::Halo2 => None,
-    }
+    let store = game_registry::find(game.key())?.store()?;
+    StoreGame::from_dir(store.dir)
 }
 
 /// The agent API's and the tab's id of a game.
@@ -61,7 +59,7 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
 /// The Imports view's state (`App::imports`).
 #[derive(Default)]
 pub struct Imports {
-    /// The tab: an index of [`StoreGame::ALL`].
+    /// The tab: an index of [`StoreGame::all`].
     pub tab: usize,
     /// The search over the maps.
     pub query: String,
@@ -300,7 +298,8 @@ pub struct SourceRow {
 /// The store's level `source` word of a source kind.
 fn level_source(kind: Kind) -> Option<&'static str> {
     match kind {
-        Kind::Halo1Xbox | Kind::Halo3Xbox => Some("disc"),
+        // Loose Halo 3 maps are stored as disc sources too.
+        Kind::Halo1Xbox | Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some("disc"),
         Kind::Halo1Pc => Some("pc"),
         Kind::Halo1Ce => Some("custom_edition"),
         _ => None,
@@ -437,7 +436,7 @@ impl App {
             return read.clone();
         }
         let tags = ::content::store::tags_root(&self.data_root());
-        let read: Vec<GameRead> = StoreGame::ALL.into_iter().map(|g| read_game(&tags, g)).collect();
+        let read: Vec<GameRead> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
         self.imports.read = Some((Instant::now(), read.clone()));
         read
     }
@@ -520,6 +519,12 @@ impl App {
             refused: 0,
         };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
+        if game.dir() == "campaign-evolved" && self.campaign_evolved_import_source("e10").is_some() {
+            let mut row = blank("e10", "not_converted");
+            row.group = Group::Campaign;
+            row.source = Some("campaign-evolved-windows".into());
+            rows.insert("e10".into(), row);
+        }
         for s in &sources {
             let id = source_id(s);
             let state = self.content_state(s);
@@ -557,6 +562,19 @@ impl App {
             if row.state == "not_converted" && (!row.errors.is_empty() || row.refused > 0) {
                 row.state = "failed";
             }
+            if game.dir() == "campaign-evolved" && stem == "e10" && let Some(job) = self.campaign_evolved_import_latest() {
+                match job["status"].as_str() {
+                    Some("running") => row.state = "converting",
+                    Some("failed") if row.state != "converted" => {
+                        row.state = "failed";
+                        if let Some(error) = job["error"].as_str() { row.errors.push(error.to_owned()); }
+                    }
+                    _ => {}
+                }
+                if let Some(losses) = job["losses"].as_object() {
+                    row.losses.extend(losses.iter().map(|(reason, count)| format!("{reason}: {count}")));
+                }
+            }
         }
         rows.into_values().collect()
     }
@@ -568,7 +586,7 @@ impl App {
         let last = self.content_last_install().map(|(s, r)| json!({"source": s, "ok": r.is_ok(), "error": r.as_ref().err()}));
         let query = query.trim().to_lowercase();
         let mut games = Vec::new();
-        for game in StoreGame::ALL {
+        for game in StoreGame::all() {
             if only.is_some_and(|g| g != game) {
                 continue;
             }
@@ -673,33 +691,47 @@ impl App {
         self.perform(action, false).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    /// The drawer tab's label: **Imports**, with the share done while a
-    /// conversion runs, so it can be watched from any other tab.
-    pub fn imports_tab_label(&self) -> String {
-        match self.content_progress().filter(|p| p.finished.is_none()) {
-            Some(p) if p.total > 0 => format!("Imports ({} %)", (p.done * 100 / p.total).min(100)),
-            Some(_) => "Imports (converting)".to_owned(),
-            None => "Imports".to_owned(),
+    /// The share a running conversion or Campaign Evolved import has done
+    /// (`42%`, `…` with no measure yet), for the page's head and its
+    /// tooltip; `None` while nothing converts.
+    pub fn imports_share(&self) -> Option<String> {
+        let share = |done: u64, total: u64| {
+            (done * 100).checked_div(total).map_or_else(|| "\u{2026}".to_owned(), |p| format!("{}%", p.min(100)))
+        };
+        if let Some(p) = self.content_progress().filter(|p| p.finished.is_none()) {
+            return Some(share(p.done, p.total));
         }
+        let job = self.campaign_evolved_import_latest().filter(|p| p["status"] == "running")?;
+        Some(share(job["done"].as_u64().unwrap_or(0), job["total"].as_u64().unwrap_or(0)))
     }
 
-    /// The Imports tab of the bottom drawer is in front.
+    /// Whether a task of [`App::activity`] is a conversion this page shows:
+    /// the install job a source converts on, or a Campaign Evolved import.
+    /// The footer's activity element opens the Imports page for it.
+    pub fn imports_task(&self, task: &super::activity::Task) -> bool {
+        task.key.starts_with("import:")
+            || self
+                .content_progress()
+                .filter(|p| p.finished.is_none())
+                .is_some_and(|p| task.job == Some(p.job))
+    }
+
+    /// The Imports page is in front.
     pub fn imports_visible(&self) -> bool {
-        self.frame.drawer == Some(super::frame::Drawer::Imports)
+        self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Imports)
     }
 
-    /// Open the Imports tab of the bottom drawer (on `game`'s tab), or put
-    /// the drawer away when it is the one in front.
+    /// Bring the Imports page to the front (on `game`'s tab), opening it
+    /// in the strip the first time, or, with `open` false, close it.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
         if let Some(g) = game {
-            self.imports.tab = StoreGame::ALL.iter().position(|x| *x == g).unwrap_or(0);
+            self.imports.tab = StoreGame::all().iter().position(|x| *x == g).unwrap_or(0);
         }
         if open {
-            self.frame.home = false;
-            self.frame.drawer = Some(super::frame::Drawer::Imports);
+            self.open_link_page(super::shell::LinkPage::Imports);
             self.imports_forget();
-        } else if self.imports_visible() {
-            self.frame.drawer = None;
+        } else {
+            self.close_link_page(super::shell::LinkPage::Imports);
         }
     }
 

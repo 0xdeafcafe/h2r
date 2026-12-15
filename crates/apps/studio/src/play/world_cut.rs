@@ -1,11 +1,10 @@
-//! When the World cuts from Studio's own frame to the game's
+//! When the World can show the game's first level frame
 //! (docs/apps/studio/game-view.md, "No loading screens").
 //!
 //! A game reports its level's map as soon as the level's cache is read,
 //! seconds before the level is drawn, and its picture ring carries
 //! whatever the game presents meanwhile: black, a fade, a cache-copy
-//! percentage, a lobby. The World shows none of it. It keeps Studio's own
-//! frame of the level, with a small progress pill, until the game is in
+//! percentage, a lobby. The World shows a progress indicator until the game is in
 //! the level ([`in_level`]) and a frame presented after that moment is in
 //! the ring; then it cuts to the game.
 //!
@@ -26,6 +25,15 @@ pub fn in_level(at: &At) -> bool {
         && matches!(at.mode.as_deref(), Some("campaign" | "multiplayer"))
 }
 
+/// Whether `at` is the main menu's map on its menu: the level of a game
+/// started on the main menu (`play::launch::is_main_menu`, a cinematic
+/// preview of the menu's flythrough), never of one started on a level.
+pub fn on_main_menu(at: &At) -> bool {
+    matches!(at.phase, Phase::Menu)
+        && at.mode.as_deref() == Some("main_menu")
+        && at.map.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(boot::level_boot::MAIN_MENU))
+}
+
 /// The World's cut to the game's picture.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cut {
@@ -35,6 +43,9 @@ pub struct Cut {
     since: Option<u64>,
     /// The map the cut was made on.
     map: Option<String>,
+    /// The game was started on the main menu: its menu is its level
+    /// ([`on_main_menu`]). Kept over [`Cut::reset`]; set at each launch.
+    menu: bool,
 }
 
 impl Cut {
@@ -50,10 +61,21 @@ impl Cut {
         if other_map && self.since.is_some() {
             self.reset();
         }
-        if self.since.is_none() && in_level(at) {
+        if self.since.is_none() && self.reached(at) {
             self.since = Some(at.present);
             self.map = at.map.clone();
         }
+    }
+
+    /// Whether the game being launched is the main menu ([`on_main_menu`]).
+    pub fn expect_menu(&mut self, menu: bool) {
+        self.menu = menu;
+    }
+
+    /// Whether `at` is the game in its level: [`in_level`], or the main
+    /// menu for a game started on it.
+    pub fn reached(&self, at: &At) -> bool {
+        in_level(at) || (self.menu && on_main_menu(at))
     }
 
     /// A new game, or a reload asked for: wait for the level again.
@@ -129,7 +151,33 @@ mod tests {
         let mut paused = at(Phase::Gameplay, Some("campaign"), 50);
         paused.paused = true;
         held.observe(&paused, false);
-        assert!(held.shows(51), "Studio's held start shows its first level frame");
+        assert!(held.shows(51), "ick's held start shows its first level frame");
+    }
+
+    #[test]
+    fn the_main_menu_is_the_level_only_of_a_game_started_on_it() {
+        let mut menu = at(Phase::Menu, Some("main_menu"), 20);
+        menu.map = Some("mainmenu".into());
+        // A level's game that fell back to the menu never cuts.
+        let mut level = Cut::default();
+        level.observe(&menu, false);
+        assert!(level.waiting() && !level.reached(&menu));
+        // The menu's own game cuts at its menu, held or not, and keeps it
+        // over a reset.
+        let mut cut = Cut::default();
+        cut.expect_menu(true);
+        cut.observe(&at(Phase::Loading, None, 10), false);
+        assert!(cut.waiting());
+        cut.observe(&menu, false);
+        assert!(!cut.waiting() && cut.shows(21));
+        cut.reset();
+        menu.paused = true;
+        cut.observe(&menu, false);
+        assert!(cut.shows(21));
+        // Another map's menu is not it.
+        let mut other = menu.clone();
+        other.map = Some("ascension".into());
+        assert!(!on_main_menu(&other) && on_main_menu(&menu));
     }
 
     #[test]

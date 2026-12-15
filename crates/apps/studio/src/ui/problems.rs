@@ -5,7 +5,7 @@
 //! double-click on a row, or **Open** in its menu, opens what it is about
 //! ([`Action::OpenProblem`]): the tag with the field shown, the package in
 //! the browser, or the tool that holds the screen or the HUD.
-use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::api::checks::Severity;
 use crate::app::problems::{Problem, SOURCES, source_label};
@@ -13,7 +13,9 @@ use crate::ui::controls;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
-use crate::theme::{self, icon};
+use crate::app::frame::Drawer;
+use crate::theme::{self, ButtonKind, icon};
+use crate::ui::controls::drawer;
 
 /// The panel's UI-only state.
 #[derive(Default)]
@@ -27,6 +29,8 @@ pub struct ProblemsUi {
     pub focus: u8,
     /// The row indexes the last frame drew, for scripts and tests.
     pub shown: Vec<usize>,
+    /// The repeated findings unfolded, by group key.
+    open: std::collections::HashSet<String>,
 }
 
 fn tone(s: Severity) -> ([f32; 4], &'static str) {
@@ -66,62 +70,18 @@ fn grouped(rows: &[Problem], source: Option<&str>, show_notes: bool) -> Vec<Vec<
     groups
 }
 
-/// Draw the panel.
-pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) {
+/// Draw the panel: the drawer's head (the mark, the counts, the source
+/// filter, Notes and Check), then the findings as rows, a repeated one
+/// folded under one row (docs/apps/studio/design-standards.md, "Drawer
+/// panels").
+pub fn draw(ui: &Ui, app: &mut App, st: &mut ProblemsUi, actions: &mut Vec<Action>) {
     st.shown.clear();
+    let mark = drawer::mark(app, Drawer::Problems);
     let list = &app.problems;
-    // One Check: the strip's, once something was checked. Until then the body's
-    // empty state is the one place that asks for it.
+    let mut head = drawer::head(ui, "Problems", Some(&mark));
+    let c = list.counts(st.source);
+    let count = |key: &str| c[key].as_u64().unwrap_or(0) as usize;
     if list.checked {
-        if crate::ui::controls::primary_action_off(ui, &format!("{} Check", icon::ROTATE), "problems-check", None) {
-            actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
-        }
-        ui.same_line();
-    }
-    // The source filter: a segmented control, `All` first.
-    let labels: Vec<&str> = std::iter::once("All").chain(SOURCES.iter().map(|s| source_label(s))).collect();
-    let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
-    let width = labels.iter().map(|label| theme::tab_width(ui, label, None) + theme::SEGMENT_GAP).sum::<f32>();
-    let picked = if width <= ui.content_region_avail()[0] {
-        controls::segmented(ui, &labels, "problems-source", on)
-    } else {
-        controls::menu(ui, labels[on], "problems-source-menu", "Filter by source")
-            .and_then(|_menu| labels.iter().enumerate().find_map(|(i, text)|
-                ui.menu_item_enabled_selected_no_shortcut(*text, i == on, true).then_some(i)))
-    };
-    if let Some(i) = picked {
-        st.selected = None;
-        st.source = i.checked_sub(1).map(|i| SOURCES[i]);
-    }
-    // The counts at the right, each number in its tone.
-    if list.checked {
-        let c = list.counts(st.source);
-        let count = |key: &str| c[key].as_u64().unwrap_or(0);
-        let notes = count("note");
-        if notes > 0 {
-            let label = format!("Notes ({notes})");
-            controls::same_line_with_room(ui, controls::switch_width(ui, &label) + 8.0);
-            if controls::toggle(ui, &label, "problems-notes", &mut st.show_notes) {
-                st.selected = None;
-            }
-            ui.set_item_tooltip("Include informational notes in the list");
-        }
-        let skipped = list.skipped.iter().filter(|v| st.source.is_none_or(|s| v["source"] == s))
-            .collect::<Vec<_>>();
-        if !skipped.is_empty() {
-            let label = format!("{} skipped", skipped.len());
-            controls::same_line_with_room(ui, ui.calc_text_size(&label)[0] + 8.0);
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(&label);
-            if ui.is_item_hovered() {
-                ui.tooltip(|| {
-                    for v in skipped {
-                        let name = v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check");
-                        ui.text_wrapped(format!("{name} — {}", v["why"].as_str().unwrap_or_default()));
-                    }
-                });
-            }
-        }
         let parts: Vec<(String, [f32; 4])> = [
             (count("error"), "error", "errors", theme::ERROR),
             (count("warning"), "warning", "warnings", theme::WARN),
@@ -130,82 +90,110 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         .filter(|(n, ..)| *n > 0)
         .map(|(n, one, many, tone)| (format!("{n} {}", if n == 1 { one } else { many }), tone))
         .collect();
-        let sep = " \u{b7} ";
-        let total: f32 = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>()
-            + parts.len().saturating_sub(1) as f32 * ui.calc_text_size(sep)[0];
-        if !parts.is_empty() {
-            let available = ui.content_region_avail()[0];
-            if ui.cursor_screen_pos()[0] + available - ui.item_rect_max()[0] > total + 16.0 {
-                ui.same_line_with_pos(ui.cursor_pos()[0] + available - total);
-            }
-            for (n, (text, tone)) in parts.iter().enumerate() {
-                if n > 0 && total <= available {
-                    ui.same_line_with_spacing(0.0, 0.0);
-                    ui.text_disabled(sep);
-                    ui.same_line_with_spacing(0.0, 0.0);
-                }
-                ui.align_text_to_frame_padding();
-                ui.text_colored(*tone, text);
-            }
-        }
+        head.summary(&parts);
     }
-    ui.separator();
+    // The source filter: one segment a source, `All` first, each with the
+    // rows it lists once something was checked.
+    let listed = |source: Option<&str>| {
+        list.checked.then(|| list.of(source).filter(|p| st.show_notes || p.severity != Severity::Note).count())
+    };
+    let options: Vec<drawer::Segment<'_>> = std::iter::once(("All", listed(None)))
+        .chain(SOURCES.iter().map(|s| (source_label(s), listed(Some(*s)))))
+        .collect();
+    let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
+    if let Some(i) = head.filter("Source", "problems-source", &options, on) {
+        st.selected = None;
+        st.source = i.checked_sub(1).map(|i| SOURCES[i]);
+    }
+    // One Check: the head's, once something was checked. Until then the
+    // body's empty state is the one place that asks for it.
+    let notes = count("note");
+    let skipped: Vec<&serde_json::Value> =
+        list.skipped.iter().filter(|v| st.source.is_none_or(|s| v["source"] == s)).collect();
+    let skipped_text = format!("{} skipped", skipped.len());
+    let skipped_tip = skipped
+        .iter()
+        .map(|v| {
+            let name = v["check"].as_str().or(v["source"].as_str()).unwrap_or("Check");
+            format!("{name} \u{2014} {}", v["why"].as_str().unwrap_or_default())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let notes_text = format!("Notes ({notes})");
+    let check = format!("{} Check", icon::ROTATE);
+    let mut acts = Vec::new();
+    let mut which = Vec::new();
+    if list.checked {
+        if !skipped.is_empty() {
+            acts.push(drawer::Act::Note { text: &skipped_text, ink: theme::FAINT, tip: &skipped_tip });
+            which.push(0);
+        }
+        if notes > 0 {
+            acts.push(drawer::Act::Switch {
+                text: &notes_text,
+                id: "problems-notes",
+                on: st.show_notes,
+                tip: "Include informational notes in the list",
+            });
+            which.push(1);
+        }
+        acts.push(drawer::Act::button(&check, "problems-check", ButtonKind::Primary).tip("Run the checks again"));
+        which.push(2);
+    }
+    match head.actions(&acts).map(|i| which[i]) {
+        Some(1) => {
+            st.show_notes = !st.show_notes;
+            st.selected = None;
+        }
+        Some(2) => actions.push(Action::RefreshProblems(st.source.map(str::to_owned))),
+        _ => {}
+    }
+    head.end();
     // A job's row: its log, in Jobs, in the Finder, or as a path.
     if let Some((i, path)) = st.selected.and_then(|i| job_log(list.rows.get(i)?).map(|p| (i, p))) {
-        if crate::ui::controls::action(ui, "Open log", "problems-open-log") {
-            actions.push(Action::OpenProblem(i));
-        }
-        ui.set_item_tooltip("Open the job's log in Jobs, at this line");
-        ui.same_line();
-        if crate::ui::controls::action(ui, "Reveal in Finder", "problems-reveal-log") {
-            actions.push(Action::RevealPath(path.to_owned()));
-        }
-        ui.set_item_tooltip("Show the job's log file in the Finder");
-        ui.same_line();
-        if crate::ui::controls::action(ui, "Copy path", "problems-copy-log-path") {
-            crate::ui::console::copy_text(ui, path);
-        }
-        ui.set_item_tooltip("Copy the path of the job's log file");
+        controls::action_group(ui, |row| {
+            if row.action_off("Open log", "problems-open-log", None) {
+                actions.push(Action::OpenProblem(i));
+            }
+            ui.set_item_tooltip("Open the job's log in Jobs, at this line");
+            if row.action_off("Reveal in Finder", "problems-reveal-log", None) {
+                actions.push(Action::RevealPath(path.to_owned()));
+            }
+            ui.set_item_tooltip("Show the job's log file in the Finder");
+            if row.action_off("Copy path", "problems-copy-log-path", None) {
+                crate::ui::console::copy_text(ui, path);
+            }
+            ui.set_item_tooltip("Copy the path of the job's log file");
+        });
     }
     let groups = grouped(&list.rows, st.source, st.show_notes);
-    theme::panel_body(ui, "##problems-rows", || {
-        if groups.is_empty() {
-            if !list.checked && list.rows.is_empty() {
-                states::panel(ui, app, Panel::Problems);
-            } else if list.ran.iter().any(|v| st.source.is_none_or(|s| v["source"] == s)) {
-                states::empty(ui, "No errors or warnings in the completed checks");
-            } else {
-                states::empty(ui, "No checks completed for this source");
-            }
-            return;
+    if groups.is_empty() {
+        if !list.checked && list.rows.is_empty() {
+            states::panel(ui, app, Panel::Problems);
+        } else if list.ran.iter().any(|v| st.source.is_none_or(|s| v["source"] == s)) {
+            drawer::empty(ui, icon::CHECK_CIRCLE, "No errors or warnings in the completed checks", "Check again after an edit.", None);
+        } else {
+            drawer::empty(ui, icon::INFO, "No checks completed for this source", "Run Check, or pick another source above.", None);
         }
-        // Severity, Source, Message (fitted, whole on hover), Where. The
-        // list is data: the compact density, rows 24 pt.
-        let _dense = theme::density(ui, theme::Density::Compact);
-        let flags = crate::theme::table_flags();
-        let Some(_table) = ui.begin_table_with_flags("##problems-table", 4, flags) else {
-            return;
-        };
-        ui.table_setup_column("Severity", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(24.0)));
-        ui.table_setup_column("Source", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(96.0)));
-        ui.table_setup_column("Message", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-        ui.table_setup_column("Where", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(180.0)));
+        return;
+    }
+    // A check with no errors and some warnings shows the photo H2EK's
+    // Error Report showed, in the corner beside the rows (`ui::about`).
+    let photo = list.checked && count("error") == 0 && count("warning") > 0;
+    let rows = || drawer::body(ui, "##problems-rows", || {
         for group in groups {
-            if group.len() > 1 {
+            let grouped = group.len() > 1;
+            if grouped {
                 let p = &list.rows[group[0]];
-                let _id = ui.push_id(&*format!("group-{}-{}-{}", p.source, p.code, group[0]));
+                let key = format!("group-{}-{}-{}", p.source, p.code, group[0]);
+                let open = st.open.contains(&key);
                 let (color, glyph) = tone(p.severity);
-                ui.table_next_row();
-                ui.table_next_column();
-                ui.text_colored(color, glyph);
-                ui.table_next_column();
-                ui.text_disabled(source_label(p.source));
-                ui.table_next_column();
-                let shown = controls::fit_text(ui, &p.message, (ui.content_region_avail()[0] - 36.0).max(1.0));
-                let open = theme::fold(ui, &shown, false);
-                ui.set_item_tooltip(&p.message);
-                ui.table_next_column();
-                ui.text_disabled(format!("{} occurrences", group.len()));
+                let id = format!("{}##{key}", p.message);
+                let meta = format!("{} \u{b7} {} occurrences", source_label(p.source), group.len());
+                let hit = drawer::Row::new(&id, &p.message).fold(open).glyph(glyph, color).meta(&meta, theme::FAINT).draw(ui);
+                if hit.clicked && !st.open.remove(&key) {
+                    st.open.insert(key);
+                }
                 if !open {
                     continue;
                 }
@@ -214,40 +202,29 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                 let p = &list.rows[i];
                 st.shown.push(i);
                 let (color, glyph) = tone(p.severity);
-                ui.table_next_row();
-                ui.table_next_column();
-                ui.text_colored(color, glyph);
-                ui.table_next_column();
-                ui.text_disabled(source_label(p.source));
-                ui.table_next_column();
-                let shown = crate::ui::controls::fit_text(ui, &p.message, ui.content_region_avail()[0]);
-                let clicked = ui
-                    .selectable_config(format!("{shown}##problem-{i}"))
+                let id = format!("{}##problem-{i}", p.message);
+                let meta = if p.target.is_empty() {
+                    source_label(p.source).to_owned()
+                } else {
+                    format!("{} \u{b7} {}", source_label(p.source), p.target)
+                };
+                let mut tip = vec![p.message.clone(), p.code.clone()];
+                tip.extend(p.asset.clone());
+                tip.extend(p.field.as_ref().map(|f| format!("field {f}")));
+                tip.extend(p.path.clone());
+                let tip = tip.join("\n");
+                let hit = drawer::Row::new(&id, &p.message)
+                    .indent(u8::from(grouped))
+                    .glyph(glyph, color)
+                    .meta(&meta, theme::FAINT)
                     .selected(st.selected == Some(i))
-                    .size([0.0, 24.0])
-                    .build();
-                if clicked {
+                    .tip(&tip)
+                    .draw(ui);
+                if hit.clicked {
                     st.selected = Some(i);
                 }
-                if ui.is_item_hovered() {
-                    ui.tooltip(|| {
-                        if shown != p.message {
-                            ui.text_wrapped(&p.message);
-                        }
-                        ui.text(&p.code);
-                        if let Some(a) = &p.asset {
-                            ui.text_disabled(a);
-                        }
-                        if let Some(f) = &p.field {
-                            ui.text_disabled(format!("field {f}"));
-                        }
-                        if let Some(path) = &p.path {
-                            ui.text_disabled(path);
-                        }
-                    });
-                    if ui.is_mouse_double_clicked(MouseButton::Left) {
-                        actions.push(Action::OpenProblem(i));
-                    }
+                if hit.double {
+                    actions.push(Action::OpenProblem(i));
                 }
                 if let Some(_menu) = ui.begin_popup_context_item() {
                     let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
@@ -266,13 +243,19 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                         }
                     }
                 }
-                ui.table_next_column();
-                if !p.target.is_empty() {
-                    ui.text_disabled(crate::ui::controls::fit_text(ui, &p.target, ui.content_region_avail()[0]));
-                }
             }
         }
     });
+    if !photo {
+        rows();
+        return;
+    }
+    let avail = ui.content_region_avail();
+    let height = (avail[1] - 2.0).clamp(60.0, 160.0);
+    let width = super::about::card(height).0;
+    theme::fixed_pane(ui, "##problems-list", [(avail[0] - width - 12.0).max(1.0), avail[1]], rows);
+    ui.same_line_with_spacing(0.0, 12.0);
+    super::about::ass_error(ui, height);
 }
 
 /// The log file of the job a row came from (`app::jobs`).

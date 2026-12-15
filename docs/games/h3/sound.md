@@ -38,7 +38,7 @@ flowchart LR
 | Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload. At map build, `tag_writers::sounds::payload::SamplePool::place` keeps each chunk row and shares storage for byte-identical chunks within the map |
 | Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |
 | Store an environment | `environment_to_store` | the `snde`, words swapped |
-| Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's; an extra cluster its spill parent's |
+| Palettes, clusters | `h3_convert::acoustics::convert` | an entry is a background and an environment element; a cluster names its entry's |
 
 ### Sound fields
 
@@ -68,7 +68,11 @@ A loop sound is whole permutations with no loop points; which follows which is t
 
 The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). `sound::samples` consults this index for a blank zone slot or a sound that owns an explicitly empty segment. The latter has the sound resource type, flags 2 and all six `play` fields set to −1, including both size indices. A conflicting owner or damaged local segment stays on the local validation path.
 
-The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. Missing samples, incompatible layouts and conflicting bytes have separate errors. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
+The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. A missing index, malformed resource, incompatible layout or conflicting copy remains an error. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
+
+The importer uses `sound::available_samples` to distinguish a fully vacant slot or explicitly empty segment with no populated copy anywhere on the indexed disc. It omits that sound and records its key and local slot in `import.log`. The strict `sound::samples` reader still reports missing samples.
+
+An Xbox ADPCM sound with zero play time and only zero-sample permutations, each with one null chunk, also produces a note. A populated unsupported codec remains an error.
 
 `disc_narrows_blank_sounds_require_their_own_takes` checks the indexed samples for Narrows and two ambiguous matches. The flag melee variants share their chunk layout but have different take names. The Elite and Master Chief Wraith driver entries share take names but have different sample counts. Neither permits substituting another sound.
 

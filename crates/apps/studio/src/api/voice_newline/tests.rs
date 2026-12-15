@@ -1,5 +1,5 @@
 //! `voice.newline.*` over invented maps and the fake sidecar: no disc, no
-//! Python, no network, no audio device, nothing outside the temp dir.
+//! whisper.cpp, no network, no audio device, nothing outside the temp dir.
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -391,4 +391,164 @@ fn keep_from_the_pane_holds_for_a_package_and_completes_when_one_is_chosen() {
     app.dispatch(Action::ChooseEditTarget(EditChoice::New("Held".into())));
     let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({"draft": id}));
     assert_eq!(s["drafts"][0]["kept"][0]["package"], "held", "{s}");
+}
+
+#[test]
+fn a_training_view_reads_the_fine_tunes_loss_and_ends_on_a_first_line() {
+    use crate::app::voices::{envelope, loss_of};
+    use crate::voice::sidecar::Progress;
+
+    let t = Temp::new("train-view");
+    let mut app = test_app(&t);
+    let mut api = Api::new();
+    test_setup(&mut app, true, true);
+
+    let r = call(
+        &mut api,
+        &mut app,
+        m::VOICE_NEWLINE_SETUP,
+        json!({"character": "cortana", "min_minutes": 0, "wait": true}),
+    );
+    assert_eq!(r["setup"]["step"], "ready", "{r}");
+    // The chain trained, so it ends by saying a first line in the voice.
+    assert_eq!(r["setup"]["sample"]["state"], "done", "{r}");
+    assert!(r["setup"]["sample"]["file"].as_str().is_some(), "{r}");
+    let s = app.voices.new_lines.setup("cortana").expect("a setup");
+    assert!(s.trained.is_some() && s.worked && s.ended.is_some());
+    // The fine-tune's step began, and the job's feed has its loss as the
+    // sidecar reported it, step by step, and the lines of an epoch.
+    assert!(s.began[3].is_some());
+    let status = call(&mut api, &mut app, m::VOICE_DATASET_STATUS, json!({}));
+    let train = status["jobs"].as_array().unwrap().iter().find(|j| j["kind"] == "train").expect("the fine-tune");
+    assert_eq!(train["state"], "done");
+    assert_eq!(train["loss"]["step"], 3, "{train}");
+    assert!((train["loss"]["mean"].as_f64().unwrap() - 1.0 / 3.0).abs() < 1e-3, "{train}");
+    let id = train["id"].as_u64().unwrap();
+    let view = app.voices.job_view(id).expect("the job");
+    assert_eq!(view.feed.losses.len(), 3);
+    assert!(view.feed.per_epoch > 0);
+    assert!(view.feed.first.is_some());
+
+    // The loss is read from the sidecar's text, and a clip's envelope
+    // from its samples.
+    let mut p = Progress::new("train", 10, 2000);
+    p.text = Some("loss 0.4123".into());
+    assert_eq!(loss_of(&p), Some(0.4123));
+    p.text = Some("loading weights".into());
+    assert_eq!(loss_of(&p), None);
+    let env = envelope(&[0, 0, 16384, -32768], 2);
+    assert_eq!(env, vec![0, 255]);
+
+    // Asked again, a ready voice passes every step: no new first line.
+    let r = call(&mut api, &mut app, m::VOICE_NEWLINE_SETUP, json!({"character": "cortana", "wait": true}));
+    assert_eq!(r["setup"]["step"], "ready");
+    assert!(r["setup"].get("sample").is_none(), "{r}");
+}
+
+#[test]
+fn a_training_view_cancel_stops_the_fine_tune_where_it_is() {
+    use std::sync::atomic::Ordering;
+
+    use crate::app::new_line::Step;
+
+    let t = Temp::new("train-cancel");
+    let mut app = test_app(&t);
+    let mut api = Api::new();
+    let fake = test_setup(&mut app, true, true);
+    fake.hold.store(true, Ordering::SeqCst);
+
+    // Nothing running: nothing to cancel.
+    let r = call(&mut api, &mut app, m::VOICE_NEWLINE_CANCEL, json!({"character": "cortana"}));
+    assert_eq!(r["cancelled"], false, "{r}");
+
+    call(&mut api, &mut app, m::VOICE_NEWLINE_SETUP, json!({"character": "cortana", "min_minutes": 0}));
+    let until = Instant::now() + Duration::from_secs(10);
+    let job = loop {
+        app.poll_new_lines();
+        if let Some(Step::Train(Some(j))) = app.voices.new_lines.setup("cortana").map(|s| s.step.clone()) {
+            break j;
+        }
+        assert!(Instant::now() < until, "the fine-tune never started");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+
+    let r = call(&mut api, &mut app, m::VOICE_NEWLINE_CANCEL, json!({"character": "cortana"}));
+    assert_eq!(r["cancelled"], true, "{r}");
+    assert_eq!(r["setup"]["step"], "cancelled", "{r}");
+    assert_eq!(r["setup"]["reached"], 4, "{r}");
+    // The sidecar was told to stop, and the job ends cancelled, not failed.
+    assert!(fake.stopped.load(Ordering::SeqCst));
+    let until = Instant::now() + Duration::from_secs(10);
+    while app.voice_job(job).unwrap()["state"] == "running" {
+        assert!(Instant::now() < until, "the fine-tune never stopped");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(app.voice_job(job).unwrap()["state"], "cancelled");
+    // No first line for a cancelled chain, and no weights.
+    assert!(app.voices.new_lines.setup("cortana").unwrap().sample.is_none());
+    fake.hold.store(false, Ordering::SeqCst);
+
+    // Starting again runs the chain anew.
+    let r = call(&mut api, &mut app, m::VOICE_NEWLINE_SETUP, json!({"character": "cortana", "min_minutes": 0, "wait": true}));
+    assert_eq!(r["setup"]["step"], "ready", "{r}");
+}
+
+#[test]
+fn a_setups_dataset_is_read_on_a_worker_and_a_cancel_stops_it_between_maps() {
+    use crate::voice::dataset::{self, Decoded, DialogueSound, LineSource, Options, Rules};
+    use crate::voice::fake::FakeLines;
+
+    let t = Temp::new("dataset-job");
+    let mut app = test_app(&t);
+    let mut api = Api::new();
+    // Installed, nothing built: the chain's first step builds the dataset.
+    test_setup(&mut app, true, false);
+    let r = call(
+        &mut api,
+        &mut app,
+        m::VOICE_NEWLINE_SETUP,
+        json!({"character": "cortana", "min_minutes": 0, "wait": true}),
+    );
+    assert_eq!(r["setup"]["step"], "ready", "{r}");
+    // It ran as a job: its progress is the maps read of all, its feed
+    // the clips it kept.
+    let status = call(&mut api, &mut app, m::VOICE_DATASET_STATUS, json!({}));
+    let job = status["jobs"].as_array().unwrap().iter().find(|j| j["kind"] == "dataset").expect("the dataset job");
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(job["stage"], "dataset");
+    assert!(job["total"].as_u64().unwrap() > 0 && job["done"] == job["total"], "{job}");
+    assert!(job["result"]["kept"].as_u64().unwrap() > 0, "{job}");
+    let view = app.voices.job_view(job["id"].as_u64().unwrap()).expect("the job");
+    assert_eq!(view.feed.found, job["result"]["kept"].as_u64().unwrap());
+    assert!(app.voices_dir().join("cortana").join(dataset::MANIFEST).exists());
+
+    // A cancelled source stops the build before its next map, and the old
+    // manifest (its clips are cleared) goes with it.
+    struct Stopped(FakeLines);
+    impl LineSource for Stopped {
+        fn maps(&mut self) -> Vec<String> {
+            self.0.maps()
+        }
+        fn dialogue(&mut self, map: &str) -> Result<Vec<DialogueSound>, String> {
+            self.0.dialogue(map)
+        }
+        fn subtitles(&mut self, map: &str) -> Result<Vec<(String, String)>, String> {
+            self.0.subtitles(map)
+        }
+        fn permutations(&mut self, map: &str, s: &DialogueSound) -> Result<usize, String> {
+            self.0.permutations(map, s)
+        }
+        fn decode(&mut self, map: &str, s: &DialogueSound, p: usize) -> Result<Decoded, String> {
+            self.0.decode(map, s, p)
+        }
+        fn cancelled(&self) -> bool {
+            true
+        }
+    }
+    let dir = t.0.join("stopped");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(dataset::MANIFEST), b"").unwrap();
+    let e = dataset::build(&mut Stopped(FakeLines::sample()), "cortana", &Rules::default(), &Options::default(), &dir);
+    assert!(e.is_err());
+    assert!(!dir.join(dataset::MANIFEST).exists());
 }

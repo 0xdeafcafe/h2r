@@ -9,20 +9,32 @@ Play and pair, embedded play, start mode and playlists. The index is [editor.md]
 
 Run `h2 studio` to open the editor. With a disc, the desktop CLI checks the
 same cached game module as [Play](editor-play.md), building it if stale
-before starting the separate `h2-editor` next to `h2`. Studio uses that
+before starting the separate `h2studio` next to `h2`. Studio uses that
 same `h2` and image directory when you start a game. The launcher does
 not start a game session or import maps.
 
 ```sh
 h2 studio --disc /path/to/halo2.iso --pick zanzibar
 h2 studio launch --no-disc
-cargo run --release -p cli --bin h2 -- studio
+cargo h2 studio
+cargo h2-all --release
 ```
 
 Use `h2 studio launch` to pass any editor flags, including a leading
 `--socket`. A loose map, a folder, a screenshot, or a headless server
-without an explicit disc skips game preparation. With Cargo the launcher
-runs Studio in the same build profile. The standalone `h2-editor` also runs directly.
+without an explicit disc skips game preparation. The standalone
+`h2studio` also runs directly.
+
+| Started as | Editor it runs |
+|---|---|
+| installed `h2 studio` | the `h2studio` beside `h2` (or beside the file `h2` links to) |
+| `cargo h2 studio` | `cargo build -p cli -p studio --bin h2studio` in h2's profile, then the `h2studio` it puts beside h2 (`tools::studio::editor_build`) |
+| `cargo h2-all --release` | builds both, nothing runs; copy `h2` and `h2studio` into one directory to install them |
+
+Cargo unifies features over the packages one invocation selects, so `cli`
+and `studio` built apart give their shared crates different feature sets
+and compile them twice. Selecting both packages gives one set: the
+checkout launcher and the `h2-all` alias (`.cargo/config.toml`) do that.
 
 ## Play and pair
 
@@ -49,6 +61,14 @@ Opening a map with Live World enabled starts its game at rest. The World
 shows the editor camera through that game. Play mounts the simulation
 in place ([game-view.md](game-view.md#the-game-at-rest)).
 
+The link gives a due status poll a turn between queued calls. Even when
+the poll is slow, a queued command gets a turn before the next poll.
+For its held start Studio reads the editable tag index only after the
+first in-level status, when the map identity has settled. It also asks
+the game to fill placements after that status,
+so the fill cannot delay that status. Some multiplayer placements may
+appear after the first picture.
+
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
@@ -66,18 +86,22 @@ One key and one button switch between **Edit** and **Play**
 
 | Ask | Does |
 |---|---|
-| Play, no Spartan yet | Walk here: the Spartan at the camera's ground point (below) |
+| Play, no Spartan yet | Walk here: the Spartan at the camera's position (below) |
 | Play, Spartan frozen | resume: same tick, same Spartan |
 | Edit, playing | pause in place: the Spartan is read (`sim.objects`: transform, animation channels, held weapon), then `sim.mount {mounted: false}` stops the ticks; the World's camera leaves his head for the free editor camera (`play::fly_out`) |
 | Shift on Play | **Spartan to camera**: Walk here again, replacing him |
 
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
-field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+field focused is the key (Shift+Alt+P is Spartan to camera, since Shift+P
+is the level's Place list; at rest it walks). P, F5 and Shift+F5 do
+nothing while a menu or a dialog is open (`ui::play::play_key`).
 
 At tick zero a held level can still be waiting for its first local player.
-Walk here mounts the simulation and keeps the camera position and facing
-until the game supplies that player. F5 releases the same held game after
+Walk here mounts the simulation and keeps the game drawing from the editor
+camera through the opening ticks. Studio sends the Player camera reset
+when the game answers the placement request or the spawn wait ends
+(`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
 Tab is not used: the model, mesh and block-out editors take it for their own
@@ -116,6 +140,16 @@ its own controls until released.
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
 world at rest, where he stood, in the pose of the animation channels read, with
 his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces him.
+A Play pressed while Stop is still reading him wins: the mount goes
+out and the read's answer keeps no figure and sends no unmount
+(`Play::overtake_figure_read`).
+
+If Play arrives while the held level is checking its initial edit journal,
+Studio keeps the requested position for that map and retries a timed-out
+journal read for the same epoch. Once the journal answers,
+Studio checks the move again before mounting. A changed map, Stop or a
+newer play command cancels the pending walk. A nonempty journal still
+requires the owner's decision in Patches (`Play::take_requests`).
 
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
 started (`sim.mount {mounted: false}`): the game stays booted, following the
@@ -129,13 +163,13 @@ Play launches the document in editor mode, with no window of its own.
 A launch that needs a play copy uses this command.
 
 ```
-H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-play-<pid>/maps \
-  h2 play <disc> --data <data root> --level <map> --title 'Halo 2 - <map> (h2-editor)' --editor
+H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2studio-play-<pid>/maps \
+  h2 play <disc> --data <data root> --level <map> --title 'Halo 2 - <map> (h2studio)' --editor
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
   editor's executable (a checkout's `target/<profile>/h2`), first beside the
-  file a symlinked editor points to (`~/.cargo/bin/h2-editor` into
+  file a symlinked editor points to (`~/.cargo/bin/h2studio` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
   (`launch::find_h2`). A dangling `h2` link on the way is skipped and named
@@ -328,8 +362,8 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
-| **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Walk here** | The button walks. Its ▾ list offers **Simulate**, **Walk here** and **Walk here with Superbounce**. Either walk sets `Pairing::superbounce` for the next click. The Spartan stands at the camera's position, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Launch** | The named alternative to Walk here, which is the strip's one primary start: a secondary button that says what it starts (`ui::play::launch_label`), **Launch mission** on a campaign level and **Launch round…** on any other. A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, then the game variants saved in the `game-variants` folder by name and file (`App::variants_files_typed`), marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
 | **Simulate** | Run the held level with the free camera. The full simulation runs, including machinery, riders, AI and mission scripts. **Edit** freezes it again and **Simulate** resumes at that tick. | `Play::simulate_here` mounts the game and retains the editor camera without moving the player. |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -393,21 +427,50 @@ server's copy:
   Live server serves before any file is published) and **Open** (either
   form of `multiplayer_hopper.dat`: the raw 0x162cc0-byte image the console
   caches, or the download envelope (header, size, zlib) the server
-  publishes), then the 16 playlists as painted rows: number, title, a bar
-  of how full it is, and a mark on those that would not save. The document
+  publishes), then the 16 playlists as painted rows: number, title, its entry
+  count faint at the right, and a mark on those that would not save; a
+  removed playlist keeps its name (`Rumble Pit · removed on save`), and
+  the tooltip gives the whole title, kind and entry count. The document
   header's **Save** writes that form as a `playlist` item in the edit
-  target. **File > Export playlist file...** writes a copy. An envelope
+  target: the open file's own item when it is one there, else a new
+  `playlists/multiplayer_hopper.dat` (or its first free `-<n>`). Under
+  the file it was opened from, the pane says which (`Save: <file> in
+  <package>`, or `Save copy to:` for a file read from elsewhere), from the
+  same reading the save makes (`App::playlist_save_place`,
+  `package_doc::document_place`). **File > Export playlist file...**
+  writes a copy. An envelope
   larger than the game's 128 KiB download buffer is refused (the game would
-  keep its built-in playlists).
-- **Entries** (centre): a type badge and a bar of the entries used, the
-  playlist's title (15 bytes) and description (127 bytes) and its entries,
+  keep its built-in playlists). With no file open the entries pane asks
+  for one, once; the list and the inspector wait quietly, the tab says
+  **Playlists**, and File > Save is off with the reason Save playlist file
+  gives (`Open a playlist file first`, `shell::NO_PLAYLIST_FILE`).
+- **Entries** (centre): a type badge and a bar of the entries used with
+  its count (`3/100`), the playlist's title (15 bytes) and description
+  (127 bytes), each with its `used/max` byte budget beside it (UTF-8
+  bytes, so an accented letter takes two), and its entries. Text past the
+  room stays as typed, with why Save waits and **Shorten to "..."**
+  offering what fits; Save refuses it until it fits, and `playlist.set`
+  refuses it whole (`PlaylistEdit::text_refusal`), never cutting it short.
+  An empty title says **Enter a playlist title** beside the field. Then the entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
-  numbers without a disc), the game variant, the weight (1..1000) as a bar,
-  the resulting chance as a share bar, and the row's icons (move up,
-  move down, duplicate, remove). **Add an entry** is an
+  numbers without a disc), the game variant, the weight (1..1000) as a bar
+  with its number alone under the **Weight** heading, the resulting
+  chance as a 6 pt share bar with its percentage to one decimal in a well
+  at its right (`ui::playlists::share_bar`), and the row's icons (move up, move down,
+  duplicate, remove). The map and variant pickers fill their columns,
+  each at least its measured minimum (`MAP_MIN`, `VARIANT_MIN` in
+  `ui/playlists.rs`); a pane too narrow for both side by side stacks them
+  in one column and puts the row's tools in one menu, each with why it is
+  off. **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
-  entries. An unused slot offers its kinds as tiles. Validation errors are
-  listed below.
+  entries. An unused slot offers its kinds as tiles; a removed one offers
+  **Undo removal** first (`PlaylistEdit::Restore`, `playlist.set {restore}`),
+  which brings it back whole until the file is saved. Validation errors are
+  listed below. Each edit's receipt names the playlist and the change
+  (`PlaylistEdit::receipt`: "Rumble Pit: removed when the file is saved"),
+  and Undo and Redo say what they took back and where ("Undid Description
+  change in Rumble Pit", `commands::playlist_change`) and bring that
+  playlist forward.
 - **Inspector**: start from a historical preset (its **Fill** icon applies
   it), the variant picker's sources (badges of the built-in, saved and file
   counts; icons to browse for a `.h2variant` file, load the typed path and
@@ -419,9 +482,9 @@ server's copy:
 ```text
  Playlists            Playlist 3  [unranked teams] ▓▓▓░░░  (🗑)       Inspector
  (+)(✦)(📂)            Title        [ Team Slayer                ]    Start from a preset
- 1  Social Slayer ▓▓░  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
- 2  Team Slayer   ▓▓▓  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
- 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
+ 1  Social Slayer   4  Description  [ ...                        ]    [Choose a playlist ▾] (✓)
+ 2  Team Slayer     8  # Map          Variant      Weight   Chance   [📦 4 built-in][🗎 2 saved]
+ 3  (unused)           1 [Lockout ▾]  [Slayer ▾]  [▓▓▓░ ]  ▓▓░ 25.0%  (✎)(⌃)(⌄)(⧉)(🗑)   [path          ]
                        (+)                                        (📂) │ (📦)(↻)
 ```
 

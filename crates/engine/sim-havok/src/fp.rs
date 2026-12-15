@@ -115,6 +115,8 @@ impl Arith for Fast {
 #[derive(Clone, Debug)]
 pub struct X87 {
     st: X87Abi,
+    /// A compare ran: C3, C2 and C0 are this model's, not the caller's.
+    compared: bool,
 }
 
 impl X87 {
@@ -122,12 +124,75 @@ impl X87 {
         let mut st = X87Abi::default();
         abi::init(&mut st);
         st.control = control;
-        Self { st }
+        Self { st, compared: false }
     }
 
     /// The accumulated status word (exception flags).
     pub fn status(&self) -> u16 {
         self.st.status
+    }
+
+    /// What the instructions run so far did to the guest's status word, as
+    /// `(and, or)`: the exception flags (and the stack fault) added, C1 the
+    /// last instruction's, C3, C2 and C0 the last compare's when one ran.
+    /// Run from a fresh model with the stack balanced, as the guest's own
+    /// sequences are: arithmetic, loads and stores write only the flags and
+    /// C1, compares C3, C2, C0 and C1.
+    pub fn exit(&self) -> (u16, u16) {
+        let cc = abi::SW_C1 | if self.compared { abi::SW_C3 | abi::SW_C2 | abi::SW_C0 } else { 0 };
+        (!cc, self.st.status & (cc | 0x7f))
+    }
+
+    fn ok(rc: u32) -> Option<()> {
+        (rc & status::MASK == status::OK).then_some(())
+    }
+    /// `fld dword`.
+    pub fn fld32(&mut self, bits: u32) -> Option<()> {
+        Self::ok(abi::ld_f32(&mut self.st, bits))
+    }
+    /// `fld st(i)`.
+    pub fn fld_st(&mut self, i: u32) -> Option<()> {
+        Self::ok(abi::ld_st(&mut self.st, i))
+    }
+    /// `fadd dword`, `fsub dword`, `fmul dword` on `st(0)`.
+    pub fn fadd32(&mut self, bits: u32) -> Option<()> {
+        Self::ok(abi::arith(&mut self.st, arith_op::ADD, 0, src_kind::F32, u64::from(bits)))
+    }
+    pub fn fsub32(&mut self, bits: u32) -> Option<()> {
+        Self::ok(abi::arith(&mut self.st, arith_op::SUB, 0, src_kind::F32, u64::from(bits)))
+    }
+    pub fn fmul32(&mut self, bits: u32) -> Option<()> {
+        Self::ok(abi::arith(&mut self.st, arith_op::MUL, 0, src_kind::F32, u64::from(bits)))
+    }
+    /// `fsub st, st(i)`.
+    pub fn fsub_st(&mut self, i: u32) -> Option<()> {
+        Self::ok(abi::arith(&mut self.st, arith_op::SUB, 0, src_kind::ST, u64::from(i)))
+    }
+    /// `fcom dword` (`fcomp` with `pop`): the C3, C2 and C0 bits, as
+    /// `fnstsw ax` shows them.
+    pub fn fcom32(&mut self, bits: u32, pop: bool) -> Option<u16> {
+        let rc = abi::cmp(&mut self.st, 0, src_kind::F32, u64::from(bits), u32::from(pop), false);
+        Self::ok(rc)?;
+        self.compared = true;
+        Some(rc as u16)
+    }
+    /// `fcom st(i)` (`fcomp` with `pop`), as [`X87::fcom32`].
+    pub fn fcom_st(&mut self, i: u32, pop: bool) -> Option<u16> {
+        let rc = abi::cmp(&mut self.st, 0, src_kind::ST, u64::from(i), u32::from(pop), false);
+        Self::ok(rc)?;
+        self.compared = true;
+        Some(rc as u16)
+    }
+    /// `fstp dword`: the binary32 stored.
+    pub fn fstp32(&mut self) -> Option<u32> {
+        let (rc, store) = abi::st_f32(&self.st, 0);
+        Self::ok(rc)?;
+        abi::store_commit(&mut self.st, store.status, true);
+        Some(store.value)
+    }
+    /// `fstp st(0)`: the top dropped.
+    pub fn fpop(&mut self) -> Option<()> {
+        Self::ok(abi::st_st(&mut self.st, 0, true))
     }
 
     /// `None` when the helper reported anything but `OK`.
@@ -157,6 +222,33 @@ impl X87 {
     }
     pub fn div(&mut self, a: u64, b: u64) -> Option<u64> {
         self.op(arith_op::DIV, a, b)
+    }
+
+    /// `fld dword a`, `f<op> dword b`, `fstp dword`: binary32 operands,
+    /// the operation at the control word's precision, one binary32 store.
+    fn op32(&mut self, op: u32, a: u32, b: u32) -> Option<u32> {
+        if abi::ld_f32(&mut self.st, a) & status::MASK != status::OK {
+            return None;
+        }
+        if abi::arith(&mut self.st, op, 0, src_kind::F32, u64::from(b)) & status::MASK != status::OK {
+            return None;
+        }
+        let (rc, store) = abi::st_f32(&self.st, 0);
+        if rc & status::MASK != status::OK {
+            return None;
+        }
+        abi::store_commit(&mut self.st, store.status, true);
+        Some(store.value)
+    }
+
+    pub fn add32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::ADD, a, b)
+    }
+    pub fn sub32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::SUB, a, b)
+    }
+    pub fn mul32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::MUL, a, b)
     }
 }
 

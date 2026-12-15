@@ -25,7 +25,6 @@ use h1_contract::physics::entry::Read;
 use h1_contract::physics::unit::GRENADE_VELOCITY;
 use sim_objects::grenade_steps::{GrenadeStepHost, Launch, LaunchStep, Throwing, Unported};
 use sim_objects::movement::MovementModel;
-use sim_tags::formats::TagFormat;
 
 use crate::H1Store;
 use crate::biped::drive::TICK;
@@ -201,10 +200,6 @@ pub struct Halo1Launch;
 impl LaunchStep for Halo1Launch {
     fn model(&self) -> MovementModel {
         MovementModel::Halo1
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo1
     }
 
     /// An actor's grenade keeps the host's release: its aim is the AI's

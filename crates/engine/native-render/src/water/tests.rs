@@ -253,6 +253,18 @@ fn paired_normal_maps_scroll_independently_without_changing_array_looks() {
     }
 }
 
+/// An array look's main wave scrolls by its own displacement scroll, and
+/// the sim's main transform moves the same.
+#[test]
+fn an_array_look_s_displacement_offset_scrolls() {
+    let mut l = look();
+    l.params[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 4].copy_from_slice(&[1.0, 3.0, 0.0, 0.25]);
+    l.params[param::DISPLACEMENT_SCROLL..param::DISPLACEMENT_SCROLL + 2].copy_from_slice(&[1.0 / 30.0, -1.0 / 40.0]);
+    let block = look_block(&l, 15.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
+    assert_eq!(&block[4..8], &[1.0, 3.0, 0.5, 0.875]);
+    assert_eq!(super::sim::wave_look(&l).main_xform(15.0), [1.0, 3.0, 0.5, 0.875]);
+}
+
 /// The block steps the animation: the slices' positions are the time over
 /// their periods' fractions, the slope map's offset scrolls and wraps.
 #[test]
@@ -297,6 +309,23 @@ fn a_cube_reflecting_look_makes_no_mirror_plane() {
     assert_eq!(planes[0].height, 1.0);
 }
 
+#[test]
+fn mirror_bounds_include_chop_ripples_and_sloped_triangles() {
+    let mut l = look();
+    l.maps[level_packs::water_pack::map::DISPLACEMENT].layout = level_packs::water_pack::Layout::Array;
+    l.params[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 2].fill(1.0);
+    l.params[param::DISPLACEMENT_RANGE..param::DISPLACEMENT_RANGE + 3].copy_from_slice(&[0.2, 0.1, 0.3]);
+    l.params[param::WAVE_HEIGHT] = 1.0;
+    l.params[param::CHOPPINESS..param::CHOPPINESS + 3].copy_from_slice(&[1.0, 2.0, 1.0]);
+    let mut pack = Pack { looks: vec![l], surfaces: vec![quad([1.0, 1.2, 1.3, 1.5])], ..Default::default() };
+    assert!(planes(&pack).is_empty());
+    let b = mirror::bounds(&pack)[0];
+    let reach = (0.2 + 0.1 * 2.0 + 0.3) * 0.5 * 3.0 + ripple::DISPLACEMENT;
+    assert!((b.min[0] + reach).abs() < 1e-5 && (b.max[2] - 1.5 - reach).abs() < 1e-5);
+    pack.looks[0].options.cube_reflection = true;
+    assert!(mirror::bounds(&pack).is_empty());
+}
+
 /// The block carries the slope layers: weights in row 19, each layer's
 /// transform in rows 20 to 23 with its offset scrolled and wrapped (a
 /// layer of weight 0 neutral), the cube-reflection flag in row 24; Full
@@ -336,6 +365,15 @@ fn fresnel_runs_from_f0_to_one() {
     assert_eq!(fresnel(0.1, RETAIL_FRESNEL_POWER, 0.0), 1.0);
     let full = fresnel(shaders::psh::water_fresnel::WATER_F0, shaders::psh::water_fresnel::WATER_K, 0.5);
     assert!((full - shaders::psh::water_fresnel::schlick(shaders::psh::water_fresnel::WATER_F0, 0.5)).abs() < 1e-6);
+}
+
+/// Halo 2's pass (refraction option 2) keeps retail's ramp under every
+/// Reflections value: Full's art-directed curve (1 at grazing) is Halo 3's
+/// alone, so a Halo 2 pool never mirrors more than the ramp's 0.72.
+#[test]
+fn halo_2_water_keeps_its_ramp_under_full() {
+    assert!(WGSL.contains("if (look.modes.y > 1.5 && !refr_fixed) {\n        fresnel = WATER_FULL_F0"), "Full's curve skips Halo 2's pass");
+    assert!(WGSL.contains("fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);"));
 }
 
 /// A wave leaning ahead is chopped by the forward choppiness, one leaning
@@ -574,9 +612,10 @@ fn water_daylight_leaves_live_scene_samples_alone() {
 /// the cube answers, and a march's hit takes its weight off it.
 #[test]
 fn a_lake_mirror_is_read_filtered_without_march_boost_or_double_sun() {
-    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("if (near) { // The mirror"), "the mirror branch comes first");
-    assert!(flat.contains("got = xps_ssr_water_mirror(r); sun_gain = 0.0;"));
+    let flat = WGSL.lines().map(|line| line.split("//").next().unwrap_or_default())
+        .flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("if (near) { got = xps_ssr_water_mirror(r, size, distance); sun_gain = 0.0; } else if (cube_only) {"),
+        "the filtered mirror branch comes before the cube and disables the extra sun");
     assert!(!flat.contains("xps_ssr_fetch_lake"), "the glass-boosted, march-first fetch is not the water's");
     assert!(flat.contains("sun_gain = 1.0 - h.a;"));
     assert!(flat.contains("reflection = water_from_screen(got) + sun * sun_gain;"));

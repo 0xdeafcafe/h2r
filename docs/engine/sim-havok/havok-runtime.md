@@ -1,7 +1,8 @@
 # Havok at run time: world, bodies and contacts
 
 Status: Reference. Code: `crates/live/live-telemetry/src/havok.rs`,
-`crates/live/live-telemetry/src/havok_agents.rs`. Switch: none.
+`crates/live/live-telemetry/src/havok_agents.rs`,
+`crates/engine/sim-objects/src/physics_components.rs`. Switch: none.
 
 How the retail game keeps its Havok world in guest memory, as far as
 `havok.bodies`, `havok.contacts` and `havok.agents` read it
@@ -376,9 +377,11 @@ function per guest function, each compared with the lifted original:
 
 The response reads each shape's animation through `0x00181db0` and
 `0x000355e0`, which evaluate function records through `0x0013b390`;
-`function_value` ports the record types that need no helper and names
-the helper (`0x0017ca10`, `0x0017c900`, `0x0013bec0`, `0x00372d48`) for
-the rest.
+`function_value` ports every record type, with the ramp table
+`0x0017ca10`, the cycle table `0x0017c900`, `_CIfmod`, and for types `9`
+and `10` the CRT `pow` `0x00372d48` (`object_contacts::ci_pow`) and the
+control points `0x0013bec0`; a `pow` that takes the CRT's error path is
+refused as a named gap.
 
 The component constructor initialises these three words at
 `0x001cf9c6..0x001cf9d2`. The existing
@@ -436,6 +439,81 @@ point and the listener rejects it again. A pair-level filter (a failure at
 open: it needs the pair-creation code, which is not a Rust port.
 `havok.contacts` reports the filters' counts (`filter`: asked, rejected,
 unread).
+
+## The component pool
+
+The physics components (`0xa0` bytes each, [Entities](#entities-rigid-bodies),
+"Owner") are a datum array at `[0x0051e9b8]`, named `"havok components"`.
+`0x001cec30`, called by the physics initialiser `0x001c25a0`, makes it.
+It is a typed entry marked `replaces_guest`
+(`sim_bridge::sim_physics_components`, point
+`PHYSICS_COMPONENTS_INITIALIZE`) over
+`sim_objects::physics_components::initialize`:
+
+```text
+a = [[0x468758]](bytes(count))          guest call: the system allocator 0x11ca20
+if a: header, data, bitmap at `count`   DatumArray::initialize_contiguous (0x16b5f0)
+      ecx 4: data aligned to 16 bytes
+      [a+0x2a] |= 4                     the contiguous flag
+[0x51e9b8] = a                          0 when the allocator answered 0
+bytes(count) = 0x4c + 0xf + count * 0xa0 + ceil(count / 32) * 4
+```
+
+| Limit | `RETAIL` | Retail pin | Ceiling |
+|---|---|---|---|
+| `sim_objects::limits::PhysicsLimits::components` | 512 | `mov ebx, 0x200` (`0x001cec5b`); `push 0x1409b` (`0x001cec3a`) is `bytes(0x200)` | `0x7fff`, a signed 16-bit handle index |
+
+The game runs at `PhysicsLimits::RETAIL` (`PHYSICS_LIMITS`), with no switch.
+A count outside `1..=0x7fff` logs a `gap` once and the array stays at 512.
+A raised count the allocator refuses (`0x0011ca20` answers 0 when
+`VirtualAlloc` fails) is a `gap`, logged once and counted in
+`physics_components::REFUSED`; the allocator is asked again for 512. At
+512 a refusal is retail's: one call, the global 0.
+
+The allocator is a `VirtualAlloc` of the bytes asked (`0x0011ca20`:
+`0x003312cc` with `MEM_COMMIT | MEM_TOP_DOWN`). The array is outside the
+game-state arena, so a larger count asks the allocator for more bytes and
+leaves the arena's layout and checksum as retail's. A revert keeps the array as it is and rebuilds the objects' bodies
+([havok-step.md](havok-step.md)). The teardown `0x001c2600` clears the
+header and frees the block through the allocator the header names, at any
+size.
+
+### Readers of the array
+
+Every lifted function that names `[0x0051e9b8]` (127 in the lifted C,
+`/Volumes/Builds/h2recomp/image/src`, stamp 12-14) was searched for
+`0x200`, `0x1ff`, `0x1fe`, `0x201`, `0x27f`, `0x280`, `0x14000`, `0x14040`
+and `0x1409b` as an instruction operand; the lifter's flag masks
+(`0x200` is IF) and its call metadata do not count. The Rust that names
+the array holds no count either.
+
+| Class | Functions | What they do |
+|---|---|---|
+| (a) follow the header | 125: `0x0b8840`, `0x0b8890`, `0x0b9ef0`, `0x0ba1d0`, `0x0bc470`, `0x0bc5e0`, `0x0bc820`, `0x0bdef0`, `0x0c5460`, `0x0cc460`, `0x0d74e0`, `0x0dbb40`, `0x0dbc80`, `0x0e0c70`, `0x0e0e00`, `0x0e16b0`, `0x0e1a80`, `0x0e1b60`, `0x0e1c40`, `0x0e23e0`, `0x0e5300`, `0x0ec4f0`, `0x0efde0`, `0x0f0fd0`, `0x0f6670`, `0x0f6bd0`, `0x109a00`, `0x11bce0`, `0x11bd60`, `0x181bd0`, `0x182020`, `0x1821d0`, `0x182b90`, `0x183670`, `0x183910`, `0x183c60`, `0x185f87`, `0x18604b`, `0x1860b0`, `0x1a68a0`, `0x1c2600`, `0x1c2690`, `0x1c35f0`, `0x1c3770`, `0x1c3850`, `0x1c38a0`, `0x1c3f30`, `0x1c4040`, `0x1c4260`, `0x1c4590`, `0x1c4a20`, `0x1c4a80`, `0x1c4c50`, `0x1c4fc0`, `0x1c5040`, `0x1c54b0`, `0x1c5690`, `0x1cec80`, `0x1cf0b0`, `0x1cf120`, `0x1cf220`, `0x1cf520`, `0x1cf8b0`, `0x1d1910`, `0x1d1d00`, `0x1d1e40`, `0x1d2070`, `0x1d24a0`, `0x1d96d0`, `0x1da550`, `0x1da6d0`, `0x1da9e0`, `0x1e55d0`, `0x1e5bb0`, `0x1eb220`, `0x1eb2a0`, `0x1ec690`, `0x1ed340`, `0x1ed4a0`, `0x1f0450`, `0x1f19c0`, `0x1f1df0`, `0x1f1ee0`, `0x1f2250`, `0x1f2a80`, `0x1fc350`, `0x2056e0`, `0x205be0`, `0x206090`, `0x20741e`, `0x2078f0`, `0x2079f0`, `0x2264a0`, `0x2266a0`, `0x226a60`, `0x226ce0`, `0x226f80`, `0x2273d0`, `0x2276d0`, `0x227810`, `0x227990`, `0x227af0`, `0x2281a0`, `0x2283e0`, `0x2284c0`, `0x2285d0`, `0x228770`, `0x228f30`, `0x2294a0`, `0x22a110`, `0x22a4b0`, `0x2778e0`, `0x277990`, `0x277b80`, `0x277ec0`, `0x278030`, `0x278100`, `0x278200`, `0x278370`, `0x2789f0`, `0x278a70`, `0x278f00`, `0x279410`, `0x279670`, `0x2c0d60` | reach elements through the header (data `+0x44`, element `0xa0`, index the handle's low word), bound or walk by its fields; a raised count needs nothing |
+| (b) hold 512 or a size from it | `0x001cec30` (`mov ebx, 0x200`, `push 0x1409b`); `0x001c3930` (`cmp dword ptr [eax], 0x200` at `0x001c3964`) | the setup itself, a typed entry at `PhysicsLimits::components` (above); the room check, below |
+
+`0x00182b90`'s one hit, `lea eax, [ecx+0x280]` (`0x00182ce2`), is a field
+offset. `0x001c38a0` has no `0x200` compare
+([census](../sim-objects/notes/2026-12-15-slot-count-census.md), row B2).
+The lifted C folds a `cmp` immediate into its flag helpers, so
+`0x001c3930`'s compare shows only in the instructions; `cargo xtask
+census-slots --limit-sites` reads them.
+
+`0x001c3930` (point `OBJECT_NEW_TAG_READY`, `ecx` a tag, `al` the answer),
+called by object creation, says whether one more object of a tag can take
+a component. A tag outside the groups `0x1883` always can. While the
+components are live (`[0x0047f058]`), the array's count `+0x3c` is below
+its maximum `+0x20`. Before, retail compares the count of marked objects
+`[[0x0051e9a0]]` with `0x200`. The typed entry
+`sim_bridge::sim_physics_components::tag_ready_entry` compares it with the
+array's maximum instead (`PhysicsLimits::components` while no array
+exists), so it is retail's at 512.
+
+Proof: `sim_physics_components/tests.rs` runs the entry against the lifted
+`0x001cec30` at `RETAIL` (`lifted_diff`, the allocator a stub, `0x16b5f0`
+lifted), with a block and with an allocator answering 0, and runs the entry
+alone at 2,048 components and at a raised count the allocator refuses
+once and twice.
 
 ## Open
 

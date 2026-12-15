@@ -22,19 +22,23 @@
 //! components in the docs below are the sums' order, not the memory's). The distances that end in `fsqrt`
 //! (`210970`, `210ac0`) take the root on the x87 and give it as the `f32` the callers store.
 //!
-//! The path state's heap (`271e50`, `271ef0`, `271fd0`) is the open list of the route search: up to `0x3ff`
+//! The path state's heap (`271e50`, `271ef0`, `271fd0`) is the open list of the sector-graph search: up to `0x3ff`
 //! entries of a node and its key from `state + 0x110b2` (four bytes each, entry 1 the root), the count at
-//! `+0x110b0`, and in each node's record (`0x44` bytes from `+0xf0`) the entry that holds it.
+//! `+0x110b0`, and in each node's record (`0x44` bytes from `+0xf0`) the entry that holds it. These are retail's
+//! bodies over the guest block; [`super::state`] calls them at retail's limits and keeps its own list past them.
+//! `271ef0` and `271fd0` are entries that replace the guest's bodies, through [`super::state`]; their only callers,
+//! `271630` and `2713f0`, are ports, so no lifted code calls them. `271e50` is not an entry: its callers are
+//! `271630` and `271fd0`.
 //!
 //! The ports read and write the pathfinding element, the path state and the guest's own words where they are,
 //! as the path island does ([`super::gm`]); the object bodies, the references and the vocalisations are the
-//! stores'. `ENTRIES` stays empty: the callers outside the AI are hooked by lanes 2, 3 and 27.
+//! stores'.
 
 use guest_layout::Off;
 
 use super::gm::{r8, r16, r32, w16};
 use crate::cx::AiCx;
-use crate::entry::{Entry, Port};
+use crate::entry::{Args, Entry, Port, Reg, Ret, RetKind, Sig};
 use crate::fp;
 use crate::foreign;
 use crate::l2::NONE;
@@ -73,7 +77,28 @@ pub const PORTS: &[Port] = &[
 ];
 
 /// Functions of this module called from outside the AI.
-pub const ENTRIES: &[Entry] = &[];
+pub const ENTRIES: &[Entry] = &[
+    Entry::new(0x271ef0, Sig::new(&[Reg::Eax, Reg::Ecx], 0, RetKind::None), thunk_271ef0).replaces_guest().reads_no_tags(),
+    Entry::new(0x271fd0, Sig::new(&[Reg::Eax], 2, RetKind::None), thunk_271fd0).replaces_guest().reads_no_tags(),
+];
+
+type EntryFuture<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
+
+/// `271ef0`'s entry: the position is `bx`, sign extended (retail's `movsx ecx, bx` of the `ecx` it was given).
+fn thunk_271ef0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move {
+        super::state::sift_down(cx, a.eax(), i32::from(a.ecx() as u16 as i16));
+        Ret::none()
+    })
+}
+
+fn thunk_271fd0<'a>(cx: &'a mut AiCx<'_>, a: &'a Args) -> EntryFuture<'a> {
+    Box::pin(async move {
+        let node = super::state::index_of_word(a.stack(0) as u16);
+        super::state::push(cx, a.eax(), node, i32::from(a.stack(1) as u16 as i16));
+        Ret::none()
+    })
+}
 
 /// `[0x4e0348]`: the structure bsp; `+0xc4` is a count and `+0xc8` the pathfinding element.
 const BSP: u32 = 0x004e_0348;
@@ -146,19 +171,15 @@ fn root(sum: f32) -> f32 {
 }
 
 /// The vocalisation `raw` names, taken as retail takes it: by the handle's low word with no salt compare. A free
-/// slot is where retail reads whatever the array holds: a named crash.
+/// slot is a gap at the caller and the guest's stale element ([`crate::slots`]).
+#[track_caller]
 fn vocalisation(ai: &Ai, raw: u32) -> &Vocalisation {
-    match ai.vocalisations.handle_at(raw as u16).and_then(|h| ai.vocalisations.get(h)) {
-        Some(v) => v,
-        None => panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff),
-    }
+    crate::slot!(ai, vocalisations, raw)
 }
 
+#[track_caller]
 fn vocalisation_mut(ai: &mut Ai, raw: u32) -> &mut Vocalisation {
-    let Some(h) = ai.vocalisations.handle_at(raw as u16) else {
-        panic!("sim-ai: vocalisation slot {:#x} is free", raw & 0xffff);
-    };
-    ai.vocalisations.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(ai, vocalisations, raw)
 }
 
 /// The address of the dialogue globals' entry `entry` in the guest, which the callees are passed.
@@ -192,8 +213,7 @@ pub async fn f210020(cx: &mut AiCx<'_>, object: u32) {
                         cx.obj_mut(speaker).set_field(held, NONE);
                     }
                 }
-                let h = cx.ai.vocalisations.handle_at(at as u16).expect("the vocalisation was just read");
-                let _ = cx.ai.vocalisations.free(h);
+                crate::slots::delete(&mut cx.ai.vocalisations, "vocalisation", at);
             }
             at = next;
         }
@@ -599,7 +619,7 @@ pub async fn f210c90(cx: &mut AiCx<'_>, a: Located, b: [f32; 3]) -> [f32; 3] {
 
 /// The vector the axes row `(b + 2a)` of the table at `table` names: component `k` is the input's component the
 /// row's word `k` says (a row is three words, six bytes). A word outside 0 to 2 is where retail reads past the
-/// vector: a named crash.
+/// vector on its stack: a gap, read as zero.
 fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3] {
     let row = (i32::from(b) + i32::from(a) * 2).wrapping_mul(6) as u32;
     let at = table.wrapping_add(row);
@@ -607,7 +627,9 @@ fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3
         let word = i32::from(r16(cx, at.wrapping_add(k)) as i16);
         match usize::try_from(word) {
             Ok(i) if i < 3 => v[i],
-            _ => panic!("sim-ai: the axes table names component {word}, past the vector"),
+            // Retail reads the float `word` places from the vector on its stack: a local the port
+            // does not have, read as zero.
+            _ => crate::gap!(0.0, "210d10: the axes table names component past the vector; read as zero", 0x210d10u32),
         }
     };
     [pick(cx, 0), pick(cx, 2), pick(cx, 4)]

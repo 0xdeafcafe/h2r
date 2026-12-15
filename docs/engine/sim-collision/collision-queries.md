@@ -25,6 +25,15 @@ bodies answer, and their reads are the trap's like any `Guest` access.
 An answering adapter gathers the inputs and checks the writable ranges
 before committing. A decline writes nothing before the panic.
 
+A BSP pointer the installed wide level names
+([wide-geometry.md](../wide-geometry.md#the-entries-on-a-wide-bsp)) is
+answered from that level's BSP, never from guest bytes
+(`CollisionWorld::bsp`). C and D then write no id into guest BSP memory
+and take no crossing exit; J writes a wide hit as an
+[extra hull's](#extra-hulls) and keeps its ids in a `WideHit`; the volume
+search runs on the wide BSP's own arrays and its records are written in
+Rust ([On a wide BSP](#on-a-wide-bsp)).
+
 ## Entries
 
 | | Entry | Point | ABI | Writes |
@@ -204,15 +213,16 @@ runs inline from its two callers with the return address pushed and popped.
 ### Volume search
 
 For the private sphere-contact result at `0x16a994`, the volume query
-can reject a distant object before calling `0x16a280`.
-`queries/volume_query/bounds.rs` tests the live collision sphere at body
-`+0x40` against the widened search sphere in the instruction order at
-`0x16a2cd`. Only a strict separation with the MXCSR precision flag
-already set skips a call. The filter can bypass the arithmetic that sets it.
+can reject an out-of-reach instance before calling `0x16a0a0` and a distant
+object before calling `0x16a280`. `queries/volume_query/bounds.rs` tests the
+live sphere (placement `+0x3c`, body `+0x40`) against the widened search
+sphere in the instruction order at `0x16a0f3` and `0x16a2cd`. Only a strict
+separation with the MXCSR precision flag already set skips a call. A filter
+(`0x1689b0`, `0x168a10`) can bypass the arithmetic that sets it.
 
-The loop still marks each visited object and follows the cluster list in order.
-A sibling at body `+0xc`, an unsupported float environment or an unreadable
-bound sends the object through the full call.
+Both loops still mark each visited key and follow the cluster's lists in
+order. An unsupported float environment or an unreadable bound sends the
+instance or object through the full call, as does a sibling at body `+0xc`.
 The caller consumes the volume records and discards the rejected call's
 volatile registers and stack scratch.
 
@@ -315,6 +325,45 @@ MXCSR and the `fld`/`fabs`/`fstp`/`fcomip` axis pick on the guest's x87
 state (`replay::Fpu`); an environment off that model is a named
 `unimplemented!`.
 
+#### On a wide BSP
+
+A BSP the installed wide level names has no guest blocks for the walk
+to read. `volume_search`'s entry checks `wide_level::named_edges` first
+and runs `Bsp::volume_search` (`sim-collision/src/bsp/volume.rs`) on the
+BSP's own arrays and its edges and vertices (`WideEdges`): the same
+walk, the same three passes per surface and the same `0x11e5e0` edge
+test, operand for operand under `Fp::for_guest`, in the caller's mode.
+It writes the four lists and `eax` as the walk would and returns
+(`ret 8`); every listed word is a `u32` id, none an address. A search
+that bails (`Bail::Float`, `Data`, `Depth`) is a named gap and lists
+nothing. A pane is tested as the guest tests it, under the count (`cx`)
+and mask (`edx`) the caller passes (`Bsp::volume_search_masked`,
+`PaneMask`): a broken one lists nothing. A wide BSP takes a
+2D child of none as nothing, where the guest walk reads `0xffff` as
+surface `0x7fff`.
+
+The records `0x245aa0` builds from the lists read guest blocks too
+(vertex `0x245400`, edge `0x245540`, face `0x245850` through `0x1ddda0`,
+`0x14a300` and the writers `0x244ca0`, `0x244de0`, `0x245270`).
+`queries/volume_query/records.rs` writes them from the wide BSP:
+
+| Record | Block | Fields |
+|---|---|---|
+| vertex | count `u16` `+0`; `+8 + 0x20 n` | `+0`, `+4` args 4 and 5; `+8` the left surface of the vertex's edge; `+0xc` flags, `+0xd` breakable, `+0xe` material of that surface; `+0x10` the point, placed; `+0x1c` arg 3 |
+| edge | count `+2`; `+0x2008 + 0x2c n` | as a vertex's to `+0xe`, from the left surface; `+0x10` the start, placed; `+0x1c` end minus start, placed; `+0x28` arg 3. None when both surfaces have the same plane word, or their planes' crossing disagrees with the edge (`[0x45ddfc]` with equal flips, `[0x45dbdc]` with differing) |
+| face | count `+4`; `+0x4c08 + 0x6c n` | `+8` the surface; `+0x10` its plane, flipped by `0 - word`, placed; `+0x20` arg 3; `+0x24` the plane's dominant axis, `+0x26` its sign; `+0x28` the point count; `+0x2c + 8 i` each ring point projected by row `2 * axis + sign` of the table at `0x440b94` |
+
+A placement multiplies by the scale `m0` when it is not exactly 1.0,
+then by the matrix's columns and adds `m10..m12`, each sum in the
+lifted body's order. The volume query writes the structure BSP's records
+in place of its call (no matrix); the search, called from the instance
+test `0x16a0a0`, writes a definition BSP's with the test's matrix and
+returns `eax` 0, which skips that test's call. A height above 0, a face
+ring past eight points, an edge or vertex with no surface on a side and
+an operand off the float model are named gaps with no record written.
+See [wide-geometry.md](../wide-geometry.md#volume-search-and-records)
+for the result fields and their readers.
+
 ### Entry B
 
 The guest saves EDI, then reads the `u16` at `0x4686c4` (the active structure BSP index).
@@ -388,7 +437,7 @@ structure's walk and the objects' marks, before the position and the
 relocation: the live instances ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
 "Live instances"). `agent::hot::instances` publishes each hull's outward
 planes after every change (`sim_collision::hulls::publish`); with none
-published the query is untouched. `sim_collision_bridge::queries::query::hulls_hit` clips
+published the query is untouched. `sim_collision_bridge::queries::query::extra_hit` clips
 the segment (`flags & 1`, start to `min(limit, 1)`) against each hull in
 `f32` and, when a hull is entered before the fraction the structure or an
 object gave, writes a structure hit: type 1, that fraction, the entering
@@ -399,6 +448,85 @@ This arm is not retail and not bit-exact. `sim_native::install_collision`
 calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
+
+The terrain patches ([`sim_collision::patches`](terrain-patches.md)) answer
+in the same arm. `query::extra_hit` asks the hulls first, with the
+structure's fraction as the limit, then asks `patches::segment` with the
+hull's fraction as the limit when there is one, so the patch answers only
+for a crossing nearer than everything before it. `extra_nearest` joins the
+two answers through `nearest`: the lower fraction, the hull on a tie.
+`Record::write_extra` writes the winner once, as a hull's hit is written
+above: type 1, the fraction, the default material, the plane, `+0x4c` and
+`+0x50` of -1, material word `0xffff`, and no liquid, instance or object
+(`+0x38`, `+0x3c` and `+0x40` of -1, whatever an object farther along the
+segment left there). A patch hit therefore has no leaf
+run, the lighting's structure hit resolves nothing for it, and the
+relocation nudge is skipped. Only a crossing from above hits, so a patch
+that appears under a body does not catch it from below. With no hulls and
+no patches published, both `current()` calls return `None` behind one
+atomic load each and the query is untouched. Not retail and not bit-exact.
+`sim_native::install_collision` calls `sim_collision::patches::register`
+beside `hulls::register`; the patch methods read `registered()` for
+`collides`. Tests: `query::extra_tests`.
+
+A live hit of a pathfinding cast carries the level's sector keys. When the
+query's flags have bit 18 (`query::PATHFINDING`, the AI's place casts:
+`0x84000d` at `0xdf880`, `0xf1182` and `0x26d18c`), `query::beneath` asks
+the level once more after the extra hit is written: from 1/64 world unit
+above the hit straight down for 128 (`beneath_ray`), with the query's
+flags less the liquids, the objects and the relocation, and this arm off.
+A hit gives its instance placement and surface (`+0x3c`, `+0x50`) to the
+record (`Record::carry_keys`); a miss or a declined cast leaves them -1.
+
+The position, the plane and `+0x4c` stay the live hit's, so the lighting's
+structure hit below still resolves nothing. The sector lookup `0x1fa3a0`
+then names the sector under the live ground
+([actors-on-live-ground.md](../sim-ai/actors-on-live-ground.md)). A cast
+without the bit is as above. Tests: `query::extra_tests`
+(`a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath`).
+
+The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
+
+`collision.stats` counts this path in its `live` block, per world and since
+boot: `casts` (casts that reached the live keys with live bodies
+registered), `not_level` (of those, casts over a collection that is not the
+level's, which skip the live faces), `offered` (keys handed to the walk's
+callbacks), `children` and `stale` (a live key's child answered with the
+polygon or the empty shape), `hits` (a live face's cast that shortened the
+fraction) and `bails` (a fault gathering the keys, a refused child). Each
+counts where it happens: `CollectorCast::gather_live` and `live_key`,
+`callbacks::level_child_counted` and the `Resume::Ray` step of
+`CollectorCast::next`. See [agent-api-checks.md](../../extensions/agent/agent-api-checks.md#collision-the-native-collision-world).
+
+A hull's hit has no leaf run (`+0x4c` is -1), and the lighting's structure
+hit `0x0014ac60` indexes the structure's run table with that word. Both of
+its callers get the same answer for such a hit, nothing resolved, as for a
+section that is not resident:
+
+| Caller | Answered by |
+|---|---|
+| The object lighting ray `0x0014af40` | its port, `engine::sim_lightmap::object::ray::structure_hit` |
+| The decal builder's vertex shade `0x000d47d0`, and any other guest call | the entry `LIGHTING_STRUCTURE_HIT` (`sim_collision_bridge::queries::hull_light`): `[hit + 0x18]` 0, AL 0, `ret 8`; any other record runs the lifted routine |
+
+So an object over a hull takes its light from its next ray or the sky, and
+a decal on a hull takes its default shade.
+
+The same publish hands the hulls to `sim_collision::live_faces`, which
+turns every hull's planes into convex face polygons (`hulls::faces`: a
+ring wound counter-clockwise seen from outside, at most 8 corners, a
+larger face cut into fans) and gives each a key,
+`6 << 29 | generation << 16 | slot` (generation 13 bits, slot 16 bits, the
+split retail uses for a level key's part field; retail emits types 1 to 5).
+A hull identical to one held, by its planes' bits, keeps its slots and
+keys.
+
+A hull that went frees its slots and bumps their generation, so a
+key still held for it answers stale, even when a new hull takes the slot.
+At most 65,536 faces are held; the rest are counted as dropped.
+`live_faces::stats` reports faces, queries, keys, children, stale and
+dropped; `register_bodies` is what the collision world calls to say it reads
+the faces, and `bodies()` is what `world.instance.*` answers `bodies` from.
+Tests: `live_faces::tests`.
 
 The same hulls take a pill (`sim_collision::pill`: `sweep`, `slide`,
 `contacts`), the move of a Halo 3 biped's `pill_shapes`
@@ -713,6 +841,7 @@ hook reads for the panic.
 | `trap` | only the parity comparisons (`vector_parity`, `source_audit`, the agent's trace query) decline under a trap; no hook reports it |
 | `budget` | the essential decoded BSP and its index entry exceed the remaining map budget, or the index is full; for F, the decoded tree does not fit or 16,384 programs are held |
 | `grow` | F's array is full and the growth `0x2d91d0` would take a memory-system route `sim_havok::mem` does not model (another dispatcher, a null block, the overflow object) |
+| `narrow` | an id does not fit the guest field a query writes it to (`sim_collision::bsp::boundary`) |
 
 `CollisionWorld` decodes each BSP on first use and keys it by address. It
 compares the 16 header words on every lookup. The runtime adapter watches

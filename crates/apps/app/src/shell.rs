@@ -127,6 +127,7 @@ struct Shell {
     super_held: bool,
     shift_held: bool,
     ime_composing: bool,
+    feedback: crate::incursion_feedback::desktop::Feedback,
     ime_allowed: bool,
     #[cfg(target_os = "linux")]
     steam_keyboard: Option<crate::steam_keyboard::SteamKeyboard>,
@@ -236,7 +237,25 @@ fn owned_policy(hidden: bool) -> winit::platform::macos::ActivationPolicy {
     if hidden { ActivationPolicy::Prohibited } else { ActivationPolicy::Accessory }
 }
 
+/// Keeps macOS from napping the process. App Nap drops a process whose
+/// window is covered to background priority, and on a busy machine the game
+/// then stops ticking and its agent socket stops answering. The activity is
+/// held for the life of the process; the display and the machine may still
+/// sleep.
+#[cfg(target_os = "macos")]
+fn hold_awake() {
+    use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+    let reason = NSString::from_str("the game runs while its window is covered");
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical,
+        &reason,
+    );
+    std::mem::forget(activity);
+}
+
 pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitReport> {
+    #[cfg(target_os = "macos")]
+    hold_awake();
     #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(target_os = "macos")]
@@ -267,6 +286,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
         super_held: false,
         shift_held: false,
         ime_composing: false,
+        feedback: Default::default(),
         ime_allowed: false,
         #[cfg(target_os = "linux")]
         steam_keyboard: crate::steam_keyboard::SteamKeyboard::from_env(),
@@ -431,6 +451,14 @@ impl Shell {
             .with_inner_size(LogicalSize::new(w.max(160), h.max(120)))
             .with_min_inner_size(LogicalSize::new(160, 120))
             .with_visible(!self.config.hidden);
+        // The editor measures its picture pane in framebuffer pixels, the
+        // same units as a later host.window.resize. Scaling a second time
+        // allocates four times the requested pixels on a 2x display.
+        if let Some((width, height)) = self.config.editor_pixels {
+            attrs = attrs
+                .with_min_inner_size(PhysicalSize::new(64_u32, 64))
+                .with_inner_size(PhysicalSize::new(width, height));
+        }
         if let Some((index, count)) = self.config.tile
             && let Some(monitor) = event_loop.primary_monitor()
         {
@@ -515,7 +543,6 @@ impl Shell {
             native_size: surface.native_size.clone(),
             gfx: crate::share_context(&ctx),
             sink,
-            hidden_editor: self.config.hidden && self.config.tool_owned,
             input: Some(input),
             keyboard,
             mixer: Arc::clone(audio.mixer()),
@@ -685,6 +712,25 @@ impl Shell {
             .debug_menu
             .as_ref()
             .is_some_and(debug_menu::Shared::is_open);
+        let mut notice = self.config.banner.as_ref().and_then(|banner| {
+            self.banner_drawn = banner.generation();
+            banner.visible()
+        });
+        // A short confirmation borrows the notice plate without replacing
+        // any persistent banner or changing its dismissal/restart state.
+        if let Some((toast, expires)) = &self.feedback.toast
+            && now < *expires
+            && !menu_open
+            && notice.as_ref().is_none_or(|n| n.kind != crate::NoticeKind::Crashed)
+        {
+            if let Some(banner) = &mut notice {
+                banner.text.push('\n');
+                banner.text.push_str(&toast.text);
+            } else {
+                notice = Some(toast.clone());
+            }
+            overlay_expires = Some(overlay_expires.map_or(*expires, |t| t.min(*expires)));
+        }
         if frame.as_ref().is_some_and(|f| f.loading) {
             self.watermark_text = None;
         } else if let Some(wm) = &self.config.watermark
@@ -737,7 +783,7 @@ impl Shell {
                     g.surface.config.format,
                     size,
                     viewport,
-                    crate::overlay::notice_bottom(self.config.banner.as_ref().and_then(|b| b.visible()).as_ref()),
+                    crate::overlay::notice_bottom(notice.as_ref()),
                 );
             }
         } else if let Some(wm) = &self.config.watermark
@@ -761,10 +807,6 @@ impl Shell {
                 );
             }
         }
-        let notice = self.config.banner.as_ref().and_then(|banner| {
-            self.banner_drawn = banner.generation();
-            banner.visible()
-        });
         // While the debug menu is open, the banner and the editor plate
         // are lines inside it (docs/extensions/debug-menu/debug-menu.md "Layout"), so
         // nothing is drawn over the menu. While it is closed they are drawn
@@ -1208,6 +1250,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                     }
                     self.capture(false);
                     self.ime_composing = false;
+                    self.feedback = Default::default();
                 }
                 self.focus_paused = self.config.pause_on_focus_loss && !focused;
                 self.apply_pause();
@@ -1235,7 +1278,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 Ime::Disabled => self.ime_composing = false,
                 Ime::Enabled => {}
             },
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
                 let PhysicalKey::Code(code) = event.physical_key else {
                     if !self.super_held
                         && let Some(kb) = &self.keyboard
@@ -1252,6 +1295,27 @@ impl ApplicationHandler<UserEvent> for Shell {
                     return;
                 };
                 let down = event.state == ElementState::Pressed;
+                if matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown) {
+                    let eligible = !is_synthetic
+                        && !self.super_held
+                        && !self.ime_composing
+                        && !self.keyboard.as_ref().is_some_and(KeyboardMouse::text_active)
+                        && !self.life.pause_requested()
+                        && !self.life.is_paused()
+                        && !self.closing
+                        && self.exit.is_none()
+                        && self.config.forge.is_none()
+                        && !self.theater_view.playing
+                        && self.theater_view.page.is_none()
+                        && !pointer::menu_up()
+                        && !self.config.debug_menu.as_ref().is_some_and(debug_menu::Shared::is_open);
+                    if self.feedback.key(code == KeyCode::ArrowUp, down, event.repeat, eligible) {
+                        if down && !event.repeat {
+                            self.editor_redraw.change();
+                        }
+                        return;
+                    }
+                }
                 if !self.config.debug_menu.as_ref().is_some_and(debug_menu::Shared::is_open)
                     && let Some(forge) = &self.config.forge
                     && let Some(key) = forge_overlay::key(code, self.super_held, self.shift_held)

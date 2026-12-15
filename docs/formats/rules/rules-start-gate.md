@@ -85,7 +85,8 @@ and Live's checks do not run it.
 
 | Where | Function or hook | Census | On a problem |
 |---|---|---|---|
-| The lobby, when the map, the Forge map or the variant changes (**Code**) | `rules::gate::refresh` (`crates/extensions/game-core/src/rules_gate.rs`), called from the `party-lobby` feature's `before` on `LOBBY_VARIANT_PANEL` (`lobby_mode.rs`) after `gate::read` reads the lobby with guest memory held. Its key (`gate::Key`) is the lobby's map (`h1_options_row::LOBBY_MAP`), `lobby_start::forge_map()` in Forge mode, and the script prefix, engine and team play of the panel's variant record, whose block is the store bundle's that `game_variants::inject::apply_block` writes at activation (`inject::bundle_block`), else the record's own. A changed key runs the check once and keeps the verdict | `of_file` through the VFS (`gate::InGame`), with the map variant's document (`forge::files::variants::load`, against the installed map's hash) in Forge mode | the verdict is `Blocked(problems)` |
+| The lobby, when the map, the Forge map or the variant changes (**Code**) | `rules::gate::refresh` (`crates/extensions/game-core/src/rules_gate.rs`), called from the `party-lobby` feature's `before` on `LOBBY_VARIANT_PANEL` (`lobby_mode.rs`) after `gate::read` reads the lobby with guest memory held. Its key (`gate::Key`) is the lobby's map (`h1_options_row::LOBBY_MAP`), `lobby_start::forge_map()` in Forge mode, and the script prefix, engine and team play of the panel's variant record, whose block is the store bundle's that `game_variants::inject::apply_block` writes at activation (`inject::bundle_block`), else the record's own. A changed key runs the check once and keeps the verdict; while the map's level is not ready (`Sources::ready`, which asks the VFS level worker for it) there is no check and no verdict, and the next refresh checks again |
+ `of_file` through the VFS (`gate::InGame`), with the map variant's document (`forge::files::variants::load`, against the installed map's hash) in Forge mode | the verdict is `Blocked(problems)` |
 | The lobby, at Start (**Code**) | the `after` on `LOBBY_START_STATE` in `lobby_mode.rs`: `lobby_mode::start_state` answers `REFUSED_STATE` in place of ready when `lobby_mode::start_refused` reads `gate::blocked()`, the path a Forge lobby with a remote member takes. Start Game acts only on ready, so no countdown runs | the kept verdict | Start Game does nothing |
 | The host, at the game's start: the final authority | `Runtime::start` (`rules/runtime.rs`), from the `rules` feature's `on_start` observer after a successful `GAME_ACTIVATE` (`rules/feature.rs`), after `verify::load` and `verify::unhostable` and before `runtime::host_refusal` | `of_game` | `Status::Blocked`, and the game is ended (below) |
 | Live, when a hopper is edited | `admin::check_pairs`, called by `admin::put_hopper` after `admin::apply_patch` (`crates/live/live-server/src/admin.rs`) | the map's census on Live | the edit is refused |
@@ -100,7 +101,14 @@ neither compiled in nor in the game-variant store
 (`rules::feature::local_blob`), a blob that does not verify, a script for
 another retail engine, a script with no labels or tags, and a map file whose
 census cannot be read (logged as
-`rules: the lobby's map census could not be read, ...`). Without the
+`rules: the lobby's map census could not be read, ...`). The census
+never waits on a level resolve on the game thread
+(`vfs::level_map::as_background_reader`): a map whose level is not
+ready is checked once it is, and a script's map filter
+(`gate::map_filter`) offers such a map without a census. Tests:
+`the_gate_reads_no_census_until_the_map_is_ready`,
+`the_map_filter_offers_a_map_not_ready_without_a_census`.
+ Without the
 `rules` feature no script runs, so the lobby checks nothing. In a team
 game the lobby checks `per team` labels for teams 0 and 1, since it does
 not know which teams its players will be on; none otherwise. Joining a lobby or a game is not gated by

@@ -214,7 +214,7 @@ fn swapped_references_point_at_added_tags_and_lossy_tags_stay_the_disc_bytes() {
 
     // What was changed: the globals and the added weapon, not the lossy tag.
     assert_eq!(done.changed, [globals.clone(), b.clone()]);
-    assert_eq!(done.onto.added, [b.clone()]);
+    assert_eq!(done.onto.added, std::slice::from_ref(&b));
     assert_eq!(done.patched.len(), 1, "the globals stayed pinned and were patched");
     assert_eq!(done.patched[0].arrays, [8, 0x10]);
     assert_eq!(done.patched[0].words, 1, "the globals' datum field");
@@ -290,7 +290,7 @@ fn an_added_tag_with_losses_is_added_and_a_bsp_region_one_is_refused() {
     let retail_map = Map::from_reader(Cursor::new(disc.clone())).unwrap();
     let (set, done) =
         build::onto_edited(&schema, retail_map, &mut plain, &mut edited, &roots).unwrap();
-    assert_eq!(done.onto.added, [extra.clone()]);
+    assert_eq!(done.onto.added, std::slice::from_ref(&extra));
     assert!(set.find(THNG, "things\\new").is_some());
     set.build().unwrap();
     // A BSP-region tag is still refused by name.

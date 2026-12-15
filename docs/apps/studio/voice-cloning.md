@@ -1,8 +1,8 @@
 # Voice cloning: new lines in a game character's voice
 
-Status: Partly built. The dataset builder, the jobs, the provider, the API and the sound editor's New line (setup chain, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the Python sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
-Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Process`), `crates/apps/studio/sidecar/voice_clone.py`, `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
-Switch: none.
+Status: Partly built. The dataset builder, the jobs, the provider, the API and the sound editor's New line (setup chain, Chat-written variants, takes, Keep) are built and tested on invented maps and a fake sidecar; the whisper.cpp sidecar, the tag-path rules and the subtitle pairing are not yet run against a disc.
+Code: `crates/apps/studio/src/voice/dataset.rs` (`build`), `voice/clone.rs` (`CloneVoice`), `voice/sidecar.rs` (`Managed`, `Whisper`), `app/voices.rs` (`AppLines`, the jobs), `app/announcer.rs` (`App::voice_say` with `Engine::Clone`), `app/voice_batch.rs` (the batch), `app/new_line.rs` (new lines), `api/voice_clone.rs`, `api/voice_newline.rs`, `ui/voices/new_line.rs`, `ui/voices/training.rs` (the training view), `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (the voice document). Tests: `voice/dataset/tests.rs`, `voice/tests.rs`, `ui/voices/training.rs`, `api/voice_clone/tests.rs`, `api/voice_newline/tests.rs`, `app/new_line.rs`.
+Switch: `H2_WHISPER_CLI`.
 
 Studio makes new dialogue in the voice of a game character (Master Chief,
 the Arbiter, Cortana, Sergeant Johnson, the multiplayer announcer and the
@@ -46,7 +46,7 @@ committed, and the model runs locally with the network off.
    resampling), and the two band shares. `dataset.json` beside it records
    the rules, the filter and what was dropped and why. A rebuild replaces
    the clips and keeps the Whisper's transcripts of clips with the same id.
-5. **The model** runs in a Python sidecar Studio installs on first use
+5. **The model** is meant to run in a sidecar Studio installs on first use
    (below). `voice.clone.say` picks a reference line from the dataset (the
    one named, else a subtitled line of 3 to 10 s nearest 7 s), and the
    model says the new text in that line's voice and delivery, with the
@@ -83,45 +83,44 @@ subtitle, since one name captions them all; they go to the Whisper.
 
 ### The sidecar
 
-`voice::sidecar` writes the built-in script and the backend's
-requirements into `<caches>/voice-clone/<backend>/`, makes a venv there
-(uv's Python 3.12 when `uv` is installed, else `python3 -m venv`), installs
-the requirements, and runs the script's `prepare` op, which downloads the
-model's and the Whisper's weights into `<caches>/voice-clone/hf`
-(`HF_HOME`). `installed.json` holds a digest of the script and the
-requirements; a Studio with another script installs again. Every other run
-sets `HF_HUB_OFFLINE=1` and `python -I`. The protocol is JSON lines on
-stdin and stdout (`voice/sidecar.rs` header); stderr is
-`sidecar.log`. The install, the transcription and the fine-tune run as
+There is no Python. `voice::sidecar::Managed` runs speech to text with
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp)'s `whisper-cli`,
+one process per clip: Studio resamples the 24 kHz clip to a 16 kHz WAV in
+`<caches>/voice-clone/whisper/scratch`, runs
+`whisper-cli --model … --file … --language … --no-timestamps --no-prints`
+and takes its text. The install (the
+Setup pane's button, or the first request that needs it) checks for `whisper-cli` (`brew install whisper-cpp`;
+`H2_WHISPER_CLI` names another) and downloads the model once with `curl`,
+`ggml-large-v3-turbo-q5_0.bin` from the whisper.cpp model repository, into
+`<caches>/voice-clone/whisper/`; `installed.json` holds a digest of the
+model's name and URL. A transcription never touches the network. The ops
+are the `Sidecar` trait's (`hello`, `prepare`, `transcribe`, `say`,
+`train`); the install, the transcription and the dataset build run as
 background jobs, one at a time (`app::voices::Voices::start`);
-`voice.dataset.status` and the voice document's Setup pane show their stage, progress
-and last log lines.
+`voice.dataset.status` and the voice document's Setup pane show their stage,
+progress and last log lines.
 
-`f5-tts-mlx` 0.2.6 draws its noise as `mx.random.normal((channels, dur))`
-with `dur` an element of a float32 `mx.array` of durations, which current
-MLX refuses as a shape (`TypeError: normal(): incompatible function
-arguments ... Invoked with types: tuple`). The script's
-`whole_number_shapes` wraps `mx.random.normal` so every shape is made of
-Python ints; `say` and `train` call it. The sidecar's tests are
-`crates/apps/studio/sidecar/test_voice_clone.py` (a fake `mlx.core`; run
-`python3 -I` on the file).
+**Not available: saying and training.** `say` and `train` refuse with
+"`<backend>` cannot say a line here: Studio's local voice runs speech to
+text with whisper.cpp only, and has no non-Python model that clones a
+voice". F5-TTS (`f5-tts-mlx`) and Qwen3-TTS are Python libraries with no
+Rust or C++ port Studio can run, so cloning a line and the fine-tune wait
+for one. The datasets, the jobs, the provider, the API and the New line
+chain still run, over the fake sidecar in tests (`voice/fake.rs`).
 
 ### The models
 
-| Backend | What | Runs on | Clone | Fine-tune | Licence |
-|---|---|---|---|---|---|
-| `f5-mlx` (default) | F5-TTS through `f5-tts-mlx` | MLX, Apple Silicon | from a 24 kHz reference of about 5 to 10 s | yes, MLX | code MIT; weights as F5-TTS's base, CC-BY-NC-4.0 (**S**: check the model card) |
-| `qwen3-tts` | Qwen3-TTS 1.7B Base through `qwen-tts` | PyTorch, MPS (**S**) | from a 3 s or longer reference | not here | Apache-2.0 |
+| Backend | What | Clone | Fine-tune | Licence |
+|---|---|---|---|---|
+| `f5-mlx` (default) | F5-TTS | refused (no non-Python model) | refused | code MIT; weights as F5-TTS's base, CC-BY-NC-4.0 (**S**: check the model card) |
+| `qwen3-tts` | Qwen3-TTS 1.7B Base | refused (no non-Python model) | not planned | Apache-2.0 |
 
-**Design.** F5-TTS is the default because its MLX port runs natively on a
-Mac, clones well from one short clean reference, and has an MLX training
-path (`f5_tts_mlx.trainer`), so the fine-tune on 20 to 60 minutes of one
-speaker stays on the Mac. Qwen3-TTS has open weights under a looser
-licence and a voice-clone API (`Qwen3TTSModel.generate_voice_clone`), but
-its examples are CUDA-first and its fine-tune is PyTorch; it is the
-switchable second backend (`backend` on `voice.clone.say`). GPT-SoVITS
-clones well from minutes of speech but is a PyTorch web-UI project with
-its own training flow; it is not wired in.
+**Design.** The backends are what a future model plugs into
+(`voice::sidecar::Backend`, `backend` on `voice.clone.say`). F5-TTS stays
+the default because its MLX port clones well from one short clean
+reference and has a training path, so the fine-tune on 20 to 60 minutes of
+one speaker could stay on the Mac. GPT-SoVITS is a PyTorch project and is
+not wired in.
 
 ### The fine-tune
 
@@ -175,11 +174,16 @@ sound, or a character's voice) or from the Chat
 ```text
  Lines pane                      draft (app/new_line.rs)
 ┌───────────────────────────┐
-│ Voice [Cortana: ready   v]│   pick from every character, each with its
-│ Scene [ the hangar ...   ]│   state: not trained | training | ready
-│ [Write with Chat]         │-> Chat (Rush session) -> voice.newline.offer
-│  ( ) Hangar's hot, Chief. │   variants; click one to say it
-│ [Generate]                │-> 3 takes: other reference, other pace
+│ Voice [Cortana         v] │   pick from every character, each with its
+│                           │   state: not trained | training | ready
+│ ┌ training view ────────┐ │   while a setup runs (below): the line
+│ │ (✓)──(✓)──(3)──( 4 )  │ │   editor waits under it
+│ │ Voice ready + Play    │ │   a ready chain's first line in the voice
+│ └───────────────────────┘ │
+│ New line [ Hold on...   ] │
+│ [Generate] [Write w Chat] │-> 3 takes / Chat (Rush session) ->
+│ Scene [ the hangar ...  ] │   voice.newline.offer variants
+│  ( ) Hangar's hot, Chief. │   click one to say it
 │  Take 1 ▁▃▇▅▂  Play Keep  │   waveform, Play, Keep, Again
 └───────────────────────────┘
  Keep -> sound item (new tag) + subtitle in dialogue/new-lines.json
@@ -192,16 +196,33 @@ sound, or a character's voice) or from the Chat
    `training` is a setup running; `not trained` is the rest. A voice with
    a dataset and no fine-tune can still say a line; the picker says it is
    not fine-tuned.
-2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`):
-   one chain over the jobs above, one step per frame, shown inline as
-   `Step 2 of 4: writing out the text of the clips 12 of 40`: (1) the
-   dataset from the open disc, (2) the Whisper's text for the clips with
-   none, (3) the local model's install, (4) the fine-tune. A step that
-   was already done (a built dataset, an installed model, a fine-tune) is
-   passed at once. A failure stops the chain with why and **Try again**
-   starts it from the top; the fine-tune's refusal for too little speech
-   (under 10 minutes) is one such stop, and `min_minutes` lowers it. The
-   chain needs the disc open for step 1. Everything runs on this Mac.
+2. **Setup, once per voice** (`App::new_line_setup`, `voice.newline.setup`,
+   the pane's **Train <name>'s voice**): one chain over the jobs above,
+   one step per frame: (1) the dataset from the open disc, (2) the
+   Whisper's text for the clips with none, (3) the local model's
+   install, (4) the fine-tune (`new_line::STEPS` names them). It draws
+   as the training view below. A step that was already done (a built
+   dataset, an installed model, a fine-tune) is passed at once. A
+   failure stops the chain with why and **Try again** starts it from the
+   top; the fine-tune's refusal for too little speech (under 10 minutes)
+   is one such stop, and `min_minutes` lowers it. Step 1 is a job too
+   (`App::start_dataset`): every map of the source is read on its thread
+   (`MapLines`: each map opened from its file, its sounds decoded there),
+   never through the Tags tool, so the window draws on and the Tags list
+   keeps its map and selection; its progress is the maps read of all and
+   the clips kept. With no source (a lone open scenario) it reads on the
+   UI thread as `voice.dataset.build` does (`AppLines`, which puts the
+   browsed map back as it was, its selected tag with it). **Cancel**
+   (`App::new_line_cancel`, `voice.newline.cancel`) stops the dataset
+   build before its next map (its half-built manifest is removed), a
+   transcription before its next batch and a fine-tune at once (its
+   sidecar is killed, `Sidecar::stopper`); the shared model's install
+   runs on to its end. A chain that did work ends by saying a first line
+   in the new voice (`Setup::sample`: another of its dataset lines, from
+   the clone's reference clip). The chain needs the disc open for step
+   1. Everything runs on this Mac. The API's `detail` and `setup.line`
+   keep the one-line form, `Step 2 of 4: writing out the text of the
+   clips 12 of 40`.
 3. **The line.** Typed, or written by the Chat: **Write with Chat**
    (`voice.newline.write`) sends one message into the Chat's Rush session
    (`rush session send`) with the character's name, the scene the user
@@ -234,6 +255,55 @@ sound, or a character's voice) or from the Chat
 
 The subtitle record is data: no build reads it yet, so the game does not
 show the subtitle (see Not verified).
+
+### The training view
+
+`ui/voices/training.rs` draws a voice's setup inline in the New line
+pane, on a card washed in the chain's state colour (accent running,
+green ready, amber stopped).
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│  (✓)━━━━━━━━━(✓)━━━━━━━━━( 3 )─────────( 4 )              │ stepper
+│  Dataset     Transcribe   Model        Fine-tune         │
+│  done before 4 min        12 s                           │ took / running for
+│                                                          │
+│  Teaching the model Cortana's voice           [Cancel]   │ headline
+│  Learning from 412 of Cortana's lines, a pass each epoch │ status
+│  ██████████████▓▓▓▓░░░░░░░░░░░░░░░░░░░░░░░░░░░   32 %    │ eased bar
+│  [640 / 2,000] [2 of 5] [3.2 steps/s] [7 min]            │ step epoch rate left
+│  loss 0.412  down 38 % from the first steps              │
+│  ╲___                                    ·               │ the curve grows
+│      ‾‾╲____.●                                           │ across the steps
+└──────────────────────────────────────────────────────────┘
+```
+
+| Step | Headline and status | Feed |
+|---|---|---|
+| Dataset | Gathering `<name>`'s lines; `n of m maps read · clips found · ETA` | the maps as they are read (`reading <map>`) |
+| Transcribe | Listening to `<name>`'s clips; `n of m clips written out · rate · ETA` | each clip as the Whisper writes it out, newest on top: its envelope, its length, its text typing in (`heard nothing: left out` for an empty one) |
+| Model | Preparing the voice model; the install stage, one time, shared by every voice | the install's last three lines |
+| Fine-tune | Teaching the model `<name>`'s voice; the lines it learns from | tiles for step, epoch (`step / lines + 1`), rate and time left, and the loss curve: x the step over all steps, the area under it washed, the newest point pulsing once |
+| Ready | `<name>`'s voice is ready; the lines, minutes and steps it was tuned on, and how long the chain took | a burst as it lands, then the first line: **Play**, its waveform, its words |
+| Failed, cancelled | Training stopped at `<step>` (why, from `voice::readable`) or Training cancelled | **Try again** or **Start again** |
+
+Every number is a job event: the job's `Progress`, and its `Feed`
+(`app/voices.rs`): the clips a transcription wrote out (`JobCtl::heard`,
+after each batch of 16, with the clip's envelope read from its WAV), the
+fine-tune's mean loss parsed from the sidecar's `loss 0.4123` progress
+text (`loss_of`, `JobCtl::loss`) and the lines per epoch, the clips a dataset
+build has kept (`JobCtl::found`, its `LineSource::reading` each map), and the first
+count of the stage, which the rate and ETA run from (none for two
+seconds). A batch of clips lands at once, so each shows 90 ms after the
+one before (at most 1.5 s late). The job's `voice.dataset.status` entry
+carries the last `loss` and the `epoch`.
+
+The view moves only while something settles: the bar easing 350 ms to a
+new count, a clip's text typing (60 characters a second, at most 1.2 s),
+the newest clip's wash, a new loss point's pulse (600 ms) and the ready
+burst (1.4 s). Each asks `perf::keep_drawing` for that long; between
+events the editor idles at its tick, so a fine-tune with no new step
+draws nothing.
 
 
 ## The batch
@@ -270,9 +340,9 @@ maps leave the row's choice intact. Choose **Standalone clip** to clear it.
 The voice document requires an output name or a game line to replace
 (`Batch::blocked`). Until the row has one, **Say** and **Say all** are off
 and the row explains why. A row's failure is shown as a sentence
-(`voice::readable`): a known library failure says what to do, a Python
+(`voice::readable`): a known failure says what to do, a
 traceback is cut to its last line, and the whole text stays in the API's
-`why` and in `sidecar.log`.
+`why`.
 
 ## Rules and limits
 
@@ -281,7 +351,7 @@ traceback is cut to its last line, and the whole text stays in the API's
   into a package or a checkout, and only a line the user asked for. It
   refuses a path inside a `dataset` or `model` folder.
 - No audio, transcript or weight is sent anywhere. The only network the
-  clone uses is the install's package and weight downloads.
+  clone uses is the install's one model download (`curl`).
 - One background job at a time; a build or a train while one runs is
   `REFUSED`. A line asked for before the model is installed starts the
   install and is `REFUSED` with `step: install`.
@@ -296,11 +366,11 @@ traceback is cut to its last line, and the whole text stays in the API's
 - New lines: the setup chain end to end, the Chat's request and answer, three takes, Keep with its subtitle record, the CSV batch: **Test** `api/voice_newline/tests.rs` (fake sidecar and fake Chat); the tag and CSV rules: **Test** `app/new_line.rs`.
 - The jobs, the install on first use, the clone's line and loudness, the
   fine-tune record: **Test** `api/voice_clone/tests.rs` (fake sidecar).
-- The sidecar protocol and the install stamp: **Test** `voice/tests.rs`
-  (`the_sidecar_protocol_reads_progress_and_the_answer`,
-  `the_sidecar_is_installed_only_by_a_matching_stamp`).
-- The `f5-tts-mlx` and `qwen-tts` calls follow their repositories'
-  examples and sources (**S** until run).
+- The install stamp, the 16 kHz copy, `whisper-cli` and the refusal of `say` and `train`: **Test** `voice/tests.rs`
+  (`resampling_keeps_the_length_in_time`,
+  `the_sidecar_is_installed_only_by_a_matching_stamp_and_a_tool`,
+  `transcribing_runs_whisper_cli_on_a_16_khz_copy_and_saying_is_refused`, a stand-in `whisper-cli` script).
+- No cloning model runs here (see "The sidecar").
 
 ## Not verified
 
@@ -311,9 +381,9 @@ traceback is cut to its last line, and the whole text stays in the API's
   pair that way.
 - The radio thresholds on real radio and intercom lines, and Cortana's
   effected voice.
-- The sidecar's install, `say`, `transcribe` and `train` on a Mac, and how
+- The sidecar's install and `transcribe` against a real `whisper-cli` and model, and how
   long each takes.
-- Qwen3-TTS on MPS.
+- A non-Python cloning model for `say` and `train`.
 - How a clone line sounds against the character's own lines.
 
 ## Related

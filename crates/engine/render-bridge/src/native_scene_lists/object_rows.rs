@@ -19,11 +19,15 @@ use super::objects::{
     ACTIVE_BSP, LIGHT_VIS, List, MAIN_VIS, Row, SMALL_SPHERE, VIEW_KIND, VIS_FLAGS, cluster_uses_sky,
 };
 use super::*;
+use sim_objects::marks;
 
-const OBJECT_EPOCH: u32 = 0x004d_e2fc;
-const OBJECT_STAMPS: u32 = 0x004d_e300;
+/// The object visit marks' generation and retail's stamps; the walk reads
+/// and writes the installed marks (`sim_objects::marks`).
+#[cfg(test)]
+const OBJECT_EPOCH: u32 = marks::Marks::RETAIL.generation;
+#[cfg(test)]
+const OBJECT_STAMPS: u32 = marks::Marks::RETAIL.base;
 const CLUSTER_LIMIT: u16 = 512;
-const MAX_OBJECT_INDEX: u32 = 2048;
 /// Offsets in the visibility struct and its cluster records.
 const MODE: u32 = 0x2a7c;
 const SPHERE_CENTRE: u32 = 0x2a68;
@@ -232,7 +236,8 @@ fn row_view(
 fn read_world(m: &dyn GuestMemory, main_view: bool, clusters: &[u16]) -> Result<RowWorld> {
     let read = Ro(m);
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
-    let epoch = m.u32(OBJECT_EPOCH)?;
+    let marks = marks::current();
+    let epoch = m.u32(marks.generation)?;
     let mut world = RowWorld::default();
     for &cluster in clusters {
         if cluster_uses_sky(m, u32::from(cluster))? {
@@ -255,9 +260,10 @@ fn read_world(m: &dyn GuestMemory, main_view: bool, clusters: &[u16]) -> Result<
                 continue;
             }
             world.objects.insert(handle, read_object(m, objects, handle, !main_view)?);
-            let index = handle & 0xffff;
-            if index < MAX_OBJECT_INDEX && m.u32(at(OBJECT_STAMPS, index * 4)?)? == epoch {
-                world.stamped.insert(index);
+            if let Some(stamp) = marks.at(handle)
+                && m.u32(stamp)? == epoch
+            {
+                world.stamped.insert(handle & 0xffff);
             }
         }
         world.refs.insert(cluster, lists);
@@ -305,9 +311,10 @@ fn publish_objects(m: &dyn GuestMemory, vis: u32, list: &List, rows: ObjectRows,
         })
         .collect();
     list.publish(m, out, &published)?;
-    let epoch = m.u32(OBJECT_EPOCH)?;
+    let marks = marks::current();
+    let epoch = m.u32(marks.generation)?;
     for index in rows.stamps {
-        out.word(at(OBJECT_STAMPS, index * 4)?, epoch);
+        out.word(marks.at(index).ok_or(Refusal::Layout)?, epoch);
     }
     out.half(at(vis, MASKS_USED)?, rows.masks_used);
     for ((mask, word), value) in rows.mask_words {

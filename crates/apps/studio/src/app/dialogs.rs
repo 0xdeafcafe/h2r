@@ -4,14 +4,14 @@
 //! switches, so an agent sees what a click sees. A dialog whose state the
 //! app holds (New map, New asset, Generate lightmaps, Imports, New tag) is
 //! switched here at once; a popup only the window draws (the Scenarios
-//! picker, Open package) is queued for its next frame, and the window
+//! picker, Open package, About) is queued for its next frame, and the window
 //! reports what it shows.
 
 use serde_json::{Value, json};
 use starter_map::Kind;
 
 use super::App;
-use super::assets::{NewTagDraft, NewTagScope};
+use super::assets::NewTagScope;
 
 /// One dialog an agent can open and close.
 pub struct DialogInfo {
@@ -26,16 +26,16 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New map", about: "Name a map, pick a starter and build it", window: false },
+    DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
-    DialogInfo { id: "lightmaps", label: "Lightmaps", about: "Each BSP's lightmap, the shading views and Bake", window: false },
-    DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
+    DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
-    DialogInfo { id: "open-package", label: "Open package", about: "The packages made for the open scenario", window: true },
+    DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
-/// The New map dialog's fields.
+/// The New scenario dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub title: String,
@@ -59,7 +59,7 @@ pub struct Dialogs {
     /// Initial text and whether to restrict the bar to destinations.
     pub command_query: Option<(String, bool)>,
     pub new_map: Option<NewMapForm>,
-    /// The build running was asked for by the dialog (or File > New map):
+    /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
     /// Popups the window draws: `(id, open)`, in the order asked.
@@ -120,7 +120,6 @@ impl App {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
             "new-asset" => self.new_asset.form.open,
-            "lightmaps" => self.lightmaps_view.open,
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
@@ -147,7 +146,7 @@ impl App {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
-            return Err(DialogError::Refused(format!("{} is drawn by the Studio window", info.label)));
+            return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
             ("play-setup", true) if self.session.map_name().is_none() => {
@@ -178,20 +177,13 @@ impl App {
             }
             ("new-map", false) => self.dialogs.new_map = None,
             ("new-asset", _) => self.new_asset.form.open = open,
-            ("lightmaps", _) => self.lightmaps_view.open = open,
             ("imports", _) => self.imports_show(open, None),
-            ("new-tag", true) => {
-                self.edits.new_tag.get_or_insert(NewTagDraft {
-                    scope: NewTagScope::Repository,
-                    group: map::FourCC(*b"ligh"),
-                    path: String::new(),
-                    package: String::new(),
-                    destination: Default::default(),
-                    query: String::new(),
-                    checked: None,
-                });
+            // The one New tag flow, prefilled from the page in front.
+            ("new-tag", true) if self.edits.new_tag.is_none() => {
+                self.open_new_tag(NewTagScope::Repository, self.new_tag_context());
             }
-            ("new-tag", false) => self.edits.new_tag = None,
+            ("new-tag", true) => {}
+            ("new-tag", false) => self.cancel_new_tag(),
             (_, open) => self.dialogs.queue(info.id, open),
         }
         Ok(info.id)
@@ -215,7 +207,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New map dialog takes name, kind and starter, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind and starter, not {other}"))),
         }
     }
     Ok(())
@@ -233,7 +225,7 @@ mod tests {
         let form = app.dialogs.new_map.clone().unwrap();
         assert_eq!((form.title.as_str(), form.template, form.kind), ("Hill", "empty", Kind::Campaign));
         assert!(app.dialog_open("new-map"));
-        app.dialog_set("New map", false, &Value::Null, false).ok().unwrap();
+        app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
     }
 
@@ -260,7 +252,7 @@ mod tests {
     #[test]
     fn the_state_dialogs_switch_their_own_flags() {
         let mut app = App::new();
-        for id in ["new-asset", "lightmaps", "imports", "new-tag"] {
+        for id in ["new-asset", "imports", "new-tag"] {
             app.dialog_set(id, true, &Value::Null, false).ok().unwrap();
             assert!(app.dialog_open(id), "{id}");
             app.dialog_set(id, false, &Value::Null, false).ok().unwrap();

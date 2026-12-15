@@ -9,7 +9,11 @@
 //! next tick (`agent::sim::calls::Call::QueueGame`), the path
 //! `maps.test.load` and `game.menu` take. A multiplayer map gets a local
 //! game on the named game type's default variant (`VARIANT_DEFAULTS`'s
-//! second argument, docs/formats/variants/community-gametypes.md).
+//! second argument, docs/formats/variants/community-gametypes.md). An installed
+//! Firefight kit map (`level_boot::kit`) is a Firefight match unless a retail
+//! game type is named: its variant record is the wave set's list entry's
+//! (`community_variants::firefight_record`), written whole in place of the
+//! default.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -46,12 +50,59 @@ pub fn session_refusal(sim_mode: Option<u32>) -> Option<&'static str> {
     }
 }
 
-/// `p` checked and resolved by `resolve` (`level_boot::resolve_in` in the
-/// game): the request, and the game type for a multiplayer map.
+/// A request checked and resolved: what `game.load` queues.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub req: Request,
+    /// The game type of a multiplayer map's default variant; `None` for a
+    /// campaign mission and for a Firefight match (the request carries its
+    /// variant record).
+    pub game_type: Option<u32>,
+    /// A Firefight match's wave set name.
+    pub set: Option<String>,
+}
+
+/// The built-in wave sets a Firefight match on the kit of `base` can name:
+/// the generic ones and that map's own.
+fn sets_for(base: &str) -> Vec<&'static ::firefight::builtin::Variant> {
+    ::firefight::builtin::variants()
+        .iter()
+        .filter(|w| w.map.is_none_or(|m| crate::lobby_start::same_map(base, m)))
+        .collect()
+}
+
+/// The wave set `set` names among the sets `base`'s kit takes (the first
+/// when `set` is none), any case.
+fn pick_set(base: &str, set: Option<&str>) -> Result<&'static ::firefight::builtin::Variant, RpcError> {
+    let sets = sets_for(base);
+    let names = || sets.iter().map(|w| w.def.name.as_str()).collect::<Vec<_>>().join(", ");
+    match set {
+        None => sets.first().copied().ok_or_else(|| invalid("no wave set suits this map")),
+        Some(s) => sets
+            .iter()
+            .find(|w| w.def.name.eq_ignore_ascii_case(s.trim()))
+            .copied()
+            .ok_or_else(|| invalid(format!("set {s:?}: one of {}", names()))),
+    }
+}
+
+/// `req` made a Firefight match on wave set `wave`: its variant record is
+/// the one the lobby's list entry carries.
+fn firefight(req: &mut Request, wave: &::firefight::builtin::Variant) -> Result<(), RpcError> {
+    let record = crate::community_variants::firefight_record(wave).map_err(invalid)?;
+    req.set_variant(&variants::portable::export(&record))
+        .map_err(|e| invalid(format!("{e:#}")))
+}
+
+/// `p` checked and resolved: an installed Firefight kit by `kit`, else a
+/// level by `resolve` (`level_boot::resolve_in` in the game). On a kit,
+/// no `variant` or `"firefight"` is a Firefight match; a retail game type
+/// plays on the kit map as on any other.
 pub fn plan(
     p: &LoadParams,
+    kit: impl FnOnce(&str) -> Option<level_boot::Kit>,
     resolve: impl FnOnce(&str, Difficulty) -> anyhow::Result<Request>,
-) -> Result<(Request, Option<u32>), RpcError> {
+) -> Result<Plan, RpcError> {
     if p.scenario.trim().is_empty() {
         return Err(invalid("scenario: a map name or scenario path (game.levels lists them)"));
     }
@@ -62,15 +113,52 @@ pub fn plan(
         .transpose()
         .map_err(|e| invalid(format!("difficulty: {e}")))?
         .unwrap_or_default();
+    let fight = p.variant.as_deref().is_some_and(|v| v.trim().eq_ignore_ascii_case(wire::FIREFIGHT));
     let game_type = p
         .variant
         .as_deref()
+        .filter(|_| !fight)
         .map(|v| {
             wire::game_type(v).ok_or_else(|| {
-                invalid(format!("variant {v:?}: one of {}", wire::GAME_TYPES.join(", ")))
+                invalid(format!(
+                    "variant {v:?}: one of {}, {}",
+                    wire::GAME_TYPES.join(", "),
+                    wire::FIREFIGHT
+                ))
             })
         })
         .transpose()?;
+    if let Some(k) = kit(&p.scenario) {
+        let mut req = k.request;
+        if p.difficulty.is_some() {
+            return Err(invalid(format!(
+                "{} is a multiplayer map: difficulty is for campaign missions",
+                req.name
+            )));
+        }
+        if p.variant.is_none() || fight {
+            let wave = pick_set(&k.base, p.set.as_deref())?;
+            firefight(&mut req, wave)?;
+            return Ok(Plan { req, game_type: None, set: Some(wave.def.name.clone()) });
+        }
+        if p.set.is_some() {
+            return Err(invalid("set: for a Firefight match (variant firefight)"));
+        }
+        return Ok(Plan {
+            req,
+            game_type: Some(game_type.unwrap_or(level_boot::GAME_TYPE_SLAYER)),
+            set: None,
+        });
+    }
+    if fight {
+        return Err(invalid(format!(
+            "variant firefight: {:?} is not an installed Firefight kit map (game.levels lists them under firefight)",
+            p.scenario
+        )));
+    }
+    if p.set.is_some() {
+        return Err(invalid("set: for a Firefight match on a kit map (variant firefight)"));
+    }
     let req = resolve(&p.scenario, difficulty).map_err(|e| invalid(format!("{e:#}")))?;
     match req.kind {
         Kind::Campaign if game_type.is_some() => Err(invalid(format!(
@@ -81,17 +169,22 @@ pub fn plan(
             "{} is a multiplayer map: difficulty is for campaign missions",
             req.name
         ))),
-        Kind::Campaign => Ok((req, None)),
-        Kind::Multiplayer => Ok((req, Some(game_type.unwrap_or(level_boot::GAME_TYPE_SLAYER)))),
+        Kind::Campaign => Ok(Plan { req, game_type: None, set: None }),
+        Kind::Multiplayer => Ok(Plan {
+            req,
+            game_type: Some(game_type.unwrap_or(level_boot::GAME_TYPE_SLAYER)),
+            set: None,
+        }),
     }
 }
 
 /// The guest-call steps for `req`: the level boot's, with a multiplayer
-/// map's default variant built for `game_type`. `None` when the options
-/// can't hold the request.
+/// map's default variant built for `game_type`. A request that carries a
+/// variant record writes it instead, so there is no default to patch.
+/// `None` when the options can't hold the request.
 pub fn steps(req: &Request, game_type: Option<u32>) -> Option<Vec<GameStep>> {
     let mut steps = level_boot::game_steps(req)?;
-    if let Some(t) = game_type {
+    if let Some(t) = game_type.filter(|_| req.variant.is_none()) {
         for s in &mut steps {
             if let GameStep::Call { target, args, .. } = s
                 && *target == level_boot::VARIANT_DEFAULTS
@@ -104,7 +197,8 @@ pub fn steps(req: &Request, game_type: Option<u32>) -> Option<Vec<GameStep>> {
     Some(steps)
 }
 
-/// The disc's levels as `game.levels` lists them.
+/// The disc's levels as `game.levels` lists them; the installed kits
+/// (`firefight`) are filled by `install`, as they come with the map list.
 pub fn levels(disc: &[DiscLevel]) -> Levels {
     let of = |k: Kind| {
         let mut v: Vec<Level> = disc
@@ -121,9 +215,19 @@ pub fn levels(disc: &[DiscLevel]) -> Levels {
     Levels {
         campaign: of(Kind::Campaign),
         multiplayer: of(Kind::Multiplayer),
+        firefight: Vec::new(),
         difficulties: wire::DIFFICULTIES.iter().map(|s| (*s).into()).collect(),
         variants: wire::GAME_TYPES.iter().map(|s| (*s).into()).collect(),
+        sets: ::firefight::builtin::variants().iter().map(|w| w.def.name.clone()).collect(),
     }
+}
+
+/// The installed Firefight kit maps as `game.levels` lists them.
+fn kit_levels() -> Vec<Level> {
+    level_boot::kit_names()
+        .into_iter()
+        .map(|(name, scenario)| Level { name, scenario })
+        .collect()
 }
 
 fn params<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, RpcError> {
@@ -148,7 +252,10 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
                     .map_err(|e| format!("{e:#}"))
             })
             .clone()
-            .map(|l| serde_json::to_value(l).expect("serialises"))
+            .map(|mut l| {
+                l.firefight = kit_levels();
+                serde_json::to_value(l).expect("serialises")
+            })
             .map_err(unavailable)
     });
 
@@ -170,7 +277,7 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
                  installed",
             )
         })?;
-        let (req, game_type) = plan(&p, |name, difficulty| {
+        let Plan { req, game_type, set } = plan(&p, level_boot::kit, |name, difficulty| {
             level_boot::resolve_in(disc.as_path(), Some(data_root.as_path()), name, difficulty)
         })?;
         let steps = steps(&req, game_type).ok_or_else(|| {
@@ -183,7 +290,13 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
             Kind::Multiplayer => (
                 "multiplayer",
                 None,
-                game_type.and_then(|t| wire::GAME_TYPES.get(t as usize)).map(|s| (*s).to_owned()),
+                if set.is_some() {
+                    Some(wire::FIREFIGHT.to_owned())
+                } else {
+                    game_type
+                        .and_then(|t| wire::GAME_TYPES.get(t as usize))
+                        .map(|s| (*s).to_owned())
+                },
             ),
         };
         let (name, scenario) = (req.name.clone(), req.scenario.clone());
@@ -198,6 +311,7 @@ pub fn install(agent: &Agent, calls: Option<calls::Shared>, disc: &Path, data_ro
                         kind: kind.into(),
                         difficulty: difficulty.clone(),
                         variant: variant.clone(),
+                        set: set.clone(),
                         check: v["check"].as_bool().unwrap_or(false),
                         queued: v["queued"].as_bool().unwrap_or(false),
                     })
@@ -243,26 +357,27 @@ mod tests {
             scenario: scenario.into(),
             difficulty: difficulty.map(Into::into),
             variant: variant.map(Into::into),
+            set: None,
         }
     }
 
     #[test]
     fn a_campaign_mission_takes_a_difficulty_and_a_map_a_variant() {
-        let (r, t) = plan(&load("03a_oldmombasa", Some("Legendary"), None), |n, d| {
+        let Plan { req: r, game_type: t, .. } = plan(&load("03a_oldmombasa", Some("Legendary"), None), |_| None, |n, d| {
             assert_eq!(n, "03a_oldmombasa");
             Ok(mombasa(d))
         })
         .unwrap();
         assert_eq!((r.difficulty, t), (Difficulty::Legendary, None));
-        let (_, t) = plan(&load("lockout", None, None), |_, _| Ok(lockout())).unwrap();
+        let Plan { game_type: t, .. } = plan(&load("lockout", None, None), |_| None, |_, _| Ok(lockout())).unwrap();
         assert_eq!(t, Some(level_boot::GAME_TYPE_SLAYER));
-        let (_, t) = plan(&load("lockout", None, Some("CTF")), |_, _| Ok(lockout())).unwrap();
+        let Plan { game_type: t, .. } = plan(&load("lockout", None, Some("CTF")), |_| None, |_, _| Ok(lockout())).unwrap();
         assert_eq!(t, Some(4));
     }
 
     #[test]
     fn mismatched_or_unknown_params_are_refused_before_anything_is_queued() {
-        let e = |p: LoadParams, r: Request| plan(&p, |_, _| Ok(r)).unwrap_err().code;
+        let e = |p: LoadParams, r: Request| plan(&p, |_| None, |_, _| Ok(r)).unwrap_err().code;
         assert_eq!(e(load("lockout", Some("heroic"), None), lockout()), code::INVALID_PARAMS);
         assert_eq!(
             e(load("03a_oldmombasa", None, Some("slayer")), mombasa(Difficulty::Normal)),
@@ -271,7 +386,7 @@ mod tests {
         assert_eq!(e(load("lockout", Some("mythic"), None), lockout()), code::INVALID_PARAMS);
         assert_eq!(e(load("lockout", None, Some("race")), lockout()), code::INVALID_PARAMS);
         assert_eq!(e(load(" ", None, None), lockout()), code::INVALID_PARAMS);
-        let err = plan(&load("nowhere", None, None), |_, _| {
+        let err = plan(&load("nowhere", None, None), |_| None, |_, _| {
             Err(anyhow::anyhow!("no level \"nowhere\"; the disc has: ..."))
         })
         .unwrap_err();
@@ -326,5 +441,117 @@ mod tests {
         assert_eq!(names(&l.multiplayer), ["ascension", "zanzibar"]);
         assert_eq!(l.variants[4], "ctf");
         assert_eq!(l.difficulties, ["easy", "normal", "heroic", "legendary"]);
+    }
+
+    fn kit_for(base: &'static str) -> impl FnOnce(&str) -> Option<level_boot::Kit> {
+        move |name| {
+            (name == "firefight-coagulation").then(|| level_boot::Kit {
+                request: Request {
+                    name: "m-00000007".into(),
+                    scenario: "t:\\$C\\00000007\\m-00000007".into(),
+                    campaign: u32::MAX,
+                    map: 7,
+                    difficulty: Difficulty::Normal,
+                    kind: Kind::Multiplayer,
+                    variant: None,
+                    options: None,
+                },
+                base: base.into(),
+            })
+        }
+    }
+
+    fn fight(variant: Option<&str>, set: Option<&str>) -> LoadParams {
+        LoadParams { set: set.map(Into::into), ..load("firefight-coagulation", None, variant) }
+    }
+
+    fn no_disc(_: &str, _: Difficulty) -> anyhow::Result<Request> {
+        Err(anyhow::anyhow!("not on the disc"))
+    }
+
+    fn calls_variant_defaults(steps: &[GameStep]) -> bool {
+        steps
+            .iter()
+            .any(|s| matches!(s, GameStep::Call { target, .. } if *target == level_boot::VARIANT_DEFAULTS))
+    }
+
+    #[test]
+    fn a_kit_map_starts_firefight_with_the_wave_sets_record() {
+        let first = &::firefight::builtin::variants()[0];
+        for p in [
+            fight(None, None),
+            fight(Some("firefight"), None),
+            fight(Some(" Firefight "), Some(&first.def.name.to_ascii_lowercase())),
+        ] {
+            let plan = plan(&p, kit_for("Coagulation"), no_disc).unwrap();
+            assert_eq!(plan.set.as_deref(), Some(first.def.name.as_str()), "{p:?}");
+            assert_eq!(plan.game_type, None);
+            let s = steps(&plan.req, plan.game_type).unwrap();
+            assert!(!calls_variant_defaults(&s), "{p:?}");
+            let bytes = s
+                .iter()
+                .find_map(|s| match s {
+                    GameStep::Write { offset, bytes } if *offset == level_boot::OPT_VARIANT => {
+                        Some(bytes.clone())
+                    }
+                    _ => None,
+                })
+                .expect("the variant record is written");
+            let record = variants::GameVariant::from_bytes(&bytes).unwrap();
+            let script = variants::ext::Ext::in_effect(record.ext_block()).script;
+            assert_eq!(script.mode, variants::ext::Mode::Firefight);
+            assert_eq!(script.prefix, first.prefix);
+        }
+    }
+
+    #[test]
+    fn firefight_params_that_cannot_hold_are_refused_naming_the_choices() {
+        let refused = |p: LoadParams, kit: bool| {
+            let e = if kit {
+                plan(&p, kit_for("Coagulation"), no_disc)
+            } else {
+                plan(&p, |_| None, |_, _| Ok(lockout()))
+            }
+            .unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS, "{p:?}");
+            e.message
+        };
+        // Firefight on a map that is not a kit.
+        assert!(refused(load("lockout", None, Some("firefight")), false).contains("game.levels"));
+        // An unknown set names the valid ones.
+        let m = refused(fight(None, Some("no-such-set")), true);
+        assert!(m.contains(&::firefight::builtin::variants()[0].def.name), "{m}");
+        // A set without Firefight.
+        let p = LoadParams { set: Some("holdout".into()), ..load("lockout", None, None) };
+        refused(p, false);
+        refused(fight(Some("slayer"), Some("holdout")), true);
+        // A wave set of another map's kit.
+        if let Some(w) = ::firefight::builtin::variants().iter().find(|w| w.map.is_some()) {
+            let p = fight(None, Some(&w.def.name));
+            let e = plan(&p, kit_for("Not That Map"), no_disc).unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS);
+        }
+        // Difficulty is for campaign missions.
+        let p = LoadParams { difficulty: Some("heroic".into()), ..fight(None, None) };
+        refused(p, true);
+        // An unknown game type names the retail ones and Firefight.
+        assert!(refused(fight(Some("race"), None), true).contains("firefight"));
+    }
+
+    #[test]
+    fn a_retail_game_type_on_a_kit_map_keeps_its_default_variant_call() {
+        let plan = plan(&fight(Some("ctf"), None), kit_for("Coagulation"), no_disc).unwrap();
+        assert_eq!((plan.game_type, plan.set.as_deref(), plan.req.variant.is_none()), (Some(4), None, true));
+        let s = steps(&plan.req, plan.game_type).unwrap();
+        assert!(calls_variant_defaults(&s));
+        let plan = super::plan(&fight(Some("slayer"), None), kit_for("Coagulation"), no_disc).unwrap();
+        assert_eq!(plan.game_type, Some(level_boot::GAME_TYPE_SLAYER));
+    }
+
+    #[test]
+    fn levels_list_the_firefight_sets() {
+        let l = levels(&[]);
+        assert!(l.firefight.is_empty());
+        assert_eq!(l.sets.first(), Some(&::firefight::builtin::variants()[0].def.name));
     }
 }

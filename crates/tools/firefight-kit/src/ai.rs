@@ -11,11 +11,14 @@ use map::{FourCC, Map, TagId, TagQuery};
 use crate::ground::Marker;
 
 pub(crate) mod character;
+mod flights;
+pub(crate) use flights::verify_flights;
 #[cfg(test)]
 mod tests;
 
 pub(crate) const ELITE_PATH: &str = r"firefight\characters\elite";
-const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
+/// Multiplayer biped used with the kit's campaign Elite behavior.
+pub const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
 
 /// The kit's behavior and the separate biped chosen for its AI. Both
 /// come through every fit attempt, including those which omit a ship.
@@ -23,11 +26,12 @@ const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
 pub(crate) struct Elite<'a> {
     pub rows: &'a character::EliteRows,
     pub unit_path: &'a str,
+    pub incursion: bool,
 }
 
 impl<'a> From<&'a character::EliteRows> for Elite<'a> {
     fn from(rows: &'a character::EliteRows) -> Self {
-        Self { rows, unit_path: ELITE_UNIT }
+        Self { rows, unit_path: ELITE_UNIT, incursion: false }
     }
 }
 
@@ -67,6 +71,15 @@ pub(crate) struct AiBlocks {
     pub fields: ScenarioBlocks,
 }
 
+/// How many starting locations each slot squad of an open kit has, all at
+/// the park: the host moves them to the squad's points at run time.
+pub(crate) const OPEN_STARTS: usize = 8;
+
+/// The kit's AI: the character, the palette, the slot and class squads,
+/// the drop and base zones, and the Hunt and Hold orders. Open kits park
+/// each slot's [`OPEN_STARTS`] starting positions. Only the Incursion
+/// variant adds zones and orders for its published ramp.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare<R: Read + Seek>(
     map: &mut Map<R>,
     drops: Vec<Zone>,
@@ -76,6 +89,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     classes: &[(&str, TagId, Faction)],
     probe: bool,
     stands: &[Marker],
+    park: Option<[f32; 3]>,
 ) -> Result<AiBlocks, String> {
     let location = map
         .scenario()
@@ -114,20 +128,34 @@ pub(crate) fn prepare<R: Read + Seek>(
         character::elite(unit, weapon, body.rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
     let weapon_index = weapon_slot(map, &root, weapon, &mut fields)?;
-    let mut squads = squads(&drops, weapon_index, probe, stands)?;
+    let mut squads = squads(&drops, weapon_index, probe, stands, park)?;
     if !probe {
         let names: Vec<(&str, Faction)> = std::iter::once(("elite", Faction::Covenant))
             .chain(classes.iter().map(|(name, _, faction)| (*name, *faction)))
             .collect();
-        squads.extend(class_squads(&drops, weapon_index, &names)?);
+        squads.extend(class_squads(&drops, weapon_index, &names, park)?);
     }
     // The base zones follow the drop zones, so a squad's zone index is a
     // drop zone and base N's zone is `drops.len() + N`.
     let base_zones: Vec<usize> = (drops.len()..drops.len() + bases.len()).collect();
     let mut zones = drops;
     zones.extend(bases);
-    let mut orders = hunt_orders(&zones, &base_zones)?;
-    orders.extend(hold_orders(&zones, &base_zones)?);
+    // Incursion orders use the same ordinal scheme, one per flight.
+    let orders = if body.incursion {
+        if park.is_none() || probe || !zones.is_empty() {
+            return Err("Incursion requires parked slots and no static arena".into());
+        }
+        let (flights, orders) = flights::prepare(map).map_err(|e| e.to_string())?;
+        zones = flights;
+        orders
+    } else if park.is_some() {
+        zones.clear();
+        Vec::new()
+    } else {
+        let mut orders = hunt_orders(&zones, &base_zones)?;
+        orders.extend(hold_orders(&zones, &base_zones)?);
+        orders
+    };
     let ai = ScenarioAi {
         orders,
         zones,
@@ -190,19 +218,31 @@ fn weapon_slot<R: Read + Seek>(
     Ok(index)
 }
 
+/// The scenario order's force combat status (`scnr` order `+0x28`, an
+/// `enum16`: 0 none, 1 asleep, 2 idle, 3 alert, 4 combat; the layout in
+/// `tag-defs-data/defs/scnr.txt`). A hunt order forces 4, combat, so its
+/// actors stay alert and move at combat speed instead of idling at the
+/// walk of an unaware actor. The layout fixes the value and its name; that
+/// the engine then moves a forced-combat actor at combat speed is not
+/// verified against retail code.
+const FORCE_COMBAT: u16 = 4;
+/// No forced status: the actor's own awareness decides.
+const FORCE_NONE: u16 = 0;
+
 /// The Hunt orders, one per base: `ff_hunt_NN` engages from every area of
 /// base NN's zone (`bases[NN]`, a zone index), so a squad sent to it
-/// pushes into that base. No style, script or follow target; the guest
-/// finds each by its name.
+/// pushes into that base. It forces the combat status
+/// ([`FORCE_COMBAT`]). No style, script or follow target; the guest finds
+/// each by its name.
 fn hunt_orders(zones: &[Zone], bases: &[usize]) -> Result<Vec<Order>, String> {
-    base_orders(zones, bases, "Hunt", hunt_name, usize::MAX)
+    base_orders(zones, bases, "Hunt", hunt_name, usize::MAX, FORCE_COMBAT)
 }
 
 /// The Hold orders, one per base: `ff_hold_NN` keeps a squad on base NN's
 /// first area only, the base's own ground, where a hunt order spans every
 /// area of the zone. An allied squad is given it and holds there.
 fn hold_orders(zones: &[Zone], bases: &[usize]) -> Result<Vec<Order>, String> {
-    base_orders(zones, bases, "Hold", hold_name, 1)
+    base_orders(zones, bases, "Hold", hold_name, 1, FORCE_NONE)
 }
 
 /// One order per base over the first `most` areas of its zone.
@@ -212,6 +252,7 @@ fn base_orders(
     kind: &str,
     name_of: fn(usize) -> String,
     most: usize,
+    force_combat_status: u16,
 ) -> Result<Vec<Order>, String> {
     if bases.is_empty() {
         return Err(format!("no base zones for the {kind} orders"));
@@ -231,7 +272,7 @@ fn base_orders(
                 name,
                 style: -1,
                 flags: 0,
-                force_combat_status: 0,
+                force_combat_status,
                 entry_script: String::new(),
                 entry_script_index: -1,
                 follow_squad: -1,
@@ -253,9 +294,16 @@ fn base_orders(
 /// The probe squad's start points, one Elite each: the `ff_stand` labels
 /// when there are any, else the first two firing positions of drop zone 0.
 /// The squad's zone is the drop zone nearest the first stand; each stand
-/// takes that zone's reference frame.
-fn squads(zones: &[Zone], weapon: i16, probe: bool, stands: &[Marker]) -> Result<Vec<Squad>, String> {
-    if zones.is_empty() {
+/// takes that zone's reference frame. An open kit's slot squads (`park`)
+/// each start [`OPEN_STARTS`] times at the park, in no zone.
+fn squads(
+    zones: &[Zone],
+    weapon: i16,
+    probe: bool,
+    stands: &[Marker],
+    park: Option<[f32; 3]>,
+) -> Result<Vec<Squad>, String> {
+    if zones.is_empty() && park.is_none() {
         return Err("no drop zones for the Firefight squads".into());
     }
     let slots = if probe { 1 } else { SQUAD_SLOTS };
@@ -278,9 +326,10 @@ fn squads(zones: &[Zone], weapon: i16, probe: bool, stands: &[Marker]) -> Result
         placement_script_index: -1,
     };
     for slot in 0..slots {
-        let mut zone = slot % zones.len();
-        let starting_locations: Vec<StartingLocation> = match stands.first().filter(|_| probe) {
-            Some(first) => {
+        let mut zone = slot % zones.len().max(1);
+        let starting_locations: Vec<StartingLocation> = match (park, stands.first().filter(|_| probe)) {
+            (Some(at), _) => (0..OPEN_STARTS).map(|_| start(at, -1, 0.0)).collect(),
+            (None, Some(first)) => {
                 let near = |z: &Zone| {
                     z.firing_positions.first().map_or(f32::MAX, |p| {
                         (0..3).map(|i| (p.position[i] - first.position[i]).powi(2)).sum()
@@ -292,7 +341,7 @@ fn squads(zones: &[Zone], weapon: i16, probe: bool, stands: &[Marker]) -> Result
                 let frame = zones[zone].firing_positions.first().map_or(-1, |p| p.reference_frame);
                 stands.iter().map(|m| start(m.position, frame, m.facing)).collect()
             }
-            None => zones[zone]
+            (None, None) => zones[zone]
                 .firing_positions
                 .get(..2)
                 .ok_or("a drop zone needs two starts")?
@@ -336,6 +385,7 @@ fn class_squads(
     zones: &[Zone],
     weapon: i16,
     names: &[(&str, Faction)],
+    park: Option<[f32; 3]>,
 ) -> Result<Vec<Squad>, String> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::with_capacity(names.len());
@@ -354,7 +404,7 @@ fn class_squads(
         if !seen.insert(*name) {
             return Err(format!("class {name} is named twice"));
         }
-        let mut squad = squads(zones, weapon, false, &[])?.swap_remove(0);
+        let mut squad = squads(zones, weapon, false, &[], park)?.swap_remove(0);
         squad.name = format!("{CLASS_PREFIX}{name}");
         squad.character = i16::try_from(row).map_err(|_| "class palette index overflow")?;
         squad.team = u16::from(faction.team());

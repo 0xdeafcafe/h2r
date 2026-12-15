@@ -1,6 +1,6 @@
-//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2-editor`
+//! The studio agent API (docs/apps/studio/agent-api/agent-api.md): what `h2studio`
 //! answers on its socket, and the client both `h2 studio` and
-//! `h2-editor call` use.
+//! `h2studio call` use.
 //!
 //! The wire is the game's agent API's ([`agent_proto`]): JSON-RPC 2.0, one
 //! JSON object per line each way, over a Unix socket. The studio only
@@ -27,7 +27,7 @@ pub const ENV: &str = "H2_STUDIO";
 /// and never falls back to the ordinary socket.
 pub const AGENT_ENV: &str = "H2_STUDIO_AGENT";
 
-/// Where `h2-editor` listens and `h2 studio` connects when neither is told:
+/// Where `h2studio` listens and `h2 studio` connects when neither is told:
 /// `$H2_STUDIO`, else `studio.sock` in the user's cache directory (beside
 /// the game's `agent.sock`, never in a repository).
 pub fn default_socket() -> std::path::PathBuf {
@@ -81,9 +81,19 @@ pub mod method {
     /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
     pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
+    /// Take or decline the safe start offered after a run that did not end
+    /// (docs/apps/studio/frame.md, "The session and a safe start").
+    pub const SESSION_SAFE_START: &str = "session.safe_start";
+    /// Get Started: the install state and what Continue would reopen, and
+    /// whether it checks out (docs/apps/studio/home.md, "Get Started").
+    pub const GET_STARTED_READ: &str = "get_started.read";
+    /// Get Started's Continue: check the held session, then reopen it.
+    pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
+    /// CPU per thread name since the last call (studio's `api::perf`).
+    pub const STUDIO_THREADS: &str = "studio.threads";
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
     pub const STUDIO_UPDATE: &str = "studio.update";
     /// Restart Studio, or the game it started.
@@ -95,6 +105,8 @@ pub mod method {
     pub const JOB_LOG: &str = "job.log";
     /// Preview, run, inspect or cancel a local device recipe.
     pub const DEVICE_BUILD: &str = "device.build";
+    /// The devices and game content Device builds can pick from.
+    pub const DEVICES_LIST: &str = "devices.list";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
@@ -102,6 +114,9 @@ pub mod method {
     /// The disc folder's sources (`h2 ark`'s scan) with their install
     /// state and maps (Home's content sections).
     pub const CONTENT_SOURCES: &str = "content.sources";
+    /// The Maps page's content library: the cards of its My, Official and
+    /// Downloaded tabs, filtered by a search.
+    pub const CONTENT_LIST: &str = "content.list";
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
@@ -113,11 +128,16 @@ pub mod method {
     pub const IMPORTS_OPEN: &str = "imports.open";
     pub const IMPORTS_VIEW: &str = "imports.view";
 
+    /// The Extract tool: tags of the map in front written out as glb, wav,
+    /// png and json (docs/apps/studio/extract.md).
+    pub const EXTRACT_PLAN: &str = "extract.plan";
+    pub const EXTRACT_RUN: &str = "extract.run";
+
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
-    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
-    /// confirm and the World's shading.
+    /// The lightmaps in the World (Content > Lightmaps): show the
+    /// Environment tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -218,7 +238,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";
@@ -244,7 +264,13 @@ pub mod method {
     pub const WORLD_LIGHTING: &str = "world.lighting";
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
+    // The World's pick of anything the game drew: the hover, a click's
+    // selection and their records (api/world_pick.rs; docs/apps/studio/world-pick.md).
+    pub const WORLD_PICK: &str = "world.pick";
     pub const BENCH_ENGINE: &str = "bench.engine";
+    // The Engine pages' live reads of the paired game: Session, Rendering
+    // and Objects (api/bench.rs; docs/apps/studio/frame-world.md, "Engine pages").
+    pub const ENGINE_LIVE: &str = "engine.live";
     // The Light bench's volumetric clouds panel (api/world.rs;
     // docs/apps/studio/benches.md, G5): the paired game's `clouds.*`
     // `render.param` parameters, read and set live.
@@ -280,6 +306,11 @@ pub mod method {
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
+    // The Lighting tool (api/lighting.rs; docs/apps/studio/lighting-editor.md):
+    // every light of the level, one edited, placements added and moved.
+    pub const LIGHT_LIST: &str = "light.list";
+    pub const LIGHT_EDIT: &str = "light.edit";
+    pub const LIGHT_PLACE: &str = "light.place";
     // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
@@ -288,6 +319,14 @@ pub mod method {
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
     pub const ENV_TAB: &str = "env.tab";
+    // The 3D sky's preset library (api/sky.rs; docs/apps/studio/sky-library.md):
+    // every preset, its draft, live on the worn sky, saved into a local package.
+    pub const SKY_LIST: &str = "sky.list";
+    pub const SKY_GET: &str = "sky.get";
+    pub const SKY_SET: &str = "sky.set";
+    pub const SKY_REVERT: &str = "sky.revert";
+    pub const SKY_SAVE: &str = "sky.save";
+    pub const SKY_NEW: &str = "sky.new";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -329,6 +368,7 @@ pub mod method {
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
     pub const TAG_VIEW: &str = "tag.view";
+    pub const TAG_OUTLINE: &str = "tag.outline";
     pub const TAG_FIND: &str = "tag.find";
     pub const TAG_SEARCH: &str = "tag.search";
     pub const TAG_CHOICES: &str = "tag.choices";
@@ -352,6 +392,9 @@ pub mod method {
     pub const STRINGS_LIST: &str = "strings.list";
     pub const STRINGS_SET: &str = "strings.set";
     pub const STRINGS_RESET: &str = "strings.reset";
+    pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
+    pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
+    pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -367,8 +410,19 @@ pub mod method {
     pub const TAG_BLOCK_INSERT: &str = "tag.block.insert";
     pub const TAG_BLOCK_CLEAR: &str = "tag.block.clear";
     pub const TAG_BLOCK_MOVE: &str = "tag.block.move";
+    // The tags' draft and Save: the Changes account, storage owners, Save of
+    // one tag, copies between packages and checkpoints (api/tag_draft.rs;
+    // docs/apps/studio/editor-tags.md, "The document").
+    pub const TAG_CHANGES: &str = "tag.changes";
+    pub const TAG_OWNERS: &str = "tag.owners";
+    pub const TAG_SAVE: &str = "tag.save";
+    pub const TAG_COPY_CHANGES: &str = "tag.copy_changes";
+    pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
+    pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
+    pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
+    pub const TAG_TABLE: &str = "tag.table";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";
@@ -465,6 +519,7 @@ pub mod method {
     // (api/voice_newline.rs).
     pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
     pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_CANCEL: &str = "voice.newline.cancel";
     pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
     pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
     pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
@@ -545,7 +600,16 @@ pub mod method {
     pub const VARIANTS_USE: &str = "variants.use";
     pub const VARIANTS_TARGET: &str = "variants.target";
     pub const VARIANTS_PICKER: &str = "variants.picker";
+    // Game content and the game type page (docs/apps/studio/game-setup.md;
+    // api/game_setup.rs).
+    pub const GAME_CONTENT_LIST: &str = "game_content.list";
+    pub const GAME_CONTENT_OPEN: &str = "game_content.open";
+    pub const GAME_TYPE_STATUS: &str = "game_type.status";
+    pub const GAME_TYPE_LENS: &str = "game_type.lens";
+    pub const GAME_TYPE_SAVE: &str = "game_type.save";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_FORK: &str = "map.fork";
+    pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
     /// them under Custom Maps with the tag store's community Halo 1
@@ -634,6 +698,7 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
@@ -674,6 +739,7 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    pub const GAME_WAIT_FRAME: &str = "game.wait_frame";
     // Typed tag edits sent to the paired game with its refresh, waited on
     // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
     // since the game owns `edit.*` and `live.*`.
@@ -681,6 +747,29 @@ pub mod method {
     pub const TUNE_APPLY: &str = "tune.apply";
     pub const TUNE_KEEP: &str = "tune.keep";
     pub const TUNE_DROP: &str = "tune.drop";
+
+    // The Director: watch the paired Firefight game, then nudge it
+    // (docs/apps/studio/director.md; api/director.rs). `start`, `act` and
+    // `rate` are the owner's (api/scope.rs).
+    pub const DIRECTOR_STATUS: &str = "director.status";
+    pub const DIRECTOR_EXPEDITION: &str = "director.expedition";
+    pub const DIRECTOR_INCURSION: &str = "director.incursion";
+    pub const INCURSION_OBS: &str = "director.incursion.obs";
+    pub const INCURSION_ACT: &str = "director.incursion.act";
+    pub const DIRECTOR_PLANS: &str = "director.plans";
+    pub const DIRECTOR_PLACES: &str = "director.places";
+    pub const DIRECTOR_START: &str = "director.start";
+    pub const DIRECTOR_STOP: &str = "director.stop";
+    pub const DIRECTOR_OBS: &str = "director.obs";
+    pub const DIRECTOR_DECISIONS: &str = "director.decisions";
+    pub const DIRECTOR_ACT: &str = "director.act";
+    pub const DIRECTOR_RATE: &str = "director.rate";
+    pub const DIRECTOR_RUNS: &str = "director.runs";
+    pub const DIRECTOR_REPLAY: &str = "director.replay";
+    pub const DIRECTOR_TERRAIN: &str = "director.terrain";
+    pub const DIRECTOR_SITE: &str = "director.site";
+    pub const DIRECTOR_TEMPLATES: &str = "director.templates";
+    pub const DIRECTOR_TEMPLATE: &str = "director.template";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
@@ -735,6 +824,9 @@ pub mod method {
     pub const BLOCKOUT_MEASURE: &str = "blockout.measure";
     pub const BLOCKOUT_GET: &str = "blockout.get";
     pub const BLOCKOUT_BUILD: &str = "blockout.build";
+    pub const STRUCTURE_IMPORT: &str = "structure.import";
+    pub const STRUCTURE_GET: &str = "structure.get";
+    pub const STRUCTURE_EXPORT: &str = "structure.export";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";
@@ -775,6 +867,9 @@ pub mod method {
     pub const AREA_SELECT: &str = "area.select";
     pub const AREA_MODE: &str = "area.mode";
     pub const AREA_HOVER: &str = "area.hover";
+    // The BSP the paired game renders (docs/apps/studio/bsp-editing.md, "The rendered BSP").
+    pub const AREA_RENDERED: &str = "area.rendered";
+    pub const AREA_RENDER: &str = "area.render";
     // Interaction: the one clipboard, drops and the shortcut table
     // (docs/apps/studio/studio-redesign.md, "Interaction").
     pub const CLIPBOARD_GET: &str = "clipboard.get";
@@ -877,6 +972,7 @@ pub mod method {
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_KINDS: &str = "make.kinds";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
     pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
@@ -917,6 +1013,9 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
+    /// A recording played in the paired game against the open map's stream
+    /// (docs/apps/studio/cinematics.md, "Checks against the game").
+    pub const RECORDING_CHECK: &str = "recording.check";
     // The Cinematics panel (docs/apps/studio/cinematics.md).
     pub const CINEMATIC_LIST: &str = "cinematic.list";
     pub const CINEMATIC_READ: &str = "cinematic.read";
@@ -925,6 +1024,23 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // The timeline's skim and markers, and the stage's shot camera
+    // (docs/apps/studio/cinematics.md, "Skim", "Markers", "Live in a frame").
+    pub const CINEMATIC_SKIM: &str = "cinematic.skim";
+    pub const CINEMATIC_MARKERS: &str = "cinematic.markers";
+    pub const CINEMATIC_MARKER_ADD: &str = "cinematic.marker.add";
+    pub const CINEMATIC_MARKER_SET: &str = "cinematic.marker.set";
+    pub const CINEMATIC_MARKER_REMOVE: &str = "cinematic.marker.remove";
+    pub const CINEMATIC_STAGE: &str = "cinematic.stage";
+    // Package cinematics: points, flags and titles added and removed
+    // (docs/apps/studio/cinematics.md, "Package cinematics").
+    pub const CINEMATIC_POINT_ADD: &str = "cinematic.point.add";
+    pub const CINEMATIC_POINT_REMOVE: &str = "cinematic.point.remove";
+    pub const CINEMATIC_FLAG_ADD: &str = "cinematic.flag.add";
+    pub const CINEMATIC_FLAG_SET: &str = "cinematic.flag.set";
+    pub const CINEMATIC_FLAG_REMOVE: &str = "cinematic.flag.remove";
+    pub const CINEMATIC_TITLE_SET: &str = "cinematic.title.set";
+    pub const CINEMATIC_TITLE_REMOVE: &str = "cinematic.title.remove";
     // The Encounters editor (docs/apps/studio/encounters.md).
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
@@ -935,6 +1051,21 @@ pub mod method {
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
     pub const CINE_SET: &str = "cine.set";
+    pub const CINE_NEW: &str = "cine.new";
+    pub const CINE_SAVE: &str = "cine.save";
+    pub const CINE_SHOT_IMPORT: &str = "cine.shot.import";
+    // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
+    // editor's selection and pitch, and the paired game's preview
+    // (docs/apps/studio/camera-tracks.md).
+    pub const CAMERA_TRACK_READ: &str = "camera_track.read";
+    pub const CAMERA_TRACK_SET: &str = "camera_track.set";
+    pub const CAMERA_TRACK_NEW: &str = "camera_track.new";
+    pub const CAMERA_TRACK_IMPORT: &str = "camera_track.import";
+    pub const CAMERA_TRACK_CHECK: &str = "camera_track.check";
+    pub const CAMERA_TRACK_ASSIGN: &str = "camera_track.assign";
+    pub const CAMERA_TRACK_SELECT: &str = "camera_track.select";
+    pub const CAMERA_TRACK_SCRUB: &str = "camera_track.scrub";
+    pub const CAMERA_TRACK_PREVIEW: &str = "camera_track.preview";
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
@@ -943,6 +1074,12 @@ pub mod method {
     pub const FILM_OPEN: &str = "film.open";
     pub const FILM_CONTROL: &str = "film.control";
     pub const SCREENSHOTS_LIST: &str = "screenshots.list";
+    // Theater's saved clips of a film (docs/apps/studio/films.md, "Clips").
+    pub const FILMS_CLIPS_LIST: &str = "films.clips.list";
+    pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
+    pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
+    pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";
@@ -994,6 +1131,21 @@ pub mod method {
     pub const ANIM_NODES: &str = "anim.nodes";
     pub const ANIM_KEY_POSE: &str = "anim.key_pose";
     pub const ANIM_KEYS: &str = "anim.keys";
+    // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
+    // character of the map posed bone by bone, its mouth by hand or by a
+    // sound, presets, mirror, and the stage drawn.
+    pub const POSE_OPEN: &str = "pose.open";
+    pub const POSE_GET: &str = "pose.get";
+    pub const POSE_SET: &str = "pose.set";
+    pub const POSE_RESET: &str = "pose.reset";
+    pub const POSE_MIRROR: &str = "pose.mirror";
+    pub const POSE_UNDO: &str = "pose.undo";
+    pub const POSE_PRESETS: &str = "pose.presets";
+    pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
+    pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_MOUTH: &str = "pose.mouth";
+    pub const POSE_LIPSYNC: &str = "pose.lipsync";
+    pub const POSE_RENDER: &str = "pose.render";
     // The Model tab (docs/apps/studio/model-tab.md): a model's variants
     // and picks, its animations (inherited ones too) played on it, and
     // clips ported from another graph.

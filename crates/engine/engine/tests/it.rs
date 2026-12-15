@@ -25,6 +25,8 @@ mod first_person_leaves_differential;
 mod glow_differential;
 #[path = "layer_differential.rs"]
 mod layer_differential;
+#[path = "level_agents_differential.rs"]
+mod level_agents_differential;
 #[path = "player_leave_differential.rs"]
 mod player_leave_differential;
 #[path = "player_set_differential.rs"]
@@ -71,6 +73,8 @@ mod particle_update_differential;
 mod particle_walk_differential;
 #[path = "point_shapes.rs"]
 mod point_shapes;
+#[path = "prt_differential.rs"]
+mod prt_differential;
 #[path = "record_differential.rs"]
 mod record_differential;
 #[path = "screen_effects_differential.rs"]
@@ -93,6 +97,8 @@ mod sim_collision_differential;
 mod sim_effects_differential;
 #[path = "sim_objects_differential.rs"]
 mod sim_objects_differential;
+#[path = "sim_havok_commit_total.rs"]
+mod sim_havok_commit_total;
 #[path = "sim_havok_differential.rs"]
 mod sim_havok_differential;
 #[path = "sim_havok_halo_callback_differential.rs"]
@@ -105,6 +111,8 @@ mod sim_havok_halo_effects_differential;
 mod sim_havok_halo_hold_differential;
 #[path = "sim_havok_halo_pool_differential.rs"]
 mod sim_havok_halo_pool_differential;
+#[path = "sim_havok_point_differential.rs"]
+mod sim_havok_point_differential;
 #[path = "safe_queries_differential.rs"]
 mod safe_queries_differential;
 #[path = "sim_lightmap_differential.rs"]
@@ -115,6 +123,10 @@ mod sim_native_differential;
 mod sim_parity;
 #[path = "sim_physics_differential.rs"]
 mod sim_physics_differential;
+#[path = "weld_differential.rs"]
+mod weld_differential;
+#[path = "weld_leaves_differential.rs"]
+mod weld_leaves_differential;
 #[path = "sim_physics_kernel.rs"]
 mod sim_physics_kernel;
 #[path = "sim_seats_differential.rs"]

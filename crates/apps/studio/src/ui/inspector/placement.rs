@@ -179,15 +179,23 @@ fn header(
             format!("{}: the fields they share, edited together", names.join(", ")),
         )
     };
-    {
+    // The name is the object's identity: it wraps rather than cuts. When
+    // it does not fit beside the tools, the tools take their own line
+    // under it, right-aligned.
+    let beside = {
         let _title = ui.push_font(fonts.title);
         ui.align_text_to_frame_padding();
         theme::type_glyph::lead(ui, glyph);
-        let room = (right - tools_w - 8.0 - ui.cursor_pos()[0]).max(1.0);
-        ui.text(controls::fit_text(ui, &name, room));
-        ui.set_item_tooltip(&name);
+        let beside = ui.cursor_pos()[0] + ui.calc_text_size(&name)[0] <= right - tools_w - 8.0;
+        let _wrap = ui.push_text_wrap_pos(if beside { 0.0 } else { right });
+        ui.text(&name);
+        beside
+    };
+    if beside {
+        ui.same_line_with_pos(right - tools_w);
+    } else {
+        ui.set_cursor_pos([right - tools_w, ui.cursor_pos()[1]]);
     }
-    ui.same_line_with_pos(right - tools_w);
     let blocks = scenario.block(kind).len();
     if single {
         let around = words::neighbours(blocks, index);
@@ -219,14 +227,18 @@ fn header(
     }
     ui.set_item_tooltip("Copy the placement (Cmd+C). Paste puts a copy at the pointer (Cmd+V)");
 
-    // Where it sits: one faint line, cut to fit, whole on hover.
-    let room = ui.content_region_avail()[0];
-    theme::caption_label(ui, &controls::fit_text(ui, &detail, room));
-    ui.set_item_tooltip(&detail);
+    // Where it sits, ending in the block and index (`Netgame flags #0`):
+    // faint, wrapped so the index is never cut away.
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        theme::caption_label(ui, &detail);
+    }
     let named: usize = selection.iter().map(|&(k, i)| scenario.names_of(k, i).len()).sum();
     if named > 0 {
-        ui.text_colored(theme::WARN, format!("{} Named by {named} scenario object name{}", icon::ALERT, if named == 1 { "" } else { "s" }));
-        ui.set_item_tooltip("Deleting it leaves its script name unassigned");
+        // Worth knowing, not a problem: said in blue, with what it means.
+        let names = if named == 1 { "a scenario object name".to_owned() } else { format!("{named} scenario object names") };
+        controls::note(ui, &format!("{}  Scripts reach it by {names}", icon::INFO), Some(theme::INFO));
+        ui.set_item_tooltip("Scripts find it by that name. Deleting it leaves the name pointing at nothing, so a script that uses it fails");
     }
     // Creation fields reach a running game on its next spawn: said only
     // while a game is linked, where it matters.
@@ -653,7 +665,7 @@ fn reference_tools(ui: &Ui, f: &'static FieldDef, target: Option<map::TagId>, em
 /// the Transform commands, and Reset.
 #[allow(clippy::too_many_arguments)]
 fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool, id: &str, out: &mut Out) {
-    let Some(_menu) = ui.begin_popup(id) else {
+    let Some(_menu) = crate::ui::controls::begin_popup_below(ui, id) else {
         return;
     };
     let copy = |text: String| Action::Clipboard(ClipAction::Copy(Source::Text(text)));
@@ -721,10 +733,8 @@ fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool
                 out.actions.push(copy(x.to_string()));
             }
         }
-        (_, Value::Float(x)) => {
-            if ui.menu_item(format!("Copy {x}")) {
-                out.actions.push(copy(x.to_string()));
-            }
+        (_, Value::Float(x)) if ui.menu_item(format!("Copy {x}")) => {
+            out.actions.push(copy(x.to_string()));
         }
         _ => {}
     }

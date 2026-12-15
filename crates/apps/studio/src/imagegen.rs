@@ -6,8 +6,9 @@
 //! - [`ImageSource`]: what makes the picture. [`codex::CodexCli`] drives
 //!   the Codex CLI on the user's ChatGPT sign-in; [`fake::FakeSource`]
 //!   draws a picture of its own for tests. `H2_IMAGEGEN` picks one
-//!   ([`source_from_env`]). [`openai::OpenAi`] uses the key in the
-//!   Keychain, service `openai`.
+//!   ([`source_from_env`]); unset is Codex. [`openai::OpenAi`] uses the
+//!   key in the Keychain, service `openai`, only when asked for by name:
+//!   a key being there never picks it.
 //! - [`ImageGen`]: the jobs. A generation takes minutes, so
 //!   [`ImageGen::start`] runs it on a thread of its own and answers with
 //!   an id at once; [`ImageGen::poll`] collects what finished. A job
@@ -131,7 +132,8 @@ pub trait ImageSource: Send + Sync {
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError>;
 }
 
-/// An explicit source takes precedence over Keychain discovery.
+/// The source `H2_IMAGEGEN` names, else Codex. A key in the Keychain
+/// never picks OpenAI: a paid run is asked for by name.
 pub fn source_from_env() -> Arc<dyn ImageSource> {
     source_with(|| Arc::new(codex::CodexCli::default()))
 }
@@ -140,11 +142,17 @@ pub fn source_from_env() -> Arc<dyn ImageSource> {
 /// one that follows the account link's saved model
 /// ([`crate::codex_link::Linked`]).
 pub fn source_with(codex: impl FnOnce() -> Arc<dyn ImageSource>) -> Arc<dyn ImageSource> {
-    match std::env::var(SOURCE_ENV).as_deref() {
-        Ok("claude") => Arc::new(claude::ClaudeCli::default()),
-        Ok("fake") => Arc::new(fake::FakeSource::new()),
-        Ok("openai") => Arc::new(openai::OpenAi::default()),
-        Err(_) if openai::key_present() => Arc::new(openai::OpenAi::default()),
+    source_named(std::env::var(SOURCE_ENV).ok().as_deref(), codex)
+}
+
+/// The source `name` asks for: `claude`, `fake` or `openai`; anything
+/// else, or none, is Codex. Codex signed out is Codex's refusal
+/// (`GenError::Unauthenticated`), never a fall back to OpenAI.
+pub fn source_named(name: Option<&str>, codex: impl FnOnce() -> Arc<dyn ImageSource>) -> Arc<dyn ImageSource> {
+    match name {
+        Some("claude") => Arc::new(claude::ClaudeCli::default()),
+        Some("fake") => Arc::new(fake::FakeSource::new()),
+        Some("openai") => Arc::new(openai::OpenAi::default()),
         _ => codex(),
     }
 }
@@ -398,7 +406,7 @@ impl Job {
         };
         let bytes = std::fs::read(&o.raw).map_err(|e| format!("{}: {e}", o.raw.display()))?;
         let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes)
-            .map_err(|e| format!("{} is not a PNG Studio reads: {e}", o.raw.display()))?;
+            .map_err(|e| format!("{} is not a PNG ick reads: {e}", o.raw.display()))?;
         let fitted = fit_picture(&self.spec, sw, sh, rgba, alpha).map_err(|e| e.message().to_owned())?;
         let png = bitmap_edit::encode_png(fitted.width, fitted.height, &fitted.rgba)
             .map_err(|e| e.to_string())?;
@@ -422,7 +430,7 @@ impl Job {
         let o = self.outcome();
         json!({
             "kind": "h2recomp generated image",
-            "note": "Original AI-made art. The references are the images the user picked in Studio.",
+            "note": "Original AI-made art. The references are the images the user picked in ick.",
             "generator": o.map_or(self.generator.to_owned(), |o| o.generator.clone()),
             "prompt": self.spec.prompt,
             "sent_prompt": o.map(|o| o.sent_prompt.clone()),
@@ -660,7 +668,7 @@ fn run(source: &dyn ImageSource, spec: &Spec, dir: &Path) -> Result<Outcome, Gen
     let bytes = std::fs::read(&made.png)
         .map_err(|e| GenError::NoImage(format!("{}: {e}", made.png.display())))?;
     let (sw, sh, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| {
-        GenError::NoImage(format!("{} is not a PNG Studio reads: {e}", made.png.display()))
+        GenError::NoImage(format!("{} is not a PNG ick reads: {e}", made.png.display()))
     })?;
     let raw = dir.join("generated.png");
     if made.png != raw {

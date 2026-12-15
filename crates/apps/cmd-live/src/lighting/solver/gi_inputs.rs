@@ -23,10 +23,12 @@ pub(in crate::lighting) struct GiReceiver {
     pub chart: u32,
     pub place: Place,
     /// The retail value in stored units.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
     pub retail: [f32; 3],
     /// A halved texel whose 2 by 2 taps spread by more than half their mean
     /// luminance (`halve`): its retail value is not one light, so the fit
     /// and the error leave it out.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
     pub noisy: bool,
 }
 
@@ -37,6 +39,7 @@ pub(in crate::lighting) struct GiReceivers {
     /// The page level the texel receivers were taken at: 0, or 1 for a BSP
     /// over the receiver cap (each level the one above halved, rounded up).
     /// A receiver's texel is in that level's grid.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
     pub level: u32,
     pub runs: Vec<String>,
     pub warnings: Vec<String>,

@@ -4,30 +4,46 @@ use super::*;
 use crate::campaign::transition::ending;
 use reactor::{BLOWN, named, query, real};
 
+/// The return encounter scripts the mission wakes, in route order.
 pub const ROUTE: [&str; 4] = [
     "enc_hall_c_return",
     "enc_bridge_return",
     "enc_halls_a_b_return",
     "enc_pelican_hill_return",
 ];
+/// Control globals of the Hall C and bridge return encounters.
 pub const COUNTERS: [&str; 2] = ["g_hcr_obj_control", "g_brr_obj_control"];
+/// The dormant script `enc_bridge_return` wakes to open the bridge escape door.
 pub const DOOR_THREAD: &str = "brr_back_door";
+/// The bridge escape door and its object name index.
 pub const DOOR: (&str, usize) = ("door_bridge_escape", 210);
+/// The screen `enc_bridge_return` destroys, and its object name index.
 pub const SCREEN: (&str, usize) = ("big_screen", 127);
+/// The blockage `enc_bridge_return` creates, and its object name index.
 pub const BARRIER: (&str, usize) = ("blockage_03", 85);
+/// The escape Pelican machine and its object name index.
 pub const PELICAN: (&str, usize) = ("ptest5", 230);
+/// The dormant script that waits for boarding and ends the mission.
 pub const WIN: &str = "110_hc_mission_won";
+/// The volume inside the Pelican that `110_hc_mission_won` waits on.
 pub const INSIDE: &str = "vol_inside_pelican";
 
+/// The return encounters, their gates and the Pelican boarding that ends the mission.
 #[derive(Debug)]
 pub struct Escape {
+    /// The mission's waits on `tv_<script>` before waking each [ROUTE] script.
     pub dispatch: [Wait; 4],
+    /// The volume gates of the Hall C and bridge return encounters.
     pub gates: [Vec<Objective>; 2],
+    /// The wait for a player in `vol_inside_pelican`.
     pub board: Wait,
+    /// Ticks of the exit fade: lead sleep, pre-fade sleep, fade-out length and settle sleep.
     pub fade: [i16; 4],
+    /// Ticks the mission-won script sleeps before ending the mission.
     pub resume: i16,
 }
 
+/// Reads and checks the return dispatch, the bridge door and the Pelican boarding.
 pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> Result<Escape> {
     let bad = || invalid("invalid Cortana escape or boarding sequence");
     let s = fields(&mission.scenario.root);

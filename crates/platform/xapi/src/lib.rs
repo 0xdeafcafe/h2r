@@ -82,7 +82,16 @@ pub struct Xapi<StorageBackend> {
     searches: std::collections::BTreeMap<u32, PendingSearch>,
     /// Sees every XInputGetState result before the guest does ([`tap`]).
     input_tap: Option<Box<dyn tap::InputTap>>,
+    /// Takes the direct look turn a read carries ([`LookSink`]).
+    look_sink: Option<LookSink>,
 }
+
+/// Applies the direct look turn (`input::look::Turn`, radians
+/// `[right, up]`) an `XInputGetState` read of controller `port` carried, in
+/// that read, with the guest's memory: the game's look sink
+/// (`game_core::mouse_look`). Called under the XAPI lock; it must not take
+/// it.
+pub type LookSink = Box<dyn FnMut(&mut dyn GuestMemory, usize, tap::Turn) + Send>;
 
 impl<StorageBackend: Storage> Xapi<StorageBackend> {
     pub fn new(config: Config, input: InputManager, storage: StorageBackend) -> Result<Self> {
@@ -112,6 +121,7 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
             pending_search: None,
             searches: Default::default(),
             input_tap: None,
+            look_sink: None,
         })
     }
 
@@ -128,6 +138,11 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
     /// replay, [`tap`]); `None` removes it.
     pub fn set_input_tap(&mut self, tap: Option<Box<dyn tap::InputTap>>) {
         self.input_tap = tap;
+    }
+
+    /// Hands each read's direct look turn to `sink` (`None` drops them).
+    pub fn set_look_sink(&mut self, sink: Option<LookSink>) {
+        self.look_sink = sink;
     }
 
     /// Takes the tap out, so another can wrap it (the agent API's input

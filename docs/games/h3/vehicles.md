@@ -49,7 +49,7 @@ flowchart LR
 | `hud_interfaces`, each seat's `unit_hud_interface` (`chdt`) | `unit.hud_interfaces`, each seat's `unit_hud_interface` | the HUD step's `nhdt` for that `chdt` (`arsenal::hud_key`), when the step draws its shape (`Chud::is_drawn`: a shield collection, weapon stats or a crosshair) |
 | `melee_damage`, `boarding_melee_damage`, `landing_melee_damage`, `flurry_melee_damage`, `obstacle_smash_damage` (`jpt!`) | the same `unit` slots | converted as a weapon's damage effects are (`arsenal::convert_refs`); a slot Halo 3 leaves empty is empty |
 | `suspension_sound`, `special_effect` | the same slots | the sound stored through the sound sink, the effect converted as an item's; empty when Halo 3 names none |
-| `phantom_shapes[0]` | `phantom_shapes[0]` | flags bits 0 and 1, the box `x0..z1`, `multisphere_count` and the first sphere set (`write_phantom`) |
+| `phantom_shapes[0]` | `phantom_shapes[0]` | flags bits 0 and 1, the box `x0..z1`, `multisphere_count` and all four sphere sets, the later ones from `sphere_representation_<n>_number_of_spheres` and `four_vectors_<n>_[w_]sphere_<k>` to `multisphere_<n>`'s `number_of_spheres`, `sphere_<k>` and `sphere_radius_<k>` (`write_phantom`) |
 | `vehicle_flags` | `vehicle_flags` | Halo 3 bits 3, 5, 6, 7 on Halo 2 bits 8, 11, 12, 13 (`FLAG_BITS`, `vehicle_flags`); every other bit is the template's |
 
 The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
@@ -220,11 +220,28 @@ A function Halo 3 names that the template already exports keeps the template's, 
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
 | `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
 
+### Under Halo 1's gameplay
+
+A Halo 3 vehicle kept under a sandbox whose gameplay is Halo 1's gets an
+`h1mv` record made from its own points by its Halo 2 type, and Halo 1's
+step moves it, as a Halo 2 vehicle does (`vehicle.drive`,
+[cross-game-data.md](../../dev/cross-game-data.md)). A role or alias of
+another type is skipped for the type's donor row.
+
+| Halo 3 | Type | Under `halo1` |
+|---|---|---|
+| warthog (all three), Mongoose, Chopper | jeep (1) | made from Halo 1's Warthog (`donors.vehicle.type1`); the Chopper's extension behaviours (boost, bank) are not run by Halo 1's step |
+| Ghost, Prowler, Wraith | scout (4) | made from Halo 1's Ghost |
+| Banshee | fighter (5) | made from Halo 1's Banshee; with no contact points of its own it takes the donor's mass point layout (`OwnDrive::bodies`) |
+| Scorpion, Elephant | tank (0) | made from Halo 1's Scorpion |
+| the turrets (vehicle and weapon turrets, Shade, plasma cannon, defenders) | turret (6) | a named claim, no drive (`vehicle_drive::TURRET`) |
+| Hornet | dropship (3) | a named gap: Halo 1's sandbox has no plane donor (`donors.vehicle.type3: none`, `vehicle_drive::NO_TYPE_DONOR`); it keeps its own record and Halo 2's update |
+
 ### Detaching a turret
 
 Halo 3's machine-gun turret and plasma cannon are tags in two groups at one path: the `vehi` a map places (`vehicle.turret.*`) and the `weap` a player carries after tearing it off its mount (`weapon.turret.*`, rows of their own). The `weap` converts as any weapon does ([weapons.md](weapons.md)), with Halo 3's tuning and its `support_weapon` flag in the engine extension's whole flag word; its movement penalty fields are Halo 2's own and slow the carrier. No map places the weapon, so a row converts it only for the detach.
 
-The rule is `h3_sim::detach`, given to the engine through the `DetachRule` seam (`sim_objects::detach_rules`, registered by `h3_sim::register`; the engine names no game). The trigger is the native unit update's last step (`sim_objects::unit_update::detach`, called from `update`). Each tick it reads the action button from the unit's own control flags (`detach::ACTION`, bit 21 of `UnitPart::control_flags`: the control update `185be0` sets one held button's bits 11, 14, 17 and 21 together and bit 21 is the one no other unit code reads; the button's index is not confirmed as X), which every player's input writes on the machine running the sim, so a remote player detaches as a local one does) and counts the held ticks in the unit's record (`UnitPart::detach_ticks`, body `+0x2ec`, a word Halo 2 leaves unused), so a save, a restore and the world hash carry the count; the count restarts on a release, when the unit is not a player's, is not seated in a parent, or when no registered rule claims the parent's definition by its format (Halo 2 registers none, so it writes nothing and its held action stays the seat's own). At the rule's `hold_ticks` (`HOLD_TICKS`, 30) the host is asked for the parent's path (`sim_bridge::tag_names`, installed from the map's tag index when a game starts) and its first weapon's rounds, and the rule answers.
+The rule is `h3_sim::detach`, given to the engine through the `DetachRule` seam (`sim_objects::detach_rules`, registered by `h3_sim::register`; the engine names no game). The trigger is the native unit update's last step (`sim_objects::unit_update::detach`, called from `update`). Each tick it reads the action button from the unit's own control flags (`detach::ACTION`, bit 21 of `UnitPart::control_flags`: the control update `185be0` sets one held button's bits 11, 14, 17 and 21 together and bit 21 is the one no other unit code reads; the button's index is not confirmed as X), which every player's input writes on the machine running the sim, so a remote player detaches as a local one does) and counts the held ticks in the unit's record (`UnitPart::detach_ticks`, body `+0x2ec`, a word Halo 2 leaves unused), so a save, a restore and the world hash carry the count; the count restarts on a release, when the unit is not a player's, is not seated in a parent, or when the shared router (`sim_objects::bridge`, `vehicle.detach`) gives the parent's definition no rule by its model word (Halo 2 and Halo 1 answer off, so their turrets write nothing and the held action stays the seat's own). At the rule's `hold_ticks` (`HOLD_TICKS`, 30) the host is asked for the parent's path (`sim_bridge::tag_names`, installed from the map's tag index when a game starts) and its first weapon's rounds, and the rule answers.
 
 A placed turret vehicle whose definition is under `halo3\` and in `detach::TURRETS` detaches: `UnitHost::detach_apply` (`sim_bridge::sim_units`) leaves the seat (`e3700`), deletes the turret (`object_delete`, `b8540`) and gives the player the `weap` of the same path (`placement_data_new`, `object_new`, `unit_add_weapon` in mode 2: the calls `sim.give` makes), then writes the turret's rounds (`Detach::ammo`) into the weapon's first magazine. A map with no `weap` of that path leaves the player in the turret, named as a gap. The detach adds no guest function to the lift: the calls are the ones the unit update and `sim.give` already declare. A Halo 2 or Halo 1 turret (what the other sandboxes alias the vehicle to) does not detach: Halo 2 has no detach, and their rows for the weapon are `none`.
 
@@ -235,7 +252,7 @@ The unit update's trigger then counts the held ticks; a release before `hold_tic
 ## Interfaces
 
 - `h3_convert::vehicles::convert_vehicle(set, id, prefix, halo2_globals, templates)` (`convert_vehicle_with(.., sounds)` with the sound store) returns `Converted`: an `objects::Object` (the chain of every vehicle converted, material keys, losses) and each `vehi`, the row's first. `templates` reads a Halo 2 `vehi` by key, or says why not.
-- `h3_store_level::vehicle_item` looks up exported sounds, reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and adds its losses to the item step's, recorded under `items_key`.
+- `h3_store_level::vehicle_item` looks up exported sounds, reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and returns losses under the affected tag keys for `losses.txt`.
 - `Rows::halo2` and `Rows::halo1` send a placed Halo 3 vehicle to the other sandboxes by its role ([scenario.md](scenario.md), "Items: the sandbox rows").
 
 ## Buoyancy
@@ -271,7 +288,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
   | disallow AI shooting (27) | an AI (a unit with an actor) in such a seat does not pull its weapon's trigger; for a vehicle's own weapons, an AI rider in a driver's or gunner's such seat holds them (a passenger's seat has no say over them). A player in the seat is not held | `weapon::triggers` (`WeaponHost::ai_fire_held`, answered by `sim_weapon` through `sim_seat::ai_fire_held`) |
   | prevents weapon stowing (30) | kept in full: a passenger seat gets Halo 2's `allows weapons` (bit 5), so the Warthog passenger keeps its weapon out; a driver's or gunner's weapon is the vehicle's own. A by-design line | the converter |
   | leader preference (21) | not run: the AI picks a seat in Halo 2's guest code (the vehicle entry `0x274a50`) with no seam to rank seats | none |
-  | exits to ground (24) | not run: the rider's landing is placed by Halo 2's seat exit (`e3700`, the exit action `e68c0`), which is guest code with no seam to pick the ground | none |
+  | exits to ground (24) | not run: the rider's landing is placed by Halo 2's exit action `e68c0` and fall test `e3700` (`sim_objects::biped::seat`), which have no seam to pick the ground | none |
   | closes early/late, opens early/late (25, 28, 29) | not run: Halo 2's seat has no door timing; the entry and exit animations decide it | none |
   | forward from attachment (26) | not run: Halo 2's seat aim is its own unit aim code with no seam to turn the seat's forward | none |
 
@@ -280,7 +297,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
   The importer reports a seat marker the model lacks and a label aliased to the template's. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
 - What stays Halo 2's, piece by piece (each is named in the vehicle's losses only when it applies):
   - **Camera tracks, HUDs**: Halo 3's when it names one that converts. A vehicle, or a seat, that names none (or none the HUD step draws) keeps the template's, because Halo 2's camera needs a track and a seat shows its HUD from the template's `nhdt`; that is a named loss per seat.
-  - **Phantom**: Halo 3's box and first sphere set. Halo 2's other three sphere sets, header words and shape indices are the shape's own bookkeeping; the phantom is built from the box alone (`0x205510`, [rebuild-vehicles.md](../h1/objects/rebuild-vehicles.md)). A vehicle Halo 3 gives none keeps the template's box, named, since Halo 2's hover lift casts against it. Halo 3's `phmo` phantoms (push volumes) are the object path's, not a vehicle's (`phantoms::phantoms_from_physics`).
+  - **Phantom**: Halo 3's box and its four sphere sets. Halo 2 builds the hover box from the box (`0x205510`, [rebuild-vehicles.md](../h1/objects/rebuild-vehicles.md)) and the wheel phantom from the sets, the friction loop reading point `i`'s contact from sphere `i` (`sim_objects::vehicle_body`), so a vehicle of more than eight friction points needs the second set; the set headers and shape indices are the loader's (`0x205550`). A vehicle Halo 3 gives none keeps the template's box, named, since Halo 2's hover lift casts against it. Halo 3's `phmo` phantoms (push volumes) are the object path's, not a vehicle's (`phantoms::phantoms_from_physics`).
   - **Vehicle flags**: the four AI bits Halo 2's AI reads (8, 11, 12, 13) are Halo 3's. Halo 3's other bits (no friction with driver, door opening, autoaim, does not require driver, hovering, noncombat, causes collision damage, huge physics group, wheelie hack, auto turret) have no Halo 2 bit proven to mean the same and are named when set; Halo 2's low bits (the physics wakes) and its own high bits stay the template's, since Halo 2's type code reads them.
   - **Speeds**: a jeep, tank or Chopper block has no speed numbers (those vehicles drive on Halo 3's engine, gears and wheel, `DRIVE_FIELDS`), so Halo 2's cap and rates are the template's, each named with its value.
   - **Damage**: the vehicle's body and section damage is Halo 3's ([above](#how-it-works)); its melee and obstacle-smash effects are Halo 3's. Halo 3's `collision_damage`, `boost_collision_damage`, `exit_and_detach_damage`, the boost responses, `eviction_melee_*`, `boarding_melee_response` and `melee_sound` have no Halo 2 slot and are named when set.
@@ -289,14 +306,14 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
 - The Hornet's speeds are derived, not copied: Halo 3 has none. Its drag is the terminal speed (`vtol_speeds`), so the native update does not run it again; its lift arms and propellers are the graph's object overlays driven by the functions above (the Pelican template's handlers answer `thrust`, `hover` and `engine_rpm`); the lift arms' angles are not run by the physics. The Chopper's bank also costs its leaning side friction, run as a drift toward the lean (`h3_sim::vehicle::bank_slip`), not per friction point.
 - Root fields both games name alike carry when Halo 3 has them (`VEHICLE_FIELDS`: flipping angular velocities, crouch time, seat accelerations, blur speed). A type block number Halo 2 divides or stands still on (`DRIVE_MUST_BE_POSITIVE`: engine, wheel, forward speed, acceleration) that Halo 3 holds at zero keeps the template's, named; so does a jeep or tank with no gears. The Prowler (scout block) carries zero speeds, so its are derived from its thrust and drag instead of kept; the Elephant (tank block: engine and gears, no speeds) is held to the same check. A scout or tank block's numbers no Halo 2 field takes are named per vehicle.
-- The graph is converted as any `jmad`: a graph whose one animation is over the animation cache (3 MiB, `animation::ANIMATION_CACHE_MIN`) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
+- The graph is converted as any `jmad`: a graph whose one animation is over `animation::ANIMATION_BLOB_MAX` (the map arena less the larger mode store) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
 - A vehicle is placed through the Halo 2 collection holding its Halo 2 tag alone with the row's variant: the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss` with variant `gauss`), so the chaingun and troop warthogs take the first and the gauss warthog the second ([scenario.md](scenario.md)).
 - Under `halo1`, the owner's pick sends the Banshee to the Ghost; Halo 1's sandbox has a Banshee row of its own, which an alias may not override, so it stays the Halo 1 Banshee.
 
 ## Evidence
 
 - `trak` (`h3-map/src/defs/trak.txt`) is Halo 2's layout with Halo 3's twelve-byte block header (root `0x10`, point `0x1c`), written from the layout, not yet read from a retail map: `disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes` round-trips it where a Guardian tag exists, and `disc_riverworld_vehicles_convert_over_their_halo_2_kinds` reads the warthog's track.
-- Field names, offsets and enum values: Assembly's retail Halo 3 `vehi.xml`, carried into `h3-map/src/defs/vehi.txt` (`scripts/h3-plugin-to-def.py`); it round-trips byte for byte on Guardian's and Riverworld's vehicles (`tag_tests`, disc tier). Halo 2's: `tags::defs` `unit.txt`.
+- Field names, offsets and enum values: Assembly's retail Halo 3 `vehi.xml`, carried into `h3-map/src/defs/vehi.txt` (`cargo xtask gen h3-def`); it round-trips byte for byte on Guardian's and Riverworld's vehicles (`tag_tests`, disc tier). Halo 2's: `tags::defs` `unit.txt`.
 - Units, read from both games' retail tags ([notes/2026-12-06-vehicles-evidence.md](notes/2026-12-06-vehicles-evidence.md)): Halo 3 keeps the drive's turn angles in radians and Halo 2 in degrees (the Banshee's 9.4248 against 540); speeds, seat, friction and hover layouts agree by name.
 - The `hlmt` variant layouts of both games and Halo 3's `phmo` masses: the same note.
 

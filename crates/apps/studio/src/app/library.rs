@@ -122,6 +122,14 @@ impl App {
     pub fn halo1_view(&self) -> Option<&H1View> {
         self.h1_view.as_ref()
     }
+    /// The Campaign Evolved level inventory shown read-only, if any.
+    pub fn campaign_evolved_view(&self) -> Option<&campaign_evolved_view::EvolvedView> {
+        self.campaign_evolved_view.as_ref()
+    }
+    /// The Campaign Evolved container currently shown read-only.
+    pub fn loaded_evolved(&self) -> Option<(&Path, &str)> {
+        self.campaign_evolved_loaded.as_ref().map(|(path, map)| (path.as_path(), map.as_str()))
+    }
     /// The open converted map's source, when it has a Halo 1 origin.
     pub fn compare(&self) -> Option<&Compare> {
         self.compare.as_ref()
@@ -243,6 +251,8 @@ impl App {
         self.opened_package = None;
         self.h1_view = None;
         self.h1_loaded = None;
+        self.campaign_evolved_view = None;
+        self.campaign_evolved_loaded = None;
         if self.compare.take().is_some() {
             self.overlay_rev += 1;
         }
@@ -262,6 +272,26 @@ impl App {
         };
         let prep = Prep::Halo1(src.clone());
         self.start_open(Open::Halo1 { name: name.to_owned() }, prep);
+    }
+
+    /// Show a Campaign Evolved container's source inventory without
+    /// opening or modifying any of its Unreal packages.
+    pub(super) fn select_campaign_evolved_map(&mut self, path: &Path, map: &str) {
+        if map.is_empty() && path.is_dir() {
+            self.campaign_evolved_scan_request = Some(None);
+            let result = self.open_source_checked(path);
+            self.campaign_evolved_scan_request = None;
+            if let Err(error) = result { self.error(error); }
+            return;
+        }
+        let Some(utoc) = (if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc") || e.eq_ignore_ascii_case("pak")) && path.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(map)) { Some(path.to_owned()) } else { super::campaign_evolved_scan::resolve_container(path, map) }) else {
+            self.error(format!("Campaign Evolved container {map} is no longer in {}", path.display()));
+            return;
+        };
+        self.campaign_evolved_scan_request = Some(None);
+        let result = self.open_source_checked(&utoc);
+        self.campaign_evolved_scan_request = None;
+        if let Err(error) = result { self.error(error); }
     }
 
     pub(super) fn open_package_entry(&mut self, key: &str) {

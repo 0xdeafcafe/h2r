@@ -10,7 +10,7 @@
 //! (animation type 2): each of its 37 rotation channels is a bone's local
 //! rotation, so a finger bone's local rotation goes to it and its local
 //! translation (the bone's length) stays the retail pose's. Reproduce the
-//! numbers with `scripts/fp-rig/sprint_pose.py`.
+//! numbers with `cargo xtask probe fp-sprint-pose`.
 //!
 //! Render only: nothing here reaches the sim.
 
@@ -222,6 +222,8 @@ mod tests {
 
     /// A hand with its fingers in a slightly curled rest, each bone 3 cm
     /// along its parent's x, and the names' parents.
+    // A four-place test quaternion, kept as written (not FRAC_1_SQRT_2).
+    #[allow(clippy::approx_constant)]
     fn rig() -> (Vec<NodeMatrix>, Vec<Option<FingerBone>>, usize) {
         let bones: Vec<_> = NAMES.iter().map(|n| FingerBone::from_node_name(n)).collect();
         let parent = |name: &str| -> Option<usize> {

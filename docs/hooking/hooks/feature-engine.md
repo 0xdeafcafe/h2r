@@ -102,7 +102,7 @@ on a second executor (`Chain::render_thread`,
 [second-executor.md](../../runtime/second-executor.md)). An implementation
 marked `HookRef::when_shared` is told its point's address at install when
 other hooks share its chain (`hooks::install::guard_shared_bodies`); the
-object update's bodies guard themselves that way. A hook may declare
+animation rows use it to stop calling a shared row directly. A hook may declare
 resume sites (`resumes`, `generated_resumes`) for an implementation that
 re-enters at base-image return addresses.
 
@@ -256,6 +256,18 @@ preempted must unwind to the scheduler. A body that calls guest code is an
 - The installer drives the future with `ExecCtx::call_guest`, parking it in
   the continuation (`hooks::entry`). The stack is put back after every
   call, and the caller's EBX, ESI, EDI, EBP and ESP on return.
+- A body's own float instructions leave their mark on the CPU as
+  retail's would: `cx.fp(FpEffect)` records the MXCSR exception flags its
+  SSE arithmetic raised and what its x87 instructions left in the status
+  word (flags, C1, and C3, C2, C0 after a compare), as `(and, or)` masks.
+  The effects recorded so far go out on the next call
+  (`GuestCall::mxcsr`, `GuestCall::x87_status`) or on the return
+  (`Ret::mxcsr`, `Ret::x87_status`), so a callee and the caller see them
+  where retail's instructions left them. `sim_havok::fp::X87::exit` gives a
+  model's effect.
+- `cx.tsc()` is the guest's next `rdtsc` value (the counter generated
+  code reads), `None` for a harness's memory; it is never read inside
+  `cx.read` or `cx.write` (its clock takes the kernel lock).
 - `Builder::entry(label, f)` places a body at a fresh address on a shared
   executable arena page, for a loader, a vtable slot or a callback
   the guest is handed. `Raw::implement_async` makes one a chain's body.
@@ -265,8 +277,14 @@ preempted must unwind to the scheduler. A body that calls guest code is an
   body's own `cx.read` and `cx.write` do. A chain runs only the links at
   the address the guest reached (`install::place`). A profile frame under
   these is the body's work or the wrapped original, not the driver.
+- A body answers `Ret` (`eax`, the bytes popped). `Ret::tail(eax,
+  target)` is retail's tail jump: the registers go back as for a return,
+  `ESP` stays the entry's with the caller's return address on top, and the
+  guest jumps to `target`, whose `ret` returns to the caller
+  (`hooks::entry::transfer`, `TransferAbi::jump`).
 - `engine::entry::testing::run` drives a body in a test against fake
-  callees on a `FakeGuest` and records the calls.
+  callees on a `FakeGuest` and records the calls; a tail is answered as
+  the last call, at the entry's `ESP`.
 - A future parked across a guest call holds a continuation slot
   (`crates/runtime/runtime/src/continuation.rs`) and blocks whole-machine forks while
   pending, so deeply recursive entries stay sync or stay recompiled.
@@ -490,6 +508,9 @@ instruction boundaries those stages hook mid-function, and
 ([skulls.md](../../extensions/game/skulls.md)), and `ai_gates::instruction_entries` the
 multiplayer gate of `ai_initialize_for_new_map` that the `firefight`
 feature answers on a kit map ([firefight.md](../../formats/firefight/firefight.md#the-host-runtime)).
+`hit_sites::instruction_entries` lists the sites where lifted code reads a
+level hit's surface word, and their targets, which the readers of a wide
+hit answer ([wide-geometry.md](../../engine/wide-geometry.md#the-readers-of-a-hits-surface)).
 The composition root registers the lists with the image builder
 (`boot::register_image_entries`, calling `recomp::register_retail_entries`)
 before anything builds, stamps, loads or analyses the image: `h2`'s

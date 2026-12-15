@@ -73,19 +73,13 @@ What each phase of [sim-rewrite.md](sim-rewrite.md) takes over: its data, its en
 
 **Objects and units update (phase 3).**
 
-- *Orchestration.* The walk
-  table `engine::sim_objects::native_walk` runs the pre-physics `b6f10`
-  and post-physics `b7060` walks, `bc470` and `bc820` with `bd090` per
-  object, the type dispatchers, the wake leaves, and the unit `+0x40`
-  (`c6b30`), biped (`dd360`, `dd990`) and weapon (`fdfb0`) callbacks
-  with their trees, and answers every segment; nothing is compared.
-  Finalize `b7150` and the other types' callbacks (the item level
-  `10b4d0`, vehicles, the small types) are guest calls through the runtime
-  ([feature-engine.md](../hooking/hooks/feature-engine.md), "Calling code that is still
-  recompiled"); they join type by type. The one refusal is `bd090` or a
-  type callback outside its float environment (`float_env`): the guest
-  runs that call.
-  `sim.arms` reports `objects.walk.<entry>`
+- *Orchestration.* The tick's object rows run the pre-physics `b6f10`,
+  post-physics `b7060` and finalize `b7150` walks as Rust
+  (`sim_objects::object_walks`), with `bc470` and `bc820` per object; every
+  function they call is a typed entry or a guest call through the runtime
+  ([feature-engine.md](../hooking/hooks/feature-engine.md), "Calling code
+  that is still recompiled"). Each typed entry is tested against the
+  lifted function it replaces
   ([object-update.md](sim-objects/object-update.md#the-walks-in-rust)).
 - *Also in this phase:* the object-function evaluator (`bab40`, `108d90`,
   `bcc20`) and lights (`c1400`, `c0c80`); the markers `b8d30` belong to
@@ -105,15 +99,10 @@ What each phase of [sim-rewrite.md](sim-rewrite.md) takes over: its data, its en
   the parent. It declines, by reason, an override (body `+c0` bit 9), an
   import a type level or a base callout answers, curve kinds 9 and 10, an
   operand off the exact path, a fault and a recursion past 16.
-  `engine::sim_objects::functions::arm` answers at each
-  `bab40` entry the objects driver runs:
-
-  ```
-  entry -> evaluate -> declined?  -> guest answers                  (declined[reason])
-                    -> else       -> Rust answers: out, al, ecx, xmm0  (answered)
-  ```
-
-  `sim.arms` reports it as `objects.function`.
+  It answers the native draws (`engine::sim_objects::functions::library`),
+  the every-tick exports and the native exports the typed `bab40`
+  (`sim_objects::functions::values::value`) asks it for; `bab40` itself
+  runs as that typed kernel, its evaluations guest calls of `ba8c0`.
 - *Parallelism.* Pose and matrix passes run per object in hierarchy waves.
 
 **Sound sim (phase 4).**

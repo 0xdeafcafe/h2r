@@ -17,6 +17,7 @@ pub mod clusters;
 pub mod gi_volume;
 pub mod materials;
 pub mod sky_view;
+pub mod wall_light;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -417,7 +418,7 @@ pub struct GameWorld {
     /// Why a material or part does not draw, with how many.
     pub refused: BTreeMap<String, usize>,
     /// The parts that draw, in world order.
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
     /// The alpha tests the cascades draw the structure's parts with when
     /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
     /// sun map keeps the parts solid, as in the game.
@@ -425,6 +426,9 @@ pub struct GameWorld {
     /// The alpha tests the debug views' fixed pass keeps the holes of
     /// (`crate::cutouts::world_layer3_cutouts`), as the game's view does.
     pub layer3_cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    /// The tag name of each drawn material's shader, which names a
+    /// material in `refused` (a Dynamic gap names its shader).
+    pub shader_names: HashMap<u16, String>,
 }
 
 impl std::fmt::Debug for GameWorld {
@@ -535,7 +539,8 @@ impl GameWorld {
                 programs.insert(m, p);
             }
         }
-        let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        let mut world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
         let name = map.header().name.clone();
@@ -555,7 +560,20 @@ impl GameWorld {
         let (lights, interiors) = (set.lights(), set.interiors(gi_volume::INTERIOR_OPENNESS));
         let to_sun = sky_sun.as_ref().map_or(crate::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
         let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, interiors, lights, to_sun, true).map(Arc::new);
-        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts }
+        // The lit surfaces Dynamic cannot reach, each named: a per-vertex lit
+        // placement's pass reads its baked vertex colour, with no arm
+        // (dynamic-cluster-light.md, "Gaps").
+        let mut shader_names = HashMap::new();
+        for &m in programs.keys() {
+            if let Some(name) = layer3.shaders.get(usize::from(m)).and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone())) {
+                shader_names.insert(m, name);
+            }
+        }
+        for m in vertex_lit_materials(&layer3.implementations, programs.keys().copied()) {
+            let name = shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+            refused.insert(format!("Dynamic gap: {name} (a per-vertex lit placement reads its baked vertex colour; no Dynamic arm)"), 1);
+        }
+        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts, shader_names }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -608,7 +626,8 @@ impl GameWorld {
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
             let mut day = self.clusters.day;
             day.light = light.cluster_sun(bake);
-            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            let mut records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            wall_light::install(&mut records, &self.world, &self.pages);
             set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(volume) = &self.volume {
                 set.install_volume(device, queue, Arc::clone(volume));
@@ -618,8 +637,12 @@ impl GameWorld {
             }
             match light.sky {
                 None | Some(Ok(0)) => {}
-                Some(Ok(missing)) => {
-                    refused.insert("lightmap batches that cannot draw the live sky term (no arm or animated frames)".into(), missing);
+                Some(Ok(_)) => {
+                    // Each lit surface off Dynamic, by its shader's name.
+                    for (m, why) in set.sky_gaps() {
+                        let name = self.shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+                        refused.insert(format!("Dynamic gap: {name} ({why}); retail's page draws"), 1);
+                    }
                 }
                 Some(Err(why)) => {
                     refused.insert(format!("Dynamic: {why}"), 1);
@@ -685,6 +708,18 @@ impl LightInstalled {
     }
 }
 
+/// The drawn materials (`drawn`) whose layer-3 pass is the per-vertex lit
+/// implementation (`layers_load::Layer3Materials`, implementation 1): they
+/// read the placement's baked vertex colour, not a lightmap stage, so
+/// Dynamic's arm has nothing to replace and they are its gaps
+/// (dynamic-cluster-light.md, "Gaps"). Ascending.
+pub fn vertex_lit_materials(implementations: &[usize], drawn: impl IntoIterator<Item = u16>) -> Vec<u16> {
+    let mut out: Vec<u16> = drawn.into_iter().filter(|&m| implementations.get(usize::from(m)) == Some(&1)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Binds a world's light as the game's world load does, for every host:
 /// our `bake` (`ProgramSet::install_bundle` with its first sun; refused
 /// while `unread_pages` says pages did not decode), else the no-bake
@@ -721,7 +756,7 @@ pub fn install_light(
 /// and keeping the attachments. `accumulation` is the layer-1 target the
 /// texture-accumulating passes sample.
 pub struct GameWorldDraw<'a> {
-    pub parts: &'a [(Owner, u8)],
+    pub parts: &'a [(Owner, u32)],
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,

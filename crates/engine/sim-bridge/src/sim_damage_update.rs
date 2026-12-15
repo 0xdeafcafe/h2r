@@ -1,7 +1,6 @@
 //! The object damage update `d5de0` as typed Rust over typed guest
-//! callouts (docs/engine/sim-objects/object-update.md, "Typed guest callouts"),
-//! replacing the register-level body that was `engine::sim_objects::damage`
-//! (its event recorders are `engine::sim_objects::damage_events`).
+//! callouts (docs/engine/sim-objects/object-update.md, "Typed guest callouts"); its
+//! event recorders are `engine::sim_objects::damage`.
 //!
 //! The kernel is `sim_objects::damage_update::update`, `async` over
 //! [`DamageHost`]. [`DamageCalls`] is the live host: it reads the body, the
@@ -22,8 +21,8 @@
 //!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
-//! | `d9f70` section check | `eax` index, `ecx` kind, `edx` information; stack: object | `al` |
-//! | `da110` section damage | `eax` kind; stack: information, object, `S+28`, index, `S+4c` | the record at `S+4c` |
+//! | `d9f70` section check | the Rust kernel `section::state_check`, entered below the frame: `eax` index, `ecx` kind, `edx` information; stack: object | `al` |
+//! | `da110` section damage | the Rust kernel `section::state`, entered below the frame: `eax` kind; stack: information, object, `S+28`, index, `S+4c` | the record at `S+4c` |
 //! | `dbc80` section effects | stack: object, word `S+78`, word `S+7a` | none |
 //! | `d6bc0` section destroyed | stack: object | none |
 //! | `1e4a10` actor | `ecx` the actor table entry's `+54` | `eax` |
@@ -53,6 +52,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use guest_layout::memory::MemFault;
 use guest_layout::points;
 use hooks::Builder;
+use sim_objects::damage::section;
 use sim_objects::damage_update::{
     self, ActorRecord, Constants, DamageBody, DamageHost, DamageInfo, DamageSection, Owner, Recent,
     SectionDefinition, SectionOut, actor, at, info,
@@ -60,6 +60,8 @@ use sim_objects::damage_update::{
 use x87::abi as fp;
 
 use crate::callouts::{Scratch, call};
+use crate::sim_damage_appliers::callees::Rt;
+use crate::sim_damage_appliers::sections::entered_below;
 
 /// The label of the entry.
 pub const LABEL: &str = "damage update: typed";
@@ -76,8 +78,6 @@ const BYTE_SCALE: u32 = 0x0045_dc38;
 /// The x87 control word the guest runs under.
 const CONTROL: u16 = 0x027f;
 
-const SECTION_CHECK: u32 = 0x000d_9f70;
-const SECTION_DAMAGE: u32 = 0x000d_a110;
 const SECTION_EFFECTS: u32 = 0x000d_bc80;
 const SECTION_DESTROYED: u32 = 0x000d_6bc0;
 const ACTOR: u32 = 0x001e_4a10;
@@ -302,13 +302,10 @@ impl DamageHost for DamageCalls {
     }
 
     async fn section_check(&mut self, object: u32, information: u32, index: u32, kind: u32) -> bool {
-        let r = call(
-            &self.cx,
-            "damage section check d9f70",
-            self.frame().below(GuestCall::new(SECTION_CHECK).eax(index).ecx(kind).edx(information).args([object])),
-        )
-        .await;
-        r.eax as u8 != 0
+        // `d9f70` runs as Rust, entered below the frame as its call would.
+        let base = self.frame().base;
+        let mut rt = Rt::new(&self.cx, base);
+        section::state_check(&mut rt, entered_below(base, 1), index, kind, information, object).await
     }
 
     async fn section_damage(&mut self, object: u32, information: u32, index: u32, kind: u32) -> SectionOut {
@@ -320,18 +317,10 @@ impl DamageHost for DamageCalls {
         self.put(frame.at(BLOCK + 4), &words[1].to_le_bytes());
         self.put(frame.at(BLOCK + 8), &half.to_le_bytes());
         self.put(frame.at(RECORD), &[0; RECORD_SIZE]);
-        call(
-            &self.cx,
-            "damage section damage da110",
-            frame.below(GuestCall::new(SECTION_DAMAGE).eax(kind).args([
-                information,
-                object,
-                frame.at(BLOCK),
-                index,
-                frame.at(RECORD),
-            ])),
-        )
-        .await;
+        // `da110` runs as Rust, entered below the frame as its call would.
+        let mut rt = Rt::new(&self.cx, frame.base);
+        let e = entered_below(frame.base, 5);
+        section::state(&mut rt, e, kind, information, object, frame.at(BLOCK), index, frame.at(RECORD)).await;
         SectionOut {
             effects: self.u32_at(frame.at(RECORD + RECORD_EFFECTS)),
             tail: self.u32_at(frame.at(RECORD + RECORD_TAIL)),
@@ -518,8 +507,6 @@ pub const GUEST_CALLS: &[u32] = &[
     RECENT_DAMAGE,
     RECHARGE_EFFECT,
     REPLICATE,
-    SECTION_CHECK,
-    SECTION_DAMAGE,
     SECTION_DESTROYED,
     SECTION_EFFECTS,
     SHIELD_EFFECT,
@@ -527,14 +514,20 @@ pub const GUEST_CALLS: &[u32] = &[
     TEAM_RATE,
 ];
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_DAMAGE_UPDATE];
+
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
 
 pub(crate) fn install(b: &mut Builder) {
     // The entry never transfers to the guest body (docs/recompiler/emit/lift-pruning.md,
     // "The replaced list"). Another feature's `before` and `after` on the
     // point (the Halo 1 health model's) run around it in the point's chain.
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::OBJECT_DAMAGE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

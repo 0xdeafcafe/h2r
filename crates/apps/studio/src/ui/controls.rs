@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{PopupToken, Ui};
+use dear_imgui_rs::{Key, PopupToken, Ui};
 
 use crate::theme;
 
@@ -20,6 +20,7 @@ mod list;
 pub use list::*;
 mod form;
 pub use form::*;
+pub mod sheet;
 mod ribbon;
 pub use ribbon::ribbon;
 mod menu_bar;
@@ -28,6 +29,13 @@ mod visual;
 pub use visual::*;
 mod pane;
 pub use pane::*;
+pub mod drawer;
+mod page;
+pub use page::*;
+pub mod popup_anchor;
+pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
+mod framing;
+pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -84,6 +92,9 @@ thread_local! {
     static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
     /// The labels [`fit_text`] cut this frame, while recording.
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    /// Each open [`auto_dialog`]: the frame it opened and the last frame
+    /// it was drawn, so it stays centred while it settles ([`SETTLE_FRAMES`]).
+    static SETTLING: RefCell<Vec<(String, usize, usize)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// A line of text drawn over the World's picture, with the rectangle it
@@ -305,6 +316,16 @@ pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool 
     navigation(ui, text, id, selected, Kind::Breadcrumb)
 }
 
+/// The crumb where a path ends (the place shown): its text in the Medium
+/// font at full ink, the hover fill, no underline; a tab marks a choice,
+/// and a crumb is a place, not a choice.
+pub(super) fn crumb_here(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::crumb_here(ui, &label);
+    record(Kind::Breadcrumb, &label);
+    clicked
+}
+
 pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
     let label = format!("{text}###{id}");
     let clicked = theme::tab_button(ui, &label, selected, false, Some(glyph));
@@ -410,6 +431,26 @@ pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
     tabs + theme::SEGMENT_GAP * options.len().saturating_sub(1) as f32
 }
 
+/// One of `options` in `width`: the [`segmented`] tabs while they fit,
+/// else a compact menu that names `label` and the current option and
+/// lists every option, so none is cut at the pane's edge. The tabs keep
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// index picked.
+pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+    let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
+    if segmented_width(ui, &owned) <= width {
+        return segmented(ui, options, id, selected);
+    }
+    let current = options.get(selected).copied().unwrap_or("\u{2014}");
+    rich_menu(ui, &format!("{label}: {current}"), id, label, || {
+        options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .collect()
+    })
+}
+
 /// Whether `n` options are a choice: a segmented control of one is not drawn.
 fn has_choice(n: usize) -> bool {
     n > 1
@@ -497,6 +538,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
+    // The list always opens from this button, however it was opened.
+    let anchor = popup_anchor::last_item_rect(ui);
     let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
     if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
@@ -509,38 +552,21 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     if ui.is_popup_open(&list) {
         prepare();
     }
+    popup_anchor::place_next_popup_against(ui, &list, anchor);
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
-    if field_width.is_none()
-        && ui.is_popup_open(&list)
-        && matches!(crate::probe::current_window().as_str(), "##studio-bar" | super::document_tabs::WINDOW)
-    {
-        anchor_below(ui);
-    }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
 }
 
-/// Put the next popup under the last item, left edges level. Dear ImGui
-/// opens a popup at the mouse, where it can cover neighbouring menus in
-/// the bar or strip. Both rows have room below and x is kept clear of
-/// the window's right edge.
-fn anchor_below(ui: &Ui) {
-    let [x, _] = ui.item_rect_min();
-    let [_, y] = ui.item_rect_max();
-    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
-    let room = ui.io().display_size()[0] - wide;
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
-        );
-    }
+/// Put the next popup against the last item, its button
+/// ([`popup_anchor::place`]): Dear ImGui opens a popup at the mouse, on
+/// top of the button it came from.
+fn anchor_below(ui: &Ui, id: &str) {
+    popup_anchor::place_next_popup_against(ui, id, popup_anchor::last_item_rect(ui));
 }
 
 /// Put the next popup at `at` (screen), its x kept inside the window as
@@ -553,8 +579,22 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
+}
+
+/// Put the next popup's top right corner at `at` (screen): for a menu
+/// whose trigger ends a row, so the list opens under it instead of over
+/// it at the mouse. Dear ImGui keeps the popup inside the display.
+pub fn next_popup_under_right(at: [f32; 2]) {
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] },
+            dear_imgui_rs::sys::ImGuiCond_Always,
+            dear_imgui_rs::sys::ImVec2_c { x: 1.0, y: 0.0 },
         );
     }
 }
@@ -943,6 +983,19 @@ pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     changed
 }
 
+/// A setting as a [`theme::toggle_button`]: the label inside the control,
+/// lit while `on`; a click flips `on`. Prefer it to a [`switch`] in a
+/// toolbar, where a switch would sit between two words. Whether it was
+/// clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: &mut bool) -> bool {
+    let clicked = theme::toggle_button(ui, glyph, text, id, *on);
+    record(Kind::Toggle, &format!("{text}###{id}"));
+    if clicked {
+        *on = !*on;
+    }
+    clicked
+}
+
 /// A filter chip of a chip row (a type to list): a setting, so it records
 /// as a toggle. `on` draws it selected; whether it was clicked.
 pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
@@ -956,17 +1009,30 @@ pub fn filter_chip_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
     theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD + glyph.map_or(0.0, |g| ui.calc_text_size(g)[0] + 4.0)
 }
 
-/// The width of a [`switch`] labelled `text`.
+/// The width of a [`switch`] labelled `text`: the track, the label tight
+/// after it and the clear space it keeps after the label.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
-    SWITCH_W + 8.0 + ui.calc_text_size(text)[0]
+    if text.is_empty() {
+        return SWITCH_W;
+    }
+    SWITCH_W + SWITCH_LABEL_GAP + ui.calc_text_size(text)[0] + SWITCH_TRAIL
 }
 
 /// A switch's track.
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
+/// From the track to its label: tighter than any gap between controls,
+/// so a label reads with its own switch.
+const SWITCH_LABEL_GAP: f32 = 5.0;
+/// The clear space a labelled switch keeps after its label (part of its
+/// hit area), so the next control on the line stands well apart from
+/// the label: with the item spacing after it, at least 14 pt against the
+/// label's 5.
+const SWITCH_TRAIL: f32 = 8.0;
 
-/// A setting switch with a neutral track and a thumb indicating the state.
-/// Returns activation so the caller can apply the change.
+/// A setting switch with a neutral track and a thumb indicating the state,
+/// its label just after the track. Returns activation so the caller can
+/// apply the change.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let h = theme::control_h();
@@ -992,8 +1058,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
-    drop(dl);
+    dl.add_text([x + SWITCH_W + SWITCH_LABEL_GAP, ty], ink(theme::TEXT), text);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
@@ -1094,7 +1159,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         if n.is_empty() {
             continue;
         }
-        match seen.iter().find(|(m, e)| *m == n && e.label != d.label && !same_panel(&e.label, &d.label)) {
+        match seen.iter().find(|(m, e)| *m == n && e.label != d.label) {
             Some((_, e)) => out.push(format!(
                 "{:?} and {:?} share the name {n:?} ({:?} {} in {}, {:?} {} in {})",
                 e.shown, d.shown, e.kind, e.label, e.window, d.kind, d.label, d.window
@@ -1103,15 +1168,6 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     out
-}
-
-/// A drawer panel's tab in the drawer row (`###drawer-console`) and its tab
-/// in the dock place that holds it (`###dock-tab-console`) are one panel
-/// (docs/apps/studio/frame.md, "Drawer"), not two controls with one name.
-fn same_panel(a: &str, b: &str) -> bool {
-    let id = |l: &str, prefix: &str| l.rsplit_once("###").and_then(|(_, id)| id.strip_prefix(prefix)).map(str::to_owned);
-    let pair = |x: &str, y: &str| id(x, "drawer-").is_some_and(|p| id(y, "dock-tab-").as_ref() == Some(&p));
-    pair(a, b) || pair(b, a)
 }
 
 /// The labels of a drawn frame (the items the probe saw and the controls
@@ -1181,19 +1237,73 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     *want = open && !close;
 }
 
+/// Enter (the main key or the keypad's), alone, while no text field has
+/// the keys: a dialog's default action, the button
+/// [`theme::enter_ring`] marks. Escape stays Cancel.
+pub fn enter_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.want_text_input()
+        && !io.key_super()
+        && !io.key_ctrl()
+        && !io.key_alt()
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
+}
+
 /// A content-sized dialog whose caller owns its popup and close logic.
 /// Pass a flag for title-bar dismissal, or None when an explicit answer
 /// is required. Fixed-width canvases remain reachable on small screens.
 pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<theme::DialogSurface<'ui>> {
     use dear_imgui_rs::WindowFlags;
-    if !ui.is_popup_open(id) {
+    let up = ui.is_popup_open(id);
+    let now = ui.frame_count();
+    let settling = SETTLING.with(|s| {
+        let mut s = s.borrow_mut();
+        let at = s.iter().position(|(d, ..)| d == id);
+        if !up {
+            if let Some(at) = at {
+                s.remove(at);
+            }
+            return false;
+        }
+        // Opened afresh unless it was drawn the frame before: a caller can
+        // stop drawing a dialog without this seeing it close.
+        let opened = match at {
+            Some(at) if s[at].2 + 1 >= now => {
+                s[at].2 = now;
+                s[at].1
+            }
+            Some(at) => {
+                s[at] = (id.to_owned(), now, now);
+                now
+            }
+            None => {
+                s.push((id.to_owned(), now, now));
+                now
+            }
+        };
+        now - opened < SETTLE_FRAMES
+    });
+    if !up {
         return None;
     }
-    place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
+    place_dialog_when(ui, [0.0; 2], [f32::MAX; 2], settling);
     theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
 }
 
+/// The frames an [`auto_dialog`] stays centred after it opens. Its first
+/// frames measure wrapped text at a narrow width, so its size settles
+/// over a few frames: centred on the first frame alone, a tall first
+/// guess left the top edge high once the dialog shrank. After these it
+/// stays where it is, so a drag holds.
+const SETTLE_FRAMES: usize = 4;
+
 fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
+    place_dialog_when(ui, min, max, false);
+}
+
+/// [`place_dialog`], centring every frame while `settling` rather than
+/// on appearing alone.
+fn place_dialog_when(ui: &Ui, min: [f32; 2], max: [f32; 2], settling: bool) {
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let [w, h] = viewport.work_size();
@@ -1204,7 +1314,7 @@ fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            if settling { dear_imgui_rs::sys::ImGuiCond_Always } else { dear_imgui_rs::sys::ImGuiCond_Appearing },
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
@@ -1400,7 +1510,6 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
             d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
             d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
@@ -1440,19 +1549,4 @@ mod tests {
         assert!(!has("##hidden"), "{found:?}");
     }
 
-    #[test]
-    fn a_drawer_panel_in_the_row_and_in_its_dock_place_is_one_name() {
-        let drawn = [
-            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
-            d(Kind::Tab, "Console###dock-tab-console", "##dock-strip-1"),
-        ];
-        let items: Vec<_> = drawn.iter().map(|x| item(&x.label, &x.window)).collect();
-        assert_eq!(check(&items, &drawn), Vec::<String>::new());
-        let other = [
-            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
-            d(Kind::Tab, "Console###dock-tab-problems", "##dock-strip-1"),
-        ];
-        let items: Vec<_> = other.iter().map(|x| item(&x.label, &x.window)).collect();
-        assert_eq!(check(&items, &other).len(), 1, "a different panel by the same name is still found");
-    }
 }

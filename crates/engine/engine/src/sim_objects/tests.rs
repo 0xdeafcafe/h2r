@@ -69,210 +69,10 @@ fn guest() -> (CpuAbi, Guest) {
 }
 
 #[test]
-fn slice_one_bodies_form_a_table_that_owns_their_entries_and_sites() {
-    assert!(!TABLE.is_empty());
-    assert_eq!(TABLE.bodies().len(), BODIES.len());
-    for body in BODIES {
-        assert!(TABLE.owns(body.point.base), "{}", body.point.name);
-        for &site in body.sites {
-            let (at, role) = TABLE.at(site).unwrap();
-            assert_eq!((at.point.base, role), (body.point.base, Role::Site), "{site:#x}");
-            assert!(!TABLE.owns(site));
-        }
-    }
-    for point in [
-        &guest_layout::points::OBJECTS_PRE_PHYSICS,
-        &guest_layout::points::OBJECTS_POST_PHYSICS,
-        &guest_layout::points::OBJECTS_FINALIZE,
-        &guest_layout::points::OBJECT_PRE_UPDATE,
-        &guest_layout::points::OBJECT_POST_UPDATE,
-        &guest_layout::points::OBJECT_TYPE_UPDATE,
-        &guest_layout::points::OBJECT_TYPE_POST_UPDATE,
-        &guest_layout::points::OBJECT_TYPE_POSE,
-        &guest_layout::points::OBJECT_TYPE_AFTER_ROOT,
-        &guest_layout::points::OBJECT_WAKE,
-        &guest_layout::points::OBJECT_ROOT,
-        &guest_layout::points::OBJECT_WAKE_FOR_POST,
-        &guest_layout::points::OBJECT_WAKE_CHILDREN,
-        &guest_layout::points::OBJECT_EARLY_MOVER_WAKE,
-    ] {
-        assert!(TABLE.owns(point.base), "{}", point.name);
-    }
-    // The walks' callouts are bodies; the stack probe stays guest.
-    for callout in CALLOUTS {
-        assert!(TABLE.owns(callout), "{callout:#x}");
-    }
-    assert!(TABLE.at(0x320560).is_none());
-    // Driving an address no body owns is an execute fault, not a guess.
-    let (mut cpu, mut g) = guest();
-    let fault = drive(&mut cpu, &mut g, &TABLE, OUTER.base).unwrap_err();
-    assert_eq!(fault.addr, OUTER.base);
-    assert_eq!(cpu.esp, STACK);
-}
-
-// A synthetic objects pool in guest memory: the globals the walks read,
-// the datum array, headers and bodies. No game data.
-const POOL_MAP: u32 = 0x004d_0000;
-const PHASE_STATE: u32 = 0x004d_e2f4;
-const PHASE: u32 = 0x0050_0000;
-const ARRAY: u32 = 0x0050_1000;
-const HEADERS: u32 = 0x0050_2000;
-const BITMAP: u32 = 0x0050_3000;
-const BODY_AT: u32 = 0x0051_0000;
-const NONE: u32 = u32::MAX;
-
-fn body_of(slot: u16) -> u32 {
-    BODY_AT + 0x200 * u32::from(slot)
-}
-
-fn handle(salt: u16, slot: u16) -> u32 {
-    u32::from(salt) << 16 | u32::from(slot)
-}
-
-/// `slots`: `(slot, salt, header flags, type)`; each body's definition is
-/// `e000_0000 | slot` and it has no links.
-fn pool(g: &mut Guest, slots: &[(u16, u16, u8, u8)]) {
-    g.map_zeroed(POOL_MAP, 0x6_0000, Permissions::RW).unwrap();
-    g.set_u32(PHASE_STATE, PHASE).unwrap();
-    g.set_u32(guest_layout::points::OBJECTS.base, ARRAY).unwrap();
-    g.set_u32(ARRAY + 0x24, 12).unwrap();
-    g.set_u32(ARRAY + 0x44, HEADERS).unwrap();
-    g.set_u32(ARRAY + 0x48, BITMAP).unwrap();
-    let (mut bits, mut high) = (0u32, 0u32);
-    for &(slot, salt, flags, kind) in slots {
-        let h = HEADERS + 12 * u32::from(slot);
-        g.set_u16(h, salt).unwrap();
-        g.set_u8(h + 2, flags).unwrap();
-        g.set_u8(h + 3, kind).unwrap();
-        g.set_u32(h + 8, body_of(slot)).unwrap();
-        g.set_u32(body_of(slot), 0xe000_0000 | u32::from(slot)).unwrap();
-        for link in [0x0c, 0x10, 0x14] {
-            g.set_u32(body_of(slot) + link, NONE).unwrap();
-        }
-        bits |= 1 << slot;
-        high = high.max(u32::from(slot) + 1);
-    }
-    g.set_u32(BITMAP, bits).unwrap();
-    g.set_u32(ARRAY + 0x38, high).unwrap();
-}
-
-/// The walks' callouts (`callouts`, `object_new`).
-const CALLOUTS: [u32; 9] = [0xa9570, 0x108a90, 0xfd910, 0xb8540, 0xb83b0, 0xb8460, 0xbf380, 0xbb050, 0xb7b40];
-
-/// [`TABLE`] without the walks' callouts: finalize's own segments, each
-/// callout a true one.
-fn walks_alone() -> Table {
-    Table::new(BODIES.iter().filter(|b| !CALLOUTS.contains(&b.point.base))).unwrap()
-}
-
-/// Return from a true callout that pops `cleanup` argument bytes.
-fn returned(cpu: &mut CpuAbi, g: &Guest, cleanup: u32) -> u32 {
-    let site = frame::pop(cpu, g).unwrap();
-    cpu.esp += cleanup;
-    site
-}
-
-#[test]
-fn finalize_clears_defer_deletes_and_records_each_deletion() {
-    use ::sim_objects::events::{self, SimEvent};
-    use guest_layout::Datum;
-    let (mut cpu, mut g) = guest();
-    // Slot 0 deferred, 1 marked for deletion, 2 free, 3 both.
-    pool(&mut g, &[(0, 0x8000, 0x21, 6), (1, 0x8001, 0x11, 2), (3, 0x8003, 0x31, 5)]);
-    events::clear();
-    let t = &walks_alone();
-    let fin = guest_layout::points::OBJECTS_FINALIZE.base;
-    // Pass A, then the deferred weapon fire.
-    let out = drive(&mut cpu, &mut g, t, fin).unwrap();
-    assert_eq!(out, TransferAbi::call(0xfd910, 0xb71a0));
-    assert_eq!(g.u8(PHASE + 3).unwrap(), 1);
-    for (slot, flags) in [(0, 0x01), (1, 0x11), (3, 0x11)] {
-        assert_eq!(g.u8(HEADERS + 12 * slot + 2).unwrap(), flags, "slot {slot}");
-    }
-    assert!(events::with(<[SimEvent]>::is_empty));
-    // Pass B: each deleted object goes through b83b0 then b8460, both
-    // `(handle, 1)`, with its event recorded first.
-    let mut site = returned(&mut cpu, &g, 0);
-    for (slot, salt) in [(1, 0x8001), (3, 0x8003)] {
-        for (callee, next) in [(0xb83b0, 0xb7282), (0xb8460, 0xb728a)] {
-            let out = drive(&mut cpu, &mut g, t, site).unwrap();
-            assert_eq!(out, TransferAbi::call(callee, next));
-            assert_eq!(g.u32(cpu.esp + 4).unwrap(), handle(salt, slot));
-            assert_eq!(g.u32(cpu.esp + 8).unwrap(), 1);
-            site = returned(&mut cpu, &g, 8);
-        }
-    }
-    let out = drive(&mut cpu, &mut g, t, site).unwrap();
-    assert_eq!(out, TransferAbi::jump(0xbf380));
-    assert_eq!(g.u8(PHASE + 3).unwrap(), 0);
-    assert_eq!(cpu.esp, STACK, "the frame is gone before the tail jump");
-    let deleted = |slot: u16, salt: u16, kind: u8| SimEvent::ObjectDeleted {
-        id: Datum(handle(salt, slot)),
-        kind,
-        definition: Datum(0xe000_0000 | u32::from(slot)),
-    };
-    assert_eq!(events::with(<[SimEvent]>::to_vec), [deleted(1, 0x8001, 2), deleted(3, 0x8003, 5)]);
-}
-
-#[test]
-fn finalize_passes_over_a_run_of_idle_slots_with_retail_registers() {
-    let (mut cpu, mut g) = guest();
-    // Slots 0..30 live: every one deferred (idle for pass A) except 7 and
-    // 29, marked for deletion; a gap at 12 and 13.
-    let slots: Vec<_> = (0..30u16)
-        .filter(|s| !matches!(s, 12 | 13))
-        .map(|s| (s, 0x8000 + s, if matches!(s, 7 | 29) { 0x31 } else { 0x21 }, 5))
-        .collect();
-    pool(&mut g, &slots);
-    ::sim_objects::events::clear();
-    let t = &walks_alone();
-    let fin = guest_layout::points::OBJECTS_FINALIZE.base;
-    let out = drive(&mut cpu, &mut g, t, fin).unwrap();
-    assert_eq!(out, TransferAbi::call(0xfd910, 0xb71a0));
-    for &(slot, _, flags, _) in &slots {
-        assert_eq!(g.u8(HEADERS + 12 * u32::from(slot) + 2).unwrap(), flags & !0x20, "slot {slot}");
-    }
-    // The slot register is the last slot pass A visited.
-    assert_eq!(cpu.ebx, 29);
-    let mut site = returned(&mut cpu, &g, 0);
-    for slot in [7, 29] {
-        for (callee, next) in [(0xb83b0, 0xb7282), (0xb8460, 0xb728a)] {
-            let out = drive(&mut cpu, &mut g, t, site).unwrap();
-            assert_eq!(out, TransferAbi::call(callee, next));
-            assert_eq!(g.u32(cpu.esp + 4).unwrap(), handle(0x8000 + slot, slot));
-            site = returned(&mut cpu, &g, 8);
-        }
-    }
-    let out = drive(&mut cpu, &mut g, t, site).unwrap();
-    assert_eq!(out, TransferAbi::jump(0xbf380));
-    assert_eq!(cpu.esp, STACK);
-}
-
-#[test]
-fn the_wake_leaf_returns_with_retail_registers() {
-    let (mut cpu, mut g) = guest();
-    // A weapon (slot 2) held by a biped (slot 1).
-    pool(&mut g, &[(1, 0x8001, 0x01, 0), (2, 0x8002, 0x81, 2)]);
-    g.set_u32(body_of(2) + 0x14, handle(0x8001, 1)).unwrap();
-    cpu.eax = handle(0x8002, 2);
-    cpu.ebx = 0x1111;
-    cpu.esi = 0x2222;
-    let out = drive(&mut cpu, &mut g, &TABLE, guest_layout::points::OBJECT_WAKE.base).unwrap();
-    assert_eq!(out, TransferAbi::ret(CALLER));
-    assert_eq!(cpu.esp, STACK + 4);
-    for slot in [1, 2] {
-        assert_ne!(g.u8(HEADERS + 12 * slot + 2).unwrap() & 2, 0, "slot {slot} awake");
-    }
-    assert_eq!((cpu.eax, cpu.ecx, cpu.edx), (NONE, HEADERS, 2 * 3));
-    assert_eq!((cpu.ebx, cpu.esi), (0x1111, 0x2222));
-    // ZF and PF from `cmp eax, -1`.
-    assert_eq!(cpu.eflags & 0x44, 0x44);
-}
-
-#[test]
 fn dispatch_matches_sorted_lookup_at_every_pc_and_its_neighbors() {
+    let t = table();
     let mut rows = Vec::new();
-    for (i, body) in TABLE.bodies().iter().enumerate() {
+    for (i, body) in t.bodies().iter().enumerate() {
         rows.push((body.point.base, Role::Entry, i as u16));
         rows.extend(body.sites.iter().map(|&pc| (pc, Role::Site, i as u16)));
     }
@@ -280,7 +80,7 @@ fn dispatch_matches_sorted_lookup_at_every_pc_and_its_neighbors() {
     for &(pc, _, _) in &rows {
         for at in [pc.wrapping_sub(1), pc, pc.wrapping_add(1)] {
             let reference = rows.binary_search_by_key(&at, |r| r.0).ok().map(|i| (rows[i].1, rows[i].2));
-            assert_eq!(TABLE.find(at), reference, "{at:#x}");
+            assert_eq!(t.find(at), reference, "{at:#x}");
         }
     }
     let empty = Table::new([]).unwrap();
@@ -389,29 +189,6 @@ fn an_unsupported_float_environment_stops_fusion() {
     cpu.x87.status |= 0x80;
     assert!(!supported(&cpu));
     assert!(supported(&CpuAbi::default()));
-}
-
-#[test]
-fn a_guarded_body_is_called_through_the_runtime() {
-    let t = table();
-    assert!(!t.guarded(INNER.base));
-    assert!(!t.guard(0x1010), "a site is not an entry");
-    assert!(!t.guard(GUEST));
-    assert!(t.guard(INNER.base));
-    assert!(t.guarded(INNER.base) && !t.guarded(OUTER.base));
-    let (mut cpu, mut g) = guest();
-    let out = drive(&mut cpu, &mut g, &t, OUTER.base).unwrap();
-    assert_eq!(out, TransferAbi::call(INNER.base, 0x1010));
-    assert_eq!((cpu.eax, cpu.esp), (1, STACK - 4));
-    // Entered by its chain, the body runs and returns to outer's site,
-    // which resumes in Rust.
-    let out = drive(&mut cpu, &mut g, &t, INNER.base).unwrap();
-    assert_eq!(out, TransferAbi::call(GUEST, 0x1020));
-    assert_eq!(cpu.eax, 12);
-    // A tail jump to it leaves too.
-    let (mut cpu, mut g) = guest();
-    let out = drive(&mut cpu, &mut g, &t, TAIL.base).unwrap();
-    assert_eq!(out, TransferAbi::jump(INNER.base));
 }
 
 #[test]

@@ -29,12 +29,13 @@ use guest_layout::entry::{Cx, GuestCall};
 use guest_layout::points;
 use guest_layout::ObjectType;
 use sim_objects::equipment_steps::{
-    self, Action, Body, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, Near, Route, Surface, Vec3, note_host_gap, ran,
+    self, Action, Body, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, Near, Surface, Vec3, note_host_gap, ran,
 };
+use sim_objects::bridge::{self, Capability};
 use sim_objects::equipment_use::{self, Outcome, Plan, Pose};
 use sim_objects::movement::MovementModel;
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
-use sim_tags::formats::{self, TagFormat};
+use sim_tags::formats;
 
 use crate::callouts::{Scratch, call};
 
@@ -154,23 +155,18 @@ impl Mem {
 }
 
 /// The registry and the match's movement model, `None` when no game
-/// registered equipment (every match is Halo 2's).
+/// registered an equipment step (no item can run one).
 fn active() -> Option<(MovementModel, Arc<EquipmentSteps>)> {
     let steps = equipment_steps::registered();
-    (!steps.is_empty()).then(|| (sim_objects::movement::resolve(), steps))
+    steps.has_steps().then(|| (sim_objects::movement::resolve(), steps))
 }
 
-/// The step that serves a definition in `format` under `model`: a named gap
-/// when the data is a game's and the model does not enable it.
-fn step_for(steps: &EquipmentSteps, model: MovementModel, format: TagFormat) -> Option<&dyn EquipmentStep> {
-    match steps.route(model, format) {
-        Route::Registered(m) => steps.for_model(m),
-        Route::Gap(_) => {
-            note_host_gap("route", "the match has another game's equipment and its movement model does not enable it");
-            None
-        }
-        Route::Halo2 => None,
-    }
+/// The step that serves the definition `definition` under `model` (the
+/// shared router, `unit.equipment`, by its model word): a named gap when
+/// the data is a game's and the model does not enable it.
+fn step_for(steps: &EquipmentSteps, model: MovementModel, definition: u32) -> Option<&dyn EquipmentStep> {
+    let data = bridge::model_of(Capability::Equipment, definition);
+    equipment_steps::step_for(steps, model, data, definition).map(|(_, s)| s)
 }
 
 /// What a step reaches: the game's stores, taken lazily and given back
@@ -285,7 +281,7 @@ impl EquipmentStepHost for World {
 pub fn pickup(cx: &Cx, unit: u32, definition: u32) -> Option<bool> {
     let (model, steps) = active()?;
     let format = formats::of(definition);
-    let step = step_for(&steps, model, format)?;
+    let step = step_for(&steps, model, definition)?;
     let m = Mem(cx.clone());
     let word = |at: u32| m.definition_word(definition, at);
     if !step.deployable(format, &word) {
@@ -302,7 +298,7 @@ pub fn pickup(cx: &Cx, unit: u32, definition: u32) -> Option<bool> {
 /// The unit is destroyed: its slot goes.
 pub fn forget_unit(cx: &Cx, unit: u32) {
     let Some((model, steps)) = active() else { return };
-    if let Some(step) = steps.for_model(model) {
+    if let Some(step) = steps.step(model) {
         step.forget(unit, &mut World::new(cx));
     }
 }
@@ -336,7 +332,7 @@ async fn aim_surface(cx: &Cx, held: u32, unit: u32, pose: &Pose) -> Option<Surfa
 /// frames stay below.
 pub async fn use_held(cx: &Cx, unit: u32, held: u32) {
     let Some((model, steps)) = active() else { return };
-    let Some(step) = steps.for_model(model) else { return };
+    let Some(step) = steps.step(model) else { return };
     let m = Mem(cx.clone());
     let Some(table) = m.table() else { return };
     let Some(record) = table.by_raw(unit).filter(|r| is_unit(r) && r.kind == ObjectType::Biped as u8) else { return };
@@ -401,13 +397,13 @@ pub async fn tick(cx: &Cx, object: u32, kind: u8, held: u32) {
     let Some(found) = found else { return };
     let Some((definition, position, up)) = found else {
         // The update deleted it: the step's state goes with it.
-        if let Some(step) = steps.for_model(model) {
+        if let Some(step) = steps.step(model) {
             end_item(cx, step, &mut host, object).await;
         }
         return;
     };
     let format = formats::of(definition);
-    let Some(step) = step_for(&steps, model, format) else { return };
+    let Some(step) = step_for(&steps, model, definition) else { return };
     let m = Mem(cx.clone());
     let word = |at: u32| m.definition_word(definition, at);
     let item = Item { handle: object, definition, owner: u32::MAX, position, up };
@@ -432,14 +428,14 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
             Action::Heal { unit, shield, health } => {
                 with_unit(host, unit, |r| {
                     let (s, h) = equipment_use::healed(r.field(ObjectCore::SHIELD), r.field(ObjectCore::HEALTH), shield, health);
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, s);
-                    m.set_f32(r.body_addr + ObjectCore::HEALTH.offset as u32, h);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, s);
+                    m.set_f32(r.body_addr + ObjectCore::HEALTH.offset, h);
                 });
             }
             Action::DrainShield { unit, fraction } => {
                 with_unit(host, unit, |r| {
                     let s = equipment_use::drained(r.field(ObjectCore::SHIELD), fraction);
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, s);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, s);
                 });
             }
             Action::ScaleRecharge { unit, delay, rate, ceiling } => {
@@ -454,14 +450,14 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                         [delay, rate, ceiling],
                         1.0 / TICKS_PER_SECOND,
                     );
-                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, shield);
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset, shield);
                     m.set_u16(stun_at, stun);
                 });
             }
             Action::Impulse { unit, velocity } => {
                 with_unit(host, unit, |r| {
                     let v = equipment_use::bumped(r.field(ObjectCore::VELOCITY), velocity);
-                    m.set_vec(r.body_addr + ObjectCore::VELOCITY.offset as u32, v);
+                    m.set_vec(r.body_addr + ObjectCore::VELOCITY.offset, v);
                 });
             }
             Action::Stop { projectile, .. } => {
@@ -558,7 +554,7 @@ async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u3
     };
     if velocity != 0.0 {
         if let Some(body) = body_of(host, made) {
-            Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset as u32, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
+            Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
         }
     }
     Some(made)
@@ -600,7 +596,13 @@ fn blind(host: &mut World, m: &Mem, unit: u32, ticks: u32, strength: f32) {
     let _ = m.0.write(|g| engine::players_seam::fade::flash(g, local as u32, strength.clamp(0.0, 1.0), seconds));
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 /// Declares the guest functions the entries call to the lift.
 pub(crate) fn install(b: &mut hooks::Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
 }

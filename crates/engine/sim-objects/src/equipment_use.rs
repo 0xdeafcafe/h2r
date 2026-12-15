@@ -65,7 +65,8 @@ pub fn plan(
         return Outcome::Idle;
     }
     let format = format_of(held.definition);
-    if !step.claims(format) {
+    // The held item carries the step's game's data (its model word).
+    if crate::bridge::home(format) != step.model() {
         return Outcome::Idle;
     }
     let word = |at: u32| word_of(held.definition, at);
@@ -246,9 +247,6 @@ mod tests {
     impl EquipmentStep for Fake {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
-        }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
         }
         fn deployable(&self, _: TagFormat, _: &dyn Fn(u32) -> u32) -> bool {
             true

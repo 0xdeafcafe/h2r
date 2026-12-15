@@ -14,6 +14,7 @@ pub mod object;
 pub mod object_base;
 pub(crate) mod plan;
 pub mod pose;
+pub mod pose_callees;
 pub mod root;
 pub mod spans;
 pub(crate) mod ray;

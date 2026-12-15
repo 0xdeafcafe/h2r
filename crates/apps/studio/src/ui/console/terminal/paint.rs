@@ -36,7 +36,7 @@ pub(super) fn draw(
                 let bg = if cell.inverse {
                     colour(cell.fg, theme::TEXT)
                 } else {
-                    colour(cell.bg, theme::PANEL)
+                    colour(cell.bg, theme::CANVAS)
                 };
                 list.add_rect([x, y], [x + width, y + height], bg)
                     .filled(true)
@@ -52,7 +52,7 @@ pub(super) fn draw(
                 continue;
             }
             let mut fg = if cell.inverse {
-                colour(cell.bg, theme::PANEL)
+                colour(cell.bg, theme::CANVAS)
             } else {
                 colour(cell.fg, theme::TEXT)
             };
@@ -66,7 +66,7 @@ pub(super) fn draw(
                 fg = if cell.inverse {
                     colour(cell.fg, theme::TEXT)
                 } else {
-                    colour(cell.bg, theme::PANEL)
+                    colour(cell.bg, theme::CANVAS)
                 };
                 // Keep the cursor glyph legible on an identically coloured cell.
                 if fg == cursor_colour {
@@ -118,6 +118,12 @@ pub(super) fn draw(
                 }
             }
         }
+    }
+    // An unfocused terminal keeps its cursor as a hollow box, so the
+    // prompt's place shows before a click gives it the keys.
+    if !focused && let Some((row, col)) = screen.cursor {
+        let (x, y) = (origin[0] + f32::from(col) * width, origin[1] + f32::from(row) * height);
+        list.add_rect([x + 0.5, y + 0.5], [x + cursor_width - 0.5, y + height - 0.5], theme::DIM).build();
     }
 }
 

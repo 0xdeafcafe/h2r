@@ -36,6 +36,9 @@ use agent_proto::{Notification, RpcError, code};
 use crate::ConnId;
 use crate::live::{FramesTx, Sent};
 
+mod record;
+use record::{Recorder, SinkFactory};
+
 /// A ring whose newest frame nobody took for this long gets no more
 /// until it is read.
 pub const IDLE_AFTER: Duration = Duration::from_secs(1);
@@ -64,6 +67,18 @@ pub trait FrameFeed: Send + Sync {
     fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
         Err(agent_proto::picture_surface::NO_SURFACE.into())
     }
+}
+
+/// The stages a readback's time is summed by (`render.picture.status`,
+/// `timing`): the whole grab, then inside it the copy's submit, the wait
+/// for the GPU and the copy out of the mapping, and the CPU scale after.
+#[derive(Clone, Copy)]
+enum Timing {
+    Grab,
+    Submit,
+    Wait,
+    Copy,
+    Scale,
 }
 
 /// The process's frame source: the hub the window shell attaches to.
@@ -170,6 +185,10 @@ struct Inner {
     last_seq: Option<u64>,
     worker: bool,
     error: Option<String>,
+    /// The live recording (`render.record`), and the newest finished one.
+    record: Option<Recorder>,
+    last_record: Option<wire::RecordStatus>,
+    next_record_id: u64,
 }
 
 /// What one pass of the worker did ([`Pictures::pump`]).
@@ -191,6 +210,8 @@ pub enum Pump {
 pub struct Pictures {
     feed: Arc<dyn FrameFeed>,
     dir: PathBuf,
+    /// Where recordings go, a folder each.
+    records: PathBuf,
     /// Run a worker thread (tests drive [`Pictures::pump`] themselves).
     worker: bool,
     inner: Mutex<Inner>,
@@ -202,23 +223,36 @@ pub struct Pictures {
     readbacks: AtomicU64,
     /// Frames copied into surfaces on the GPU.
     surface_copies: AtomicU64,
+    /// Where the readbacks' time went, summed in microseconds
+    /// ([`Timing`]'s order), and how many frames were scaled.
+    timing: [AtomicU64; 5],
+    scales: AtomicU64,
+    /// Makes a recording's sink ([`record::open_sink`]; a test's fake).
+    sinks: SinkFactory,
 }
 
 impl Default for Pictures {
     fn default() -> Self {
-        Pictures::new(
-            Arc::new(HubFeed),
-            agent_proto::cache_dir().join("pictures"),
-            true,
-        )
+        // Recordings sit under the frames directory, which `h2 lab` relays
+        // (`relay_shots`), beside what `render.capture` writes.
+        Pictures {
+            records: agent_proto::cache_dir().join("frames").join("records"),
+            ..Pictures::new(
+                Arc::new(HubFeed),
+                agent_proto::cache_dir().join("pictures"),
+                true,
+            )
+        }
     }
 }
 
 impl Pictures {
-    /// Pictures reading `feed`, keeping ring files in `dir`.
+    /// Pictures reading `feed`, keeping ring files in `dir` and recordings
+    /// in `dir/records`.
     pub fn new(feed: Arc<dyn FrameFeed>, dir: PathBuf, worker: bool) -> Pictures {
         Pictures {
             feed,
+            records: dir.join("records"),
             dir,
             worker,
             inner: Mutex::new(Inner::default()),
@@ -227,7 +261,17 @@ impl Pictures {
             present: AtomicU64::new(0),
             readbacks: AtomicU64::new(0),
             surface_copies: AtomicU64::new(0),
+            timing: Default::default(),
+            scales: AtomicU64::new(0),
+            sinks: Box::new(record::open_sink),
         }
+    }
+
+    /// These pictures with their recordings written through `sinks`.
+    #[cfg(test)]
+    fn with_sinks(mut self, sinks: SinkFactory) -> Pictures {
+        self.sinks = sinks;
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -391,6 +435,13 @@ impl Pictures {
             e.next_due = now;
             e.read_moved = now;
         }
+        self.ensure_worker(&mut inner);
+        drop(inner);
+        self.wake.notify_all();
+    }
+
+    /// Starts the worker thread when there is none.
+    fn ensure_worker(self: &Arc<Self>, inner: &mut Inner) {
         if self.worker && !inner.worker {
             inner.worker = true;
             let me = Arc::clone(self);
@@ -402,8 +453,146 @@ impl Pictures {
                 inner.error = Some("could not start the picture worker".into());
             }
         }
+    }
+
+    /// Starts recording the presented picture (`render.record.start`).
+    /// The video's size is fixed by the newest frame now.
+    pub(crate) fn record_start(
+        self: &Arc<Self>,
+        params: &wire::RecordParams,
+    ) -> Result<wire::RecordStarted, RpcError> {
+        let (fps, width) = params
+            .resolve()
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        self.retire_failed_recording();
+        if self.lock().record.is_some() {
+            return Err(busy());
+        }
+        self.feed
+            .ready()
+            .map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        let src = match self.feed.grab(None) {
+            Ok(Some(g)) => g.size,
+            Ok(None) => return Err(RpcError::new(code::UNAVAILABLE, "no frame has been presented yet")),
+            Err(e) => return Err(RpcError::new(code::UNAVAILABLE, e)),
+        };
+        let size = record::even_fit(src, width);
+        let root = self.records.clone();
+        std::fs::create_dir_all(&root).map_err(|e| {
+            RpcError::new(code::UNAVAILABLE, format!("creating {}: {e}", root.display()))
+        })?;
+        let mut inner = self.lock();
+        if inner.record.is_some() {
+            return Err(busy());
+        }
+        let (id, dir) = match &params.name {
+            Some(name) => {
+                inner.next_record_id += 1;
+                (inner.next_record_id, root.join(name))
+            }
+            // A default name skips the folders an earlier run left.
+            None => loop {
+                inner.next_record_id += 1;
+                let dir = root.join(format!("rec-{}", inner.next_record_id));
+                if !dir.exists() {
+                    break (inner.next_record_id, dir);
+                }
+            },
+        };
+        let recorder = Recorder::start(id, &dir, fps, size, &self.sinks, Instant::now())
+            .map_err(|e| {
+                let code = if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    code::INVALID_PARAMS
+                } else {
+                    code::UNAVAILABLE
+                };
+                RpcError::new(code, format!("starting a recording in {}: {e}", dir.display()))
+            })?;
+        let started = wire::RecordStarted {
+            id,
+            path: dir,
+            fps,
+            width: size.0,
+            height: size.1,
+            encoder: recorder.encoder.into(),
+        };
+        inner.record = Some(recorder);
+        self.ensure_worker(&mut inner);
         drop(inner);
         self.wake.notify_all();
+        Ok(started)
+    }
+
+    /// `render.record.status`: the live recording, else the newest finished.
+    pub(crate) fn record_status(&self) -> wire::RecordStatus {
+        self.retire_failed_recording();
+        let inner = self.lock();
+        match (&inner.record, &inner.last_record) {
+            (Some(r), _) => r.status(),
+            (None, Some(last)) => last.clone(),
+            (None, None) => wire::RecordStatus {
+                recording: false,
+                id: None,
+                path: None,
+                frames: 0,
+                dropped: 0,
+                seconds: 0.0,
+                encoder: None,
+                error: None,
+            },
+        }
+    }
+
+    /// `render.record.stop`: closes the encoder (waiting for the frames
+    /// queued) and returns the final status.
+    pub(crate) fn record_stop(&self) -> Result<wire::RecordStatus, RpcError> {
+        self.retire_failed_recording();
+        let taken = self.lock().record.take();
+        let Some(recorder) = taken else {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                "nothing is recording: render.record.start first",
+            ));
+        };
+        let status = recorder.finish();
+        self.lock().last_record = Some(status.clone());
+        Ok(status)
+    }
+
+    /// Ends the recording when the agent shuts down.
+    pub fn stop_recording(&self) {
+        let _ = self.record_stop();
+    }
+
+    /// A recording whose writer failed is over: its error stays in the
+    /// status and a new one may start.
+    fn retire_failed_recording(&self) {
+        let mut inner = self.lock();
+        if inner.record.as_ref().is_some_and(Recorder::failed) {
+            let recorder = inner.record.take().expect("checked above");
+            drop(inner);
+            let status = recorder.finish();
+            self.lock().last_record = Some(status);
+        }
+    }
+
+    /// Gives the live recording the frame just read back, when it is due.
+    /// Scaling happens outside the lock.
+    fn record_frame(&self, now: Instant, grabbed: &Grabbed, tick: Option<u64>, present: u64) -> bool {
+        let size = {
+            let inner = self.lock();
+            match &inner.record {
+                Some(r) if r.next_due <= now && !r.failed() => r.size,
+                _ => return false,
+            }
+        };
+        let rgba = self.scaled(&grabbed.rgba, grabbed.size, size);
+        let mut inner = self.lock();
+        let Some(r) = inner.record.as_mut() else {
+            return false;
+        };
+        r.offer(now, rgba, tick, present);
+        true
     }
 
     /// Closes picture `id`: its ring file is removed, its stream ends.
@@ -457,7 +646,33 @@ impl Pictures {
                 serde_json::json!({"id": id, "transport": transport.name(), "frames": e.frame, "written": written, "dropped": dropped})
             })
             .collect();
-        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "handoff": self.feed.handoff(), "error": inner.error})
+        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "handoff": self.feed.handoff(), "timing": self.timing(), "error": inner.error})
+    }
+
+    /// Where the readbacks' time has gone since the game started, in
+    /// milliseconds summed over `readbacks`: a picture or a recording
+    /// that runs slower than `handoff.published` reads the stage that
+    /// holds it from the difference of two statuses.
+    fn timing(&self) -> serde_json::Value {
+        let ms = |at: Timing| self.timing[at as usize].load(Ordering::Relaxed) as f64 / 1000.0;
+        serde_json::json!({
+            "grab_ms": ms(Timing::Grab),
+            "submit_ms": ms(Timing::Submit),
+            "wait_ms": ms(Timing::Wait),
+            "copy_ms": ms(Timing::Copy),
+            "scale_ms": ms(Timing::Scale),
+            "scales": self.scales.load(Ordering::Relaxed),
+        })
+    }
+
+    /// [`scale_rgba`], timed.
+    fn scaled(&self, src: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+        let started = Instant::now();
+        let out = scale_rgba(src, from, to);
+        let us = Instant::now().saturating_duration_since(started).as_micros() as u64;
+        self.timing[Timing::Scale as usize].fetch_add(us, Ordering::Relaxed);
+        self.scales.fetch_add(1, Ordering::Relaxed);
+        out
     }
 
     fn run(self: Arc<Self>) {
@@ -486,9 +701,9 @@ impl Pictures {
 
     fn pump_at(&self, now: Instant, worker: bool) -> Pump {
         // Which pictures are due.
-        let (due, after) = {
+        let (due, record_due, after) = {
             let mut inner = self.lock();
-            if inner.open.is_empty() {
+            if inner.open.is_empty() && inner.record.is_none() {
                 if worker {
                     inner.worker = false;
                 }
@@ -506,22 +721,31 @@ impl Pictures {
                     next = next.min(e.next_due);
                 }
             }
-            if due.is_empty() {
+            let mut record_due = false;
+            if let Some(r) = inner.record.as_ref().filter(|r| !r.failed()) {
+                if r.next_due <= now {
+                    record_due = true;
+                } else {
+                    next = next.min(r.next_due);
+                }
+            }
+            if due.is_empty() && !record_due {
                 return Pump::Wait(next);
             }
-            (due, inner.last_seq)
+            (due, record_due, inner.last_seq)
         };
         let tick = self.tick.load(Ordering::Relaxed);
         let tick = (tick != u64::MAX).then_some(tick);
         let present = self.present.load(Ordering::Relaxed);
         let (copied, due, failed) = self.pump_surfaces(now, due, tick, present);
-        if due.is_empty() {
+        if due.is_empty() && !record_due {
             return match failed {
                 Some(e) if copied == 0 => Pump::Failed(e),
                 _ if copied == 0 => Pump::NoFrame,
                 _ => Pump::Published(copied),
             };
         }
+        let asked = Instant::now();
         let grabbed = match self.feed.grab(after) {
             Ok(Some(g)) => g,
             Ok(None) if copied > 0 => return Pump::Published(copied),
@@ -532,6 +756,11 @@ impl Pictures {
             }
         };
         self.readbacks.fetch_add(1, Ordering::Relaxed);
+        let grab_us = Instant::now().saturating_duration_since(asked).as_micros() as u64;
+        self.timing[Timing::Grab as usize].fetch_add(grab_us, Ordering::Relaxed);
+        for (at, us) in [Timing::Submit, Timing::Wait, Timing::Copy].into_iter().zip(grabbed.read_us) {
+            self.timing[at as usize].fetch_add(u64::from(us), Ordering::Relaxed);
+        }
 
         // Rings are written under the lock (a copy); stream frames are
         // encoded after it.
@@ -550,7 +779,7 @@ impl Pictures {
                 let (w, h) = fit(grabbed.size, e.width);
                 let pixels = scaled
                     .entry((w, h))
-                    .or_insert_with(|| scale_rgba(&grabbed.rgba, grabbed.size, (w, h)));
+                    .or_insert_with(|| self.scaled(&grabbed.rgba, grabbed.size, (w, h)));
                 e.frame += 1;
                 e.next_due = if now.saturating_duration_since(e.next_due) >= e.interval {
                     now + e.interval
@@ -593,6 +822,9 @@ impl Pictures {
                 }
                 published += 1;
             }
+        }
+        if record_due && self.record_frame(now, &grabbed, tick, present) {
+            published += 1;
         }
         let mut dropped_events = Vec::new();
         for (id, out, line) in lines {
@@ -787,14 +1019,27 @@ pub fn scale_rgba(src: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
     out
 }
 
+/// The refusal for a second recording.
+fn busy() -> RpcError {
+    RpcError::new(
+        code::BUSY,
+        "a recording is running: render.record.stop it first",
+    )
+}
+
 /// RGBA8 as a JPEG (alpha dropped).
 pub fn encode_jpeg(rgba: &[u8], size: (u32, u32)) -> Result<Vec<u8>, String> {
+    encode_jpeg_at(rgba, size, JPEG_QUALITY)
+}
+
+/// RGBA8 as a JPEG of `quality` (alpha dropped).
+fn encode_jpeg_at(rgba: &[u8], size: (u32, u32), quality: u8) -> Result<Vec<u8>, String> {
     let rgb: Vec<u8> = rgba
         .chunks_exact(4)
         .flat_map(|p| [p[0], p[1], p[2]])
         .collect();
     let mut out = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
         .encode(&rgb, size.0, size.1, image::ExtendedColorType::Rgb8)
         .map_err(|e| format!("encoding a picture frame: {e}"))?;
     Ok(out)

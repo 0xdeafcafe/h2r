@@ -10,7 +10,7 @@
 //! takes, so a row checks a drop with `App::drop_check` and the window
 //! and the agent API refuse for the same reason.
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 use dear_imgui_rs::{Condition, DragDropTargetFlags, FocusedFlags, Key, Ui, sys};
 use map::TagId;
@@ -28,10 +28,15 @@ const DRAG: &str = "h2studio";
 /// Cmd+F goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Panel {
+    /// The window the World's viewport is drawn in ([`viewport`]).
+    Viewport,
     Outliner,
-    Browser,
     Fields,
     Scripts,
+    /// The search box of the page in front (Game content's search, UI
+    /// Screens' filter): it takes Cmd+F when no focused panel has a search
+    /// of its own.
+    Page,
 }
 
 /// The field last clicked in a field panel: what Cmd+C, Cmd+V, Cmd+X and
@@ -119,6 +124,10 @@ struct State {
     /// The panel whose search box takes the keyboard, and the frames the
     /// request has left.
     find: Option<(Panel, u8)>,
+    /// The panels whose search box was drawn this frame ([`find_here`]).
+    searches: Vec<Panel>,
+    /// The same, of the frame before (whole).
+    searched: Vec<Panel>,
     field: Option<FieldPick>,
     /// The context the keys went to this frame.
     context: Option<Context>,
@@ -155,6 +164,7 @@ pub(crate) fn begin_frame(popup: bool) {
             Some((panel, left)) if left > 0 => Some((panel, left - 1)),
             _ => None,
         };
+        s.searched = std::mem::take(&mut s.searches);
     });
 }
 
@@ -163,6 +173,15 @@ pub(crate) fn begin_frame(popup: bool) {
 pub(crate) fn panel(ui: &Ui, panel: Panel) {
     if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
         with(|s| s.focus = Some(panel));
+    }
+}
+
+/// Say the window being drawn holds the World's viewport: it has the
+/// keys' context while that window itself has the focus (a child of it
+/// is a panel of its own).
+pub(crate) fn viewport(ui: &Ui) {
+    if ui.is_window_focused() {
+        with(|s| s.focus = Some(Panel::Viewport));
     }
 }
 
@@ -180,6 +199,25 @@ pub(crate) fn context() -> Context {
     with(|s| s.context).unwrap_or(Context::Global)
 }
 
+/// Which search box Cmd+F goes to: the focused panel's when it drew one
+/// last frame, else the page's own search when one was drawn, else the
+/// focused panel (the World's viewport finds in the Outliner), else
+/// `fallback`, the surface's panel. A search box that is on screen always
+/// takes the key; it never goes to a panel with none.
+pub(crate) fn find_target(fallback: Panel) -> Panel {
+    with(|s| target(s.focused, &s.searched, fallback))
+}
+
+fn target(focused: Option<Panel>, searched: &[Panel], fallback: Panel) -> Panel {
+    match focused {
+        Some(Panel::Viewport) => Panel::Outliner,
+        Some(p) if searched.contains(&p) => p,
+        _ if searched.contains(&Panel::Page) => Panel::Page,
+        Some(p) => p,
+        None => fallback,
+    }
+}
+
 /// Cmd+F: `panel`'s search box takes the keyboard when it is next drawn.
 pub(crate) fn find(panel: Panel) {
     with(|s| s.find = Some((panel, 3)));
@@ -191,21 +229,61 @@ pub(crate) fn find_requested(panel: Panel) -> bool {
 
 /// Before a panel's search box: give it the keyboard if Cmd+F asked.
 pub(crate) fn find_here(ui: &Ui, panel: Panel) {
-    let asked = with(|s| match s.find {
-        Some((p, _)) if p == panel => {
-            s.find = None;
-            true
-        }
-        _ => false,
-    });
-    if asked {
+    if find_asked(panel) {
         ui.set_keyboard_focus_here();
     }
+}
+
+/// `panel`'s search box is drawn this frame: whether Cmd+F asked for it
+/// (the request is then taken). For a box that draws more than its input
+/// (`theme::search_focus`), which focuses the input itself.
+pub(crate) fn find_asked(panel: Panel) -> bool {
+    with(|s| {
+        if !s.searches.contains(&panel) {
+            s.searches.push(panel);
+        }
+        match s.find {
+            Some((p, _)) if p == panel => {
+                s.find = None;
+                true
+            }
+            _ => false,
+        }
+    })
 }
 
 /// A field panel's label was clicked.
 pub(crate) fn pick_field(tag: TagId, path: &str, list: bool) {
     with(|s| s.field = Some(FieldPick { tag, path: path.to_owned(), list }));
+}
+
+/// A list change moved the field at `old` of `tag` (its `tag.set` path)
+/// to `new`, or took it away (`None`), as the form's selection followed
+/// it (`fields::PanelState::keep_selection`). The keys' picks go with it:
+/// the field Cmd+C, Cmd+V, Cmd+X and Cmd+D act on and the rows picked in
+/// its element move to `new` or are dropped, and the elements picked on a
+/// strip of the tag, whose indices may name other elements after any
+/// change of its lists, are dropped. A paste then goes where the form
+/// shows the selection, never to an index the change left behind.
+pub(crate) fn moved_field(tag: TagId, old: &str, new: Option<&str>) {
+    let prefix = |path: &str| path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
+    with(|s| {
+        if s.field.as_ref().is_some_and(|f| f.tag == tag && f.path == old) {
+            match new {
+                Some(path) => s.field.as_mut().expect("checked").path = path.to_owned(),
+                None => s.field = None,
+            }
+        }
+        if s.rows.tag == Some(tag) && s.rows.prefix == prefix(old) {
+            match new {
+                Some(path) => s.rows.prefix = prefix(path),
+                None => s.rows = RowPick::default(),
+            }
+        }
+        if s.elements.tag == Some(tag) {
+            s.elements = ElementPick::default();
+        }
+    });
 }
 
 /// How a click on a row's label changes the picked rows.
@@ -443,6 +521,37 @@ pub(crate) fn dragging_over(ui: &Ui, kind: impl FnOnce(&Payload) -> bool) -> boo
     m[0] >= min[0] && m[0] < max[0] && m[1] >= min[1] && m[1] < max[1]
 }
 
+// --- Trackpad pinch ---
+
+/// How long a pinch waits to be taken: a pinch over a panel that does not
+/// zoom is gone by the time the pointer reaches one that does.
+const PINCH_FRESH: std::time::Duration = std::time::Duration::from_millis(150);
+
+thread_local! {
+    /// The magnification the window's pinch events add up to since it was
+    /// last taken, and when the last came.
+    static PINCH: std::cell::Cell<(f32, Option<std::time::Instant>)> = const { std::cell::Cell::new((0.0, None)) };
+}
+
+/// A trackpad pinch of `delta` (the window's `PinchGesture`: positive
+/// spreads the fingers). Dear ImGui has no pinch of its own.
+pub fn pinch(delta: f64) {
+    PINCH.with(|p| {
+        let (sum, _) = p.get();
+        p.set((sum + delta as f32, Some(std::time::Instant::now())));
+    });
+}
+
+/// The pinch since it was last taken, while fresh, for the panel under
+/// the pointer to zoom by (the Cinematics timeline,
+/// `timeline::pinch_factor`); 0 with none.
+pub(crate) fn pinch_take() -> f32 {
+    PINCH.with(|p| {
+        let (sum, at) = p.replace((0.0, None));
+        if at.is_some_and(|t| t.elapsed() <= PINCH_FRESH) { sum } else { 0.0 }
+    })
+}
+
 // --- Files from the Finder ---
 
 /// Files are over the window, or left it (the window's own events).
@@ -491,10 +600,7 @@ pub(crate) fn system_text(ui: &Ui) -> Option<String> {
 
 /// Put `text` on the system clipboard.
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
-    if let Ok(text) = CString::new(text.replace('\0', "")) {
-        // SAFETY: the owned C string outlives the synchronous clipboard call.
-        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-    }
+    crate::ui::console::copy_text(ui, text);
 }
 
 // --- Keys ---
@@ -598,26 +704,64 @@ pub(crate) fn toggle_sheet() {
     with(|s| s.sheet = !s.sheet);
 }
 
-/// The keyboard shortcuts window: the table, a section per context.
+/// The sheet's inset from each edge of the work area.
+const SHEET_INSET: f32 = 12.0;
+
+/// The sheet's rectangle kept inside the work area (`work` is its position
+/// and size) with [`SHEET_INSET`] on every side: too big shrinks to the
+/// room, past an edge slides back in. A rectangle that fits is unchanged.
+fn fit_sheet(work: ([f32; 2], [f32; 2]), pos: [f32; 2], size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let (at, room) = work;
+    let mut out = ([0.0; 2], [0.0; 2]);
+    for i in 0..2 {
+        let lo = at[i] + SHEET_INSET;
+        let span = (room[i] - 2.0 * SHEET_INSET).max(0.0);
+        out.1[i] = size[i].min(span);
+        out.0[i] = pos[i].clamp(lo, lo + span - out.1[i]);
+    }
+    out
+}
+
+/// The keyboard shortcuts window: the table, a section per context. The
+/// window stays inside the work area, the note under the title stays put
+/// and the table scrolls below it.
 pub(crate) fn sheet(ui: &Ui) {
     if !with(|s| s.sheet) {
         return;
     }
+    let vp = ui.main_viewport();
+    let work = (vp.work_pos(), vp.work_size());
+    let (pos, size) = fit_sheet(work, [work.0[0] + 60.0, work.0[1] + 60.0], [460.0, 620.0]);
     let mut open = true;
+    let _edge = ui.push_style_color(dear_imgui_rs::StyleColor::Border, theme::RULE_STRONG);
+    let _border = ui.push_style_var(dear_imgui_rs::StyleVar::WindowBorderSize(1.0));
     ui.window("Keyboard shortcuts###shortcut-sheet")
-        .size([460.0, 620.0], Condition::FirstUseEver)
+        .position(pos, Condition::FirstUseEver)
+        .size(size, Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| {
-            ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
-            for (context, lines) in shortcuts::cheat_sheet() {
-                ui.separator_with_text(context.title());
-                for (keys, does) in lines {
-                    ui.text(keys);
-                    ui.same_line_with_pos(150.0);
-                    ui.text_disabled(does);
-                }
+            // A rectangle restored from the last session, or a smaller
+            // window since, comes back inside.
+            let (at, now) = (ui.window_pos(), ui.window_size());
+            let (fit_at, fit_size) = fit_sheet(work, at, now);
+            if fit_size != now {
+                ui.set_window_size(fit_size);
             }
-            if ui.is_window_focused() && ui.is_key_pressed_with_repeat(Key::Escape, false) {
+            if fit_at != at {
+                ui.set_window_pos(fit_at);
+            }
+            ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
+            ui.child_window("##shortcut-table").size([0.0, 0.0]).build(ui, || {
+                for (context, lines) in shortcuts::cheat_sheet() {
+                    ui.separator_with_text(context.title());
+                    for (keys, does) in lines {
+                        ui.text(keys);
+                        ui.same_line_with_pos(150.0);
+                        ui.text_disabled(does);
+                    }
+                }
+            });
+            if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed_with_repeat(Key::Escape, false) {
                 with(|s| s.sheet = false);
             }
         });
@@ -629,6 +773,19 @@ pub(crate) fn sheet(ui: &Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blind-5 design #4: at 900 × 640 the sheet's 460 × 620 at (60, 60)
+    /// ran 40 pt below the frame. It fits inside the work area with its
+    /// inset; one that fits stays where it is.
+    #[test]
+    fn the_shortcut_sheet_stays_inside_the_work_area() {
+        let small = ([0.0, 20.0], [900.0, 620.0]);
+        assert_eq!(fit_sheet(small, [60.0, 80.0], [460.0, 620.0]), ([60.0, 32.0], [460.0, 596.0]));
+        assert_eq!(fit_sheet(small, [800.0, 500.0], [460.0, 300.0]), ([428.0, 328.0], [460.0, 300.0]));
+        let wide = ([0.0, 20.0], [1920.0, 1060.0]);
+        assert_eq!(fit_sheet(wide, [60.0, 80.0], [460.0, 620.0]), ([60.0, 80.0], [460.0, 620.0]));
+        assert_eq!(fit_sheet(([0.0, 0.0], [10.0, 10.0]), [5.0, 5.0], [460.0, 620.0]), ([12.0, 12.0], [0.0, 0.0]));
+    }
 
     /// Every key the table names is one the window can read: a row with a
     /// key this file does not know would never fire.
@@ -667,12 +824,32 @@ mod tests {
         assert_eq!(dragged(), None);
     }
 
+    /// Blind-5 ux #28: Cmd+F goes to a search box that is on screen: the
+    /// focused panel's, else the page's (Game content, UI Screens).
+    #[test]
+    fn find_goes_to_a_search_box_on_screen() {
+        use Panel::*;
+        assert_eq!(target(None, &[Page], Scripts), Page, "Game content's search, nothing focused");
+        assert_eq!(target(Some(Fields), &[Page], Scripts), Page, "the focused panel has no search");
+        assert_eq!(target(Some(Fields), &[Fields, Page], Scripts), Fields);
+        assert_eq!(target(Some(Viewport), &[Page], Scripts), Outliner);
+        assert_eq!(target(Some(Scripts), &[], Scripts), Scripts);
+        assert_eq!(target(None, &[], Outliner), Outliner);
+        // Drawn this frame, it is last frame's to the next.
+        with(|s| *s = State::default());
+        with(|s| s.searches.push(Page));
+        begin_frame(false);
+        assert_eq!(find_target(Scripts), Page);
+        begin_frame(false);
+        assert_eq!(find_target(Scripts), Scripts, "no longer drawn");
+    }
+
     #[test]
     fn a_search_request_goes_to_its_panel_and_expires() {
         with(|s| *s = State::default());
-        find(Panel::Browser);
+        find(Panel::Page);
         begin_frame(false);
-        assert_eq!(with(|s| s.find.map(|f| f.0)), Some(Panel::Browser));
+        assert_eq!(with(|s| s.find.map(|f| f.0)), Some(Panel::Page));
         for _ in 0..4 {
             begin_frame(false);
         }

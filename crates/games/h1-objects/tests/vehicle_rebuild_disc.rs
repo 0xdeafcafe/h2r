@@ -32,10 +32,11 @@
 //!   search for the converted Halo 1 player and, on the sandboxes, Halo
 //!   2's `masterchief_mp`: flags, markers, entry distances and angles, and
 //!   the label's enter animation.
-//! - `the_body_holds_every_collision_node`: the converted Blood Gulch
-//!   scorpion's, warthog's and ghost's bodies hold one enclosing piece per
-//!   collision node, wheels and treads included, and reach as wide and as
-//!   low as their Halo 1 collision.
+//! - `the_body_holds_every_collision_node_wheels_above_the_hull`: the
+//!   converted Blood Gulch scorpion's, warthog's and ghost's bodies hold
+//!   one enclosing piece per collision node, wheels and treads cut at the
+//!   hull's lowest point, no wider than their Halo 1 collision and as low
+//!   as its hull.
 //! - `every_powered_point_rides_the_root_node`: the converted Blood Gulch
 //!   ghost's three powered point markers are on node 0, each at its Halo
 //!   1 mass point's position in the object's space.
@@ -170,9 +171,7 @@ fn vehicle_type_and_flags_match_halo_2s_counterparts() {
 
 /// The tree's tag a local datum names.
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if h1_objects::convert::local_index(id).is_none() {
-        return None;
-    }
+    h1_objects::convert::local_index(id)?;
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)
 }
 
@@ -851,11 +850,12 @@ fn reach(points: impl Iterator<Item = [f32; 3]>) -> (f32, f32) {
 
 /// A converted vehicle's body is the body Havok needs for object
 /// contacts (docs/games/h1/physics.md, "Havok interplay"): one enclosing
-/// piece per collision node, the wheels and treads included, so it reaches
-/// as wide and as low as Halo 1's collision.
+/// piece per collision node, the wheels and treads cut at the hull's
+/// lowest point (`convert::held_wheels`), so it reaches no wider than Halo
+/// 1's collision and exactly as low as its hull.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn the_body_holds_every_collision_node() {
+fn the_body_holds_every_collision_node_wheels_above_the_hull() {
     use h1_objects::physics::Transform;
     let mut base_map = h2_map("coagulation");
     let base = Base::read(&mut base_map).unwrap();
@@ -881,9 +881,13 @@ fn the_body_holds_every_collision_node() {
                 .map(|n| (n.parent, n.rotation, n.translation))
                 .collect::<Vec<_>>(),
         );
-        // Halo 1's collision in object space.
+        // Halo 1's collision in object space, and its hull's (every node but
+        // the wheels and treads).
         let coll = h1::Collision::read(&h1, h1.tag(u.object.collision.unwrap()).unwrap()).unwrap();
+        let phys = h1::Physics::read(&h1, h1.tag(u.object.physics.unwrap()).unwrap()).unwrap();
+        let wheels = h1_objects::convert::wheel_nodes(&phys, &model.nodes);
         let mut pts = Vec::new();
+        let mut hull = Vec::new();
         for (i, n) in coll.nodes.iter().enumerate() {
             let Some(src) = n.bsps.first() else { continue };
             let node = model
@@ -896,8 +900,12 @@ fn the_body_holds_every_collision_node() {
             let m = Transform { r, t };
             let bsp = h1_convert::collision::convert(src).unwrap();
             pts.extend(bsp.vertices.iter().map(|v| m.point(v.point)));
+            if !wheels.contains(&(node as i16)) {
+                hull.extend(bsp.vertices.iter().map(|v| m.point(v.point)));
+            }
         }
-        let (coll_y, floor) = reach(pts.into_iter());
+        let (coll_y, _) = reach(pts.into_iter());
+        let (_, floor) = reach(hull.into_iter());
 
         let mut c = Converter::new(&h1, &base);
         let vid = c.object(t).unwrap();
@@ -921,8 +929,8 @@ fn the_body_holds_every_collision_node() {
         println!("{name}: Halo 1 widest {coll_y} lowest {floor}; built widest {y} lowest {z}; {:?}", rep.physics);
         let nodes = coll.nodes.iter().filter(|n| !n.bsps.is_empty()).count();
         assert!(p.polyhedra.len() <= nodes, "{name}: {} pieces for {nodes} collision nodes", p.polyhedra.len());
-        assert!((y - coll_y).abs() < 0.01, "{name}: built widest {y}, Halo 1's {coll_y}");
-        assert!((z - floor).abs() < 0.01, "{name}: built lowest {z}, Halo 1's {floor}");
+        assert!(y < coll_y + 0.01, "{name}: built widest {y}, Halo 1's {coll_y}");
+        assert!((z - floor).abs() < 0.01, "{name}: built lowest {z}, Halo 1's hull {floor}");
     }
 }
 

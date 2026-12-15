@@ -61,7 +61,9 @@ fn cleanup(target: u32) -> u32 {
         0x000c_6ef0 | 0x0010_1090 | 0x0010_11d0 | 0x0010_1160 | 0x0014_ddc0
         | 0x0014_de70 | 0x0018_7b30 | 0x0012_cc10 | 0x0012_dcb0 | 0x0016_e770
         | 0x0016_e890 | 0x0016_e8f0 | 0x000c_6de0 | 0x000b_67a0 | 0x001d_08e0
-        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0 => 0,
+        | 0x0011_df30 | 0x000e_4050 | 0x0010_0f70 | 0x001a_67f0 | 0x000c_b6d0
+        // The target search's BSP leaf: registers in, `ret`.
+        | 0x0014_a280 => 0,
         0x0020_03dc | 0x0013_992a | 0x0003_bcb0 | 0x0016_ea60 | 0x0016_e7b0
         | 0x0016_e820 | 0x0016_e950 | 0x000c_b810 | 0x001a_50a0 => 4,
         0x0013_a720 | 0x0013_aa27 | 0x0011_d3b0 => 8,
@@ -106,6 +108,8 @@ fn answer(target: u32, boundary: u32, case: u32) -> Answer {
             // The next ranked target is visible. Return success from the cone.
             0x001a_50a0 | 0x001a_5370 => 0,
             0x001a_67f0 => 1,
+            // The search's point is in no leaf: it returns at once.
+            0x0014_a280 => u32::MAX,
             0x0011_d3b0 => 0,
             _ => value,
         },
@@ -157,7 +161,10 @@ fn segment(code: &mut lifted::Original, cpu: &mut Cpu, mem: &mut FlatMemory) -> 
             Flow::Return { target } => return TransferAbi::ret(target),
             Flow::Call { target, continuation }
                 if matches!((target, continuation),
-                    (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
+                    // The search's stack probe, which the seat runs in place
+                    // (`sim_seats::probe`).
+                    (0x0032_0560, 0x001a_537a)
+                        | (0x001a_6d30, 0x001a_5003) | (0x000b_af40, 0x001a_49d4)
                         | (0x0015_5760, 0x001a_490f | 0x0018_6d2f)
                         | (0x000b_af80, 0x001a_4ec2)
                         | (0x0003_0bf0, 0x001a_4c8a | 0x001a_4d7d | 0x001a_4e32 | 0x001a_4f12))
@@ -858,6 +865,20 @@ fn aim_search_scan_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
     }
 }
 
+// The search from its entry: the stack probe `_chkstk` runs in the seat
+// (`sim_seats::probe`, `impl.sim.seat-probe`) and in the original's
+// interpreter, the two frames must agree byte for byte at the BSP leaf call,
+// and the point in no leaf returns. The probe's pages hold distinct words,
+// so its `test` reads differ per page and case.
+fn aim_search_probe_fixture(m: &mut FlatMemory, c: &mut Cpu, case: u32) {
+    c.gpr[1] = RECORDS + 0x40 * case;
+    c.gpr[0] = 0x0bad_0000 | case;
+    for i in 0..0x700u32 {
+        word(m, STACK - 0x1c00 + 4 * i, 0x4000_0000u32.wrapping_mul(case) ^ (i * 0x0101_0101));
+    }
+}
+
+differential!(aim_search_probe, "sim.seats.aim_target_search", 3, aim_search_probe_fixture);
 differential!(aim_target_camera, "sim.seats.aim_target_update", 8, aim_target_camera_fixture);
 differential!(aim_target_carrier, "sim.seats.aim_target_update", 4, aim_target_carrier_fixture);
 differential!(aim_target_motion, "sim.seats.aim_target_update", 3, aim_motion_fixture);

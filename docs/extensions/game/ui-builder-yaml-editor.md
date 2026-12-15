@@ -45,7 +45,7 @@ install (`docs::installed`).
 A tool or test that runs without boot
 installs the checkout's `content/ui` through the same reader
 (`docs::install_checkout`, which `h2 ui preview`, `h2 ui sheet`,
-`h2 ui export-yaml` and `h2-editor` call through
+`h2 ui export-yaml` and `h2studio` call through
 `boot::packages::install_ui_docs_for_tool`, and which game-core's own tests
 and a crate's with game-core's `testing` feature run on the first ask).
 
@@ -286,19 +286,46 @@ names the owner. It is never a silent no-op.
 **Undo.** Edits are undo steps of the editor's Undo and Redo while the UI
 Screens tool is shown (`App::undo_redo`). Ours have their own stack. A
 retail edit is a step of the map's tag document. A drag or a run of
-nudges merges into one step, and so does typing in an inspector field
-(`merge`).
+nudges merges into one step. A text entered is one step; text typed and
+not yet entered is made a step first, so Undo takes it back. The text
+field then shows what the step put back.
+
+**Typed text** (`edit::TextDraft`). The inspector's text field and the
+inline one over the picture share one buffer, held by the tool rather
+than the window and bound to the screen and widget together: two
+screens' `title`s are two fields. Enter or leaving the field makes it an
+edit; Esc drops it. Until then it counts as an unsaved edit of its
+screen (`UiEdit::dirty_screens`, `ui.edits` `typed`), and Save, the
+unsaved-edits list's Save, Undo, Reload, another widget and another
+screen make it an edit first. Text the screen refuses stops a save and
+stays in the field; on another widget or screen it is dropped and the
+Log keeps it.
 
 **Saving.** Ours write `data::to_yaml(doc)` to
 `<checkout>/content/ui/screens/<name>.yaml` for every edited screen. The
+inspector's **Save screen files** and File > Save (Cmd+S) on the UI
+Screens tab are the same save (`App::doc_save_action`). The
 editor finds the first checkout at or above the working directory, then
-above the executable, that has `content/ui/package.toml`. Save requires
+above the executable, that has `content/ui/package.toml`. With none,
+Save is off and says why, and the edits stay in memory
+(`App::ui_save_off`); a refused save is titled "Not saved", and clears
+when another screen shows. Save requires
 the screen to be listed in that package's `screens` inputs. The game
 bakes the package when it is built. The editor
 polls that folder (once a second) and reloads a file that changed on disk
 when its screen has no unsaved edits. A screen with unsaved edits keeps
-them, and the tool says the file changed. Retail edits save with the map
-(`doc.save`, File > Save).
+them, the tool says the file changed, and the disk's doc becomes what
+**Revert screen** and **Revert widget** put back. Retail edits save with
+the map (`doc.save`, File > Save).
+
+**Closing and quitting.** Each edited screen of ours is its own row of
+the unsaved-edits list (`pending_edits::Item::UiScreen`), named by its
+file, at Quit and as the UI Screens tab closes: a row's Save writes that
+file alone, Save all writes each and keeps any that fail, and Discard
+drops the screens listed ("Discard changes to 2 screens"). The tab's
+title names the edited screens other than the one shown
+(`account / focus-0 · campaign-home changed`), and the outliner marks
+each edited screen.
 
 **Shipping a retail edit.** A retail edit saved with the map is the
 user's alone, since the map is disc-derived. `ui.export_edits {path,
@@ -318,7 +345,7 @@ widget, eight handles. A drag moves it, and a handle resizes it. Moves snap
 to the 640 by 480 unit grid and to other widgets' edges and centres within
 4 units. Hold Shift to place freely. Arrow keys nudge by 1 unit, with
 Shift by 10. A double-click on a text opens an input over its rect: Enter
-commits and Esc cancels. The inspector's **Selected** section shows the
+or clicking away commits and Esc cancels. The inspector's **Selected** section shows the
 id, the rect as numbers you can type, the text, the font and the
 justification. Tint, alpha and layer are shown read-only. It also has
 **Copy JSON**, **Revert widget** and **Revert screen**. The widget list

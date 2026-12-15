@@ -267,3 +267,38 @@ fn a_partial_animation_graph_is_read_again_from_its_own_stored_map() {
     assert_eq!(&graph.nodes[1].bytes[4..8], &0x808b_0000u32.to_le_bytes());
     assert_eq!(repo.read(&key).unwrap(), Some(old));
 }
+
+#[test]
+fn shared_effect_requires_the_whole_donor_tree_and_preserves_its_reference_name() {
+    let dir = testkit::Tree::new();
+    let mut repo = TagRepo::open(dir.path()).unwrap();
+    let effect = |name| TagKey::new(FourCC(*b"jpt!"), name);
+    let owner = effect("original");
+    let body = repo::Body::Tree(repo::Tree {
+        nodes: vec![repo::Node {
+            bytes: vec![7; 4],
+            size: 4,
+            count: 1,
+            align: 4,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    repo.put(&repo::LooseTag { key: owner.clone(), body: body.clone() }).unwrap();
+    let mut entries = vec![(owner.clone(), None)];
+    for (name, offset) in [("whole", 0), ("interior", 2)] {
+        let key = effect(name);
+        repo.put(&repo::LooseTag {
+            key: key.clone(),
+            body: repo::Body::Alias { owner: owner.clone(), offset },
+        }).unwrap();
+        entries.push((key, None));
+    }
+    repo.write_manifest(&repo::store::Manifest {
+        map: DONOR.into(), tags: entries, ..Default::default()
+    }).unwrap();
+    let mut view = View::open(dir.path(), DONOR).unwrap();
+    assert_eq!(view.read(&effect("whole")).unwrap().unwrap(), repo::LooseTag { key: effect("whole"), body });
+    assert!(matches!(view.read(&effect("interior")).unwrap().unwrap().body, repo::Body::Alias { .. }));
+    assert!(matches!(repo.read(&effect("whole")).unwrap().unwrap().body, repo::Body::Alias { .. }));
+}

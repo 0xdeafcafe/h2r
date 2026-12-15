@@ -169,9 +169,11 @@ pub(crate) fn labels(scenario: &Scenario, marks: &[GroundMark]) -> Result<Labels
     Ok(out)
 }
 
-/// The kit's recipe for a document's. The kit's version is the
-/// document's own, so a recipe for another kit is refused by the build.
-pub(crate) fn recipe(recipe: &GroundRecipe) -> ground::Recipe {
+/// The kit's recipe for a document's, `open` when the document names the
+/// open kit (`forge_doc::GroundMode::Open`, `ForgeDoc::ground_mode`). The
+/// kit's version is the document's own, so a recipe for another kit is
+/// refused by the build.
+pub(crate) fn recipe(recipe: &GroundRecipe, open: bool) -> ground::Recipe {
     ground::Recipe {
         kit_version: recipe.kit_version,
         home: if recipe.home == 0 {
@@ -179,6 +181,10 @@ pub(crate) fn recipe(recipe: &GroundRecipe) -> ground::Recipe {
         } else {
             Team::Blue
         },
-        mode: if recipe.probe { Mode::Probe } else { Mode::Kit },
+        mode: match (recipe.probe, open) {
+            (true, _) => Mode::Probe,
+            (false, true) => Mode::Open,
+            (false, false) => Mode::Kit,
+        },
     }
 }

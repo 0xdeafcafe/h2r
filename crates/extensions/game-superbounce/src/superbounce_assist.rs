@@ -1318,6 +1318,12 @@ impl InputTap for AssistTap {
         }
     }
 
+    fn look(&mut self, handle: u32, turn: &mut xapi::tap::Turn) {
+        if let Some(t) = &mut self.inner {
+            t.look(handle, turn);
+        }
+    }
+
     fn sync(&mut self, input: &mut input::InputManager) {
         match &mut self.inner {
             Some(t) => t.sync(input),

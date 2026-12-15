@@ -1,16 +1,17 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding Workspace, Content, Rules, Engine, Devices, Live, Package, command search
-//! and the active game at the right edge.
+//! holding Content, Engine, Devices, Live, Package, command search and the
+//! active game at the right edge. Content and Engine are the command
+//! catalogue's menus (`app::commands::catalogue`), the same rows the
+//! command bar, the menu bar and `shell.menus` list.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::controls::{self, MenuItem, MenuRow};
+use super::controls::{self, MenuItem};
 use super::play::{LINK_POPUP, PlayUi};
-use crate::app::commands::menu_bar::{bar_item, CONTENT_GROUPS, ENGINE_GROUPS, RULES_GROUPS};
-use crate::app::dock::{Panel, Preset};
+use crate::app::commands::catalogue::{self, Menu, Run};
 use crate::app::{Action, App};
 use crate::device_build::State;
 use crate::play::pair::Request;
@@ -141,10 +142,9 @@ pub(super) fn draw(
             };
             let spacing = ui.clone_style().item_spacing()[0];
             let nav_width = spacing
-                + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
-                + controls::menu_width(ui, "Rules") + spacing
                 + controls::menu_width(ui, "Engine")
+                + controls::menu_width(ui, "Tools")
                 + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -157,7 +157,7 @@ pub(super) fn draw(
             let search_min = theme::search_button_width(ui);
             let compact_game = controls::status_menu_width(ui, "Game");
             let (badge, tint) = device_status(app.device_build.state);
-            let device_glyph = Some((icon::PACKAGE, tint));
+            let device_glyph = Some((icon::MONITOR_SMARTPHONE, tint));
             let nav_room = width - 2.0 * EDGE - nav_width - update_width - spacing;
             let full_device_width = theme::document_tab_marked_width(ui, "Devices", device_glyph, badge) + spacing;
             let (device_word, device_badge, device_width) = if full_device_width + search_min + compact_game <= nav_room {
@@ -173,29 +173,27 @@ pub(super) fn draw(
             if let Some(id) = level.open_menu {
                 ui.open_popup(id);
             }
-            workspace_menu(ui, app);
-            ui.same_line();
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
-            content_menu(ui, app, actions);
-            super::game_setup::modes_hub(ui, app, actions);
+            catalogue_menu(ui, app, actions, Menu::Content, "Scenarios, the library, game content and sources");
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
             super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
-            engine_menu(ui, app, actions);
+            catalogue_menu(ui, app, actions, Menu::Engine, "The game's interface and the running game");
             ui.same_line();
-            if controls::document_tab_marked(
-                ui, device_word, "bar-devices", app.frame.home && app.frame.devices,
-                device_glyph, device_badge, false,
-            ) {
+            catalogue_menu(ui, app, actions, Menu::Tools, "Pose a character; take content out of your maps as files");
+            ui.same_line();
+            // A launcher at rest like Content and Engine beside it: the open
+            // Devices page is marked once, by its tab in the strip.
+            if controls::document_tab_marked(ui, device_word, "bar-devices", false, device_glyph, device_badge, false) {
                 command = Some(Command::Devices);
             }
             if let Some(status) = badge {
                 ui.set_item_tooltip(format!("Open device log · {status} · {}", app.device_build.command));
             } else {
-                ui.set_item_tooltip("Devices: build, install and debug apps for Apple devices, Quest and Xbox");
+                ui.set_item_tooltip(format!("Devices: {}", catalogue::get("device-builds").explain));
             }
             ui.same_line();
             live_menu(ui, app, actions);
@@ -251,122 +249,31 @@ pub(super) fn draw(
     command
 }
 
-/// One of the bar's workspace commands (`menu_bar::BAR_ITEMS`) as a rich row,
-/// keyed by its id.
-fn bar_row(id: &'static str) -> MenuItem<&'static str> {
-    let item = bar_item(id);
-    MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
-}
-
-/// The title on a tile stays short. Its hint carries the full command.
-fn tile(id: &'static str) -> MenuItem<&'static str> {
-    let mut item = match id {
-        "new-map" => MenuItem::new(id, "bar-new-map", icon::MAP_PLUS, "New map", "Build a map from a starter"),
-        "new-asset" => MenuItem::new(id, "bar-new-asset", icon::IMAGE, "New picture", "Create a texture, icon, decal or sprite"),
-        _ => bar_row(id),
+/// A bar menu of the command catalogue (`commands::catalogue`): its groups
+/// as columns of rows, each with its one-line explanation, or why it is
+/// off, and the page in front marked. A pick runs the command; Scenarios
+/// opens the Maps picker under the Content button.
+fn catalogue_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, menu: Menu, tip: &str) {
+    let groups = catalogue::groups(menu);
+    let title = menu.title();
+    let id = format!("bar-{}", title.to_lowercase());
+    let picked = controls::ribbon(ui, title, &id, tip, &groups, |id| {
+        let d = catalogue::get(id);
+        MenuItem::new(id, format!("bar-{id}"), d.icon, d.label, d.explain)
+            .shortcut(d.shortcut())
+            .off(catalogue::off(app, d))
+            .current(catalogue::current(app, d))
+    });
+    let Some(id) = picked else {
+        return;
     };
-    item.title = match id {
-        "films" => "Captures",
-        "engine-simulations" => "Playtests",
-        "engine-benchmarking" => "Timing",
-        "game-modes" => "Browse rules",
-        "game-variants" => "Variants",
-        "imports" => "Imports",
-        _ => return item,
-    }.to_owned();
-    item
-}
-
-fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    use crate::app::Surface;
-    use crate::app::game_setup::SetupAction;
-    use crate::ui::content_rows::Row;
-    let picked = controls::ribbon(ui, "Content", "bar-content", "Scenarios, assets and imports", CONTENT_GROUPS, |id| {
-        let item = tile(id);
-        match id {
-            "maps" => item.current(app.session.is_open() && !app.frame.home && !app.frame.repository),
-            "map-tags" | "sky" | "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
-            "water" => item.off(app.water_off().as_deref()),
-            "tags" => item.current(app.frame.repository && !app.frame.home),
-            "films" => item.current(!app.frame.home && films_shown(app)),
-            "games" => item.current(app.frame.home && !app.frame.devices),
-            _ => item,
-        }
-    });
-    ui.same_line();
-    let rules = controls::ribbon(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", RULES_GROUPS, |id| {
-        let item = tile(id);
-        match id {
-            "game-modes" => item.current(app.game_setup.hub),
-            "playlists" => item.current(!app.frame.home && app.surface() == Surface::Playlists),
-            _ => item,
-        }
-    });
-    let picked = picked.or(rules);
-    match picked {
-        Some("maps") => {
+    let d = catalogue::get(id);
+    match d.run {
+        _ if id == "maps" => {
             ui.open_popup(super::chain_row::MAPS_POPUP);
         }
-        Some("new-map") => app.dialogs.new_map = Some(Default::default()),
-        Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("new-asset") => app.new_asset.form.open = true,
-        Some("tags") => actions.push(Action::Row(Row::Tags)),
-        Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
-        Some("text") => actions.push(Action::OpenText),
-        Some("sky") => actions.push(Action::OpenSky),
-        Some("water") => actions.push(Action::PlaceWater),
-        Some("fonts") => actions.push(Action::OpenFonts),
-        Some("lightmaps") => actions.push(Action::OpenLightmaps),
-        Some("imports") => actions.push(Action::Row(Row::Imports)),
-        Some("films") => actions.push(Action::OpenFilms),
-        Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
-        Some("forge") => actions.push(Action::OpenForge),
-        Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
-        Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Variants,
-        ))),
-        Some("skulls") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Skulls,
-        ))),
-        Some("campaigns") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Campaigns,
-        ))),
-        Some("playlists") => actions.push(Action::Row(Row::Playlists)),
-        _ => {}
-    }
-}
-
-/// Films & Screenshots is in front: its browser, player or viewer.
-fn films_shown(app: &App) -> bool {
-    matches!(
-        app.frame.chain.current().map(|l| &l.address),
-        Some(crate::app::graph::Address::Other { kind, .. }) if crate::app::films::is_kind(kind)
-    )
-}
-
-/// What the Engine menu holds: the game's own parts and the views of the
-/// running game.
-fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let picked = controls::ribbon(ui, "Engine", "bar-engine", "Interface, live game and testing tools", ENGINE_GROUPS, |id| {
-        let needs_level = matches!(id, "engine-physics" | "map-review" | "engine-simulations" | "engine-benchmarking" | "engine-patches");
-        tile(id).off((needs_level && !app.session.is_open()).then_some("Open a scenario first"))
-    });
-    use crate::ui::content_rows::Row;
-    match picked {
-        Some("engine-vr") => actions.push(Action::OpenEngineVr),
-        // A page of its own: leave Home, the repository and the open link,
-        // which would otherwise stay in front of it.
-        Some("engine-ui") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::UiScreens)),
-        Some("engine-hud") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Hud)),
-        Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
-        Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
-        Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
-        Some("engine-physics") => actions.push(Action::Row(Row::EnginePhysics)),
-        Some("map-review") => actions.push(Action::Row(Row::MapReview)),
-        Some("engine-simulations") => actions.push(Action::Row(Row::EngineSimulations)),
-        Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
-        Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
-        _ => {}
+        Run::Window(item) => app.window_menus.queued.push(item),
+        _ => actions.extend(catalogue::action(app, d)),
     }
 }
 
@@ -420,148 +327,5 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Ok(line)) => ui.text_disabled(line),
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
-    }
-}
-
-/// Leave Home, the repository and the level's link for a game type editor.
-pub(super) fn open_game_types(app: &mut App, actions: &mut Vec<Action>, action: Action) {
-    app.frame.home = false;
-    app.frame.repository = false;
-    app.frame.chain.restore(None);
-    actions.push(action);
-}
-
-/// What the Workspace menu does.
-#[derive(Clone, Copy)]
-enum Pane {
-    Home,
-    ReturnToMap,
-    Lock,
-    Browser,
-    Inspector,
-    Dock,
-    Reset,
-    Preset(Preset),
-    Panel(Panel),
-}
-
-/// The icon a panel's row of the Workspace menu has.
-fn panel_icon(panel: Panel) -> &'static str {
-    match panel {
-        Panel::World => icon::MAP,
-        Panel::Library => icon::TREE,
-        Panel::Bench => icon::SLIDERS,
-        Panel::Console => icon::TERMINAL,
-        Panel::Problems => icon::ALERT,
-        Panel::Jobs => icon::LOG,
-        Panel::Patches => icon::LAYERS,
-        Panel::Imports => icon::PACKAGE,
-        _ => icon::LAYERS,
-    }
-}
-
-fn workspace_menu(ui: &Ui, app: &mut App) {
-    let picked = controls::rich_menu(ui, "Workspace", "bar-workspace", "Home and the panes' layout", || {
-        let mut rows: Vec<MenuRow<Pane>> = vec![
-            MenuItem::new(Pane::Home, "workspace-home", icon::FOLDER_OPEN, "Home", "Your maps, packages and the disc's levels")
-                .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Home))
-                .current(app.frame.home)
-                .row(),
-        ];
-        if app.frame.repository
-            && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
-        {
-            rows.push(
-                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to scenario", "Back to the open level's scenario")
-                    .row(),
-            );
-        }
-        if app.frame.home || super::frame::full_width_editor(app) {
-            return rows;
-        }
-        let index = super::frame::panel_index(app);
-        let layout = &app.frame.panels[index];
-        let dock = &app.frame.docks[index];
-        let (browser, about, home) = if index == 0 {
-            ("Tag browser", "Show the tag tree", Panel::Library)
-        } else {
-            ("Viewport", "Show the level's 3D view", Panel::World)
-        };
-        let locked = layout.locked.then_some("The layout is locked: unlock it first");
-        let side = if dock.mirrored() { "left" } else { "right" };
-        rows.extend([
-            MenuRow::Rule,
-            MenuRow::group("Layout"),
-            MenuItem::new(Pane::Lock, "workspace-lock", icon::SHIELD, "Lock layout", "Keep the panels where they are")
-                .checked(layout.locked)
-                .row(),
-            MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
-                .checked(dock.is_open(home))
-                .off(locked)
-                .row(),
-            MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
-                .checked(dock.is_open(Panel::Bench))
-                .off(locked)
-                .row(),
-            MenuItem::new(
-                Pane::Dock,
-                "workspace-dock",
-                icon::MOVE,
-                format!("Dock on {side} ({browser})"),
-                format!("Move the {} to the {side} edge", browser.to_lowercase()),
-            )
-            .off(locked)
-            .row(),
-            MenuItem::new(Pane::Reset, "workspace-reset-layout", icon::UNDO, "Reset layout", "Put every panel back where it starts")
-                .off(locked)
-                .row(),
-            MenuRow::Rule,
-            MenuRow::group("Layouts"),
-        ]);
-        rows.extend(Preset::ALL.into_iter().map(|p| {
-            MenuItem::new(Pane::Preset(p), format!("workspace-preset-{}", p.id()), icon::LAYERS, p.label(), p.about())
-                .off(locked)
-                .row()
-        }));
-        rows.extend([MenuRow::Rule, MenuRow::group("Panels")]);
-        rows.extend(Panel::ALL.into_iter().map(|p| {
-            MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or close this panel")
-                .checked(dock.is_open(p))
-                .row()
-        }));
-        rows
-    });
-    let Some(picked) = picked else {
-        return;
-    };
-    let index = super::frame::panel_index(app);
-    match picked {
-        Pane::Home => app.frame.home = !app.frame.home,
-        Pane::ReturnToMap => {
-            app.frame.home = false;
-            app.frame.repository = false;
-            app.frame.chain.restore(app.scenario_link());
-        }
-        Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
-        Pane::Browser => {
-            let home = if index == 0 { Panel::Library } else { Panel::World };
-            let dock = &mut app.frame.docks[index];
-            let on = dock.is_open(home);
-            // The two homes share a place by default: both go and come.
-            for p in [Panel::World, Panel::Library] {
-                if on { dock.close(p) } else { dock.open(p) }
-            }
-        }
-        Pane::Inspector => {
-            let dock = &mut app.frame.docks[index];
-            let on = dock.is_open(Panel::Bench);
-            for p in Panel::ALL.into_iter().filter(|p| *p == Panel::Bench || p.tool().is_some()) {
-                if on { dock.close(p) } else { dock.open(p) }
-            }
-        }
-        Pane::Dock => app.frame.docks[index].mirror_main(),
-        Pane::Reset => app.reset_layout(Preset::Default),
-        Pane::Preset(p) => app.reset_layout(p),
-        Pane::Panel(p) => app.toggle_panel(p),
     }
 }

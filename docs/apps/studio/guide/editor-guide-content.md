@@ -31,8 +31,13 @@ move, resize or retype its widgets.
   the tiles; **All states** shows every state of our screens instead of
   the first. Pictures draw as they scroll into view. Click a tile to open
   that screen; the names above its picture take you back to the grid.
-- **Preview** (centre): the screen at the game's 640 by 480. **Zoom**
-  makes it bigger. **Rects** outlines every widget, **Title safe** the
+- **Preview** (centre): the screen at the game's 640 by 480. **Fit**
+  shows it whole and centred in the room under the toolbar (the tool
+  opens in Fit); **100%** draws a picture pixel to a point, and the
+  **Zoom** bar any scale from 25% to 300%, its number the scale shown.
+  Larger than the room, the picture scrolls under the toolbar and the
+  transport, which stay in view. The toolbar wraps rather than cut a
+  control. **Rects** outlines every widget, **Title safe** the
   area a TV always shows (green), and **Reserved** the areas a screen
   must leave alone (amber). Widgets a check complains about are outlined
   in red. Hover a widget to see its name. With a disc open the pictures
@@ -40,8 +45,8 @@ move, resize or retype its widgets.
   ("synthetic"), and the checks that need the art are skipped.
   - **Transport** (the row above the picture): pick **Open** or
     **Close** and press **Play** to watch the screen's transition.
-    **Loop** repeats it, the slider scrubs it by tick, **Speed** runs it
-    at 0.25 to 2 times, and **Onion** outlines the widgets a moment
+    **Loop** repeats it, the **Tick** bar scrubs it (its number the
+    seconds in), **Speed** runs it at 0.25 to 2 times, and **Onion** outlines the widgets a moment
     before and after. **Rest** shows the screen settled.
   - **Editing**: click a widget to select it. Drag it to move it, or drag
     one of its eight handles to resize it. It snaps to other widgets'
@@ -54,7 +59,8 @@ move, resize or retype its widgets.
 - **Inspector** (right):
   - **Page**: what the screen shows, and a pad: **Up**, **Down**,
     **Left**, **Right**, **A**, **B**, **X**, **Y**, **Start** and
-    **Back**. Each press steps the screen as the game would, and the
+    **Back**, in equal columns across the inspector (four while the
+    widest key fits). Each press steps the screen as the game would, and the
     line under the pad says what it did (`Down: Focus(1)`,
     `A: Submit("120000")`). Press as many as you like; picking the state
     again on the left starts over. The screens change nothing on your
@@ -68,11 +74,19 @@ move, resize or retype its widgets.
   - **Selected**: the selected widget's rectangle as numbers you can
     type, its text, its font, justification and colour, **Copy JSON**
     (the widget as the agent API gives it), **Revert widget**,
-    **Revert screen** and **Save**. Our screens save into the checkout
-    the editor was started from (`content/ui/screens/<name>.yaml`);
-    outside a checkout Save is refused. When a file changes on disk the
-    screen reloads it, unless you have unsaved edits to it, in which
-    case it says so. A retail screen's edits are changes to your
+    **Revert screen** and **Save**. Text you type counts as an unsaved
+    edit straight away: Enter or clicking away makes it an edit, Esc
+    puts the widget's text back, and Save, Undo, closing and picking
+    another widget or screen take what the field shows. Our screens save
+    into the checkout the editor was started from
+    (`content/ui/screens/<name>.yaml`), with **Save** or File > Save;
+    outside a checkout Save is off and the edits stay in memory. When a
+    file changes on disk the screen reloads it, unless you have unsaved
+    edits to it, in which case it says so and **Revert screen** takes the
+    file's version. Closing the tab or quitting lists each edited screen
+    file with its own **Save**; the tab's title names an edited screen
+    when another is shown, and the list on the left marks it. A retail
+    screen's edits are changes to your
     `mainmenu` map (open it first), saved with the map. A picture has
     **Generate image...** ([Generating an image](#generating-an-image)).
     Some widgets
@@ -87,7 +101,7 @@ move, resize or retype its widgets.
     inside a Git checkout, so pictures of your disc's art never end up in
     a repository.
 
-To open the editor straight on a screen: `h2-editor --ui-screen
+To open the editor straight on a screen: `h2studio --ui-screen
 signin-code/code-wrong --ui-press up,right`.
 
 ### Generating an image
@@ -143,14 +157,16 @@ to see where adjacent copies meet.
 Pick a result from the slot's history and compare it with the original
 before accepting. Accept uses the same undo step as a texture import.
 
-Studio uses OpenAI API credit when the macOS Keychain contains a generic
-password for service `openai`. Without that entry, Codex makes the pictures:
-choose **Content > New picture > Codex** and press **Sign in** (it runs
+Codex makes the pictures. Studio spends OpenAI API credit only when you
+ask for it by name (`H2_IMAGEGEN=openai`, or `source: "openai"` on a
+concept board); a key in your Keychain never switches it on. If Codex is
+signed out, Studio refuses and says to sign in: choose
+**File > New picture > Codex** and press **Sign in** (it runs
 `codex login` and opens your browser). The same section shows whether Codex
 is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
 
-To make a new picture asset, choose **Content > New picture...** (or **New picture**
+To make a new picture asset, choose **File > New picture...** (or **New picture**
 in the command bar). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
 choose a size, press **Make picture**, look at the preview, press **Try again**
 with other words or **Keep** to put it in a
@@ -169,8 +185,10 @@ for the corresponding agent methods.
 The **Review** panel lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
-a tab of the bottom dock in every scope, beside **Log** and
-**Problems**, and Go to anything opens it as **Review**. Agents add to it
+the **Review** tab of the drawer under the page in every scope, beside
+**Console** and **Problems**, so it never covers the World or a column.
+An item an agent or the Chat opens shows it, and Go to anything opens it
+as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
 
@@ -257,7 +275,7 @@ count spilling out of its box.
 - **HUD** (centre): the HUD on a 640 by 480 screen.
 
 ```text
- [Full|Half|Quarter] | [Zoom ####....] | (rects)(frame)
+ [Full|Half|Quarter] [Fit|100%] [Zoom ##.. 75%] (rects)(frame)
  +----------------------------------------------+
  |  the HUD at 640 x 480, widgets outlined;     |
  |  click one, drag it to move it               |
@@ -270,8 +288,9 @@ count spilling out of its box.
 ```
 
   - The first row picks **Full**, **Half** or **Quarter** screen (split
-    screen; each widget has its own placement for each), **Zoom** (a bar)
-    and two icon toggles: **Outline every widget** (blue: this HUD;
+    screen; each widget has its own placement for each), **Fit**, **100%**
+    and the **Zoom** bar as in UI Screens (Fit keeps the state rows under
+    the picture in view), and two icon toggles: **Outline every widget** (blue: this HUD;
     amber: a HUD drawn with it; grey: hidden by its state flags) and
     **Draw the HUD frame**, the frame the game hangs widgets from
     (green): its corners and centre are the anchors.
@@ -330,7 +349,7 @@ shaders' colours (art is drawn in its own colours, text in light blue),
 and text other than numbers (a text shows its string ID's name in angle
 brackets).
 
-To open the editor straight on a HUD: `h2-editor --hud-map lockout --hud
+To open the editor straight on a HUD: `h2studio --hud-map lockout --hud
 masterchief`; add `--hud-widget <name>` to select a widget by its name.
 
 ## 9. Tags: every field of a tag
@@ -443,8 +462,10 @@ Some things are shown but cannot be changed, with the reason shown:
 counts and addresses (use Add/Remove to change a block) and scenario
 fields (use the Scenario tool for placements).
 
-Every change is an undo step (one drag is one step). **Save**
-and **Export map...** write your tag edits and placement edits together. The Scenario tool's
+Every change is an undo step (one drag is one step). **Export map...**
+writes your tag edits and placement edits together. **Save** on the edit
+target holds the tag edits; it names placement edits as not saved and
+opens **Export map...** for them. The Scenario tool's
 `*` shows when the map has unsaved edits of either kind.
 
 ### Export and import a tag
@@ -515,8 +536,9 @@ target. Buttons that are off say why.
 A line for one sound is also made from the sound itself. A dialogue
 sound's editor ends with a **Lines** pane: **New line** starts a line this
 character never said. Pick the voice (each is listed as not trained,
-training or ready; a voice that is not set up has a one-time **Set up**
-that runs on this Mac and shows its progress), type the line or press
+training or ready; a voice that is not set up has a one-time **Train <name>'s voice**
+that runs on this Mac: its four steps, live progress and **Cancel**, ending
+on **Voice ready** with a first line to play), type the line or press
 **Write with Chat** with a scene and pick one of the Chat's variants, then
 **Generate**: three takes, each with its waveform, to **Play**. **Keep**
 makes the take a `sound` item of the edit target, with its subtitle.

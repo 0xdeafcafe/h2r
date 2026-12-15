@@ -27,6 +27,10 @@ pub mod method {
     /// What the raw overlay holds: `{entries, bytes, appended,
     /// appended_bytes, owners}`.
     pub const EDIT_OVERLAY: &str = "edit.overlay";
+    /// How the native copies took live edits since the game started, by
+    /// path: `{in_place, refresh, reload, skipped}`
+    /// (docs/apps/studio/realtime-edits.md, "Applied paths").
+    pub const EDIT_PATHS: &str = "edit.paths";
     /// The edit arena: `{base, len, mapped, used, largest_free,
     /// physical_free, physical_floor, moves}` (docs/extensions/agent/agent-api.md,
     /// "Block moves").
@@ -59,6 +63,35 @@ pub mod method {
     /// The live instances: `{rev, instances: [{id, light, hulls, faces,
     /// planes}], drawn, collides}`.
     pub const WORLD_INSTANCES: &str = "world.instances";
+    /// Terrain patches set or replaced without a map build: `{patches: [{id, at,
+    /// z0?, heights | flat, holes?, materials?, weights?, solid?, reveal?}],
+    /// epoch?, confirm_peers?}` -> `{set, live, drawn, collides, bodies, seams}`
+    /// (docs/extensions/agent/agent-api-edit.md, "Live terrain patches").
+    pub const WORLD_PATCH_SET: &str = "world.patch.set";
+    /// Replace local Incursion terrain and instances atomically. Supply
+    /// `{epoch, patches?, instances?, remove_patches?, remove_instances?}`
+    /// or `{epoch, stage}` with the four arrays staged as a JSON object.
+    pub const WORLD_REGION_SET: &str = "world.region.set";
+    /// A brush over the patches: `{tool: "raise", "flatten" or "hole", at: [x, y],
+    /// radius, amount?, z?, open?, epoch?}` -> `{patches, samples, min, max, drawn,
+    /// collides, bodies}`.
+    pub const WORLD_PATCH_STROKE: &str = "world.patch.stroke";
+    /// `{ids, solid?, reveal?, epoch?}` -> `{changed, live, drawn, collides, bodies}`.
+    pub const WORLD_PATCH_STATE: &str = "world.patch.state";
+    /// Takes patches away: `{ids, epoch?}` -> `{removed, live, drawn, collides, bodies}`.
+    pub const WORLD_PATCH_REMOVE: &str = "world.patch.remove";
+    /// Takes every patch away: `{epoch?}` -> `{cleared, live, drawn, collides, bodies}`.
+    pub const WORLD_PATCH_CLEAR: &str = "world.patch.clear";
+    /// The live patches: `{id?, data?}` -> `{rev, patches, drawn, collides, bodies, body}`.
+    pub const WORLD_PATCHES: &str = "world.patches";
+    /// The ground at a point: `{at: [x, y]}` -> `{id, cell, z, normal, hole, solid}`
+    /// or `{id: null}`.
+    pub const WORLD_PATCH_AT: &str = "world.patch.at";
+    /// The level's ground on a grid: `{at: [x, y], step, size: [nx, ny], top?, depth?,
+    /// live?}` -> `{at, step, size, z, material, hits, live}` (row-major `z` and
+    /// `material`, `null` on a miss; docs/extensions/agent/agent-api-edit.md, "Live
+    /// terrain patches"). A game method, registered with `collision.trace`.
+    pub const WORLD_GROUND: &str = "world.ground";
     /// The loaded map's tags: `{"group"?: "shad", "name"?: "<substring>",
     /// "limit"?: 200}` → `{"scenario", "names", "total", "tags": [{"tag",
     /// "group", "name", "address", "size", "defined"}]}`.
@@ -132,6 +165,7 @@ pub mod method {
         EDIT_RAW_APPEND,
         EDIT_STAGE_PUT,
         EDIT_OVERLAY,
+        EDIT_PATHS,
         EDIT_ARENA,
         EDIT_COLLISION_STAGE,
         EDIT_COLLISION_COMMIT,
@@ -140,6 +174,15 @@ pub mod method {
         WORLD_INSTANCE_REMOVE,
         WORLD_INSTANCE_CLEAR,
         WORLD_INSTANCES,
+        WORLD_PATCH_SET,
+        WORLD_REGION_SET,
+        WORLD_PATCH_STROKE,
+        WORLD_PATCH_STATE,
+        WORLD_PATCH_REMOVE,
+        WORLD_PATCH_CLEAR,
+        WORLD_PATCHES,
+        WORLD_PATCH_AT,
+        WORLD_GROUND,
         EDIT_TAGS,
         EDIT_GET,
         EDIT_SET,

@@ -17,8 +17,8 @@ use crate::voice;
 /// What a backend is called in the picker.
 fn backend_label(b: Backend) -> &'static str {
     match b {
-        Backend::F5Mlx => "f5-mlx: zero-shot or fine-tune",
-        Backend::Qwen3Tts => "qwen3-tts: zero-shot only (no training)",
+        Backend::F5Mlx => "f5-mlx: zero-shot or fine-tune (saying and training are refused: no non-Python model)",
+        Backend::Qwen3Tts => "qwen3-tts: zero-shot only (saying is refused: no non-Python model)",
     }
 }
 
@@ -38,7 +38,7 @@ pub(super) fn announcer(ui: &Ui) {
 /// A character's Setup, the model first.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Character) {
     let backend = app.voices.backend();
-    if let Some(_combo) = theme::combo(ui, "##voices-backend", &backend_label(backend), 300.0) {
+    if let Some(_combo) = theme::combo(ui, "##voices-backend", backend_label(backend), 300.0) {
         for b in Backend::ALL {
             if crate::ui::controls::option_row(ui, backend_label(b), b == backend) {
                 app.voices.set_backend(b);

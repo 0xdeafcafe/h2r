@@ -1,0 +1,129 @@
+# Incursion's scenario (docs/apps/studio/editor-scenario.md, "New maps";
+# docs/apps/studio/notes/2026-12-14-incursion-scenario.md): a start pad under
+# the sky and nothing else built. The ground is laid live as terrain patches
+# (world.patch.set), so the map carries a play volume far wider than its
+# faces. Data only: sizes, places and tag paths. No byte of a disc is here;
+# the base's tags are read when the map is built.
+#
+# World units (1 = 3.048 m): +x forward, +y left, +z up; facings in degrees
+# counter-clockwise from +x. Piece sizes are block-out units, a hundredth of
+# a world unit (docs/extensions/forge/forge-blockout.md, "Units and the grid").
+
+name: incursion
+title: Incursion
+description: A start pad under the sky in a play volume of 42 by 14 cells, for ground laid live.
+
+# The sun, the sky fill and the sky: a stage layout of one bay
+# (content_kit::stage::layout, docs/apps/studio/content-stage.md). The level
+# itself is `structure` below; the bay's floor is not built.
+ground:
+  floor: { size: 32, label_every: 4, texels: 1024 }
+  lights:
+    sun: { azimuth: 215, elevation: 50, color: [1.0, 0.95, 0.85], power: 1.0 }
+    fill: [0.26, 0.30, 0.38]
+    flat: 1.0
+    dark: 0.03
+  bays:
+    - { name: pad, origin: [0, 0, 0], light: day }
+  spawn: { at: [-4.5, 0], facing: 0 }
+  subject: { at: [0, 0], radius: 1 }
+  pads: { first: [0, 0], step: [1, 0], count: 0, radius: 0.5 }
+  references: []
+  cameras:
+    fov: 70
+    aim: 0.3
+    eyes: []
+    orbit: { count: 1, radius: 2, height: 0.6 }
+
+# The level: the start pad, 12.8 by 12.8 units with its top on the origin plane
+# (blockout_build::Document). No other floor: live patches are the ground.
+structure:
+  grid: 16
+  brushes:
+    - { id: pad, kind: floor, shape: floor_plate, size: [1280, 1280, 16], at: [-6.4, -6.4, -0.16] }
+
+# The play volume: the structure's world box (content_kit::stage::kit::world_box).
+# Lattice cells of 32 units, x cells -1 to 40 and y cells -7 to 6: forty by
+# twelve cells of ground east of the pad (five places of eight by six cells
+# end to end, with room beside them) and one cell of margin all round. z
+# takes a patch's 128 units of relief above the pad's plane, 32 below it and
+# 32 of air over the highest ground. Havok's world reaches 64 further on
+# every side; a body past that is deleted.
+volume: { min: [-32, -224, -32], max: [1312, 224, 160] }
+
+multiplayer:
+  # The disc map whose globals, shaders and objects the map is built over.
+  base: coagulation
+  sky: 'scenarios\skies\multi\halo\coagulation\coagulation'
+  biped: 'objects\characters\masterchief\masterchief_mp'
+  scenario: 'scenarios\multi\{name}\{name}'
+  modes: [slayer]
+  # Use the game variant's starting equipment on every spawn and late join.
+  variant_loadout: true
+  # Eight respawn points on the pad, four a team.
+  spawns:
+    - { at: [-4.5, -3.0, 0.05], facing: 0, team: 0 }
+    - { at: [-4.5, -1.0, 0.05], facing: 0, team: 0 }
+    - { at: [-4.5, 1.0, 0.05], facing: 0, team: 0 }
+    - { at: [-4.5, 3.0, 0.05], facing: 0, team: 0 }
+    - { at: [-2.5, -4.0, 0.05], facing: 0, team: 1 }
+    - { at: [-2.5, -2.0, 0.05], facing: 0, team: 1 }
+    - { at: [-2.5, 2.0, 0.05], facing: 0, team: 1 }
+    - { at: [-2.5, 4.0, 0.05], facing: 0, team: 1 }
+  flags: []
+  # Netgame equipment: one weapon and one vehicle, by group and path.
+  items:
+    - { tag: 'weap:objects\weapons\rifle\battle_rifle\battle_rifle', at: [0, -4.5, 0.05], facing: 90 }
+    - { tag: 'vehi:objects\vehicles\warthog\warthog', at: [3.0, 0, 0.05], facing: 90 }
+  # Tags of the base the mode spawns from and nothing here places: each is in
+  # the built map with all it reaches, so none is looked for at run time.
+  keep:
+    - 'bipd:objects\characters\elite\elite_mp'
+    - 'vehi:objects\vehicles\ghost\ghost'
+    - 'vehi:objects\vehicles\scorpion\scorpion'
+  # The ground roles the base has a shader for (content/incursion/templates/README.md,
+  # "Format"), picked by tag name. ground.dirt, ground.sand, ground.snow and
+  # road.dirt have none on this base.
+  roles:
+    ground.grass: 'scenarios\shaders\multi\halo\coagulation\coag_ground'
+    ground.rock: 'scenarios\shaders\multi\halo\coagulation\coag_rocks'
+    cliff.rock: 'scenarios\shaders\multi\halo\coagulation\blood_cliffs'
+
+campaign:
+  base: 05a_deltaapproach
+  biped: 'objects\characters\masterchief\masterchief'
+  scenario: 'scenarios\solo\{name}\{name}'
+  # The base's root blocks that name its own AI, scripts, objects or level,
+  # emptied before the map's own are written (scnr offsets: h1-campaign's
+  # ai::h2::layout and scenario.rs, hs::scenario).
+  clear:
+    - { at: '0x48', name: object_names }
+    - { at: '0x158', name: squad_groups }
+    - { at: '0x160', name: squads }
+    - { at: '0x168', name: zones }
+    - { at: '0x170', name: mission_scenes }
+    - { at: '0x178', name: character_palette }
+    - { at: '0x1a0', name: conversations }
+    - { at: '0x1b8', name: scripts }
+    - { at: '0x1c0', name: script_globals }
+    - { at: '0x1c8', name: script_references }
+    - { at: '0x1d8', name: scripting_data }
+    - { at: '0x230', name: kill_triggers }
+    - { at: '0x240', name: orders }
+    - { at: '0x248', name: ai_triggers }
+    - { at: '0x290', name: cluster_data }
+  start: { at: [-4.5, 0, 0.05], facing: 0 }
+  ai:
+    character: 'objects\characters\elite\ai\elite'
+    # Halo 2's AI team: 3 is the Covenant.
+    team: 3
+    squad: { name: pad_elites, count: 2, at: [4.5, 0, 0.05], facing: 180 }
+    zone:
+      name: pad
+      firing_positions:
+        - [4.5, -3.0, 0.05]
+        - [4.5, 3.0, 0.05]
+        - [2.0, -4.5, 0.05]
+        - [2.0, 4.5, 0.05]
+        - [0.0, 3.0, 0.05]
+        - [-1.0, -3.0, 0.05]

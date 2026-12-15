@@ -94,7 +94,7 @@ fn a_release_answers_a_seconds_velocity_and_places_only_a_players_grenade() {
 #[test]
 fn the_step_keeps_an_actors_release_and_names_a_missing_store() {
     let step = Halo1Launch;
-    assert!(step.claims(TagFormat::Halo1) && !step.claims(TagFormat::Halo2));
+    assert_eq!(step.model(), sim_objects::movement::MovementModel::Halo1);
     let t = thrower([1.0, 0.0, 0.0]);
     assert_eq!(step.launch(&Throwing { actor: true, ..t }, &mut NoHost), Ok(None));
     assert_eq!(step.launch(&t, &mut NoHost), Err(NO_STORE));

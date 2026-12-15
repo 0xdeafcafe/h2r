@@ -12,6 +12,7 @@ use crate::{
     mind::feel::{Rng, reached},
     pad_source::Frame,
     think::{self, Report, lock_source},
+    timing,
     tuning::PhantomLatency,
 };
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -499,11 +500,34 @@ impl Phantoms {
     where
         F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
     {
+        // The whole of it is the slot's `gather` (crate::timing), at the
+        // tick it read; a slot with no game tick is not counted.
+        let started = timeline::host_clock::Instant::now();
+        let mut at = None;
+        let given = self.supply_at(cx, slot, out, build, &mut at).await;
+        if let Some(tick) = at {
+            timing::record_since(timing::Stage::Gather, tick, started);
+        }
+        given
+    }
+
+    async fn supply_at<F>(
+        &self,
+        cx: Cx,
+        slot: u32,
+        out: u32,
+        build: impl FnOnce(SeatInput) -> F,
+        at: &mut Option<u32>,
+    ) -> Result<bool, EntryError>
+    where
+        F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
+    {
         let mut overlap = None;
         let input = cx.read(|m| -> Result<_, MemFault> {
             let Some(tick) = guest::game_tick(m) else {
                 return Ok(None);
             };
+            *at = Some(tick);
             let mut slot_mac = [0; 6];
             m.read(slot + SLOT_MAC, &mut slot_mac)?;
             // The slot's mode tells a distributed remote slot from a
@@ -649,7 +673,9 @@ impl Phantoms {
                     .iter()
                     .any(|p| p.made && p.info.handle == handle && p.generation == generation)
             };
+            let building = timeline::host_clock::Instant::now();
             let built = build(sample).await;
+            timing::record_since(timing::Stage::Build, tick, building);
             if overlap.is_some() && !cx.read(|m| current(m, true)) {
                 return Ok(false);
             }
@@ -792,7 +818,7 @@ fn seat_why(m: &dyn GuestMemory, slot: u32) -> Result<Result<SlotSeat, Outcome>,
 impl super::Phantom {
     /// The whole sample at this phantom's own gather ([`think::Mode::Serial`]).
     fn serial_pad(&mut self, m: &dyn GuestMemory, tick: u32) -> Report {
-        let _timer = think::GameThreadTimer::start();
+        let _timer = think::GameThreadTimer::start(tick);
         self.reset_source_if_due();
         let mut source = lock_source(&self.source);
         let pad = source.pad(&Frame {

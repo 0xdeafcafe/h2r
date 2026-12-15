@@ -88,10 +88,10 @@ impl Panel {
         let label = controls::fit_text(ui,tag.name.rsplit('\\').next().unwrap_or(&tag.name), (width - 42.).max(35.));
         if controls::picker(ui, &label, "phmo-model") {
             self.query.clear();
-            ui.open_popup("physics-models");
+            crate::ui::controls::open_popup_below(ui, "physics-models");
         }
         ui.text_wrapped(format!("phmo:{}",tag.name));
-        if let Some(_popup) = ui.begin_popup("physics-models") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "physics-models") {
             let width = (ui.io().display_size()[0] * 0.6).clamp(180., 520.);
             if ui.is_window_appearing() {
                 ui.set_keyboard_focus_here();
@@ -280,35 +280,6 @@ impl Panel {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shape_drafts_survive_selection_and_detect_conflicting_writes() {
-        let mut drafts = Drafts::default();
-        let key = (TagId(3), ShapeType::Sphere, 0, 0);
-        let old = ShapeEdit::Radius(1.);
-        let new = ShapeEdit::Radius(2.);
-        drafts.update(key, &old, new.clone());
-        for other in [(TagId(4), key.1, 0, 0), (key.0, key.1, 1, 0), (key.0, key.1, 0, 1)] {
-            assert_eq!(drafts.read(other, &old), (old.clone(), false));
-        }
-        assert_eq!(drafts.read(key, &old), (new.clone(), false));
-        assert_eq!(drafts.read(key, &ShapeEdit::Radius(3.)), (new.clone(), true));
-        assert_eq!(drafts.read(key, &new), (new, false));
-        assert!(drafts.0.is_empty());
-    }
-
-    #[test]
-    fn physics_model_search_matches_all_path_terms_case_insensitively() {
-        let path = r"objects\vehicles\warthog\warthog";
-        assert!(matches_path(path, "WARTHOG vehicles"));
-        assert!(matches_path(path, "  "));
-        assert!(!matches_path(path, "warthog weapons"));
-    }
-}
-
 /// A point as three short bars, X, Y and Z, under a caption ("" for none).
 /// `half` is the span each side of zero; `None` takes one that holds the
 /// largest value, in steps of a world unit.
@@ -360,5 +331,34 @@ fn shape_picture(dl: &Paint, kind: ShapeType, a: [f32; 2], b: [f32; 2]) {
                 .collect();
             dl.add_polyline(hull, body).thickness(2.0).build();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shape_drafts_survive_selection_and_detect_conflicting_writes() {
+        let mut drafts = Drafts::default();
+        let key = (TagId(3), ShapeType::Sphere, 0, 0);
+        let old = ShapeEdit::Radius(1.);
+        let new = ShapeEdit::Radius(2.);
+        drafts.update(key, &old, new.clone());
+        for other in [(TagId(4), key.1, 0, 0), (key.0, key.1, 1, 0), (key.0, key.1, 0, 1)] {
+            assert_eq!(drafts.read(other, &old), (old.clone(), false));
+        }
+        assert_eq!(drafts.read(key, &old), (new.clone(), false));
+        assert_eq!(drafts.read(key, &ShapeEdit::Radius(3.)), (new.clone(), true));
+        assert_eq!(drafts.read(key, &new), (new, false));
+        assert!(drafts.0.is_empty());
+    }
+
+    #[test]
+    fn physics_model_search_matches_all_path_terms_case_insensitively() {
+        let path = r"objects\vehicles\warthog\warthog";
+        assert!(matches_path(path, "WARTHOG vehicles"));
+        assert!(matches_path(path, "  "));
+        assert!(!matches_path(path, "warthog weapons"));
     }
 }

@@ -129,6 +129,8 @@ type Answer = std::result::Result<Option<LevelImage>, String>;
 struct Fake {
     answers: HashMap<(String, String), Answer>,
     id_checks: usize,
+    /// The thread of each `image` and `build_job` call, with its level.
+    calls: Vec<(std::thread::ThreadId, String)>,
 }
 impl Fake {
     fn answer(&self, level: &str, sandbox: &str) -> Answer {
@@ -144,7 +146,16 @@ impl LevelBuilds for Fake {
         self.answer(level, sandbox).map(|a| a.map(|i| i.id))
     }
     fn image(&mut self, level: &str, sandbox: &str) -> Answer {
+        self.calls.push((std::thread::current().id(), level.to_owned()));
         self.answer(level, sandbox)
+    }
+    fn build_job(
+        &mut self,
+        level: &str,
+        _sandbox: &str,
+    ) -> std::result::Result<Option<vfs::level_map::BuildJob>, String> {
+        self.calls.push((std::thread::current().id(), level.to_owned()));
+        Ok(None)
     }
 }
 
@@ -441,4 +452,220 @@ fn studio_pins_the_open_layout_and_streams_raw_ranges_on_both_paths() {
         assert_eq!(offer.read_at(path, at, &mut range).unwrap(), range.len());
         assert_eq!(range, &data[at as usize..at as usize + range.len()]);
     }
+}
+
+/// Three store levels at data-partition paths, each with an image under
+/// `halo1` and `halo2`, served over a disc that holds none of them, with
+/// `sandbox` in force from the start.
+fn table_rig(sandbox: &str) -> (Rig, LevelMapBackend<Disc>, Vec<(String, Vec<u8>, Vec<u8>)>) {
+    use vfs::level_map::LevelPaths;
+    let r = rig();
+    r.active.set(sandbox);
+    let paths = LevelPaths::default();
+    let mut levels = Vec::new();
+    for (i, l) in ["t0", "t1", "t2"].iter().enumerate() {
+        let one = bytes(40 + i as u8, LEN);
+        let two = bytes(60 + i as u8, LEN + 0x20);
+        let a = image(&r.dir.0, &r.dir.0, &format!("{l}a"), &one);
+        let b = image(&r.dir.0, &r.dir.0, &format!("{l}b"), &two);
+        r.give(l, "halo1", Ok(Some(a)));
+        r.give(l, "halo2", Ok(Some(b)));
+        paths.register(&format!("offer{i}\\{l}.map"), l);
+        levels.push((format!("offer{i}\\{l}.map"), one, two));
+    }
+    let shared = SharedBuilds(r.fake.clone() as Arc<Mutex<dyn LevelBuilds>>);
+    let table = LevelMapBackend::on_paths(
+        Disc("maps\\level.map".into(), r.disc.clone()),
+        &r.dir.0,
+        shared,
+        r.active.clone(),
+        paths,
+    );
+    (r, table, levels)
+}
+
+fn read_all(b: &mut LevelMapBackend<Disc>, path: &str, len: usize) -> Vec<u8> {
+    let mut buf = vec![0u8; len];
+    assert_eq!(b.read_at(path, 0, &mut buf).unwrap(), len);
+    buf
+}
+
+/// The thread that asks for a level (the game's, whose map list opens
+/// every multiplayer level) never builds, opens or checks one: a level
+/// not yet ready resolves on a thread of its own, over the DVD as over
+/// the data partition's table, and serves the same bytes.
+#[test]
+fn level_map_a_load_on_the_game_thread_never_builds() {
+    let game = std::thread::current().id();
+    let (r, mut table, levels) = table_rig("halo1");
+    for (path, one, _) in &levels {
+        assert_eq!(table.stat(path).unwrap().end_of_file, LEN as u64);
+        table.opened(path);
+        assert_eq!(read_all(&mut table, path, LEN), *one);
+        table.closed(path);
+    }
+    let mut dvd = rig();
+    let built = bytes(9, LEN);
+    let img = image(&dvd.dir.0, &dvd.dir.0, "dddd", &built);
+    dvd.give("level", "halo1", Ok(Some(img)));
+    dvd.active.set("halo1");
+    assert_eq!(dvd.read(LEN), built);
+    for fake in [&r.fake, &dvd.fake] {
+        let calls = &fake.lock().unwrap().calls;
+        assert!(!calls.is_empty(), "the levels were built somewhere");
+        assert!(
+            calls.iter().all(|(thread, _)| *thread != game),
+            "a build ran on the asking thread: {calls:?}"
+        );
+    }
+}
+
+/// The table's levels are built and opened ahead under the sandbox in
+/// force, once each: the map list reading every level again (past the
+/// two idle images the backend holds) asks for no build, and a new
+/// sandbox resolves each level again under it.
+#[test]
+fn level_map_table_levels_are_ready_ahead_once_per_sandbox() {
+    let (r, mut table, levels) = table_rig("halo1");
+    assert!(table.settle(std::time::Duration::from_secs(30)));
+    assert_eq!(table.ready_levels(), 3);
+    let builds = |r: &Rig| r.fake.lock().unwrap().calls.len();
+    // build_job and image, once per level.
+    assert_eq!(builds(&r), 6);
+    for _ in 0..3 {
+        for (path, one, _) in &levels {
+            table.opened(path);
+            assert_eq!(read_all(&mut table, path, LEN), *one);
+            table.closed(path);
+        }
+    }
+    assert_eq!(builds(&r), 6, "a listing read no level again");
+
+    r.active.set("halo2");
+    assert!(table.settle(std::time::Duration::from_secs(30)));
+    assert_eq!(builds(&r), 12);
+    for (path, _, two) in &levels {
+        table.opened(path);
+        assert_eq!(read_all(&mut table, path, LEN + 0x20), *two);
+        table.closed(path);
+    }
+    assert_eq!(builds(&r), 12);
+}
+
+/// A builder whose every image takes two seconds: as a job off the
+/// builds' lock (`image_job`), or under it (`image`, which the backend
+/// never calls when there is a job).
+struct Slow {
+    images: HashMap<String, LevelImage>,
+    jobs: Arc<AtomicU64>,
+}
+impl LevelBuilds for Slow {
+    fn id(&mut self, level: &str, _sandbox: &str) -> std::result::Result<Option<String>, String> {
+        Ok(self.images.get(level).map(|i| i.id.clone()))
+    }
+    fn image(&mut self, level: &str, _sandbox: &str) -> Answer {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        Ok(self.images.get(level).cloned())
+    }
+    fn image_job(
+        &mut self,
+        level: &str,
+        _sandbox: &str,
+    ) -> std::result::Result<Option<vfs::level_map::ImageJob>, String> {
+        let (img, jobs) = (self.images.get(level).cloned(), Arc::clone(&self.jobs));
+        Ok(Some(Box::new(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            jobs.fetch_add(1, Ordering::SeqCst);
+            Ok(img)
+        })))
+    }
+}
+
+/// While two levels resolve (two seconds each) and a census reads them
+/// as a background reader (asking for each, reading it once ready), the
+/// game thread's read of another file through the same VFS and its
+/// identity check (`LevelBuilds::id`, what `opened` and `map_changed`
+/// ask) each return within 50 ms: no thread waits on a resolve with the
+/// VFS or the builds' lock held.
+#[test]
+fn level_map_a_slow_resolve_holds_up_no_game_read_nor_identity_check() {
+    use std::time::{Duration, Instant};
+    use vfs::level_map::LevelPaths;
+    const DEVICE: &str = "\\Device\\Levels";
+    let dir = TempDir::new();
+    let paths = LevelPaths::default();
+    let mut images = HashMap::new();
+    let mut levels = Vec::new();
+    for (i, l) in ["s0", "s1"].iter().enumerate() {
+        let data = bytes(80 + i as u8, LEN);
+        images.insert(l.to_string(), image(&dir.0, &dir.0, &format!("{l}id"), &data));
+        paths.register(&format!("maps\\{l}.map"), l);
+        levels.push((format!("{DEVICE}\\maps\\{l}.map"), data));
+    }
+    let jobs = Arc::new(AtomicU64::new(0));
+    let slow = Arc::new(Mutex::new(Slow { images, jobs: Arc::clone(&jobs) }));
+    let active = ActiveSandbox::default();
+    active.set("halo1");
+    let disc = bytes(7, LEN);
+    let backend = LevelMapBackend::on_paths(
+        Disc("maps\\level.map".into(), disc.clone()),
+        &dir.0,
+        SharedBuilds(slow.clone() as Arc<Mutex<dyn LevelBuilds>>),
+        active,
+        paths,
+    );
+    let mut fs = Vfs::new();
+    fs.mount(DEVICE, backend).unwrap();
+    let fs = Arc::new(Mutex::new(fs));
+
+    let census = {
+        let (fs, levels) = (Arc::clone(&fs), levels.clone());
+        std::thread::spawn(move || {
+            vfs::level_map::background_reader();
+            let end = Instant::now() + Duration::from_secs(60);
+            for (path, data) in &levels {
+                loop {
+                    assert!(Instant::now() < end, "{path} was never ready");
+                    let mut v = fs.lock().unwrap();
+                    if v.resolves_on_use(path) {
+                        assert!(v.prepare(path), "a store level is made ready when asked for");
+                        drop(v);
+                        std::thread::sleep(Duration::from_millis(10));
+                        continue;
+                    }
+                    let h = v.open(path, OpenOptions::default()).unwrap().handle;
+                    let mut buf = vec![0u8; data.len()];
+                    assert_eq!(v.read(h, Offset::Absolute(0), &mut buf).unwrap(), data.len());
+                    v.close(h).unwrap();
+                    assert_eq!(&buf, data, "{path}: the image's bytes");
+                    break;
+                }
+            }
+        })
+    };
+
+    let other = format!("{DEVICE}\\maps\\level.map");
+    let (mut worst_read, mut worst_id, mut turns) = (Duration::ZERO, Duration::ZERO, 0);
+    while !census.is_finished() {
+        let t = Instant::now();
+        {
+            let mut v = fs.lock().unwrap();
+            let h = v.open(&other, OpenOptions::default()).unwrap().handle;
+            let mut buf = vec![0u8; LEN];
+            assert_eq!(v.read(h, Offset::Absolute(0), &mut buf).unwrap(), LEN);
+            v.close(h).unwrap();
+            assert_eq!(buf, disc);
+        }
+        worst_read = worst_read.max(t.elapsed());
+        let t = Instant::now();
+        assert_eq!(slow.lock().unwrap().id("s0", "halo1").unwrap().as_deref(), Some("s0id"));
+        worst_id = worst_id.max(t.elapsed());
+        turns += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    census.join().unwrap();
+    assert!(jobs.load(Ordering::SeqCst) >= 2, "both levels resolved through their jobs");
+    assert!(turns > 10, "the game thread ran while the levels resolved ({turns} turns)");
+    assert!(worst_read < Duration::from_millis(50), "a game read waited {worst_read:?}");
+    assert!(worst_id < Duration::from_millis(50), "an identity check waited {worst_id:?}");
 }

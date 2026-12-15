@@ -357,8 +357,11 @@ fn playtest_run_status_result_and_cancel_over_a_fake_sim() {
     assert_eq!(s["done"], 2);
     assert_eq!(s["state"], "done");
     assert_eq!(s["coarse"], true);
+    assert_eq!(s["failed"][0]["died"]["outcome"], "the guest faulted");
+    let mut failed = s["failed"].clone();
+    failed[0].as_object_mut().unwrap().remove("died");
     assert_eq!(
-        s["failed"],
+        failed,
         json!([{"game_type": "slayer", "seed": 2, "swapped": false, "why": "the guest faulted"}])
     );
     let r = ok(&mut p, &mut app, m::PLAYTEST_RESULT, json!({}));

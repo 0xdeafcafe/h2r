@@ -1,5 +1,5 @@
-//! Object function value and import ports. Never installed: the bodies in
-//! `crate::sim_objects::functions` own these entries; these stay as test
+//! Object function value and import ports. Never installed: typed entries
+//! (`sim_bridge::sim_function_values`) own these entries; these stay as test
 //! oracles
 //! (`tests/sim_native_differential.rs`).
 use super::*;

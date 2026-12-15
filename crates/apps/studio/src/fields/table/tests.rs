@@ -1,0 +1,310 @@
+//! The element table and the list commands on the invented weapon grown
+//! to 900 parts, on a weapon whose parts hold a nested list, and on the
+//! structure BSP fixture's full list (`app/tag_tests.rs`).
+use std::path::PathBuf;
+
+use map::TagId;
+use scenario_edit::fixture::{META_FILE, put};
+use serde_json::json;
+use tags::registry::Registry;
+
+use super::*;
+use crate::App;
+use crate::app::tag_doc::{self, TAG_READS};
+use crate::app::tag_structure::{self as structure, Command, Copied, Op};
+use crate::app::tag_tests::{self, WEAP};
+use crate::app::{Action, BlockOp};
+
+/// The weapon with a `favourite` part (an index into `parts`) and parts
+/// of three one-value fields, none of them a title.
+fn indexed_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "table",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 i16 favourite -- E index into parts
+  0x8 block parts 0xc align 4
+    0x0 u32 frames
+    0x4 f32 weight
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+/// The weapon whose parts each hold a list of bones.
+fn nested_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "nested",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 block parts 0xc align 4
+    0x0 block bones 0x4 align 4
+      0x0 u32 bone
+    0x8 u32 value
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2studio-table-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Temp(dir)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn weap() -> TagId {
+    tag_tests::weap_id()
+}
+
+fn parts(app: &App, path: &str) -> (row::List, Arc<Layout>, u32) {
+    let l = structure::list(&app.tags, weap(), path).unwrap();
+    let list = row::List { count: l.count, address: l.address, capacity: l.capacity };
+    (list, l.child, l.pair)
+}
+
+fn set(app: &mut App, path: &str, v: serde_json::Value) {
+    let a = tag_api::set_field(&app.tags, weap(), path, &v).unwrap();
+    app.dispatch(Action::Tag(a));
+}
+
+fn get(app: &App, path: &str) -> serde_json::Value {
+    let (at, _, f) = tag_api::resolve(&app.tags, weap(), path).unwrap();
+    tag_api::value(&app.tags, weap(), at, &f)
+}
+
+fn reads() -> u64 {
+    TAG_READS.with(|n| n.get())
+}
+
+/// The invented weapon with its parts grown to 900 elements.
+fn nine_hundred(t: &Temp) -> App {
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map_at_end(), indexed_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let (_, child, pair) = parts(&app, "parts");
+    while app.tags.pair(weap(), pair).unwrap().0 < 900 {
+        app.tags.block_op(weap(), pair, &child, &BlockOp::Add).unwrap();
+    }
+    app
+}
+
+#[test]
+fn a_list_opens_by_its_count() {
+    assert_eq!(Opens::of(0), Opens::Empty);
+    assert_eq!(Opens::of(1), Opens::Element);
+    assert_eq!(Opens::of(2), Opens::Chips);
+    assert_eq!(Opens::of(CHIPS_UPTO), Opens::Chips);
+    assert_eq!(Opens::of(CHIPS_UPTO + 1), Opens::Table);
+    assert_eq!(Opens::of(19_365).id(), "table");
+}
+
+#[test]
+fn only_the_rows_shown_are_built() {
+    let t = Temp::new("visible");
+    let app = nine_hundred(&t);
+    let (list, child, pair) = parts(&app, "parts");
+    assert_eq!(list.count, 900);
+    let view = View::default();
+    let titles = titles::of_list(&app.tags, weap(), pair, &list, &child);
+    let before = reads();
+    let all = order(&app.tags, weap(), &list, &child, &titles, &view);
+    assert_eq!(all.len(), 900);
+    assert_eq!(reads(), before, "no filter, no sort: the order reads nothing");
+
+    let before = reads();
+    let p = page(&app.tags, weap(), pair, &list, &child, &view, 892, 8);
+    let spent = reads() - before;
+    assert_eq!(p.lines.iter().map(|l| l.index).collect::<Vec<_>>(), (892..900).collect::<Vec<_>>());
+    assert_eq!((p.count, p.matched), (900, 900));
+    assert_eq!(p.columns, ["frames", "weight", "value"]);
+    assert!(spent < 100, "a page of 8 read {spent} times, not 900 elements' worth");
+}
+
+#[test]
+fn the_box_jumps_to_the_last_index_and_refuses_past_it() {
+    assert_eq!(jump(" 899 ", 900), Ok(899));
+    assert_eq!(jump("900", 900), Err("type an index from 0 to 899".to_owned()));
+    assert_eq!(jump("x", 900), Err("type an index from 0 to 899".to_owned()));
+    assert_eq!(jump("0", 0), Err("the list has no elements".to_owned()));
+    let t = Temp::new("jump");
+    let app = nine_hundred(&t);
+    let (list, child, pair) = parts(&app, "parts");
+    let p = page(&app.tags, weap(), pair, &list, &child, &View::default(), 899, 8);
+    assert_eq!(p.lines.len(), 1);
+    assert_eq!(p.lines[0].index, 899);
+    assert!(p.lines[0].changed, "a grown element is a change");
+}
+
+#[test]
+fn the_filter_counts_its_matches_and_a_value_matches_by_equals() {
+    let t = Temp::new("filter");
+    let mut app = nine_hundred(&t);
+    set(&mut app, "parts[899].value", json!(4242));
+    set(&mut app, "parts[3].weight", json!(0.65));
+    let (list, child, pair) = parts(&app, "parts");
+    let mut view = View { filter: "=4242".into(), ..View::default() };
+    let p = page(&app.tags, weap(), pair, &list, &child, &view, 0, 50);
+    assert_eq!((p.matched, p.lines[0].index), (1, 899));
+    view.filter = "=0.65".into();
+    let p = page(&app.tags, weap(), pair, &list, &child, &view, 0, 50);
+    assert_eq!(p.lines.iter().map(|l| l.index).collect::<Vec<_>>(), [3]);
+    assert!(matches("=0.65", 3, "", &["0.6499999761581421".into()]));
+    assert!(!matches("=0.65", 3, "", &["0.7".into()]));
+    assert!(matches("kit 3", 3, "scope kit", &[]));
+}
+
+#[test]
+fn a_sort_is_a_view_and_keeps_the_real_indices() {
+    let t = Temp::new("sort");
+    let mut app = nine_hundred(&t);
+    set(&mut app, "parts[899].value", json!(4242));
+    let (list, child, pair) = parts(&app, "parts");
+    let view = View {
+        sort: Some(Sort { by: SortBy::Field("value".into()), descending: true }),
+        ..View::default()
+    };
+    let p = page(&app.tags, weap(), pair, &list, &child, &view, 0, 3);
+    assert_eq!(p.lines.iter().map(|l| l.index).collect::<Vec<_>>(), [899, 1, 0]);
+    assert_eq!(p.lines[0].cells[2], json!(4242));
+    let bytes = app.tags.read(weap(), list.address, list.count * child.size).unwrap();
+    let again = page(&app.tags, weap(), pair, &list, &child, &View::default(), 0, 1);
+    assert_eq!(again.lines[0].index, 0, "the list's own order is unchanged");
+    assert_eq!(app.tags.read(weap(), list.address, list.count * child.size).unwrap(), bytes);
+}
+
+#[test]
+fn equal_titles_are_told_apart_by_the_first_field_that_differs() {
+    let t = Temp::new("titles");
+    let (mut app, ..) = tag_tests::app_titled(&t.0);
+    set(&mut app, "parts[1].value", json!(7));
+    let (list, child, _) = parts(&app, "parts");
+    let titles = titles::read(&app.tags, weap(), &list, &child);
+    let (a, b) = (titles[0].clone().unwrap(), titles[1].clone().unwrap());
+    assert!(a.starts_with("7 \u{b7} item[") && b.starts_with("7 \u{b7} item["), "{a} / {b}");
+    assert_ne!(a, b);
+}
+
+#[test]
+fn a_duplicate_copies_its_nested_list() {
+    let t = Temp::new("deep");
+    let mut src = tag_tests::map_at_end();
+    // Both parts' bones lists empty.
+    let p = META_FILE + 0x1100 + 0x10;
+    for at in [p, p + 4, p + 0xc, p + 0x10] {
+        put(&mut src, at, 0);
+    }
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, nested_registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    let run = |app: &mut App, path: &str, op: BlockOp| {
+        structure::apply(&mut app.tags, &Command { tag: weap(), path: path.into(), op: Op::Block(op) })
+    };
+    run(&mut app, "parts", BlockOp::Remove(1)).unwrap();
+    run(&mut app, "parts[0].bones", BlockOp::Add).unwrap();
+    run(&mut app, "parts[0].bones", BlockOp::Add).unwrap();
+    set(&mut app, "parts[0].bones[0].bone", json!(11));
+    set(&mut app, "parts[0].bones[1].bone", json!(12));
+
+    let l = structure::list(&app.tags, weap(), "parts").unwrap();
+    assert_eq!((l.count, l.capacity), (1, 2));
+    let plan = structure::copy_plan(&app.tags, weap(), &l, 0).unwrap();
+    assert_eq!(plan, Copied { lists: 1, elements: 2, data: 0 });
+    assert_eq!(plan.words().as_deref(), Some("copies 1 list, 2 elements"));
+    let steps = app.tags.undo_len();
+    let done = run(&mut app, "parts", BlockOp::Duplicate(0)).unwrap();
+    assert_eq!((done.count, done.index, done.copied), (2, Some(1), plan));
+    assert_eq!(app.tags.undo_len(), steps + 1, "one undo step");
+    assert_eq!(get(&app, "parts[1].value"), get(&app, "parts[0].value"));
+    assert_eq!(get(&app, "parts[1].bones[0].bone"), json!(11));
+    assert_eq!(get(&app, "parts[1].bones[1].bone"), json!(12));
+    let bones = |i: u32| structure::list(&app.tags, weap(), &format!("parts[{i}].bones")).unwrap();
+    assert_ne!(bones(0).address, bones(1).address, "the copy's list is its own");
+    set(&mut app, "parts[1].bones[0].bone", json!(99));
+    assert_eq!(get(&app, "parts[0].bones[0].bone"), json!(11));
+
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(structure::list(&app.tags, weap(), "parts").unwrap().count, 1);
+}
+
+#[test]
+fn a_full_list_disables_add_with_its_reason_and_changes_nothing() {
+    let (bytes, [first, ..]) = tag_tests::bsp_fixture();
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let mut doc = crate::app::TagDoc::default();
+    doc.load(&mut map).unwrap();
+    doc.allow_growth = true;
+    let l = structure::list(&doc, first, "weather_polyhedra").unwrap();
+    assert!(structure::is_full(&doc, first, &l));
+    assert_eq!(
+        structure::refusal(&doc, first, &l, &Op::Block(BlockOp::Add)).as_deref(),
+        Some(tag_doc::BSP_GROWTH_REFUSAL)
+    );
+    assert_eq!(
+        structure::count_words(l.count, l.capacity, structure::can_grow(&doc, first, &l)),
+        "2 elements \u{b7} full (2 of 2)"
+    );
+    let before = doc.read(first, l.address, l.count * l.child.size).unwrap();
+    let steps = doc.undo_len();
+    let cmd = Command { tag: first, path: "weather_polyhedra".into(), op: Op::Block(BlockOp::Add) };
+    assert_eq!(structure::apply(&mut doc, &cmd), Err(tag_doc::BSP_GROWTH_REFUSAL.to_owned()));
+    assert_eq!(doc.undo_len(), steps);
+    assert_eq!(doc.pair(first, l.pair).unwrap().0, 2);
+    assert_eq!(doc.read(first, l.address, l.count * l.child.size).unwrap(), before);
+}
+
+#[test]
+fn a_delete_renumbers_the_index_fields_in_one_undo_step() {
+    let t = Temp::new("renumber");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::map(), indexed_registry());
+    set(&mut app, "favourite", json!(1));
+    let refs = structure::index_refs(&app.tags, weap(), "parts");
+    assert_eq!(refs.len(), 1);
+    assert_eq!((refs[0].path.as_str(), refs[0].address, refs[0].value), ("favourite", WEAP + 6, 1));
+    let remove = Op::Block(BlockOp::Remove(0));
+    assert_eq!(
+        structure::renumber_preview(&refs, &remove, 2).as_deref(),
+        Some("1 index field renumbers: favourite")
+    );
+    assert!(structure::renumber_preview(&refs, &Op::Block(BlockOp::Remove(1)), 2).is_some());
+    assert_eq!(structure::renumber_preview(&refs, &Op::Block(BlockOp::Add), 2), None);
+
+    let steps = app.tags.undo_len();
+    let done = structure::apply(&mut app.tags, &Command { tag: weap(), path: "parts".into(), op: remove }).unwrap();
+    assert_eq!((done.count, done.renumbered), (1, 1));
+    assert_eq!(get(&app, "favourite"), json!(0), "it follows its element down");
+    assert_eq!(app.tags.undo_len(), steps + 1, "the delete and the renumber are one step");
+    app.dispatch(Action::Undo);
+    assert_eq!(get(&app, "favourite"), json!(1));
+    assert_eq!(app.tags.pair(weap(), WEAP + 8).unwrap().0, 2);
+
+    // The element it named is deleted: a signed index becomes none.
+    let cmd = Command { tag: weap(), path: "parts".into(), op: Op::Block(BlockOp::Remove(1)) };
+    structure::apply(&mut app.tags, &cmd).unwrap();
+    assert_eq!(get(&app, "favourite"), json!(-1));
+}

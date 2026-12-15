@@ -1,32 +1,39 @@
 //! The add-point call `0x00302c70` as a take-over arm (`parity`,
 //! docs/engine/sim-havok/havok-convex.md, "The add-point arm"). The model is
 //! `sim_havok::contact_point::answer`: [`capture`] runs the call on a
-//! journal when the new point moves the slot it matches, which makes no
-//! call out, and holds the slot's stores with the registers the call
-//! leaves; a point that needs the manager's add declines (`commit`).
+//! journal in every way it ends (a point that moves the slot it matches,
+//! one that takes a new slot, one the manager refuses, one that cuts the
+//! manifold back to four), the manager's add and removal through Halo's
+//! ports, and holds its stores with the registers the call leaves. A
+//! manager call the ports decline (`commit`) runs the lifted call, whose
+//! add then goes through the commit's own arm.
 //!
-//! Registers: eax is the slot, ecx and edx the point's distance and weight
-//! words (`0x00302d5d`, `0x00302d63`); ebx, ebp, esi and edi are restored,
-//! and esp is past the return only (cdecl). The two callers (`0x002eede4`,
-//! `0x002fa965`) write eax, ecx, edx and the arithmetic flags before they
-//! read them. The x87 stack is empty on both sides; the x87 condition
-//! codes, the sticky exception flags and the XMM registers are not
-//! modelled, as for the convex arm.
+//! Registers: eax is the slot, the count or the manager's refusal. A moved
+//! point leaves its distance and weight words in ecx and edx (`0x00302d5d`,
+//! `0x00302d63`), a taken one the count and the ID word; after a refusal
+//! or a cut they are whatever the manager's add or the cut left, which is
+//! not modelled: the two callers (`0x002eede4`, `0x002fa965`) write eax,
+//! ecx, edx and the arithmetic flags before they read them. ebx, ebp, esi
+//! and edi are restored, and esp is past the return only (cdecl). The x87
+//! stack is empty on both sides; the x87 condition codes, the sticky
+//! exception flags and the XMM registers are not modelled, as for the
+//! convex arm.
 use super::alloc::View;
 use super::answer::{Answer, Reg, callee_saved};
 use runtime::{CpuAbi, Guest};
 use sim_core::det;
-use sim_havok::contact_point::{self as model, Fallback, Moved};
+use sim_havok::contact_point::{self as model, Fallback};
 use sim_havok::jacobian::Fpu;
-use sim_havok::manifold::PointArgs;
+use sim_havok::manifold::{Added, PointArgs};
 use sim_havok::mem::Journal;
 
-/// The bytes below the entry's esp the call uses as its frame.
+/// The bytes below the entry's esp the call and the manager's calls use as
+/// their frames.
 const FRAME: u32 = 0x1000;
 
 pub struct Prediction {
     answer: Answer,
-    pub moved: Moved,
+    pub added: Added,
 }
 
 impl Prediction {
@@ -61,11 +68,14 @@ pub fn capture(cpu: &CpuAbi, g: &Guest) -> Result<Prediction, Fallback> {
     let view = View(g);
     let mut j = Journal::new(&view);
     let fpu = Fpu { mxcsr: cpu.mxcsr, control: cpu.x87.control };
-    let moved = model::answer(&mut j, &args, fpu)?;
+    let added = model::answer(&mut j, &args, fpu)?;
     let mut writes = j.finish();
     writes.retain(|&at, _| !(dead..cpu.esp).contains(&at));
-    let mut regs = vec![(Reg::Eax, moved.slot), (Reg::Ecx, moved.ecx), (Reg::Edx, moved.edx)];
+    let mut regs = vec![(Reg::Eax, added.eax())];
+    if let Some((ecx, edx)) = added.ecx_edx() {
+        regs.extend([(Reg::Ecx, ecx), (Reg::Edx, edx)]);
+    }
     regs.extend(callee_saved(cpu));
     let answer = Answer::new(writes, regs, end_sp, g).ok_or(Fallback::Memory)?;
-    Ok(Prediction { answer, moved })
+    Ok(Prediction { answer, added })
 }

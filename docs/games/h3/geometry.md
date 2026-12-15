@@ -1,7 +1,7 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
 Status: Built (slices 4 and 7 of [import.md](import.md)); disc tests pass. `h3-convert` reads a level's structure BSP and writes a Halo 2 `sbsp` and `ltmp` through the Halo 1 structure writer ([asset-store-levels.md](../h1/asset-store-levels.md)). Render geometry comes from the lighting tag, collision from the BSP's own resource, the MOPP is built afresh; material keys are placeholders under `halo3\`.
-Code: `crates/games/h3-convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`, `visibility`, `readback`), `h3_map::resource::MapSet::read_resource`, `crates/games/h3-convert/examples/h3_geometry_view.rs`. Tests: `h3-convert/src/{tests,render_geometry_tests,visibility_tests}.rs`, `h3-map/src/tests.rs`; disc tier `cargo xtask test --disc -p h3-convert`.
+Code: `crates/games/h3-convert/src` (`structure::convert`, `Converted::to_store`, `structure::wide`; `geometry`, `collision`, `visibility`, `readback`), `h3_map::resource::MapSet::read_resource`, `crates/games/h3-convert/examples/h3_geometry_view.rs`. Tests: `h3-convert/src/{tests,render_geometry_tests,visibility_tests,structure/wide_tests}.rs`, `h3-map/src/tests.rs`; disc tier `cargo xtask test --disc -p h3-convert`.
 Switch: none. Evidence, checks and offsets: [notes/2026-12-05-geometry-evidence.md](notes/2026-12-05-geometry-evidence.md).
 
 ```mermaid
@@ -16,9 +16,10 @@ flowchart LR
   meshes --> sections[Halo 2 sections, instances baked in]
   coll --> mopp[Converted::level_mopp]
   defs --> inst[Halo 2 definitions, placements, cluster instance MOPPs]
-  sbsp -->|cluster_portals| vis[portals + links to extra clusters]
+  sbsp -->|cluster_portals| vis[portals]
   defs --> mopp
   sections & coll & mopp & inst & vis --> out[sbsp + ltmp as h1_store::Built]
+  sections -->|a cluster past one section| wgeo[wgeo render block]
 ```
 
 ## Resources
@@ -69,8 +70,8 @@ The water parts' triangles are also in the mesh's index buffer, as a list over t
 | Halo 3 | Halo 2 |
 |---|---|
 | cluster `c`'s world mesh | section of cluster `c` |
-| placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames renormalised), baked into the cluster whose box holds the sphere centre, else the nearest (`structure::cluster_of`) |
-| triangles past one section (65,535 vertices) | extra clusters, no collision leaves, linked from the spill parent ([Visibility](#visibility)) |
+| placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames renormalised); each triangle baked into every cluster its samples lie in, by point location in the structure collision BSP ([Visibility](#visibility)); one piece per placement and cluster, its vertices compacted with every stream |
+| triangles past one section (65,535 vertices or indices) | the cluster's further sections (`Converted::overflow`); the level is written wide ([Wide levels](#wide-levels)) |
 | part materials | one Halo 1 writer mesh per piece and material; `fix_winding` flips all if most disagree with normals |
 | lightmap coordinates (mesh's, or the placement's `per_instance_lightmap_texcoords`) | stream `0x1f` of each section; `Piece::lightmap_texture` keeps the page |
 
@@ -193,11 +194,11 @@ The engine reaches an instance's Havok shape through a definition's BSP physics 
 | a value at `±f32::MAX` or not finite (Riverworld has clusters whose maxima are `f32::MAX`) | no |
 | inverted (empty) | no |
 
-Why it matters (E): Havok's world is built from `+0x1ec` grown by 64 (`0x001c2d9b`), and `0x002784c0` adds six border phantoms from 1e8 out to that box's faces. Their overlap callback `0x002789f0` deletes (`0x000b8540`) any body that enters one, unless `0x000a7670` holds (game mode 4 only). With a maximum of `f32::MAX` the broadphase spans 3.4e38, every body quantises into the border phantoms, and every biped, vehicle, crate and machine is deleted as it is made: the player never has a unit, while weapons (no body) stay. The extra clusters' link faces (Visibility, below) are the same box grown by 16.
+Why it matters (E): Havok's world is built from `+0x1ec` grown by 64 (`0x001c2d9b`), and `0x002784c0` adds six border phantoms from 1e8 out to that box's faces. Their overlap callback `0x002789f0` deletes (`0x000b8540`) any body that enters one, unless `0x000a7670` holds (game mode 4 only). With a maximum of `f32::MAX` the broadphase spans 3.4e38, every body quantises into the border phantoms, and every biped, vehicle, crate and machine is deleted as it is made: the player never has a unit, while weapons (no body) stay.
 
 ## Visibility
 
-Halo 2's main view draws the clusters its portal flood reaches from the camera's cluster (mode 0, [native-visibility.md](../../engine/native-render/world/native-visibility.md)), not the potentially visible set; `visibility::build` writes Halo 3's portals and links each extra cluster to its parent.
+Halo 2's main view draws the clusters its portal flood reaches from the camera's cluster (mode 0, [native-visibility.md](../../engine/native-render/world/native-visibility.md)), not the potentially visible set; `visibility::build` writes Halo 3's portals.
 
 | Halo 3 `sbsp` | Halo 2 `sbsp` |
 |---|---|
@@ -212,11 +213,17 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 | a polygon clockwise from its plane's front is reversed (`Converted::rewound_portals`) | the flood clips front views in stored order, back views reversed |
 | at most 512 portals (`h1_convert::clusters::MAX_PORTALS`) | the flood's crossed set |
 
-An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. A single structure gives it six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+The flood draws a section only when it reaches its cluster, so an instance's triangles go to the clusters they lie in (`structure::instance_clusters`), not one cluster for the whole placement:
 
-A joined zone grows the enclosure to include every member. If six links per spill would exceed the 512 portal limit, `visibility::compact_link_faces` uses the four outward faces of a tetrahedron enclosing the expanded bounds. Every ray from inside still exits through a face.
+| Step | Rule |
+|---|---|
+| samples | each triangle's centroid and its corners pulled 10% toward it, after the placement |
+| locate | each sample moved 0.001 off the face along its normal, then point, leaf, cluster in the structure collision BSP (`h1_convert::collision::locate`, `Converted::leaf_clusters`); in solid, the other side of the face |
+| write | the triangle in every distinct cluster a sample lands in: one across a portal is drawn from either side |
+| fallback | a triangle no sample locates goes to the cluster most of its placement's triangles took, else the cluster whose box holds the placement's sphere centre, else the nearest (`structure::cluster_of`) |
+| water | an instance's water surfaces take the cluster most of its triangles took |
 
-The two unused plane slots stay in each member so subsequent seam plane indices keep their offsets. The join preserves all source and seam portals and rejects zones that still exceed the limit.
+`Converted::instance_clusters` counts the placements split over several clusters, the triangles written to more than one (and the extra copies), and the triangles that fell back; the import writes them to its log beside the structure's losses.
 
 ### Active campaign zones
 
@@ -232,7 +239,7 @@ index, tag ID and checksum.
 | Seam cluster mappings | For each portal, locate the first cluster just inside its face and match the opposite cluster by its authored centre. If no centre matches, probe 0.001 world units into the opposite collision tree and require exactly one mapping for the open cell’s cluster. Multiple centre matches fail the join. |
 | Open collision cells | Clip each successive tree into the solid cells of the accumulated tree. Preserve existing open leaves and prune unreachable branches. |
 | Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
-| Render sections | All source clusters precede the spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
+| Render sections | One section a cluster in member order, each member's further sections (`Converted::overflow`) rebased to the joined clusters and materials; portal lists, placement lists, camera slots and sound palette references follow the same order. The join preserves all source and seam portals and rejects zones past 512. |
 | Instance collision | Include collidable placements from the adjoining member when their sphere bounds overlap a cluster's box. |
 
 `Geometry::members` maps each source to its cluster, placement and
@@ -370,16 +377,39 @@ overlap. A rail without its partner remains closed and contributes to
 the navigation loss count. The jump seam index never becomes a vertex
 or mobile-object reference.
 
+## Wide levels
+
+A cluster whose triangles pass one retail section (65,535 vertices or indices) is packed into several retail sections: its first in `Converted::sections`, the rest in `Converted::overflow` with their cluster. A level with any is written wide ([wide-geometry.md](../../engine/wide-geometry.md), "What the guest keeps"); a level with none stays in retail form. The gate is per level: on a wide level every cluster's section is in the `wgeo` tag.
+
+| Written | From |
+|---|---|
+| `wgeo` render block, one section a cluster | the cluster's sections joined (`structure::wide::cluster`): streams end to end, `u32` indices and ranges, one subpart a part, the section info's opaque-vertex count summed |
+| `wgeo` sections after the clusters | a none per instanced definition (they have no render geometry) |
+| `wgeo` root | the scenario structure slot (`Converted::structure_slot`: the BSP index, or the composed zone slot's index the import sets); retail limits with the section vertices and indices raised to the largest section's, 256 parts a section; no collision or path refs block |
+| `sbsp` cluster section | the guest part table: each part's record with its index and subpart ranges zero, the visibility code and reorder table over the parts' boxes; no subparts, indices, descriptors or vertices (`structure::wide::cut`) |
+| `sbsp` cluster info | part counts, bounds and predicted shaders from a proxy section of one box a part (`wide::Cluster::proxy`), which the Halo 1 writer is given in the cluster's place; then the vertex, triangle and subpart counts zero (`structure::wide::apply`) |
+| `sbsp` leaf runs | each leaf keeps its cluster with no run; no surface references (`+0x4c`) |
+| store | `[sbsp, ltmp, wgeo]`; the `wgeo` key is the `sbsp`'s path, out of the BSP region |
+
+The collision is not split: it stays in the guest (`sbsp+0x14`), in retail form.
+
+Refused, naming the cluster: more than 256 parts in its sections (a guest layer item names a part by a byte), and sections on two lightmap pages.
+
+Objects on a wide level read no lightmap under them: the leaf runs are empty, so the sample under an object (`engine::sim_lightmap::object::ray`) and the decal shade (`0x14ac60`) resolve no triangle. A converted Halo 3 `ltmp` names no lightmap bitmap, so that sample already reads the structure as unlit on every Halo 3 level, retail or wide. Halo 3 objects light from the native `h3_render::probe::Probes::at_sphere` stand-in, built from the native world's draws, which a wide level takes from the `wgeo` render block; Halo 2 and Halo 1 objects on Halo 3 levels take `h3_render::object_light`. A wide level loses nothing there that a retail one has.
+
+The `sbsp` keeps no geometry, so a reader of `sbsp` sections (`level_geo::store::StructureSections`) takes the `wgeo` section in retail form and refuses one past 16 bits; `readback::cluster_section` reads the `wgeo` section itself.
+
 ## Interfaces
 
 | Call | Gives |
 |---|---|
-| `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, portals and links, source counts |
-| `visibility::read`, `visibility::build` | Halo 3's portals and cluster lists, checked; Halo 2 `Visibility` with links, rewound and link counts |
-| `Converted::to_store(globals)` | `[sbsp, ltmp]` as `h1_store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`), and a material naming no render method (Construct has one) to the placeholder `<prefix>shaders\invalid` (`structure::NO_RENDER_METHOD`); each collision material's global material index ([Global materials](#global-materials)); every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
-| `Converted::written(globals)` | `sbsp` root and `ltmp` payload before layout |
+| `structure::convert(set, bsp, prefix)` | `Converted`: sections, each cluster's further sections (`overflow`), pieces, collision, MOPP, definitions, placements, materials, portals, source counts |
+| `visibility::read`, `visibility::build` | Halo 3's portals and cluster lists, checked; Halo 2 `Visibility` and the rewound count |
+| `structure::wide::{pieces, cluster, cut, apply, add_tag}` | a wide level's cluster joined, its proxy and guest part table, the `sbsp` cut in place, the `wgeo` tag ([Wide levels](#wide-levels)) |
+| `Converted::to_store(globals)` | `[sbsp, ltmp]`, and a wide level's `wgeo` after them, as `h1_store::Built` in the BSP region; each material a `Ref` to `<prefix><render method path>` (`shad`), and a material naming no render method (Construct has one) to the placeholder `<prefix>shaders\invalid` (`structure::NO_RENDER_METHOD`); each collision material's global material index ([Global materials](#global-materials)); every cluster's atmosphere (`+0x6f`) element 0, the authored fog ([scenario.md](scenario.md)) |
+| `Converted::written(globals)` | `sbsp` root and `ltmp` payload before layout, and the `wgeo` tag's datum on a wide level |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers; a mesh's vertices and parts |
-| `readback::cluster_section(written, cluster)` | a written section's parts and triangles, read through `tags::geometry` as the game loads them |
+| `readback::cluster_section(written, cluster)` | a written section's parts and triangles, read through `tags::geometry` as the game loads them; on a wide level, the `wgeo` section's (`wgeo::decode_render`) |
 | `readback::collision_triangles`, `point_triangle` | a BSP's surfaces fanned to triangles; point-to-triangle distance |
 | `collision::read_blocks`, `decode`, `decode_counted`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its plane |
 
@@ -389,15 +419,15 @@ or mobile-object reference.
 
 - One structure collision BSP per resource; more is `Error::Unsupported`.
 - Halo 3 part types are unmapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, else opaque).
-- The sphere flood (mode 1, lights, small views) crosses a portal only when the sphere straddles its plane, so it does not reach an extra cluster through link faces.
+- A wide section holds at most 256 parts (`level_geo::store::GUEST_PARTS`); a cluster past it is an error naming its count, never split.
 - The `ltmp` has every cluster unlit; SH is the lightmap bundle ([lighting.md](lighting.md)).
 
 ## Not verified
 
 Rolled up in [import.md](import.md), "What's left".
 
+- A wide Halo 3 level built into a map and played: the map build takes the tags the scenario reaches, and nothing names the `wgeo` tag; the guest's volume pass over a part table with no subparts (the twin's form).
 - Halo 3's portal plane index names the structure BSP's planes and its back cluster is behind the plane (the conversion refuses an off-plane polygon; `disc_guardian_s_portals_reach_every_cluster` checks winding). Guardian plays with its portals drawn.
-- No view culls a link face by distance (the flood does past `+0x88` when `+0x84` is set; link corners are the grown box's).
 - World bounds: the border-phantom deletion is read from the code (`0x001c2d9b`, `0x002784c0`, `0x002789f0`); no run has shown a Riverworld spawn with the bounds fixed.
 - Vehicles on instance floors (a biped stands on them in game): the type 2 key path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) and slot place (`+0xb0`) come from lifted code, not a retail `sbsp` dump; zeroed fields are listed in the evidence note.
 - `slip` and `plane negated` meanings; the Halo 3 to Halo 2 material table's Halo 3 names (the disc test prints any missing).

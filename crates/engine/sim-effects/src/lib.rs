@@ -39,11 +39,25 @@
 //! - [`random`]: the shared stream's two draws, run on the guest's x87
 //!   state with the recompiler's x87 helpers.
 //! - [`dispatch`]: what the switch's Rust entry does with each part.
+//! - [`drops`]: the allocations the guest's effect, light and particle
+//!   arrays refused when full, counted by array.
 //! - [`particle`]: the particle, emitter and system pools, the update
 //!   `0x247140`, the birth data and the 30 Hz stepper Theater plays with.
+//! - [`setup`]: the effect and particle initialisers `0x175b50` and
+//!   `0x173de0`, each array at its `Limits` count.
 //! - [`scene`]: decal, light and lens flare parts as events for the
 //!   renderer's scene. They live in Rust, never in guest memory, so the
 //!   arena hash does not see them.
+//! - [`decals`]: the decal store (records, buckets, the overlap history,
+//!   the kept counts, the vertices) and its life, from `0x17d190..0x17d860`
+//!   and the record functions emit calls (docs/engine/wide-geometry.md,
+//!   "Decals").
+//! - [`decal_build`]: the decal builder over Rust state: the level as
+//!   [`decal_build::DecalWorld`], the frame and work types, and setup
+//!   `0x17ef10`.
+//! - [`page_pool`]: the page pool `0x13d170` the decal vertices and the
+//!   resource, texture, geometry and sound caches allocate from, over its
+//!   guest record (docs/engine/sim-effects/page-pool.md).
 //!
 //! A part Rust cannot answer panics with its cause; nothing runs the
 //! guest's arm.
@@ -57,17 +71,22 @@ pub mod coln;
 pub mod cone;
 pub mod damage;
 pub mod decal;
+pub mod decal_build;
+pub mod decals;
 pub mod dispatch;
+pub mod drops;
 pub mod event;
 pub mod lifecycle;
 pub mod light;
 pub mod object;
+pub mod page_pool;
 pub mod parts;
 pub mod particle;
 pub mod random;
 pub mod rows;
 pub mod safety;
 pub mod scene;
+pub mod setup;
 pub mod sound;
 pub mod systems;
 pub mod table;

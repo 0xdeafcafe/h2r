@@ -7,7 +7,7 @@ use super::*;
 use crate::play::launch::{self, Launch};
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("h2-editor-mode-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-mode-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -31,6 +31,7 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         map_variant_file: None,
         size: None,
         hold: false,
+        editor_view: None,
         walkthrough: false,
         audio: false,
         film: None,

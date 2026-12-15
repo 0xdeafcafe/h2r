@@ -27,6 +27,7 @@ const ITEMS: &[(&str, &str)] = &[
     ("graphics.glamour", "Glamour"),
     ("graphics.sun_glare", "Glare"),
     ("graphics.sharpen", "Sharpen"),
+    ("graphics.soft_particles", "Soft"),
     ("graphics.resolution", "Res"),
     ("graphics.fov", "FOV"),
     ("graphics.lod_distance", "LOD"),

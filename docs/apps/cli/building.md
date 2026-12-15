@@ -1,7 +1,7 @@
 # Building every target with `just`
 
 Status: Built. A guide to the root `justfile`.
-Code: `Makefile`, `justfile`, `scripts/device.sh`, `scripts/doctor.sh`. Tests: `scripts/tests/just_test.sh`.
+Code: `Makefile`, `justfile`, `scripts/device.sh`, `scripts/doctor.sh`, `crates/apps/cli/src/update_cmd.rs` (`h2 update`). Tests: `scripts/tests/just_test.sh`.
 Switch: `H2_ISO`, `H2_DISC`, `H2_MAPPACK`, `H2_OPT` and the toolchain variables, see [switches.md](../../runtime/switches.md).
 
 The root `justfile` is one front door for building each target from your own
@@ -47,10 +47,12 @@ recipe and lists the keys it takes.
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
+| `install-studio [dir= app_dir=]` | `cargo h2-all --release`, then `h2` and `h2studio` into `dir` (default `~/.cargo/bin`) and, on macOS, `h2 update --app-only` for [`ick.app`](#ick-in-the-dock) in `app_dir` (default `~/Applications`) | Rust, clang |
+| `mac-studio-dock [dir= app_dir=]` | `h2 update --app-only --dock`: writes `ick.app`, then adds it to the Dock once | macOS, `h2` and `h2studio` installed in `dir` |
 | `ios`, `iphone`, `ipad`, `tvos` | Release app (unsigned unless `team=` is supplied) in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
 | `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
 | `windows-dll [iso= out=]` | `ship/platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
-| `xbox [maps= module= iso= mappack= halo1= halo3= keys=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
+| `xbox [maps= module= iso= mappack= halo1= halo3= custom= customdata= keys=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
 | `xbox-deploy [ip=]` | `ship/platform/xbox/deploy.sh` with `H2_XBOX=ip` (default: `H2_XBOX`) | a console in Dev Mode, its Device Portal password in the keychain |
 | `test [cargo args]` | `cargo test --workspace` | Rust |
 | `check [--fix \| --crate NAME]` | `scripts/check.sh`: fmt, clippy, tests | Rust |
@@ -59,7 +61,8 @@ recipe and lists the keys it takes.
 
 ### Device actions
 
-In Studio, open **Home → [Device builds](../studio/home.md#device-builds)**.
+In Studio, open **Devices** in the global bar
+([device builds](../studio/agent-api/agent-api-workspace.md#device-builds)).
 Choose a target and action, then check the command before starting.
 The panel and the terminal use the same recipes. The job log stays in
 Studio if you switch pages.
@@ -108,6 +111,13 @@ Only enable the Xbox agent on a trusted network.
 - `halo1=` and `halo3=` take absolute ISO paths. Include either or both
   explicitly on standalone Quest, Apple or Xbox with `maps=all`. For
   `maps=external`, supply extra discs on `ios-data` or `tvos-data`.
+- `custom=NAME[,NAME…]` carries custom maps, the packages Studio made or
+  imported under `customdata=`, the absolute data root that holds their
+  `maps` folder. Same targets, actions and `maps=` rule as `halo1=`. The
+  pack step (`ship/platform/pack-content.sh`) copies each package's
+  `manifest.toml`, the files it names (each hashed file checked against
+  its manifest, so a stale map stops the build) and the newest baked
+  lightmap bundle of each BSP. Studio's receipts and sources stay behind.
 - `team=ABC1234567` selects an Apple team for this build or install.
   Use your 10-character team ID and sign in to Xcode. A build with no
   team is unsigned. An install with no team uses `DEVELOPMENT_TEAM` in
@@ -224,10 +234,17 @@ only what changed and shares the target's `play` objects with
 script tools (`rules`, `variants`, `maps`, `tags`, `firefight`, `forge
 build`, `hud`, `shader` and the rest) are a second binary, `h2-tools`, that
 `h2` runs with the same words; `cargo h2-tools <tool>` builds and runs only
-that one ([cli-tools.md](../h2-tools/cli-tools.md)). Install both, into one directory:
+that one ([cli-tools.md](../h2-tools/cli-tools.md)). `cargo h2-all` builds
+`h2` and Studio's `h2studio` in one invocation, so their shared crates
+compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
+To install `h2` and `h2studio`, use [`h2 update`](#fast-update) rather than
+`cargo install --path crates/apps/cli`: `cargo install` builds in a new
+temporary target every time, and installs no `h2studio`, so `h2 studio`
+then stops with "Studio is missing beside". The offline tools install on
+their own:
 
 ```sh
-cargo install --locked --path crates/apps/cli
+just update                   # the first time; then h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
 
@@ -260,6 +277,93 @@ cargo run --release -p cli --features perf -- bench list
 cargo run --release -p cli --features perf -- bench --only hot-loop
 cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 5 --out $TMPDIR/prof
 ```
+
+## Fast update
+
+`h2 update` takes a checkout from new commits to a game and Studio ready
+to run and installed, doing only what changed
+(`crates/apps/cli/src/update_cmd.rs`). It replaces
+`cargo install --path crates/apps/cli`: it builds in the checkout's own
+target folder, so only what changed recompiles, and installs `h2studio`
+beside `h2`. Run it from the `h2` you already have; the first time, run
+`just update` in the checkout (or `cargo build --profile play -p cli -p studio --bin h2 --bin h2studio`, then `target/play/h2 update`). Plain `cargo h2 update` works but builds the shared crates twice: once for `h2` alone with cli's features, then again for both with Studio's added.
+
+```sh
+h2 update --pull              # pull, build what changed, update the image
+h2 update --pull --dry-run    # say what would rebuild, change nothing
+h2 update --no-install        # build and update the image, install nothing
+```
+
+| Step | Does | Skipped when |
+| --- | --- | --- |
+| `pull` | `git pull --ff-only` with `--pull` | no `--pull`; a tree with uncommitted changes stops the update before anything is touched |
+| `rust` | `h2` and `h2studio` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
+| `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
+| `install` | copies `h2` and `h2studio` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
+| `app` | macOS: writes [`ick.app`](#ick-in-the-dock) to `~/Applications` (`--app-dir DIR` picks another) to run the installed `h2 studio` | `--no-app`, `--no-install` |
+| `dock` | macOS, with `--dock` only: adds `ick.app` to the Dock | a Dock tile for that path is already there |
+
+Each step prints a line with its time and what it did or skipped, and why:
+
+```text
+update: /src/h2recomp
+pull      1.4s  fast-forwarded 3 commit(s), 4bbc12b893 to 3c8a5db617
+rust     41.2s  built h2 and h2studio, 12 crate(s) compiled (crates/apps/studio/src/app.rs changed since 4bbc12b893)
+image     0.2s  image up to date (clang tier in /tmp/h2boot, H2_OPT=2)
+install   0.4s  copied h2 and h2studio into /Users/you/.cargo/bin
+app       0.9s  wrote /Users/you/Applications/ick.app to run /Users/you/.cargo/bin/h2 studio
+```
+
+`h2` alone (`cargo h2 …`) and `h2` with `h2studio` (the update's `rust`
+step, `cargo h2-all`, `just update`) resolve one feature set on macOS,
+so they share every compiled crate: after a `cargo h2` build the update
+compiles only Studio's own crates, and the other way round. `cargo xtask
+features-match` fails when the two drift, and CI runs it on every push
+([build-speed.md](../../dev/build-speed.md#one-feature-set)).
+
+The image check runs in the new `h2` because only it carries the new
+generator hash (`crates/runtime/recomp/build.rs`). A rebuild reuses the
+image folder, so the emit receipt skips lifting and emission. The update
+sets `H2_OBJ_CACHE` to the user cache's `h2recomp/obj` when it is unset,
+so only the shards whose C changed recompile
+([build-cache.md](../../recompiler/emit/build-cache.md)). The image line
+names `H2_OPT`; run `h2 play` with the same value, or it rebuilds.
+`H2_TIER=fast` updates the fast tier's module, any other value clang's.
+
+`--dry-run` fetches but does not pull. When the Rust step would build, the
+new stamp does not exist yet, so the image line is a forecast from the
+changed paths: the folders recomp's `build.rs` hashes, kept in step by a
+test (`image_inputs_follow_recomps_build_script`).
+
+## ick in the Dock
+
+A bare `h2studio` can't be kept in the Dock, so on macOS `h2 update` also
+writes `~/Applications/ick.app` (`crates/apps/cli/src/studio_app.rs`).
+Keep it in the Dock once and every later update keeps the tile.
+
+```sh
+h2 update --app-only --dock   # write ick.app for the installed h2, add it to the Dock once
+just mac-studio-dock          # the same
+h2 update --app-dir /Applications   # put the app somewhere else
+```
+
+```text
+ick.app/Contents/
+  Info.plist          red.forbes.h2recomp.ick, named ick, developer tools
+  MacOS/ick           sh: exec <install dir>/h2 studio
+  Resources/AppIcon.icns   ick's icon (app_icon::ick), made at install
+```
+
+| Part | What it does |
+| --- | --- |
+| Launcher | Runs `h2 studio` from the folder `h2` was installed in. It sets the build settings the update ran with (`H2_OPT`, `H2_DEBUG`, `H2_CPU`, `H2_TIER`, `H2_DISC`, `H2_IMAGE`, `H2_DATA`, `H2_OBJ_CACHE`), which a Dock launch does not have, so Studio checks the same image as `h2 play` from the shell. It also sets `H2_STUDIO_APP`, so Studio keeps the bundle's icon. Output goes to `~/Library/Logs/ick.log`. With no `h2` there, it shows an alert. |
+| One process | The launcher execs `h2`, and `h2 studio` execs `h2studio`, so Studio runs in the process Launch Services started for `ick.app`: one Dock tile, named `ick`, with the bundle's icon. |
+| Icon | `app_icon::ick::png` at the ten iconset sizes, then `iconutil`: the owner's `logo.png` in `crates/apps/studio/assets/about/` when the checkout has one ([the logo slot](../studio/native-menu.md#the-logo-slot)), else ick's drawn mascot ([native-menu.md](../studio/native-menu.md#icks-mark)), the same icon the About window and the unbundled editor's Dock tile show. Drop in a logo and rerun `just mac-studio-dock` to use it; nothing generated is committed. |
+| Reinstall | Builds the new bundle beside the old one, signs it ad hoc (`codesign --force --deep --sign -`), then swaps it in with one `renamex_np(RENAME_SWAP)` and runs `lsregister -f`. The path never goes missing, so the Dock tile, which follows the path, stays. An app with another bundle id at that path is refused. |
+| `--dock` | Reads `defaults read com.apple.dock persistent-apps`. With no tile for the app's path, it adds one (`defaults write com.apple.dock persistent-apps -array-add`) and restarts the Dock (`killall Dock`). With a tile, it does nothing. Only `--dock` or `just mac-studio-dock` touches the Dock. |
+
+`just install-studio` writes the app too, after it installs both binaries.
+`--no-app` leaves it alone.
 
 ## The store
 
@@ -302,8 +406,17 @@ about it ([ghidra.md](ghidra.md)).
 
 ## CI
 
-Public code builds in CI on every push to `master` and pull request, one
-workflow per platform: [buck.yml](../../../.github/workflows/buck.yml)
+Public code builds in CI, one workflow per platform. Every push to
+`master` runs the short set: the repo checks and the wasm32 check
+(`ci.yml`), the Buck rules check (`buck.yml`, job `rules`) and the Linux
+host (`linux.yml`, clippy over the workspace and tests, reporting
+warnings without failing on them). The long set runs every six hours on
+`master`'s head, on pull requests and on manual dispatch: the macOS clippy
+and tests (`ci.yml`, job `macos`), the Buck build, Windows, iOS, Xbox and
+the XBE check. No workflow cancels or queues behind another run, so every
+push reports.
+
+The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 (`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
 [buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
 ([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)

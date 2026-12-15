@@ -315,6 +315,7 @@ pub const LISTED_FILES: &[(&str, &str)] = &[
     ("race", RACE),
     ("vip", VIP),
     ("headhunter", HEADHUNTER),
+    ("incursion", INCURSION),
 ];
 
 #[cfg(test)]

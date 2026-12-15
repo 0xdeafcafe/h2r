@@ -28,9 +28,15 @@ use render_bridge::native_lights::emitters::{self, Class, Shields};
 use crate::native_map::NativeMap;
 use crate::world_read::Raw;
 
+pub(crate) mod structure;
+
 /// Installs the source with the frame step.
-pub fn install() {
-    render_bridge::scene_step::set_glow_lights(Some(source));
+pub fn install(world: crate::native_world_glue::State) {
+    render_bridge::scene_step::set_glow_lights(Some(Arc::new(move |mem, scene, view| {
+        let mut lights = glow_lights(mem, scene, view, &world);
+        lights.extend(emitted(mem, view));
+        lights
+    })));
 }
 
 /// A model's glow as far as it is known.
@@ -288,14 +294,6 @@ impl Glows for Known<'_> {
     }
 }
 
-/// The open game view's renderer-made lights: its glow lights and its
-/// emitted lights ([`emitted`]).
-fn source(mem: &dyn GuestMemory, scene: &FrameScene, view: &View) -> Vec<Light> {
-    let mut lights = glow_lights(mem, scene, view);
-    lights.extend(emitted(mem, view));
-    lights
-}
-
 /// The emitted lights' state across frames: what each definition is, and
 /// the shields.
 #[derive(Default)]
@@ -357,7 +355,7 @@ fn emitted(mem: &dyn GuestMemory, view: &View) -> Vec<Light> {
 }
 
 /// The open game view's glow lights.
-fn glow_lights(mem: &dyn GuestMemory, scene: &FrameScene, view: &View) -> Vec<Light> {
+fn glow_lights(mem: &dyn GuestMemory, scene: &FrameScene, view: &View, world: &crate::native_world_glue::State) -> Vec<Light> {
     if !native_render::glow_lights::active() {
         glow::clear_published();
         return Vec::new();
@@ -371,17 +369,20 @@ fn glow_lights(mem: &dyn GuestMemory, scene: &FrameScene, view: &View) -> Vec<Li
     state.history.for_generation(generation);
     let skip = glow::lit_owners(mem);
     let map = crate::health::loaded_map_name(mem).ok().filter(|n| !n.is_empty());
-    let mut history = std::mem::take(&mut state.history);
-    let lights = glow::view_lights(
+    let scale = native_render::glow_lights::scale();
+    let mut candidates = glow::object_candidates(
         mem,
         scene,
         view,
         &mut Known { state: &mut *state, map },
         &skip,
-        &mut history,
-        native_render::glow_lights::scale(),
+        scale,
     );
-    state.history = history;
+    // The frame step holds the scene lock. Never block it on a world upload.
+    if let Some(ready) = world.try_lock().ok().and_then(|w| crate::native_world_glue::current_ready(&w, mem).cloned()) {
+        ready.glows.gather(scene.clusters_of(view), scale, &mut candidates);
+    }
+    let lights = glow::choose(&mut state.history, view.key.view, view.camera.position, candidates);
     glow::publish(view.key.view, &lights);
     lights.iter().map(glow::Glow::light).collect()
 }

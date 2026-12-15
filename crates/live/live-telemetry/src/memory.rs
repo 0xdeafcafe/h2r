@@ -66,16 +66,17 @@ fn wide_text(guest: &Guest, address: u32, units: usize) -> ReadResult<String> {
 /// so when the active slot's file is the header's name behind one more
 /// `<game>_` word, that file's stem is the map's name. Anything else (a
 /// Halo 2 map, a slot that cannot be read) keeps the header's name.
-fn qualified(guest: &Guest, header: String) -> String {
-    let file = (|| -> ReadResult<String> {
-        let slot = guest.u32(layout::SLOT_CURRENT)?;
-        if !layout::LEVEL_SLOTS.contains(&slot) {
-            return Ok(String::new());
-        }
-        text(guest, layout::SLOT_PATHS + slot * layout::SLOT_STRIDE, layout::SLOT_PATH_BYTES)
-    })()
-    .unwrap_or_default()
-    .to_ascii_lowercase();
+pub fn qualified(guest: &dyn guest_layout::GuestMemory, header: String) -> String {
+    let Ok(slot) = guest.u32(layout::SLOT_CURRENT) else { return header };
+    if !layout::LEVEL_SLOTS.contains(&slot) {
+        return header;
+    }
+    let mut bytes = [0; layout::SLOT_PATH_BYTES];
+    if guest.read(layout::SLOT_PATHS + slot * layout::SLOT_STRIDE, &mut bytes).is_err() {
+        return header;
+    }
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    let file = String::from_utf8_lossy(&bytes[..end]).to_ascii_lowercase();
     let stem = file.strip_prefix("d:\\maps\\").and_then(|f| f.strip_suffix(".map"));
     match stem.and_then(|s| s.split_once('_')) {
         Some((game, rest)) if !game.is_empty() && rest.eq_ignore_ascii_case(&header) => {

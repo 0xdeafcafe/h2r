@@ -123,12 +123,14 @@ and creature; `+74` for unit; `+78` for biped (`de4c0`) and vehicle
 handle (unit: body `+ [body+33e] + 28`; scenery: body `+138`). When it is
 not none and `badc0(eax: handle, -1)` answers an object, they compose the
 matrix argument in place with the parent's root node matrix (body
-`+ [body+116]`) through `142a60`. The bodies
-of `scen` (`engine::sim_objects::after_root`) reach `badc0` as a table body
-(`OBJECT_GET_TYPED`) and run `142a60` inline through
-`sim_native::compose`, as `bd090` does. The `unit` slot `112dc0` is a typed
-entry (`sim_bridge::sim_units::after_root`): it finds the parent in the objects
-array itself and composes through `sim_anim::skeleton::compose`.
+`+ [body+116]`) through `142a60`. The `scen`
+slot `10a390` is a typed kernel
+(`sim_objects::poses_crate::scenery_after_root`, entered from
+`sim_bridge::sim_poses_crate`). The `unit` slot `112dc0` is a typed
+kernel (`sim_objects::unit_slots::unit_after_root`, entered from
+`sim_bridge::sim_poses_crate` and from the type after-root dispatcher): it
+finds the parent's body in the objects array itself and composes through
+`sim_anim::skeleton::compose`.
 
 **RNG in function values.** C, for direct calls. No function reachable
 from `ba8c0`, `bab40`, `13bb90`, `bcc20`, the seven import handlers or
@@ -171,12 +173,10 @@ in `sim_objects::walk::next_live`. Each visit reads through the first occupied
 slot and stops. The next visit reads the high-water mark and the bitmap again,
 so a callback can activate or delete a slot in the same word.
 
-Each is **C**: read at its address with `h2 disasm`, and compared with
-the lifted original by `tests/sim_objects_differential.rs`.
+Each is **C**: read at its address with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`).
 
-**Walks** (`engine::sim_objects::walks`). The pre- and post-physics
-bodies are the per-function ports, with each transfer returned to
-`drive` instead of the runtime. Finalize `b7150` keeps the objects array in `ebp`, read
+**Walks** (`sim_objects::object_walks`). Finalize `b7150` keeps the objects array in `ebp`, read
 once per pass. Its scan is one slot at a time: `test eax, eax; jl`, the
 high-water mark into `esi`, `cmp eax, esi; jge`, the bitmap into `edx`,
 then `ecx` the word index and `edi` the bit of each slot tried, until a
@@ -233,8 +233,9 @@ update `10b4d0`, machines, controls and light fixtures the device update
 unit update `c6b30` before their own. Sound scenery has no update slot at
 any level.
 
-**Wake leaves** (`sim_objects::wake`, bodies in `engine::sim_objects::wake`).
-Plain functions over guest memory; the body puts their exit in `eax`,
+**Wake leaves** (`sim_objects::wake`, typed entries in
+`sim_bridge::sim_wake_getters`). Plain functions over guest memory; the
+entries put their exit in `eax`,
 `ecx`, `edx` and the flags. They save or never write `ebx`, `ebp`, `esi`
 and `edi`. The header address is `(handle & ffff) × c` (the stride is
 hard-coded, not the array's element size).
@@ -275,9 +276,10 @@ with 4, then store the mover at `+b8`, then `b7360`; for types 2 to 5,
 
 ## Slice 3 bodies
 
-Each is **C**: read at its address with `h2 disasm`, and compared with
-the lifted original by `tests/sim_objects_differential.rs`. All are
-segments in `engine::sim_objects::functions`. They leave the arithmetic
+Each is **C**: read at its address with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). All are
+typed entries over `sim_objects::functions::values` and the type import
+kernels. They leave the arithmetic
 flags undefined at every call and return (the liveness tables below show
 no reader at any slice 3 entry or site) and keep `xmm0` to `xmm4` and the
 x87 state as retail leaves them. Function names compared by `cmp` or
@@ -360,11 +362,8 @@ interpolation `131c20`, and the type handlers' callees above are still
 guest code, so every slice 3 body is a segment.
 ## Slice 4 bodies
 
-Each is **C**: read at its address with `h2 disasm`, and compared with
-the lifted original by `tests/sim_objects_differential.rs` (each entry
-as a root over a pool dressed with a definition, node matrices on every
-body, a physics component and an attachment block, and `bc820` over the
-same pool). Each body file's header records its frame and the order of
+Each is **C**: read at its address with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Each body file's header records its frame and the order of
 its calls; this section records what a caller or a later slice relies
 on.
 
@@ -409,6 +408,12 @@ with the port's per-node loop as the fallback when it declines
 ([skeleton-walk.md](../engine/skeleton-walk.md)). The frame and the callouts here
 are the same either way.
 
+In play the body is not installed: the typed entry
+`sim_bridge::sim_post_pose::node_matrices_entry` (kernel
+`sim_objects::post_pose::node_matrices`) replaces it, with the same three
+leaves and the same skeleton walk in Rust and the six
+[pose callees](../engine/pose-callees.md) where they answer.
+
 **Attachment refresh `bef30`** (`post.rs`). Loops over siblings by
 storing the next sibling over its own object argument (`[esp+14]`) and
 jumping back, and recurses into the first child through its own entry
@@ -422,7 +427,7 @@ in `ebx`.
 **Component transform `bc5e0`** (`post.rs`). Callees: `1d1c10` (`esi`
 record, `ret`), `1d1ca0` (`edi` record, `ret`), `1d4360` (`edi` record,
 `ret 4`), `b91d0` (`eax`, `esi`, `edi`; `ret`), `b7430` and `b7740`
-(bodies, fused), `1d09d0` and `1d0ad0` (`eax` 0, `edx` record, `ecx`
+(typed entries, called out), `1d09d0` and `1d0ad0` (`eax` 0, `edx` record, `ecx`
 out, kept: `bc5e0` passes it on to `b7740`; `ret`), `1d96d0` (`eax` handle, `ret`). The network mode test is a
 byte `cmp al, 4`.
 
@@ -432,6 +437,14 @@ local (`push ecx`) whose byte 3 is the result; its position check is six
 (`ret 8`), `1c4a80` (`ret 8`), `bd020` (`ret 4`), `b8600`. `b7740`
 calls `b58c0`; `ba1d0` calls `1d09d0` and `1d0ad0`. `b9dd0` and `b9fc0`
 call nothing.
+
+The six run as typed entries (`sim_bridge::sim_transforms`, `replaces_guest`)
+over `sim_objects::transforms` and `sim_objects::bounds::update`: the same
+scalar SSE operations in the same order and the same callouts, but only
+`eax` (or `al`) and the pop are answered; ECX, EDX, the `xmm` registers,
+the flags and MXCSR are the callees' or the runtime's. These bodies stay
+as the oracle of `sim_transforms/tests.rs`, the differential against the
+typed entries and the lifted originals.
 
 ### Not verified for slice 4
 

@@ -15,7 +15,9 @@
 //! too: phase 1's stack argument and `ECX`, `EBX` = record on the rest; the
 //! other registers are not (the lifted body keeps callee-saved registers
 //! loaded that the driver does not). Both runs seed the tick clock, and the
-//! page compare covers its writes.
+//! page compare covers its writes. The object rows 10, 12 and 13 are `World`
+//! rows over an empty pool: where the lifted body calls the three walks, the
+//! driver calls neither them nor `bc470`/`bc820`, only the walks' callouts.
 //!
 //! `ai_update_matches_lifted`, `hs_update_matches_lifted`,
 //! `post_game_matches_lifted`: the Rust phase bodies against their lifted
@@ -160,6 +162,8 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
     g.put_u32(points::TICK_CLOCK.base, CLOCK).put_f32(CLOCK + 4, 1.0).put_u32(CLOCK + 0x14, 5);
     engine::envelope::test_globals(&mut g);
     engine::envelope::test_run(&mut g, true);
+    // The object rows walk an empty pool.
+    engine::tick_phases::object_walks::test_idle(&mut g);
     let ledger: &'static Mutex<sim_tick::Ledger> = Box::leak(Box::new(Mutex::new(sim_tick::Ledger::new())));
     let f = move |cx: entry::Cx| -> EntryFuture { Box::pin(sim_tick::run_rows(cx, ledger, sim_tick::Present::Always, sim_tick::Bodies::NONE, &sim_tick::Rows::TESTS)) };
     let regs = Regs { esp: STACK, ..Default::default() };
@@ -188,11 +192,17 @@ fn driver_calls() -> (Vec<Seen>, u32, FakeGuest) {
 
 /// The lifted body calls these and the driver does not: the frame's
 /// services (`engine::frame_services`) and the `World` rows, which run over
-/// the stores and call the guest only for their declared callees.
+/// the stores and call the guest only for their declared callees. Those
+/// callees, which the stubbed lifted body never reaches, are skipped too.
 fn driver_skips(target: u32) -> bool {
     engine::frame_services::PHASES.iter().any(|p| p.0 == target)
         || SYSTEMS.iter().any(|p| p.entry == target && matches!(p.run, sim_tick::Run::World(_)))
+        || (!SYSTEMS.iter().any(|p| p.entry == target) && SYSTEMS.iter().any(|p| p.callees().iter().any(|c| c.entry == target)))
 }
+
+/// The deferred fire `fd910` and the collector `bf380`: what the object
+/// rows call over an empty pool.
+const WALK_CALLOUTS: [u32; 2] = [0x000f_d910, 0x000b_f380];
 
 #[test]
 fn phases_run_in_retail_order() {
@@ -258,6 +268,24 @@ fn tick_matches_lifted() {
             .collect()
     };
     assert_eq!(phase_regs(&ours), phase_regs(&lifted));
+    // Rows 10, 12 and 13 are `World` rows: no call to the walks' entries or to
+    // the per-object updates `bc470` and `bc820`. Where the lifted body calls
+    // `b6f10`, `b7060` and `b7150` (after row 9, the cluster visibility, and
+    // before row 14, the game save's update), the driver makes the walks'
+    // callouts over the empty pool: the post walk's deferred fire, then the
+    // final walk's deferred fire and collector, with `EBX` = record.
+    let targets: Vec<u32> = ours.iter().map(|c| c.target).collect();
+    for walk in [&points::OBJECTS_PRE_PHYSICS, &points::OBJECTS_POST_PHYSICS, &points::OBJECTS_FINALIZE] {
+        assert!(lifted.iter().any(|c| c.target == walk.base), "the lifted body calls {}", walk.name);
+        assert!(!targets.contains(&walk.base), "the driver runs {} as a World row", walk.name);
+    }
+    for update in [points::OBJECT_PRE_UPDATE.base, points::OBJECT_POST_UPDATE.base] {
+        assert!(!targets.contains(&update), "{update:#x} is Rust in the row");
+    }
+    let at = |t: u32| targets.iter().position(|&x| x == t).unwrap_or_else(|| panic!("the driver calls {t:#x}"));
+    let walks: Vec<&Seen> = ours[at(0x0013_8c10) + 1..at(0x0022_68e0)].iter().filter(|c| WALK_CALLOUTS.contains(&c.target)).collect();
+    assert_eq!(walks.iter().map(|c| c.target).collect::<Vec<_>>(), [WALK_CALLOUTS[0], WALK_CALLOUTS[0], WALK_CALLOUTS[1]]);
+    assert!(walks.iter().all(|c| c.ebx == Some(RECORD)), "the walks' callees take EBX = record");
     // The control word's arguments are retail's, including the mask.
     let control = |v: &[Seen]| v.iter().find(|c| c.target == sim_tick::CONTROL_WORD_FN).map(|c| c.args);
     assert_eq!(control(&ours), Some([sim_tick::CONTROL_WORD_NEW, 0x000f_ffff]));

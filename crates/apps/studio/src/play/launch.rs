@@ -83,10 +83,23 @@ impl PartialEq for PackageMap {
     }
 }
 
+/// Why a start found no `h2` binary: one plain sentence. It begins with
+/// [`NO_H2_MARK`], which the World's status screen reads to offer
+/// **Locate h2…** in place of a retry that cannot find it either, with the
+/// commands to copy under **More** ([`H2_BUILD`], [`H2_INSTALL`];
+/// `ui/play/recovery.rs`).
+pub const NO_H2: &str = "no h2 binary: Locate h2… picks one, or build h2 beside the editor";
+/// Builds `h2` beside the editor, from a checkout.
+pub const H2_BUILD: &str = "cargo build --release -p cli --bin h2";
+/// Installs `h2` where [`find_h2`] looks, from a checkout.
+pub const H2_INSTALL: &str = "cargo install --path crates/apps/cli";
+/// How [`NO_H2`] begins.
+pub const NO_H2_MARK: &str = "no h2 binary";
+
 /// Where the `h2` binary is: the one given, else `$H2_BIN`, else the `h2`
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
 /// after `cargo build -p cli --bin h2`), first beside the file a symlinked
-/// editor resolves to (`~/.cargo/bin/h2-editor` pointing into a checkout's
+/// editor resolves to (`~/.cargo/bin/h2studio` pointing into a checkout's
 /// `target/release`), so a stale or dangling `h2` beside the link never
 /// wins over the engine built with this editor, else cargo's install directory
 /// (`~/.cargo/bin/h2`, where `cargo install` puts it), else `h2` on the
@@ -207,6 +220,14 @@ pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
             entry.file_name().eq_ignore_ascii_case("default.xbe") && entry.path().is_file()
         })
         .then(|| root.to_owned())
+}
+
+/// Whether `level` is the main menu (`mainmenu`), a level Studio starts
+/// for the menu's flythrough: the game's own menu start loads its play
+/// copy (`boot::level_boot::main_menu_request`), it has no player to place,
+/// and its menu is the level (`world_cut::on_main_menu`).
+pub fn is_main_menu(level: &str) -> bool {
+    boot::level_boot::names_main_menu(level)
 }
 
 /// A disc level keeps its filename. Otherwise use the scenario basename
@@ -513,12 +534,15 @@ pub struct Launch {
     /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
     pub map_variant_file: Option<PathBuf>,
     /// `--editor-size WxH`: the size of the World view the picture fills,
-    /// in points (only with `editor`).
+    /// in pixels (only with `editor`).
     pub size: Option<[u32; 2]>,
     /// `--editor-hold`: the game pauses as its level loads, before the World
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
     /// with `editor`.
     pub hold: bool,
+    /// `--editor-view`: the camera a held game draws its first frame from,
+    /// sent as `render.view` params. Only with `editor` and `hold`.
+    pub editor_view: Option<super::camera::Pose>,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
     /// The game plays its sound: the light engine's `--no-audio` is left
@@ -544,7 +568,7 @@ impl Launch {
             "--level".to_owned(),
             if self.disc_level { format!("halo2/{}", self.level) } else { self.level.clone() },
             "--title".to_owned(),
-            format!("Halo 2 - {} (h2-editor)", self.level),
+            format!("Halo 2 - {} (h2studio)", self.level),
         ];
         if self.editor {
             // The World is the game's picture: the game presents at the
@@ -569,6 +593,9 @@ impl Launch {
             }
             if self.hold {
                 args.push("--editor-hold".to_owned());
+                if let Some(pose) = self.editor_view {
+                    args.extend(["--editor-view".to_owned(), pose.params().to_string()]);
+                }
             }
             if self.walkthrough {
                 args.push("--editor-walkthrough".to_owned());
@@ -656,8 +683,44 @@ impl Launch {
     }
 
     pub fn spawn(&self, log: &Path) -> std::io::Result<OwnedChild> {
+        self.spawn_inner(log, false)
+    }
+
+    /// Warm the renderer before a level is known. The first line on the
+    /// pipe selects the level, the remaining bytes supply its opening view.
+    pub(super) fn spawn_opening(&self, log: &Path) -> std::io::Result<OwnedChild> {
+        debug_assert!(self.editor && self.hold && self.editor_view.is_none());
+        let parked = Self { level: "-".into(), disc_level: false, ..self.clone() };
+        parked.spawn_inner(log, true)
+    }
+
+    /// The `--set`s an `h2` older than Studio is started without
+    /// (`play::h2_settings`), as far as its probe has answered.
+    pub fn dropped_sets(&self) -> Vec<String> {
+        let (prog, args, _) = self.command();
+        let known = super::h2_settings::known(&prog, std::time::Duration::ZERO);
+        super::h2_settings::fit(args, known.as_deref()).map(|(_, dropped)| dropped).unwrap_or_default()
+    }
+
+    fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {
+        use std::io::Write;
         let (prog, args, env) = self.command();
-        let out = std::fs::File::create(log)?;
+        // A `--set` the found h2 doesn't know (one older than Studio) is
+        // left out when the start can go without it, else refused in one
+        // sentence (docs/apps/studio/game-view.md, "An h2 older than Studio").
+        let known = if args.iter().any(|a| a == "--set") {
+            super::h2_settings::known(&prog, super::h2_settings::PROBE_WAIT)
+        } else {
+            None
+        };
+        let (mut args, dropped) = super::h2_settings::fit(args, known.as_deref()).map_err(std::io::Error::other)?;
+        if opening {
+            args.extend(["--editor-view".into(), "-".into()]);
+        }
+        let mut out = std::fs::File::create(log)?;
+        for set in &dropped {
+            writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
+        }
         let err = out.try_clone()?;
         std::process::Command::new(prog)
             .args(args)
@@ -665,11 +728,11 @@ impl Launch {
             // the parent inherited an override. Explicit copies follow.
             .env_remove("H2_MAP_DIR")
             .envs(env)
-            .stdin(std::process::Stdio::null())
+            .stdin(if opening { std::process::Stdio::piped() } else { std::process::Stdio::null() })
             .stdout(out)
             .stderr(err)
             .spawn()
-            .map(OwnedChild)
+            .map(OwnedChild::from)
     }
 }
 
@@ -678,11 +741,11 @@ impl Launch {
 /// game watches for Studio's own end ([`agent_proto::editor::PARENT_ENV`])
 /// for a quit that never drops it.
 #[derive(Debug)]
-pub struct OwnedChild(pub std::process::Child);
+pub struct OwnedChild(pub std::process::Child, pub(super) Option<tempfile::TempDir>);
 
 impl From<std::process::Child> for OwnedChild {
     fn from(child: std::process::Child) -> Self {
-        OwnedChild(child)
+        OwnedChild(child, None)
     }
 }
 
@@ -736,9 +799,9 @@ pub(super) fn menu_reason_in(log: &str) -> Option<String> {
     })
 }
 
-/// The editor's scratch for a launch: `$TMPDIR/h2-editor-play-<pid>`.
+/// The editor's scratch for a launch: `$TMPDIR/h2studio-play-<pid>`.
 pub fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("h2-editor-play-{}", std::process::id()))
+    std::env::temp_dir().join(format!("h2studio-play-{}", std::process::id()))
 }
 
 /// The socket a launched game opens: in the agent's cache directory, where
@@ -794,7 +857,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let h2 = dir.join("h2");
         std::fs::write(&h2, b"").unwrap();
-        let exe = dir.join("h2-editor");
+        let exe = dir.join("h2studio");
         if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
             return; // $H2_BIN wins over the editor's directory
         }
@@ -804,7 +867,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A symlinked editor (`~/.cargo/bin/h2-editor` into a checkout's
+    /// A symlinked editor (`~/.cargo/bin/h2studio` into a checkout's
     /// `target/release`) runs the `h2` built beside the file it points to,
     /// not a dangling or stale `h2` beside the link.
     #[cfg(unix)]
@@ -817,11 +880,11 @@ mod tests {
         let (build, bin) = (dir.join("target/release"), dir.join("bin"));
         std::fs::create_dir_all(&build).unwrap();
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::write(build.join("h2-editor"), b"").unwrap();
+        std::fs::write(build.join("h2studio"), b"").unwrap();
         std::fs::write(build.join("h2"), b"").unwrap();
-        std::os::unix::fs::symlink(build.join("h2-editor"), bin.join("h2-editor")).unwrap();
+        std::os::unix::fs::symlink(build.join("h2studio"), bin.join("h2studio")).unwrap();
         std::os::unix::fs::symlink(dir.join("gone/h2"), bin.join("h2")).unwrap();
-        let found = super::find_h2_from(None, Some(&bin.join("h2-editor")));
+        let found = super::find_h2_from(None, Some(&bin.join("h2studio")));
         assert_eq!(found, Some(std::fs::canonicalize(build.join("h2")).unwrap()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -835,10 +898,10 @@ mod tests {
         }
         let dir = std::env::temp_dir().join(format!("h2-find-dangling-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("h2-editor"), b"").unwrap();
+        std::fs::write(dir.join("h2studio"), b"").unwrap();
         let link = dir.join("h2");
         std::os::unix::fs::symlink(dir.join("gone/h2"), &link).unwrap();
-        let found = super::locate_h2_from(None, Some(&dir.join("h2-editor")));
+        let found = super::locate_h2_from(None, Some(&dir.join("h2studio")));
         // Whatever else the machine has, the dangling link is never the answer.
         if let Some(f) = &found {
             assert_ne!(f.path, link);
@@ -1072,6 +1135,67 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         assert!(!dir.join("fixture.map").exists());
     }
 
+    /// The cinematic preview of the menu's flythrough: `mainmenu` (no
+    /// campaign or multiplayer header) starts through the same launch path
+    /// as a level. Its edited copy is the override's exact map, and the
+    /// game is asked for `halo2/mainmenu`, which the level boot reads as
+    /// the menu's own start.
+    #[test]
+    fn the_main_menu_launches_as_a_level_for_its_flythrough() {
+        let t = Temp::new("main-menu-launch");
+        let maps = t.0.join("disc/maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        std::fs::write(maps.join("fixture.map"), scenario_edit::fixture::fixture()).unwrap();
+        let mut menu = scenario_edit::fixture::fixture();
+        menu[0x140..0x144].copy_from_slice(&2u32.to_le_bytes());
+        let scenario = br"scenarios\ui\mainmenu\mainmenu";
+        menu[0x1bc..0x2bc].fill(0);
+        menu[0x1bc..0x1bc + scenario.len()].copy_from_slice(scenario);
+        let source = maps.join("mainmenu.map");
+        std::fs::write(&source, &menu).unwrap();
+        let mut session = scenario_edit::Session::new();
+        session.open(scenario_edit::MapSource::file(&source)).unwrap();
+
+        let disc = t.0.join("disc");
+        let (request, stem) = find_launch_level(&disc, &t.0, "mainmenu", "", "").unwrap().unwrap();
+        assert!(request.is_main_menu(), "{request:?}");
+        assert_eq!((request.scenario.as_str(), stem.as_str()), (r"scenarios\ui\mainmenu\mainmenu", "mainmenu"));
+        let dir = t.0.join("override");
+        assert_eq!(write_launch_copy(&session, &disc, &t.0, &dir, None).unwrap(), "mainmenu");
+        assert!(dir.join("mainmenu.map").is_file());
+        assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "mainmenu");
+        assert!(is_main_menu("mainmenu") && !is_main_menu("fixture"));
+
+        let l = Launch {
+            h2: "/h2".into(),
+            disc: disc.clone(),
+            data: t.0.clone(),
+            level: "mainmenu".into(),
+            disc_level: true,
+            socket: "/c/editor-1-2.sock".into(),
+            map_dir: Some(dir.clone()),
+            editor: true,
+            variant_file: None,
+            bots: None,
+            sim_speed: 1,
+            forge: false,
+            sandbox: Default::default(),
+            map_variant_file: None,
+            size: None,
+            hold: true,
+            editor_view: None,
+            walkthrough: false,
+            audio: false,
+            film: None,
+        };
+        let args = l.command().1;
+        let level = args.windows(2).find(|w| w[0] == "--level").map(|w| w[1].clone()).unwrap();
+        assert_eq!(level, "halo2/mainmenu");
+        // The game's own resolution of that argument is the menu's start.
+        let asked = boot::level_boot::resolve_in(&disc, Some(&t.0), &level, Default::default()).unwrap();
+        assert_eq!(asked, request);
+    }
+
     #[test]
     fn an_unlaunchable_map_leaves_the_play_copy_alone() {
         let t = Temp::new("unlaunchable");
@@ -1127,6 +1251,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1154,7 +1279,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             "{line}"
         );
         assert!(!args.iter().any(|a| a == "--editor"));
-        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not Studio's");
+        assert!(!env.iter().any(|(k, _)| k == agent_proto::editor::PARENT_ENV), "a plain game is not ick's");
         let l = Launch { map_dir: None, ..l };
         assert!(!l.command().2.iter().any(|(k, _)| k == "H2_MAP_DIR"));
     }
@@ -1178,6 +1303,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1251,6 +1377,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1281,6 +1408,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1320,6 +1448,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1368,6 +1497,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1377,6 +1507,18 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         // Not an editor game: h2 play refuses the flag, so it is not passed.
         let plain = Launch { editor: false, ..l.clone() };
         assert!(!plain.command().1.iter().any(|a| a == "--editor-hold"));
+        let pose = super::super::camera::Pose { eye: [1.0, -2.0, 3.5], yaw: 0.5, pitch: -0.25, fov: 70.0 };
+        let seen = Launch { editor_view: Some(pose), ..l.clone() };
+        use super::super::warm_copy::same_launch;
+        assert!(same_launch(&l, &Launch { size: None, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { level: "other".into(), ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { audio: true, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { map_dir: Some("/other".into()), ..seen.clone() }));
+        assert!(!same_launch(&l, &plain));
+        assert!(seen.command().1.ends_with(&["--editor-hold".into(), "--editor-view".into(), pose.params().to_string()]));
+        for without in [Launch { editor: false, ..seen.clone() }, Launch { hold: false, ..seen }] {
+            assert!(!without.command().1.iter().any(|a| a == "--editor-view"));
+        }
         let running = Launch { hold: false, ..l };
         assert!(!running.command().1.iter().any(|a| a == "--editor-hold"));
     }
@@ -1400,6 +1542,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1470,6 +1613,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),

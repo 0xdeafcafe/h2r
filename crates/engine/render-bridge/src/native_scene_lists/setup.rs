@@ -73,9 +73,7 @@ pub(crate) fn missing_viewmodels<'a>(
         }
         seen[i as usize] = model;
         let table = ptr(m, TAGS).ok()?;
-        tag(m, table, model).ok()?;
-        let entry = at(table, (model & 0xffff) * guest_layout::tags::entry_layout::STRIDE).ok()?;
-        (m.u32(entry).ok()? == u32::from_be_bytes(*b"mode")).then_some(model)
+        (publish_answers::tag_group(m, table, model)? == u32::from_be_bytes(*b"mode")).then_some(model)
     })
 }
 
@@ -443,6 +441,10 @@ pub struct DisplaySection {
     /// which the item build hands over without reading their shader
     /// (`first_person_items::Native`): drawn by the family, not as items.
     pub native: Vec<engine::render::light_gather::first_person_items::Native>,
+    /// What the object's PRT entry gives layer 5's draws of the record
+    /// (`scene_extract::layout::prt::read_entry`, on the walk's overlay,
+    /// where the setup built the entry: `engine::render::prt`).
+    pub prt: std::result::Result<scene_extract::layout::prt::EntryRead, frame_scene::LayerObjectRefusal>,
 }
 
 /// One part of a [`DisplaySection`], as the main view's item build
@@ -729,6 +731,9 @@ fn model_records<'v>(
         None => Staged::new(m),
     };
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
+    // The view's PRT entries start empty with its palettes
+    // (`engine::render::prt`; the walk's own, in the overlay).
+    overlay.set_u32(engine::render::prt::ENTRY_COUNT, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
     // Function and variant overlays draw in the frame step: `Walk::visit`
     // runs the function overlay's pass (group kind 3, alpha from bab40),
@@ -839,6 +844,7 @@ fn model_records<'v>(
             parts: parts.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
             skipped: skipped.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
             native: native.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
+            prt: scene_extract::layout::prt::read_entry(&read, addr),
         });
     }
     functions::fill(&overlay, tags, published, &mut models);
@@ -890,6 +896,12 @@ impl Walk<'_, '_, '_> {
                     variants: prepared.variant_overlays.iter().flatten().count() as u32,
                 }));
             }
+            // Both overlay groups sort by this object's centre in the same view.
+            let group_depth = if prepared.function_overlay.is_some() || prepared.overlay.is_some() {
+                Self::depth(state.centre, self.scene.view.eye_forward(m, self.scene.vis)?)?
+            } else {
+                state.group_depth
+            };
             if let Some(overlay) = &prepared.function_overlay {
                 self.overlaid.borrow_mut().push(handle);
                 // The function overlay is the hologram's (hlmt `+0xf0`, the
@@ -902,7 +914,7 @@ impl Walk<'_, '_, '_> {
                 // overlay replaces the base records, as camouflage does; a
                 // base record kept in group 31 draws the solid model.
                 let mut overlay_state = state;
-                overlay_state.group_depth = self.depth(m, state.centre)?;
+                overlay_state.group_depth = group_depth;
                 self.allocate_group(m, &mut overlay_state, 3)?;
                 group_set = true;
                 state = overlay_state;
@@ -928,7 +940,7 @@ impl Walk<'_, '_, '_> {
                     attachment: overlay.attachment,
                     mirror_alpha: overlay.alpha,
                     mirror_mode: true,
-                    group_depth: self.depth(m, state.centre)?,
+                    group_depth,
                     ..state
                 };
                 self.visit(m, handle, prepared, pass, true, true)?;
@@ -992,8 +1004,7 @@ impl Walk<'_, '_, '_> {
         Ok(())
     }
 
-    fn depth(&self, m: &dyn GuestMemory, centre: [f32; 3]) -> Result<f32> {
-        let (eye, forward) = self.scene.view.eye_forward(m, self.scene.vis)?;
+    fn depth(centre: [f32; 3], (eye, forward): ([f32; 3], [f32; 3])) -> Result<f32> {
         let x = (centre[0] - eye[0]) * forward[0];
         let y = (centre[1] - eye[1]) * forward[1];
         let z = (centre[2] - eye[2]) * forward[2];

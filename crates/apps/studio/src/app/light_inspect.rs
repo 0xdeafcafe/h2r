@@ -51,6 +51,11 @@ pub struct LightInfo {
     /// Drawn by the main view's ranking (`ranked.drawn`); a glow light is
     /// drawn by definition.
     pub drawn: Option<bool>,
+    /// A placed light's row of the scenario's `light_fixtures` (`placement`).
+    pub placement: Option<i64>,
+    /// A structure glow's shader (`shader`) and a glow's region (`region`).
+    pub shader: Option<String>,
+    pub region: Option<i64>,
 }
 
 fn vec3(v: &Value) -> Option<[f64; 3]> {
@@ -79,6 +84,9 @@ impl LightInfo {
             forward: vec3(&row["forward"]),
             cone: row["cone"].as_f64(),
             drawn: if glow { Some(true) } else { row["ranked"]["drawn"].as_bool() },
+            placement: row["placement"].as_i64(),
+            shader: row["shader"].as_str().map(str::to_owned),
+            region: row["region"].as_i64(),
         })
     }
 
@@ -136,8 +144,8 @@ pub fn match_pick(pick: &Value, lights: &[LightInfo], reach: f32) -> Option<usiz
     let d2 = |l: &LightInfo| (0..3).map(|i| (l.position[i] - p[i]).powi(2)).sum::<f32>();
     lights
         .iter()
-        .filter(|l| d2(*l) <= reach * reach)
-        .min_by(|a, b| d2(*a).total_cmp(&d2(*b)))
+        .filter(|l| d2(l) <= reach * reach)
+        .min_by(|a, b| d2(a).total_cmp(&d2(b)))
         .map(|l| l.index)
 }
 

@@ -505,3 +505,201 @@ fn projection_reuses_disjoint_inputs_but_rereads_a_stack_alias() {
         assert_eq!(optimized, if alias { scalar } else { 7 });
     }
 }
+
+/// Unmapped, and named by no other test of this crate: the wide BSPs'
+/// names.
+const WIDE: u32 = 0x0079_0000;
+const GUEST_BSP: u32 = 0x0070_0000;
+
+/// A guest holding `b` at [`GUEST_BSP`], the projection table and the
+/// constants the records read.
+fn guest_with(b: &sim_collision::synth::Builder) -> Guest {
+    let mut g = Guest::new();
+    g.map(BASE, LEN, BASE, Permissions::RW).unwrap();
+    for (row, edges) in CONSTS.projection.iter().enumerate() {
+        for (k, &e) in edges.iter().enumerate() {
+            g.set_u16(layout::PROJECTION + 6 * row as u32 + 2 * k as u32, e as u16).unwrap();
+        }
+    }
+    g.set_u32(layout::ZERO, CONSTS.zero).unwrap();
+    g.set_u32(layout::ONE, 1.0f32.to_bits()).unwrap();
+    b.write(GUEST_BSP, |a, d| g.write_bytes(a, d, 1).unwrap());
+    g
+}
+
+/// `b` decoded from the guest, built wide under [`WIDE`], with its edges.
+fn wide_level_of(g: &Guest) -> sim_collision::wide_level::WideLevel {
+    use sim_collision::Bsp;
+    use sim_collision::wide_level::{WideEdges, WideLevel};
+    let mem = super::Read(g, (0, 0));
+    let header = Bsp::read_header(&mem, GUEST_BSP).unwrap();
+    let wide = Bsp::decode(&mem, GUEST_BSP, header, &CONSTS).unwrap().wide(&mem).unwrap();
+    let mut level = WideLevel::new();
+    let edges = WideEdges { edges: wide.edges.clone(), vertices: wide.vertices.clone() };
+    level.add_with(Bsp::from_wide(&wide, &CONSTS, Some(WIDE)).unwrap(), edges).unwrap();
+    level
+}
+
+/// The search from its entry with every walk the guest's: the plane-tree
+/// walk (`volume_walk`) and its segment pretest answered by their ports.
+fn drive_full(g: &mut Guest, mut c: CpuAbi, caller: u32) -> CpuAbi {
+    use crate::clusters::volume_walk;
+    use crate::queries::object_sphere_pretest;
+    let sp = c.esp;
+    let mut t = volume_search::run(&mut c, g, volume_search::ENTRY).unwrap();
+    for _ in 0..100_000 {
+        let pc = t.target_pc;
+        c.eip = pc;
+        t = if pc == caller {
+            assert_eq!(c.esp, sp + 12);
+            return c;
+        } else if volume_search::SITES.contains(&pc) {
+            volume_search::run(&mut c, g, pc).unwrap()
+        } else if pc == volume_tree::ENTRY || volume_tree::SITES.contains(&pc) {
+            volume_tree::run(&mut c, g, pc).unwrap()
+        } else if pc == volume_walk::ENTRY || volume_walk::SITES.contains(&pc) {
+            volume_walk::advance(&mut c, g, pc).unwrap()
+        } else if pc == 0x0011_e5e0 {
+            object_sphere_pretest(&mut c, g, &sim_collision::WORLD).unwrap().unwrap()
+        } else {
+            panic!("volume search: transfer to {pc:#x}");
+        };
+    }
+    panic!("volume search: no exit");
+}
+
+/// The search's four lists and EAX.
+fn lists(g: &Guest, eax: u32) -> ([Vec<u32>; 4], u32) {
+    let list = |at: u32| {
+        let n = g.u32(RESULT + at).unwrap();
+        (0..n).map(|i| g.u32(RESULT + at + 4 + 4 * i).unwrap()).collect::<Vec<_>>()
+    };
+    ([list(0), list(0x404), list(0x808), list(0xc0c)], eax)
+}
+
+fn search_cpu(g: &mut Guest, bsp: u32, caller: u32, center: [f32; 3], radius: f32) -> CpuAbi {
+    let mut c = CpuAbi { eax: bsp, ecx: 0, edx: 0, esi: RESULT, esp: STACK - 0x100, mxcsr: 0x1f80, ..CpuAbi::default() };
+    c.x87.control = 0x027f;
+    c.x87.tag = 0xffff;
+    for (k, v) in center.into_iter().enumerate() {
+        g.set_u32(CENTRE + 4 * k as u32, v.to_bits()).unwrap();
+    }
+    g.set_u32(c.esp, caller).unwrap();
+    g.set_u32(c.esp + 4, CENTRE).unwrap();
+    g.set_u32(c.esp + 8, radius.to_bits()).unwrap();
+    for at in [0, 0x404, 0x808, 0xc0c] {
+        g.set_u32(RESULT + at, 0xa5a5_a5a5).unwrap();
+    }
+    c
+}
+
+/// The volume search on a wide BSP built from a retail synthetic BSP
+/// lists what the guest walk lists over the guest bytes: the same ids in
+/// the same order, the same counts and EAX, in the full mode and the
+/// object locator's; with no breakable count, and under a mask whose clear
+/// bits are broken panes (docs/engine/wide-geometry.md, "Glass").
+#[test]
+fn a_wide_bsp_lists_what_the_guest_walk_lists() {
+    const MASK: u32 = 0x0060_6000;
+    use sim_collision::synth::{self, Rng};
+    use sim_collision::wide_level;
+    let mut rng = Rng(0x7a3c_51e9_0b44_d2f1);
+    let (mut compared, mut surfaces, mut edges, mut vertices) = (0, 0, 0, 0);
+    for case in 0..48 {
+        let mut b = synth::random(&mut rng, 1 + case % 6);
+        // The guest walk reads a `0xffff` 2D child as surface `0x7fff`.
+        for (_, child) in &mut b.nodes_2d {
+            for c in child.iter_mut().filter(|c| **c == 0xffff) {
+                *c = synth::surface(0);
+            }
+        }
+        let mut g = guest_with(&b);
+        for k in 0..8 {
+            g.set_u32(MASK + 4 * k, rng.below(u32::MAX)).unwrap();
+        }
+        wide_level::install(wide_level_of(&g));
+        for n in 0..24 {
+            let (count, mask) = if n % 2 == 0 { (0, 0) } else { (0x100, MASK) };
+            let center = [rng.eighths(8), rng.eighths(8), rng.eighths(8)];
+            let radius = [0.25f32, 1.0, 4.0, 16.0][rng.below(4) as usize];
+            for caller in [EXIT, 0x000b_f563] {
+                let mut c = search_cpu(&mut g, GUEST_BSP, caller, center, radius);
+                (c.ecx, c.edx) = (count, mask);
+                let c = drive_full(&mut g, c, caller);
+                let want = lists(&g, c.eax);
+
+                let mut c = search_cpu(&mut g, WIDE, caller, center, radius);
+                (c.ecx, c.edx) = (count, mask);
+                let t = volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
+                assert_eq!((t.target_pc, c.esp), (caller, STACK - 0x100 + 12));
+                let got = lists(&g, c.eax);
+                assert_eq!(got, want, "case {case}: {center:?} r {radius} from {caller:#x}");
+                compared += 1;
+                surfaces += want.0[0].len();
+                edges += want.0[1].len();
+                vertices += want.0[2].len();
+            }
+        }
+    }
+    wide_level::install(sim_collision::wide_level::WideLevel::new());
+    assert!(compared > 2000 && surfaces > 0 && edges > 0 && vertices > 0, "{compared} {surfaces} {edges} {vertices}");
+}
+
+/// Called from the instance test `0x16a0a0`, a wide BSP's search writes
+/// the records `0x245aa0` would, placed by the test's matrix, and returns
+/// EAX 0 so the test skips that lifted call. The face record's id at `+8`
+/// is the 32-bit surface id; its points are projected by the placed
+/// plane.
+#[test]
+fn a_wide_instance_bsp_writes_its_records_and_skips_the_lifted_call() {
+    use sim_collision::synth;
+    use sim_collision::wide_level::{self, WideLevel};
+    const INSTANCE_TEST_RETURN: u32 = 0x0016_a24a;
+    const MATRIX: u32 = BSP + 0x9000;
+    const BLOCK: u32 = 0x0070_8000;
+    let mut b = synth::wall(0);
+    // The reference flipped, as the walk records the plane for its back.
+    b.refs[0].0 = 0x8000;
+    let mut g = guest_with(&b);
+    wide_level::install(wide_level_of(&g));
+    let matrix = [1.0f32, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 10.0, 20.0, 30.0];
+    for (k, v) in matrix.into_iter().enumerate() {
+        g.set_u32(MATRIX + 4 * k as u32, v.to_bits()).unwrap();
+    }
+
+    let mut c = search_cpu(&mut g, WIDE, INSTANCE_TEST_RETURN, [-0.25, 0.0, 0.0], 0.5);
+    c.edi = MATRIX;
+    let frame = c.esp + 12;
+    g.set_u32(frame + 0x1070, 0).unwrap();
+    g.set_u32(frame + 0x1074, 2.5f32.to_bits()).unwrap();
+    g.set_u32(frame + 0x1078, BLOCK).unwrap();
+    for at in [0, 2, 4] {
+        g.set_u16(BLOCK + at, 0).unwrap();
+    }
+    let t = volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
+    assert_eq!((t.target_pc, c.eax), (INSTANCE_TEST_RETURN, 0));
+    assert_eq!(lists(&g, 1).0, [vec![0], vec![], vec![], vec![0]]);
+    assert_eq!([0, 2, 4].map(|at| g.u16(BLOCK + at).unwrap()), [0, 0, 1]);
+
+    let face = BLOCK + 0x4c08;
+    let word = |at: u32| g.u32(face + at).unwrap();
+    let float = |at: u32| f32::from_bits(word(at));
+    assert_eq!((word(0), word(4), word(8)), (u32::MAX, u32::MAX, 0));
+    assert_eq!(g.u16(face + 0xe).unwrap(), 7);
+    assert_eq!([0x10, 0x14, 0x18, 0x1c].map(float), [1.0, 0.0, 0.0, 10.0]);
+    assert_eq!(float(0x20), 2.5);
+    // Axis x, positive: row 1 projects `(z, y)`.
+    assert_eq!((g.u16(face + 0x24).unwrap(), g.u8(face + 0x26).unwrap(), word(0x28)), (0, 1, 4));
+    let points: Vec<[f32; 2]> = (0..4).map(|i| [float(0x2c + 8 * i), float(0x30 + 8 * i)]).collect();
+    assert_eq!(points, [[26.0, 16.0], [26.0, 24.0], [34.0, 24.0], [34.0, 16.0]]);
+
+    // From anywhere else the search writes no record and returns EAX 1.
+    for at in [0, 2, 4] {
+        g.set_u16(BLOCK + at, 0).unwrap();
+    }
+    let mut c = search_cpu(&mut g, WIDE, EXIT, [-0.25, 0.0, 0.0], 0.5);
+    volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
+    assert_eq!(c.eax, 1);
+    assert_eq!(g.u16(BLOCK + 4).unwrap(), 0);
+    wide_level::install(WideLevel::new());
+}

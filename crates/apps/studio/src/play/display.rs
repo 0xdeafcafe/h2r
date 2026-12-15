@@ -122,7 +122,14 @@ impl DisplayState {
             sample.stale = stale;
             return;
         }
-        let next = store.sample(now, latest).expect("snapshot has a capture");
+        // A header names a capture the window should hold, but the window can
+        // lag it (a cut just restarted it, or a frame was skipped). Drop the
+        // stale picture and wait for a frame that matches.
+        let Some(next) = store.sample(now, latest) else {
+            *shown = None;
+            self.clear();
+            return;
+        };
         // Interpolation changes poses and aim. Membership, placement, attachments,
         // and held handles are discrete records from the source tick.
         if cut || shown.as_ref().is_none_or(|prior| {
@@ -295,5 +302,62 @@ mod tests {
         assert_ne!(held, initial);
         world.objects[0].id = 0x20001;
         assert_ne!(observe(4, &world), held);
+    }
+
+    fn key(seq: u64, tick: u64, epoch: u64, cut: bool) -> Frame {
+        Frame::between(
+            Header { seq, tick, epoch, paused: false, cut, kind: Kind::Key },
+            Layers { objects: true, players: true, camera: false },
+            None,
+            &World::default(),
+        )
+    }
+
+    #[test]
+    fn a_header_without_a_capture_clears_the_picture_and_does_not_panic() {
+        let now = Instant::now();
+        let mut display = DisplayState::default();
+        let mut shown = None;
+        let mut good = Captures::new(30.0).unwrap();
+        good.apply(&key(1, 4, 1, false), now).unwrap();
+        display.refresh(Some(&good), now, true, &mut shown);
+        assert!(shown.is_some());
+        let header = good.latest_header().unwrap().1;
+        let bare = Captures::new(30.0).unwrap().with_header_only(header, now);
+        display.refresh(Some(&bare), now, false, &mut shown);
+        assert!(shown.is_none());
+        assert_eq!(display.segment(), None);
+        display.refresh(Some(&good), now, true, &mut shown);
+        assert_eq!(shown.unwrap().tick, 4);
+    }
+
+    #[test]
+    fn skipped_ticks_and_sequence_gaps_still_show_the_newest_capture() {
+        let now = Instant::now();
+        let mut store = Captures::new(30.0).unwrap();
+        let mut display = DisplayState::default();
+        let mut shown = None;
+        store.apply(&key(1, 4, 1, false), now).unwrap();
+        store.apply(&key(2, 40, 1, false), now).unwrap();
+        // A lost frame (seq 3) opens a new segment.
+        store.apply(&key(4, 44, 1, false), now).unwrap();
+        display.refresh(Some(&store), now, true, &mut shown);
+        assert_eq!(shown.as_ref().unwrap().tick, 44);
+    }
+
+    #[test]
+    fn a_segment_cut_replaces_the_picture_with_the_new_segment() {
+        let now = Instant::now();
+        let mut store = Captures::new(30.0).unwrap();
+        let mut display = DisplayState::default();
+        let mut shown = None;
+        store.apply(&key(1, 90, 1, false), now).unwrap();
+        display.refresh(Some(&store), now, true, &mut shown);
+        let first = display.segment();
+        // A cut rewinds the tick under a new epoch.
+        store.apply(&key(2, 3, 2, true), now).unwrap();
+        display.refresh(Some(&store), now, true, &mut shown);
+        assert_ne!(display.segment(), first);
+        assert_eq!(shown.unwrap().tick, 3);
     }
 }

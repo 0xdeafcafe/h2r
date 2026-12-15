@@ -22,6 +22,9 @@ cargo xtask crate-graph closure cli --features host   # what a build compiles
 cargo xtask crate-table [--check]   # the crate table in docs/ARCHITECTURE.md
 cargo xtask docs-check [--strict] [PATH...]   # the docs against the repository
 cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citations
+cargo xtask census-slots [--pruned DIR] [--md PATH]   # hard-coded object and physics counts in the image
+cargo xtask census-slots --limit-sites                # the object pool's limit sites and their status
+cargo xtask features-match            # h2 and h2studio resolve one feature set
 ```
 
 | Option | Meaning |
@@ -57,6 +60,18 @@ The modules:
 - `superseded`: after a run, and for `cargo xtask prune`, deletes the
   workspace-crate units a newer build superseded, under cargo's lock.
 - `git`, `proc`: the git questions it asks, and running commands.
+- `census_slots`: `cargo xtask census-slots`, the census of instructions in
+  the retail image (`$H2_XBE` or `disc/default.xbe`) that hard-code the
+  object pool or physics component counts in a function that touches their
+  globals, plus every address into the visit marks. It walks the functions
+  `analyze` finds and decodes them with iced-x86; `--pruned` reads the
+  lift's `h2gen_pruned.c` for each function's status (lifted, replaced,
+  dropped). Output is TSV on stdout and `--md PATH` for a markdown table;
+  `--function ADDR` reports every listed immediate in that function too.
+  `--limit-sites` prints the rows that pin the object pool with the
+  status read by hand (`LIMIT_SITES`: ported, hooked, harmless, open) and
+  exits 1 on an unreviewed row
+  (docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md).
 
 How the affected set, the ledger and the test run work is in
 [docs/dev/build-speed.md](../../../docs/dev/build-speed.md), sections 3

@@ -66,11 +66,13 @@ fn block_of(name: &str) -> [u8; ext::LEN] {
 #[test]
 fn our_rows_are_last_after_territories() {
     let words = with_row(&GAME_TYPE_WORDS);
-    assert_eq!(words, [0, 1, 3, 4, 6, 7, 8, PARTY_WORD, FIREFIGHT_WORD, SIEGE_WORD]);
-    assert_eq!(words[words.len() - 4], 8, "Territories just above them");
+    let custom = [PARTY_WORD, FIREFIGHT_WORD, SIEGE_WORD, INCURSION_WORD];
+    assert_eq!(words, [&GAME_TYPE_WORDS[..], &custom].concat());
+    assert_eq!(words[words.len() - custom.len() - 1], 8, "Territories just above them");
     assert_eq!(with_row(&words), words, "added once");
     // Two retail rows are left out of some lists; ours are still last.
-    assert_eq!(with_row(&[0, 1, 3, 6, 7]), [0, 1, 3, 6, 7, PARTY_WORD, FIREFIGHT_WORD, SIEGE_WORD]);
+    let short = [0, 1, 3, 6, 7];
+    assert_eq!(with_row(&short), [&short[..], &custom].concat());
     for r in Row::ALL {
         assert!(!GAME_TYPE_WORDS.contains(&word_of_row(r)));
         assert_eq!(row_of_word(word_of_row(r)), Some(r));
@@ -95,6 +97,7 @@ fn the_script_type_on_a_renamed_save_does_not_depend_on_the_engine() {
             ("Hide and Seek", Type::Party),
             ("Clint Eastwood", Type::Juggernaut),
             ("Siege", Type::Siege),
+            ("Incursion", Type::Incursion),
         ] {
             put_typed(&mut g, RECORDS, "Edited variant", block_of(name), ty);
             assert_eq!(record_type(&g, RECORDS), Some(expected), "{name} on {ty}");
@@ -158,6 +161,7 @@ fn run_fill_in(
     const F: u32 = 0xe020_0006;
     const G: u32 = 0xe000_0007;
     const H: u32 = 0xe000_0008;
+    const I: u32 = 0xe000_0009;
     let mut g = FakeGuest::new();
     g.map(SCREEN, 0x5000)
         .map(STACK, 0x100)
@@ -192,7 +196,7 @@ fn run_fill_in(
             let asked = call.args[1];
             assert_eq!(call.args, [0, asked, COUNT, HANDLES, 1]);
             let got: &[u32] = match asked {
-                SLAYER_CATEGORY => &[A, B, C, D, H],
+                SLAYER_CATEGORY => &[A, B, C, D, H, I],
                 JUGGERNAUT_CATEGORY => &[E, F, G],
                 _ => &[],
             };
@@ -211,6 +215,7 @@ fn run_fill_in(
                 Some(E) => ("Hide and Seek \u{e006}", [0; ext::LEN], GameType::Juggernaut),
                 Some(F) => ("Clint Eastwood \u{e006}", [0; ext::LEN], GameType::Juggernaut),
                 Some(H) => ("Copied Clint", block_of("Clint Eastwood"), GameType::Script),
+                Some(I) => ("My Expedition", block_of("Incursion"), GameType::Script),
                 Some(G) => ("My Hide", block_of("Hide and Seek"), GameType::Juggernaut),
                 _ => ("My Bounce", block_of("Superbounce"), GameType::Slayer),
             };
@@ -234,6 +239,14 @@ fn slayers_list_keeps_everything_but_our_rows() {
     assert_eq!(read_handles(g, COUNT, HANDLES), Ok(vec![0xe000_0001]));
     let create = DatumArray::at(ARRAY).try_get(g, rows[0]).unwrap();
     assert!(create.is_some(), "Slayer keeps Create New");
+}
+
+#[test]
+fn a_renamed_incursion_save_only_appears_under_incursion() {
+    let (run, _) = run_fill(Some(Row::Incursion), false);
+    assert_eq!(read_handles(&run.guest, COUNT, HANDLES), Ok(vec![0xe000_0009]));
+    let (run, _) = run_fill(Some(Row::Firefight), false);
+    assert!(read_handles(&run.guest, COUNT, HANDLES).unwrap().is_empty());
 }
 
 #[test]
@@ -410,6 +423,7 @@ fn our_pane_is_the_row_with_our_word() {
     assert_eq!(our_pane(&g, SCREEN, 0xd0, 7), None, "another screen");
     assert_eq!(our_pane(&g, SCREEN, 0xcf, 8), Some(Row::Firefight));
     assert_eq!(our_pane(&g, SCREEN, 0xcf, 9), Some(Row::Siege));
+    assert_eq!(our_pane(&g, SCREEN, 0xcf, 10), Some(Row::Incursion));
     assert_eq!(our_pane(&g, SCREEN, 0xcf, 11), None);
 }
 
@@ -573,7 +587,7 @@ fn the_category_constructor_reserves_room_for_all_our_rows() {
     let capacity = list_capacity(9);
     assert_eq!(list_capacity(16), 16);
     BUILDING_CATEGORY.set(false);
-    assert_eq!(capacity, 10);
+    assert_eq!(capacity, 11);
     // The list as retail builds it once the constructor reserved the room.
     rows_in(&mut g, list, &GAME_TYPE_WORDS, 4, capacity as i32);
     let n = h1_options_row::insert_row_ordered(&mut g, list, with_row).unwrap();
@@ -589,5 +603,6 @@ fn the_category_constructor_reserves_room_for_all_our_rows() {
     .is_err());
     assert_eq!(word_at(&g, list, 7), Some(PARTY_WORD));
     assert_eq!(word_at(&g, list, 9), Some(SIEGE_WORD));
-    assert_eq!(word_at(&g, list, 10), None);
+    assert_eq!(word_at(&g, list, 10), Some(INCURSION_WORD));
+    assert_eq!(word_at(&g, list, 11), None);
 }

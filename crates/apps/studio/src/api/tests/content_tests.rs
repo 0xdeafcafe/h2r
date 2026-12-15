@@ -130,3 +130,42 @@ fn doc_open_level_names_halo1_and_halo3_and_nothing_else() {
     let e = api.call(&mut app, m::DOC_OPEN, json!({"level": "halo2:lockout"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{}", e.message);
 }
+
+#[test]
+fn content_list_splits_the_library_into_sections() {
+    let t = Temp::new("content-list");
+    let dir = t.path("disc");
+    folder(&dir);
+    let data = t.path("data");
+    crate::app::content_library_tests::write_packages(&data);
+    let mut app = App::new();
+    app.set_data_root(data);
+    let mut api = Api::new();
+    sources(&mut api, &mut app, &dir);
+    let r = call(&mut api, &mut app, m::CONTENT_LIST, json!({}));
+    let count = |r: &Value, section: &str| {
+        r["sections"].as_array().unwrap().iter().find(|s| s["section"] == section).unwrap()["count"]
+            .as_u64()
+            .unwrap()
+    };
+    // My: the package ick made. Official: two Custom Edition maps, the
+    // Vista map and the converted Halo 1 map. Downloaded: the other package.
+    assert_eq!((count(&r, "my"), count(&r, "official"), count(&r, "downloaded")), (1, 4, 1), "{r}");
+    let official = call(&mut api, &mut app, m::CONTENT_LIST, json!({"section": "official"}));
+    let rows = official["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "{official}");
+    let alpha = rows.iter().find(|i| i["title"] == "alpha").expect("the Custom Edition map");
+    assert_eq!(alpha["game"], "Halo 1");
+    assert_eq!(alpha["source"], "Custom Edition");
+    assert_eq!(alpha["opens"], true);
+    let vista = rows.iter().find(|i| i["title"] == "lockout").expect("the Vista map");
+    assert_eq!(vista["opens"], false);
+    assert!(vista["why_not"].as_str().unwrap().contains("Vista"));
+    // One search filters every section's count.
+    let found = call(&mut api, &mut app, m::CONTENT_LIST, json!({"query": "their"}));
+    assert_eq!((count(&found, "my"), count(&found, "official"), count(&found, "downloaded")), (0, 0, 1), "{found}");
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    // A section that is not one is refused.
+    let bad = api.call(&mut app, m::CONTENT_LIST, json!({"section": "mine"})).unwrap_err();
+    assert_eq!(bad.code, code::INVALID_PARAMS, "{}", bad.message);
+}

@@ -11,7 +11,6 @@
 //! unless set), never inside a Git checkout, and nothing of it is
 //! committed. It is read-only to every tool but the extractor, and is
 //! never pruned in part: it is deleted whole and extracted again.
-use std::collections::HashSet;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
@@ -21,7 +20,6 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use tag_repo_build::extract::{MapWork, Plan, Why};
 use tags::repo::store::{MapSet, PutReport};
-use tags::repo::store::Manifest;
 use tags::repo::TagRepo;
 use tags::schema::Schema;
 
@@ -119,6 +117,15 @@ impl Workspace {
             .clone()
             .unwrap_or_else(|| "reading the disc...".to_owned());
         Some((frac.min(1.0), text))
+    }
+
+    /// The running extraction as counts: maps done, of total (0 before
+    /// the plan counts them), and the line of the map it last finished
+    /// (`app::activity`).
+    pub fn extraction(&self) -> Option<(usize, usize, Option<String>)> {
+        let job = self.job.as_ref().filter(|j| !j.done())?;
+        let s = job.shared.lock().unwrap_or_else(|e| e.into_inner());
+        Some((s.done, s.total, s.last.clone()))
     }
 
     /// An extraction has begun this session (running or finished).
@@ -466,6 +473,11 @@ fn extract_thread(
         Ok(json!({
             "maps": done.maps,
             "reset": done.reset,
+            "raw_pruned": match &done.pruned {
+                Some(Ok(p)) => json!({"removed": p.removed.len(), "bytes": p.bytes}),
+                Some(Err(why)) => json!({"error": why}),
+                None => Value::Null,
+            },
             "tags_new": totals.0,
             "tags_same": totals.1,
             "variants": totals.2,
@@ -845,25 +857,15 @@ impl App {
         let workspace = self.data_root().join("workspace");
         let mut bytes = 0u64;
         let mut removed: Vec<String> = Vec::new();
-        // Raw resources nothing names: a tag file or a manifest's
-        // low-detail region.
+        // Raw resources nothing names: a tag file, a manifest's low-detail
+        // region, or an extent table (the store's maps and the level
+        // images under `<data>/store/images/`).
         if root.join("repo.txt").exists() {
-            let named = named_raws(&root)?;
-            for (file, size) in files_under(&root.join("raw")) {
-                let hash = file
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default()
-                    .to_owned();
-                if named.contains(&hash) {
-                    continue;
-                }
-                bytes += size;
-                removed.push(hash);
-                if !dry_run {
-                    let _ = std::fs::remove_file(&file);
-                }
-            }
+            let images = ::workspace::level::images_dir(&self.data_root());
+            let pruned = tags::repo::prune::prune_raws(&root, &[images], Duration::ZERO, dry_run)
+                .map_err(|e| e.to_string())?;
+            bytes += pruned.bytes;
+            removed = pruned.removed;
         }
         // Generated layers no project asks for: each project's stack is
         // opened without writing, and its authored layer's fingerprint is
@@ -1077,38 +1079,6 @@ fn newest(dir: &Path) -> Option<SystemTime> {
         .filter_map(|(p, _)| std::fs::metadata(p).ok().and_then(|m| m.modified().ok()))
         .max();
     files.or_else(|| std::fs::metadata(dir).ok().and_then(|m| m.modified().ok()))
-}
-
-/// The hashes every tag file, manifest and extent table in the tree names: the raw
-/// resources that stay.
-fn named_raws(root: &Path) -> Result<HashSet<String>, String> {
-    let mut named = HashSet::new();
-    for (file, _) in files_under(&root.join("tags")) {
-        let bytes = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let tag =
-            tags::repo::format::decode(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-        if let Some(t) = tag.tree() {
-            for raw in &t.raws {
-                named.insert(raw.hex());
-            }
-        }
-    }
-    for (file, _) in files_under(&root.join("maps")) {
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            continue;
-        };
-        if let Ok(m) = Manifest::parse(&text) {
-            if let Some(h) = m.low_detail {
-                named.insert(h);
-            }
-        }
-        // A map's extent table names every raw file its map file is
-        // served from.
-        if let Ok(x) = tags::repo::skeleton::Extents::parse(&text) {
-            named.extend(x.extents.into_iter().map(|e| e.hash));
-        }
-    }
-    Ok(named)
 }
 
 #[cfg(test)]

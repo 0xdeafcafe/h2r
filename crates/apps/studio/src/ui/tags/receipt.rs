@@ -1,0 +1,247 @@
+//! The bands under a tag's head (docs/apps/studio/tag-editing.md, "Save
+//! and live"), each until it is answered or closed:
+//!
+//! - the last Save's receipt, read back from the package's build receipt:
+//!   applied, skipped, needs export and failed as separate counts, each
+//!   with its one action (**Show** in Changes, **Export map…**, **Save
+//!   again**);
+//! - a draft a run that did not end left for the map: **Restore 3 unsaved
+//!   changes** or **Discard** (`App::restore_draft`, `discard_draft`);
+//! - a write into data other tags share: the tags named, **Edit both**
+//!   (remembered for the tab) or **Cancel** (`App::answer_shared`).
+
+use std::path::PathBuf;
+
+use dear_imgui_rs::Ui;
+
+use crate::app::tag_changes::SaveReceipt;
+use crate::app::tag_doc::TagEntry;
+use crate::app::{Action, App};
+use crate::theme;
+use crate::ui::controls;
+
+/// The bands' memory: the receipt closed, and the recovered draft's line
+/// count (read once per file).
+#[derive(Default)]
+pub struct Bands {
+    closed: Option<SaveReceipt>,
+    recovered: Option<(PathBuf, usize)>,
+}
+
+/// A band: its lines at the cursor, then a rule, so the page's panes
+/// start under it.
+fn band(ui: &Ui, body: impl FnOnce()) {
+    body();
+    ui.separator();
+}
+
+/// `1 change`, `3 changes`.
+fn changes(n: usize) -> String {
+    if n == 1 { "1 change".to_owned() } else { format!("{n} changes") }
+}
+
+/// The lines of a recovery file: a patch's `set` and `block` lines.
+fn lines_in(path: &std::path::Path) -> usize {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| ::workspace::parse_edits(&text).ok())
+        .map_or(0, |edits| edits.iter().map(|(e, _)| e.set.len() + e.block.len()).sum())
+}
+
+/// The receipt's lines, in order: the tone, the words and the action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Act {
+    None,
+    /// Show the changes in this state in the Changes lens.
+    Show,
+    ExportMap,
+    SaveAgain,
+}
+
+/// The receipt as lines (module docs): what each count says and offers.
+pub fn receipt_lines(r: &SaveReceipt) -> Vec<(&'static str, String, Act)> {
+    let mut out = Vec::new();
+    if r.applied > 0 || r.clean() {
+        out.push(("ok", format!("\u{2713} Saved {} to {} \u{b7} {}", changes(r.applied), r.package, r.reach), Act::None));
+    }
+    if !r.skipped.is_empty() {
+        out.push(("warn", format!("! {} skipped: {}", r.skipped.len(), r.skipped.join("; ")), Act::Show));
+    }
+    if !r.needs_export.is_empty() {
+        out.push((
+            "warn",
+            format!("\u{25b2} {} need Export map: {}", r.needs_export.len(), r.needs_export.join("; ")),
+            Act::ExportMap,
+        ));
+    }
+    if !r.failed.is_empty() {
+        out.push(("error", format!("\u{2715} {} failed: {}", r.failed.len(), r.failed.join("; ")), Act::SaveAgain));
+    }
+    for e in &r.elsewhere {
+        out.push(("faint", e.clone(), Act::None));
+    }
+    out
+}
+
+/// The bands for the tag `t`, at the cursor.
+pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
+    if app.browsing().is_some() {
+        return;
+    }
+    recovered(ui, app, &mut st.bands);
+    shared(ui, app, t, actions);
+    receipt(ui, app, st);
+}
+
+fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
+    let Some(path) = app.recovered_draft().map(std::path::Path::to_path_buf) else {
+        b.recovered = None;
+        return;
+    };
+    let n = match &b.recovered {
+        Some((p, n)) if *p == path => *n,
+        _ => {
+            let n = lines_in(&path);
+            b.recovered = Some((path, n));
+            n
+        }
+    };
+    let mut answer = None;
+    band(ui, || {
+        ui.text_colored(theme::WARN, "A run that did not end left a draft of this map.");
+        if controls::action(ui, &format!("Restore {} unsaved", changes(n)), "tag-draft-restore") {
+            answer = Some(true);
+        }
+        ui.set_item_tooltip("Apply the draft to the map's tags, one undo step a line");
+        ui.same_line();
+        if controls::ghost(ui, "Discard", "tag-draft-discard") {
+            answer = Some(false);
+        }
+        ui.set_item_tooltip("Delete the draft; the packages are as they were");
+    });
+    match answer {
+        Some(true) => match app.restore_draft() {
+            Ok(n) => app.info(format!("restored {}", changes(n))),
+            Err(e) => app.error(e),
+        },
+        Some(false) => app.discard_draft(),
+        None => {}
+    }
+}
+
+fn shared(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
+    let Some(ask) = app.shared_ask(t.id) else { return };
+    let others = ask.others.clone();
+    let mut answer = None;
+    let mut open = None;
+    band(ui, || {
+        let names = if others.is_empty() { "another tag".to_owned() } else { others.join(", ") };
+        ui.text_wrapped(format!(
+            "\u{29c9} These bytes are shared with {names}: an edit here changes {} too.",
+            if others.len() > 1 { "them" } else { "it" }
+        ));
+        if controls::action(ui, "Edit both", "tag-shared-both") {
+            answer = Some(true);
+        }
+        ui.set_item_tooltip("Edit the shared data for every tag that holds it, from this tab on; each one's Save saves it");
+        ui.same_line();
+        if controls::ghost(ui, "Cancel", "tag-shared-cancel") {
+            answer = Some(false);
+        }
+        if let Some(first) = others.first() {
+            ui.same_line();
+            if controls::ghost(ui, "Open the other", "tag-shared-open") {
+                open = Some(first.clone());
+            }
+        }
+    });
+    if let Some(both) = answer {
+        app.answer_shared(both);
+    }
+    if let Some(name) = open
+        && let Some(id) = app.tags.tags().iter().find(|e| e.name == name).map(|e| e.id)
+    {
+        actions.push(Action::Navigate(crate::app::NavAction::Go { tag: id, path: None, element: None }));
+    }
+}
+
+fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
+    let Some(r) = app.save_receipt().cloned() else { return };
+    if st.bands.closed.as_ref() == Some(&r) {
+        return;
+    }
+    let lines = receipt_lines(&r);
+    let mut act = None;
+    let mut close = false;
+    band(ui, || {
+        for (i, (tone, words, a)) in lines.iter().enumerate() {
+            let _id = ui.push_id(i as i32);
+            let colour = match *tone {
+                "ok" => theme::OK,
+                "warn" => theme::WARN,
+                "error" => theme::ERROR,
+                _ => theme::FAINT,
+            };
+            ui.text_colored(colour, words);
+            let label = match a {
+                Act::None => None,
+                Act::Show => Some("Show in Changes"),
+                Act::ExportMap => Some("Export map\u{2026}"),
+                Act::SaveAgain => Some("Save again"),
+            };
+            if let Some(label) = label {
+                ui.same_line();
+                if controls::ghost(ui, label, "tag-receipt-act") {
+                    act = Some(a.clone());
+                }
+            }
+        }
+        if controls::ghost(ui, "Close", "tag-receipt-close") {
+            close = true;
+        }
+    });
+    match act {
+        Some(Act::Show) => {
+            st.changes_view.only = Some(super::changes::Only::Skipped);
+            if let Some(c) = app.frame.chain.cursor
+                && let Some(link) = app.frame.chain.links.get_mut(c)
+            {
+                link.lens = "patches".into();
+            }
+        }
+        Some(Act::ExportMap) => app.ask_export(),
+        Some(Act::SaveAgain) => app.dispatch(Action::Save),
+        Some(Act::None) | None => {}
+    }
+    if close {
+        st.bands.closed = Some(r);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_receipt_counts_each_outcome_apart_with_its_action() {
+        let r = SaveReceipt {
+            package: "tag-b".into(),
+            reach: "this map only".into(),
+            applied: 12,
+            skipped: vec!["p-0003 (object.flags of weap:x): expected 0, map has 4".into()],
+            needs_export: vec!["weap:x sounds: length 78 to 80".into(), "weap:x parts: grown".into()],
+            failed: Vec::new(),
+            elsewhere: vec!["also changed by tag-a (2)".into()],
+        };
+        let lines = receipt_lines(&r);
+        assert_eq!(lines[0].1, "\u{2713} Saved 12 changes to tag-b \u{b7} this map only");
+        assert_eq!((lines[1].0, &lines[1].2), ("warn", &Act::Show));
+        assert!(lines[2].1.starts_with("\u{25b2} 2 need Export map"));
+        assert_eq!(lines[2].2, Act::ExportMap);
+        assert_eq!(lines[3], ("faint", "also changed by tag-a (2)".to_owned(), Act::None));
+        let failed = SaveReceipt { package: "p".into(), failed: vec!["writing p: disk full".into()], ..SaveReceipt::default() };
+        let lines = receipt_lines(&failed);
+        assert_eq!(lines.len(), 1, "nothing applied: no Saved line: {lines:?}");
+        assert_eq!(lines[0].2, Act::SaveAgain);
+    }
+}

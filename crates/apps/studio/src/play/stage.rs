@@ -90,7 +90,7 @@ impl Refusal {
                 repo.display()
             ),
             Self::NoDisc => "no disc: the stage reads the player's size and the shader templates from it (open the image or its extracted maps, or set H2_DISC)".to_owned(),
-            Self::NoImage => "no h2 image to start the stage's game with: build it beside the editor, install it, or name it under Advanced in the Game panel (Studio never builds one)".to_owned(),
+            Self::NoImage => "no h2 image to start the stage's game with: build it beside the editor, install it, or name it under Advanced in the Game panel (ick never builds one)".to_owned(),
         }
     }
 }
@@ -577,6 +577,7 @@ impl Play {
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,

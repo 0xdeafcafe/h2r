@@ -85,16 +85,15 @@ impl Store {
             self.seq = Some(header.seq);
             return Ok(());
         }
-        if header.kind == Kind::Delta && !continuous {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "live delta without its base",
-            ));
-        }
-        let mut world = if header.kind == Kind::Delta {
-            prior.unwrap().world.as_ref().clone()
-        } else {
-            World::default()
+        let mut world = match (header.kind, prior) {
+            (Kind::Delta, Some(prior)) if continuous => prior.world.as_ref().clone(),
+            (Kind::Delta, _) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "live delta without its base",
+                ));
+            }
+            _ => World::default(),
         };
         frame.apply(&mut world)?;
         if !continuous {
@@ -157,7 +156,14 @@ impl Store {
                 if target == left.header.tick as f64 {
                     return Some(left.sample(false));
                 }
-                let ticks = (right.header.tick - left.header.tick) as f64;
+                // Samples are kept in tick order; a pair that is not is
+                // skipped, never divided by.
+                let gap = right.header.tick.saturating_sub(left.header.tick);
+                if gap == 0 {
+                    left = right;
+                    continue;
+                }
+                let ticks = gap as f64;
                 let t = ((target - left.header.tick as f64) / ticks) as f32;
                 let mut shown = left.sample(false);
                 for object in &mut shown.objects {
@@ -217,6 +223,10 @@ fn blend(object: &mut Object, next: &Object, t: f32, seconds: f32) {
         }
         let q: [f32; 4] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
         let length = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+        // A zero or broken blend has no orientation: keep the left one.
+        if !(length.is_finite() && length > f32::EPSILON) {
+            return;
+        }
         let [x, y, z, w] = q.map(|v| v / length);
         object.forward = [
             1.0 - 2.0 * (y * y + z * z),
@@ -263,7 +273,7 @@ fn rotation(object: &Object) -> Option<[f32; 4]> {
         q
     };
     let length = q.iter().map(|v| v * v).sum::<f32>().sqrt();
-    Some(q.map(|v| v / length))
+    (length.is_finite() && length > f32::EPSILON).then(|| q.map(|v| v / length))
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {

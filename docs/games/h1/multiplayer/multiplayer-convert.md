@@ -55,9 +55,12 @@ manifest's `name` and `description`, which the map list already shows for
 added maps (`boot::new_maps`). From a disc it reads the disc's `ui.map`;
 from a `.map` file, a `ui.map` beside it, otherwise the card has no menu text.
 The campaign's (`ui::campaign_card`) read the same way. **The picture is
-rendered from the level** (`h2 h1 cards`,
-[level-cards.md](../level-cards.md)): `preview.png` in the package at
-880x828, which the manifest's `image` names once it is there.
+Halo 1's own** too: the map select's image in `ui.map`'s
+`ui\shell\bitmaps\mp_map_grafix` (`ui::mp_preview`), kept by the import as
+the store level's `menu.png` ([level-cards.md](../level-cards.md)). A map
+the menu has no picture for gets one rendered from the level (`h2 h1
+cards`): `preview.png` at 880x828, which the manifest's `image` names once
+it is there.
 
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
@@ -82,8 +85,8 @@ level's next load; `--set game.sandbox=<id>` sets it for one run of
 package, `T:\$c\<offer>\<map>.map` ([map-pack.md](../../../formats/content/map-pack.md),
 "Loading"); the vfs level backend (`vfs::LevelMapBackend`,
 `crates/runtime/vfs/src/level_map.rs`) answers that path and
-`d:\maps\<map>.map` for a store level, building the image for (level,
-sandbox) on open. Over the data partition, `boot::map_slots` reads content
+`d:\maps\<map>.map` for a store level, with the image for (level,
+sandbox), built and opened off the game thread. Over the data partition, `boot::map_slots` reads content
 package slots (`t:\$c\<offer>\<map>.map`, `map_slots::slot_file`); the
 game's cached copy of a level whose sandbox changed is dropped
 (`Backend::map_changed`) and the next load copies the new image.

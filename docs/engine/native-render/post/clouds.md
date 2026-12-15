@@ -1,7 +1,7 @@
 # Clouds: a volumetric cloud layer over open skies
 
 Status: Partly built. The passes, the noise, the cloud tag, the Graphics row and live tuning are built and tested on a headless device; the cost is an estimate. The styles by game (Halo 1's sheet, Halo 2's veil, Halo 3's cumulus), the painted mask, the sky's local light and the tags' values are written with their tests; the shaders are not validated, the tests not run, and none of it has been seen on a running game ([the review](../notes/2026-12-12-clouds-review.md) lists the captures that judge it). Studio's Environment tool and Clouds panel edit and save the `clds` and `wrld` tags; they are unit-tested on sources and the API, not yet on a running game. The `clds` and `wrld` tags are built and unit-tested (the layout, the guest index scan, a live edit put in force); no game has yet loaded a map built with them.
-Code: `crates/engine/native-render/src/clouds.rs` (`Clouds::apply`, `Clouds::make_noise`, `Clouds::sky_cube`, `SkyCube`, `SkyCube::poll_report`, `PaintCube`, `paint_scope`, `painting`, `Sun`, `SunSource`, `sky_report`, `note_sun`, `Params`, `fine_step`, `clock`, `noise`, `light`; in `clouds.wgsl` also `cirrus`, `march_layer`, `marched`, `edge_erode`, `thinned`, `paint_at`, `paint_rank`, `paint_opacity`, `masked_weather`, `weather_at`, `sky_light_at`, `ground_light_at`, `grained`, `shaped_cloud`), `clouds_noise.wgsl`, `clouds_make.wgsl`, `clouds.wgsl`, `clouds_sky.wgsl`, `clouds_paint.wgsl`, `frame_graph.rs` (`walk_with`, `cloud_anchors`, `Walk::clouds`), `frame_graph/probe.rs` (`Walk::sky_cube`, `Walk::paint_cube`, `Walk::cube_faces`, `face_camera_of`, `Mips`, `Mips::kept_groups`, `Mips::encode_kept`), `frame_graph/targets.rs` (`Targets::clouds`), `options.rs` (`Clouds`), `object_program.rs` (`sky_fade_module`), `object_program_gpu.rs` (`PlannedDraw::sky_fade`, `LitObjects::issued`); `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sky_fade`, `SKY_FADE_WGSL`, `sky_fade_rows`); `crates/platform/sky-clouds/src/lib.rs` (`SkyClouds`, `FIELDS`, `get`, `loaded`, `set`, `set_override`, `overrides`, `set_painted`, `lists_painted`, `fade_band_now`, `painted_share`, `note_fading`, `fading`), `crates/platform/sky-clouds/src/tag.rs` (`LAYOUT`, `read_root`, `write_root`, `painted_block`, `read_source`); `crates/platform/sky-light/src/world/tag.rs` (the `wrld` root); `crates/formats/tag-defs-data/defs/clds.txt`, `wrld.txt`; `crates/extensions/game-render/src/native_objects_glue/sky.rs` (`faded_parts`, `draw`), `native_objects_glue.rs` (`ObjectsPass::mirrored_packets`, the paint cube's draws); `crates/extensions/game-core/src/sky_tag_store.rs` (`find`, `entries_of`, `read_clouds`, `read_world`, `written`), `crates/engine/level-light/src/sky_tag_store.rs` (`install`, `in_force`, `world_of`, `Found`, `InForce`), `crates/extensions/game-render/src/sky_tags.rs` (`ensure`, `level_layer`, `state`, `report`, `sky_json`), `crates/extensions/game-core/src/hot_glue.rs` (`declare_cloud_params`, `tag_written`), `crates/extensions/game-core/src/sandbox.rs` (`level_clouds`), `crates/games/h1-convert/src/sky_clouds.rs` (a converted level's layer), `native_world_glue.rs` (`load_bsp`, the call at a map's first BSP); `crates/apps/studio/src/play/engine.rs` (`clouds_of`, `Engine::clouds_json`, `Engine::set_param`), `crates/apps/studio/src/play/look.rs` (`dials`, `CLOUDS_IN_TAG`), `crates/apps/studio/src/ui/light.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`); `crates/extensions/game-core/src/graphics_options.rs` (`CLOUDS`), `content/ui/settings/graphics.yaml`; `content/sky/` (`tags/*.clds.yaml`, `tags/*.wrld.yaml`, `edits/`). Tests: `clouds::tests`, `crates/engine/native-render/tests/clouds_gpu.rs`, `sky_clouds::tests`, `sky_clouds::tag::tests`, `sky-light/tests/converted.rs`, `game_core::sky_tag_store::tests`, `game_render::sky_tags::tests`, `play::engine::tests`, `play::look::tests`, `api::tests::world_tests`, `options::tests`, `graphics_options::tests`.
+Code: `crates/engine/native-render/src/clouds.rs` (`Clouds::apply`, `frame_passes`, `Clouds::make_noise`, `Clouds::sky_cube`, `SkyCube`, `SkyCube::poll_report`, `PaintCube`, `paint_scope`, `painting`, `Sun`, `SunSource`, `sky_report`, `note_sun`, `Params`, `fine_step`, `clock`, `noise`, `light`; in `clouds.wgsl` also `cirrus`, `march_layer`, `marched`, `edge_erode`, `thinned`, `paint_at`, `paint_rank`, `paint_opacity`, `masked_weather`, `weather_at`, `sky_light_at`, `ground_light_at`, `grained`, `shaped_cloud`), `clouds_noise.wgsl`, `clouds_make.wgsl`, `clouds.wgsl`, `clouds_sky.wgsl`, `clouds_paint.wgsl`, `frame_graph.rs` (`walk_with`, `cloud_anchors`, `Walk::clouds`, `Walk::note_clouds`, `CLOUDS_STAGE`), `frame_graph/probe.rs` (`Walk::sky_cube`, `Walk::paint_cube`, `Walk::cube_faces`, `face_camera_of`, `Mips`, `Mips::kept_groups`, `Mips::encode_kept`), `frame_graph/targets.rs` (`Targets::clouds`), `options.rs` (`Clouds`), `object_program.rs` (`sky_fade_module`), `object_program_gpu.rs` (`PlannedDraw::sky_fade`, `LitObjects::issued`); `crates/formats/shaders/src/psh/wgsl.rs` (`PixelOptions::sky_fade`, `SKY_FADE_WGSL`, `sky_fade_rows`); `crates/platform/sky-clouds/src/lib.rs` (`SkyClouds`, `FIELDS`, `get`, `loaded`, `set`, `set_override`, `overrides`, `set_painted`, `lists_painted`, `fade_band_now`, `painted_share`, `note_fading`, `fading`), `crates/platform/sky-clouds/src/tag.rs` (`LAYOUT`, `read_root`, `write_root`, `painted_block`, `read_source`); `crates/platform/sky-light/src/world/tag.rs` (the `wrld` root); `crates/formats/tag-defs-data/defs/clds.txt`, `wrld.txt`; `crates/extensions/game-render/src/native_objects_glue/sky.rs` (`faded_parts`, `draw`), `native_objects_glue.rs` (`ObjectsPass::mirrored_packets`, the paint cube's draws); `crates/extensions/game-core/src/sky_tag_store.rs` (`find`, `entries_of`, `read_clouds`, `read_world`, `written`), `crates/engine/level-light/src/sky_tag_store.rs` (`install`, `in_force`, `world_of`, `Found`, `InForce`), `crates/extensions/game-render/src/sky_tags.rs` (`ensure`, `level_layer`, `state`, `report`, `sky_json`), `crates/extensions/game-core/src/hot_glue.rs` (`declare_cloud_params`, `tag_written`), `crates/extensions/game-core/src/sandbox.rs` (`level_clouds`), `crates/games/h1-convert/src/sky_clouds.rs` (a converted level's layer), `native_world_glue.rs` (`load_bsp`, the call at a map's first BSP); `crates/apps/studio/src/play/engine.rs` (`clouds_of`, `Engine::clouds_json`, `Engine::set_param`), `crates/apps/studio/src/play/look.rs` (`dials`, `CLOUDS_IN_TAG`), `crates/apps/studio/src/ui/light.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`); `crates/extensions/game-core/src/graphics_options.rs` (`CLOUDS`), `content/ui/settings/graphics.yaml`; `content/sky/` (`tags/*.clds.yaml`, `tags/*.wrld.yaml`, `edits/`). Tests: `clouds::tests`, `crates/engine/native-render/tests/clouds_gpu.rs`, `sky_clouds::tests`, `sky_clouds::tag::tests`, `sky-light/tests/converted.rs`, `game_core::sky_tag_store::tests`, `game_render::sky_tags::tests`, `play::engine::tests`, `play::look::tests`, `api::tests::world_tests`, `options::tests`, `graphics_options::tests`.
 Switch: `H2_CLOUDS` (`off`), listed in [switches.md](../../../runtime/switches.md).
 
 Clouds draws a layer of raymarched cloud over the scene's colour, built as Horizon Zero Dawn and Frostbite describe, high above the terrain with gaps of sky between the clouds. The clouds sit in the map's painted retail sky rather than replace it: their light, their haze and their brightness come from that sky ([The sky cube](#the-sky-cube)), the sun from the map's tag (or the Dynamic lighting), the far layer thins into it, and the painted horizon (its haze and mountains) stays in view. The look is the map's own game's clouds given depth ([The styles by game](#the-styles-by-game)): a converted Halo 1 level draws Halo 1's thin sheet of small puffs, a Halo 2 map Halo 2's thin, soft, see-through veil, a Halo 3 map Halo 3's heaped cumulus in the haze. In each the cloud's colour is the sun's and the sky's light where the cloud is, never a constant: a lit rim towards the sun, an underside in the colour of the horizon it hangs over, far cloud taken by the haze; not dense rounded blobs with soft shells (the owner's "blobs of mayo", [the review](../notes/2026-12-12-clouds-review.md)).
@@ -33,6 +33,23 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defa
 | Shaft source | the march's size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
 | Shafts | the march's size | 24 filtered taps of the source from each texel towards the sun's place on the screen (one channel, `R16Float`) | `fs_shafts` |
 | Composite | full size, scissored to the view | the result upsampled over the scene, `scene * transmittance + light`, its opacity carved by the painting's full-resolution grain with `paint_grain` over 0, plus the shafts in the sun's colour | `fs_composite`, `grained`, the blend state |
+
+### The passes
+
+`render.frame` lists the layer as a pass of its own on `SceneColour` (no depth attachment; the march reads `SceneDepth`) after the view's last stage before its sorted transparents, under that stage's slot and the stage `clouds` (`frame_graph::CLOUDS_STAGE`, `Walk::note_clouds`):
+
+```
+ pass N    SceneColour SceneDepth   world, objects, ...        the view's opaque stages
+ pass N+1  SceneColour None         clouds                     Clouds noise x5 (first frame only)
+                                                               Clouds march        quarter of the history
+                                                               Clouds resolve      the history
+                                                               Clouds shaft source quarter of the history
+                                                               Clouds shafts       quarter of the history
+                                                               Clouds composite    the scene's colour
+ pass N+2  SceneColour SceneDepth   effects place, layers, ... the transparents, over the clouds
+```
+
+Each pass is one draw named in `vs`, with the texture it draws in `target` (`clouds::frame_passes`). A `snap` of the clouds' pass reads the scene with the layer in it. A headless `h2 serve` with `H2_BOOT_GFX` walks the same graph on its headless device, so a whole-frame `render.capture` holds the layer at the capture's size ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderframe)). A sparse layer (Infinity's `coverage` 0.2) shows as a few faint puffs above the painted horizon at 640x480; `render.param clouds.coverage` thickens it for a check. Test: `a_headless_frame_with_clouds_on_records_the_cloud_passes` (`clouds_gpu.rs`).
 
 ### The sky cube
 
@@ -215,9 +232,10 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 | a `clds` tag with a value out of range | as with none, and `problems` says which value |
 | no `clds` tag, served from a converted store level with a `clouds.yaml` | the level's layer (`sky_tags::level_layer`) |
 | no `clds` tag | no clouds |
+| no `wrld` tag, served from a converted store level with a `world.yaml` | the level's world (`sky_tags::level_world`) |
 | no `wrld` tag | the default planet, its noon sun the sky tag's |
 
-A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). The converters do not write a `clds` tag yet.
+A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
 
 The renderer reads `sky_clouds::get` every frame: the layer in force with the session's `clouds.*` overrides over it.
 
@@ -464,7 +482,7 @@ Each game paints its clouds its own way, and a map's volumetric layer is its own
 | | Halo 1 | Halo 2 | Halo 3 |
 |---|---|---|---|
 | The game's clouds | one flat card: a mask times a picture of small puffs, six across the dome, alpha blended, unlit | flat cards: a coloured, shaded mask times a faint mottle tile, eight across the dome; soft, low in contrast, a quarter opaque; banks painted into the dome's horizon | cloud meshes at several depths (cumulus, a front-lit bank, a patchy layer, a horizon bank, additive wisps), lit by vertex colours, fogged by a scattering atmosphere |
-| Our layer | a thin sheet of small separate puffs | a thin, soft, see-through veil, placed by the painted mask | heaped cumulus bodies in the haze, wisps above |
+| Our layer | a thin, soft, half see-through veil, no crisp rims | a thin, soft, see-through veil, placed by the painted mask | heaped cumulus bodies in the haze, wisps above |
 | Where it is set | `h1_convert::sky_clouds::sheet` (the level's `clouds.yaml`) | `content/sky/tags/*.clds.yaml` | `content/sky/tags/valhalla.clds.yaml`, `content/halo3/levels/<stem>.toml` `[clouds]` |
 | `deck`, `cloud_type`, `style` | 1, 0.2, 0.3 | 1, 0.2, 0.4 to 1 | 0.25, 0.6, 0.1 |
 | `thickness` over the base's height | 0.12 | 0.12 to 0.13 | 0.72 |
@@ -481,7 +499,7 @@ All three take their colour from the sun and the sky alone (`paint` 0, `contrast
 
 #### The Halo 1 sheet
 
-Halo 1's layer is a card with one pattern: the tile's field of small puffs, seen through where the mask or the tile is thin ([sky.md](../../../games/h1/assets/sky.md), "Clouds"). The converted level's layer is a slab an eighth of its base's height deep, all deck, whose shape tile is 0.6 of that height (a puff about 9° overhead, as a picture tiled six times across the dome holds several puffs in its 30°). A fullest column is 0.9 opaque, so a puff has a core and a clear rim; the sun models each puff (`multi` 0.55, `silver` 0.55) at a strength that puts a lit rim at the tile's own brightness (`sheet_sun`), and the horizon lights it from below. The level's judged coverage places it; the mask as its weather map is not built. `the_layer_is_halo_1s_thin_sheet_of_puffs` (`h1_convert::sky_clouds`) holds it.
+Halo 1's layer is a card with one pattern: the tile's field of small puffs, seen through where the mask or the tile is thin ([sky.md](../../../games/h1/assets/sky.md), "Clouds"). The converted level's layer is a soft, low-contrast veil: a slab a fifth of its base's height deep, all deck, whose shape tile is as wide as that height (a soft patch about 14° overhead, the picture's broad mottling over the dome). A fullest column is half opaque, so the sky and its stars show through; its density rises over the whole patch (`softness` 0.9) and thins where little is kept (`thin` 0.6), and the detail takes little off the rim (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), so there are no crisp rims or strands. The sun lights it (`multi` 0.55) at a strength that puts a lit rim at the tile's own brightness (`sheet_sun`), its forward lobe and shafts (`silver` 0.65, `shafts` 0.6) make it glow towards the sun, and the horizon lights it from below. The level's judged coverage places it; the mask as its weather map is not built. `the_layer_is_halo_1s_soft_thin_veil` (`h1_convert::sky_clouds`) holds it.
 
 #### The Halo 2 veil
 
@@ -511,7 +529,7 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Level | Game | Map | Source | Style | Why |
 |---|---|---|---|---|---|
 | Coagulation, Beaver Creek | Halo 2 | `coagulation`, `beavercreek` | `tags/multiplayer.clds.yaml` | veil | placed by and crossfades with `coag_cloudcover`: base 2600, 320 deep, white sun 1.0 at 45 degrees; reference tones `[0.59, 0.62, 0.64]`, `[0.76, 0.79, 0.81]`, `[0.88, 0.90, 0.91]` (blue-grey) |
-| Terminal | Halo 2 | `terminal` | `tags/multiplayer.clds.yaml` | veil | its sky has no listed layer: the procedural weather places the veil, coverage 0.35 |
+| Terminal | Halo 2 | `triplicate` | `tags/multiplayer.clds.yaml` | veil | its sky has no listed layer: the procedural weather places the veil, coverage 0.35 |
 | Zanzibar, Dune | Halo 2 | `zanzibar`, `dune` | `tags/zanzibar.clds.yaml` | veil | placed by and crossfades with `clouds_low`: base 1800, 220 deep, warm sun `[1.0, 0.93, 0.82]` 0.8; reference tones `[0.52, 0.51, 0.51]`, `[0.71, 0.68, 0.64]`, `[0.86, 0.82, 0.73]` (cream) |
 | Headlong | Halo 2 | `headlong` | `tags/headlong.clds.yaml` | veil, dusk stratus drawn out along the wind | placed by and crossfades with `nm_clouds_low` and `ec_misty`: base 1600, 200 deep, amber sun 0.3 at 15 degrees; reference tones `[0.39, 0.30, 0.25]`, `[0.49, 0.37, 0.29]`, `[0.63, 0.43, 0.27]` (amber) |
 | Burial Mounds | Halo 2 | `burial_mounds` | `tags/burial_mounds.clds.yaml` | veil, broken | placed by and crossfades with `moon_clouds`: base 2600, 300 deep, dusk sun 0.5 at 15 degrees; reference tones `[0.59, 0.42, 0.36]`, `[0.675, 0.495, 0.405]` (between the measured two), `[0.76, 0.57, 0.45]` (brown-orange) |
@@ -520,9 +538,55 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Outskirts, Metropolis | Halo 2 | `03a_oldmombasa`, `03b_newmombasa` | `tags/earth.clds.yaml` | veil of wisps | hazy streaks high over the city in a warm late sun: base 1400, 170 deep, `style` 1, `stretch` 3, cirrus 0.5 (stretch 8), sun 0.6 |
 | Ascension | Halo 2 | `ascension` | `tags/ascension.clds.yaml` | a cloud sea under the map, not a veil | the spire stands above a sea of cloud: deep sunlit tops and broken sheets below it (base -760, top 40), frayed rims, dark gaps; its painted cover (`ascension_cloudcover`) is its sky's colour and stays |
 | Valhalla | Halo 3 | `riverworld` | `tags/valhalla.clds.yaml` (the level's `[clouds]` holds the same values) | cumulus | heaped bodies over the valley, base 900, 650 deep, coverage 0.45, the sky's sun (heading 25, elevation 45), reach 16000, wisps at 3200; the sky's cloud meshes draw beside it |
-| Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | sheet of puffs | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 33 deep, shape tile 166, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
+| Blood Gulch | Halo 1 | `bloodgulch` | the store's `clouds.yaml`, converted at import | soft veil | Halo 1's `clouds puffy light`: base 276 (250 over the canyon's top), 55 deep, shape tile 277, judged coverage 0.05, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
 
 Delta Tap (Sanctuary) has no `clds` tag: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have none; Halo 3's Guardian has none (a forest canopy). Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+
+### Every level's world and sky light
+
+Each Halo 2 level by its map file's stem, its world (`tags/<name>.wrld.yaml`; kinds in [day-night.md](../lighting/day-night.md)) and its sky light (`light/<name>.light.yaml`, [dynamic-live-gi.md](../lighting/dynamic-live-gi.md), "Sky light"). Maps sharing a sky share an item. `every_level_has_a_world` (`game_render::sky_tags`) holds this table to the package: every level in one `wrld` item.
+
+| Map | Level | World | Sky light |
+|---|---|---|---|
+| `00a_introduction` | The Heretic (intro) | `fixed` | `enclosed` |
+| `01a_tutorial` | The Armory | `fixed` | `enclosed` |
+| `01b_spacestation` | Cairo Station | `fixed` | `enclosed` |
+| `03a_oldmombasa`, `03b_newmombasa` | Outskirts, Metropolis | `earth` (planet, -4) | `haze` |
+| `04a_gasgiant`, `04b_floodlab` | The Arbiter, The Oracle | `fixed` | `alien` |
+| `05a_deltaapproach`, `05b_deltatowers` | Delta Halo, Regret | `delta` (ring) | `dusk` |
+| `06a_sentinelwalls`, `06b_floodzone` | Sacred Icon, Quarantine Zone | `delta` (ring) | `storm` |
+| `07a_highcharity`, `07b_forerunnership` | Gravemind, High Charity | `fixed` | `alien` |
+| `08a_deltacliffs` | Uprising | `delta` (ring) | `storm` |
+| `08b_deltacontrol` | The Great Journey | `delta` (ring) | `storm` |
+| `ascension` | Ascension | `planet` | `clear` |
+| `beavercreek`, `coagulation` | Beaver Creek, Coagulation | `delta` (ring) | `clear` |
+| `burial_mounds` | Burial Mounds | `planet` | `haze` |
+| `colossus` | Colossus | `fixed` | `alien` |
+| `cyclotron` | Ivory Tower | `planet` | `clear` |
+| `foundation` | Foundation | `planet` | `enclosed` |
+| `headlong` | Headlong | `earth` (planet) | `haze` |
+| `lockout` | Lockout | `fixed` | `snow` |
+| `midship` | Midship | `fixed` | `enclosed` |
+| `waterworks` | Waterworks | `planet` | `clear` |
+| `zanzibar`, `dune` | Zanzibar, Relic | `zanzibar` (planet, -6.2), `planet` | `clear` |
+| `backwash` | Backwash | `delta` (ring) | `storm` |
+| `containment` | Containment | `delta` (ring) | `clear` |
+| `deltatap` | Sanctuary | `delta` (ring) | `clear` |
+| `elongation` | Elongation | `fixed` | `enclosed` |
+| `gemini` | Gemini | `fixed` | `alien` |
+| `triplicate` | Terminal | `earth` (planet) | `storm` |
+| `turf` | Turf | `earth` (planet) | `haze` |
+| `warlock` | Warlock | `planet` | `storm` |
+| `derelict` | Desolation | `delta` (ring) | `clear` |
+| `highplains`, `highplains2` | Tombstone | `planet` | `haze` |
+
+Converted store levels take no package tag item (their image is built without the packages): the import writes `clouds.yaml` and `world.yaml` beside the level's entry ("The cloud tag"). Their `sky-light` items match the map's header name, the bare stem, so Halo 1's `beavercreek` and Halo 3's `zanzibar` take Halo 2's items of the same name.
+
+| Store level | World | Sky light |
+|---|---|---|
+| Halo 1, open (`bloodgulch`, `sidewinder`, `damnation`, `prisoner`, `wizard`, `hangemhigh`, `beavercreek`, `dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`, `a30`, `a50`, `b30`, `b40`, `c10`, `c40`) | `ring` (Alpha Halo, `h1_convert::sky_world`) | `clear`; `snow` for `sidewinder`, `icefields`, `prisoner`, `b40`; `storm` for `c10` |
+| Halo 1, closed (`boardingaction`, `carousel`, `chillout`, `longest`, `putput`, `ratrace`, `a10`, `c20`, `d20`, `d40`) | `fixed` | `enclosed` |
+| Halo 3 (`content/halo3/levels/<stem>.toml`) | `[world]`: `riverworld` planet 40, `cyberdyne` planet -3.4, `zanzibar` planet -6.2, `chill`, `shrine` fixed (the Ark), the rest planet at the sky's noon | `clear` (`riverworld`, `guardian`, `cyberdyne`, `deadlock`, `construct`), `haze` (`shrine`, `salvation`), `storm` (`isolation`), `snow` (`chill`, `snowbound`) |
 
 ## The preview
 

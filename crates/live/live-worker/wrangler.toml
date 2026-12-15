@@ -113,7 +113,7 @@ H2_LIVE_ID = "live-staging.forbes.red"
 H2_LIVE_INVITE_ONLY = "1"
 H2_LIVE_ADMINS = "afr"
 # Published game art (`h2 live assets publish`), shared with production:
-H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/2f21ed4af58d0edb"
+H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/77ac9131235a270b"
 
 [env.staging.ai]
 binding = "SCREENSHOT_AI"
@@ -172,7 +172,7 @@ H2_LIVE_ID = "live.forbes.red"
 H2_LIVE_PUBLIC_URL = "https://live.forbes.red"
 H2_LIVE_INVITE_ONLY = "1"
 H2_LIVE_ADMINS = "afr"
-H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/2f21ed4af58d0edb"
+H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/77ac9131235a270b"
 
 [env.cutover.ai]
 binding = "SCREENSHOT_AI"
@@ -227,7 +227,7 @@ H2_LIVE_ID = "live.forbes.red"
 H2_LIVE_PUBLIC_URL = "https://live.forbes.red"
 H2_LIVE_INVITE_ONLY = "1"
 H2_LIVE_ADMINS = "afr"
-H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/2f21ed4af58d0edb"
+H2_LIVE_GAME_ART_URL = "https://live-art.forbes.red/art/77ac9131235a270b"
 
 [env.production.ai]
 binding = "SCREENSHOT_AI"

@@ -30,8 +30,12 @@ fn image(kind: u16, damage: u16) -> FakeGuest {
     for (at, len) in [(K_ONE, 0x40), (K_POW_BASE, 8), (IDLE_NAME, 4), (PAIR, 4)] {
         g.map(at & !3, len);
     }
+    // The game time, a block in its page: the update notes the tick it moved the vehicle at
+    // (`vehicle::mover`).
+    g.map(points::GAME_TIME.base & !0xfff, 0x1000);
     g.set_u32(STACK + 4, OBJECT).unwrap();
     g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
+    g.set_u32(points::GAME_TIME.base, (points::GAME_TIME.base & !0xfff) + 0x100).unwrap();
     g.set_u32(ARRAY + DATA, DATA_AT).unwrap();
     let header = DATA_AT + 12;
     g.set_u8(header + 2, 0x10).unwrap();
@@ -309,4 +313,51 @@ fn the_pose_callback_looks_up_its_animation_and_samples_it() {
         t => panic!("an unexpected callout {t:#x}"),
     });
     assert_eq!(run.result, Ok(Ret::new(7, 0x1c)));
+}
+
+#[test]
+fn a_stepped_vehicles_contacts_end_when_not_asked_for_or_stale() {
+    // Object numbers no other test uses.
+    let (a, b) = (0xe7a1_0f31, 0xe7a1_0f33);
+    let held = |tick| Contact { kind: ROLLING, material: 4, ticks: 3, ..Contact::pending(tick) };
+    contacts::put((a, 0), held(100));
+    contacts::put((a, 1), held(99));
+    contacts::put((b, 0), held(99));
+    let ended = contacts::ended(a, 100);
+    assert_eq!(ended, [held(99)], "a's point 1 was not asked for at 100; b's waits for its own step");
+    assert_eq!(contacts::take((a, 0)), Some(held(100)), "a's point 0 holds");
+    assert!(contacts::ended(a, 101).is_empty(), "nothing of a's left");
+    assert_eq!(contacts::ended(a, 99 + contacts::STALE + 1), [held(99)], "b has not stepped for longer than the stale ticks");
+    assert_eq!(contacts::take((b, 0)), None);
+}
+
+#[test]
+fn a_friction_point_rolls_moving_without_slip_and_skids_slipping() {
+    // Still, or slipping no more than 0.05: neither (kind 1).
+    assert_eq!(sort_point(0.0, 0.0), None);
+    assert_eq!(sort_point(0.04, 0.0), None);
+    assert_eq!(sort_point(0.0, 0.05), None);
+    // Moving with no slip: rolling at the speed's share of 0.05 to 7.
+    let (kind, level) = sort_point(3.525, 0.0).unwrap();
+    assert_eq!(kind, ROLLING);
+    assert!((level - 0.5).abs() < 1e-6, "{level}");
+    assert_eq!(sort_point(20.0, 0.0), Some((ROLLING, 1.0)), "past 7 the level is full");
+    // Moving more than 8 times the slip still rolls.
+    assert_eq!(sort_point(9.0, 1.0).map(|k| k.0), Some(ROLLING));
+    // Slipping past an eighth of the speed: skidding at the slip's share
+    // of 0.05 to 4.
+    let (kind, level) = sort_point(8.0, 2.025).unwrap();
+    assert_eq!(kind, SKIDDING);
+    assert!((level - 0.5).abs() < 1e-3, "{level}");
+    assert_eq!(sort_point(0.0, 10.0).map(|k| k.0), Some(SKIDDING), "a still body whose point slips skids");
+}
+
+#[test]
+fn a_material_pair_skids_when_as_many_skid_as_roll() {
+    assert_eq!(sort_pair(&[]), None);
+    assert_eq!(sort_pair(&[(ROLLING, 0.25), (ROLLING, 0.75), (SKIDDING, 0.875)]), Some((ROLLING, 0.5)));
+    assert_eq!(sort_pair(&[(ROLLING, 0.25), (SKIDDING, 0.5), (SKIDDING, 1.0)]), Some((SKIDDING, 0.75)));
+    assert_eq!(sort_pair(&[(ROLLING, 0.25), (SKIDDING, 0.625)]), Some((SKIDDING, 0.625)), "a tie skids");
+    assert_ne!(pair_key(5, 48) & 0xffff_ff00, 0, "past every mass point's key");
+    assert_ne!(pair_key(5, 48), pair_key(5, 69));
 }

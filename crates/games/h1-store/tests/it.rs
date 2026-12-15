@@ -710,6 +710,14 @@ fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
     s.put_level_clouds("bloodgulch", None).unwrap();
     assert!(!file.exists());
     s.put_level_clouds("bloodgulch", None).unwrap();
+    // The world sits beside them, by the same names.
+    s.put_level_world("bloodgulch", Some("format: 1\nkind: ring\n")).unwrap();
+    let world = s.root().join("halo1/levels/bloodgulch").join(h1_store::WORLD_FILE);
+    assert_eq!(std::fs::read_to_string(&world).unwrap(), "format: 1\nkind: ring\n");
+    assert_eq!(h1_store::world_path(s.root(), "GULCH"), Some(world.clone()));
+    assert_eq!(h1_store::world_path(s.root(), "a10"), None);
+    s.put_level_world("bloodgulch", None).unwrap();
+    assert!(!world.exists());
 }
 
 /// A campaign level's map name has its game in it, as a multiplayer
@@ -1169,7 +1177,7 @@ fn a_stored_tag_carries_its_games_format_marker() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
     let a = TagKey::new(g(b"bipd"), "halo1\\a");
-    // eqip: a group with no Halo 3 extension, so an empty root lays out.
+    // eqip carries a Halo 3 engine extension: its root is written with the definition.
     let b = TagKey::new(g(b"eqip"), "halo3\\b");
     let mut s1 = Store::open(d.path()).unwrap();
     assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
@@ -1180,16 +1188,23 @@ fn a_stored_tag_carries_its_games_format_marker() {
     assert_eq!(s1.repo().group_label(&a), "bipd\u{b7}h1");
     s1.commit().unwrap();
     let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
-    let marked = tag(&b, 1, &[]);
+    let eqip = tags::defs::Defs::builtin().group(g(b"eqip")).unwrap();
+    let marked = tags::defs::encode_as(
+        eqip,
+        b.clone(),
+        &tags::defs::default_record(eqip),
+        tags::repo::Region::Metadata,
+        TagFormat::Halo3,
+    )
+    .unwrap();
     assert_eq!(marked.format(), TagFormat::Halo3);
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
     assert_eq!(s3.repo().group_label(&b), "eqip\u{b7}h3");
+    // A whole record, so the format is what refuses it.
     let c = TagKey::new(g(b"eqip"), "halo3\\c");
-    let mut wrong = unmarked(&c, 1, &[]);
-    if let Body::Tree(t) = &mut wrong.body {
-        t.format = TagFormat::Halo1;
-    }
+    let wrong = tags::defs::encode_as(eqip, c.clone(), &tags::defs::default_record(eqip), tags::repo::Region::Metadata, TagFormat::Halo1).unwrap();
+    assert_eq!(wrong.format(), TagFormat::Halo1);
     let e = s3.put(&src(SourceKind::Disc, "guardian"), 1, &wrong, h(3)).unwrap_err();
     assert!(matches!(e, Error::Format { format: TagFormat::Halo1, game: Game::Halo3, .. }), "{e}");
     assert_eq!(s3.repo().format_of(&c).unwrap(), None, "nothing was written");
@@ -1269,4 +1284,81 @@ fn a_levels_picture_is_stored_as_a_bitmap_and_reads_back() {
     s.put_built(&src(SourceKind::Disc, "guardian"), 1, &built).unwrap();
     assert_eq!(h1_store::picture::read(d.path(), key::Game::Halo3, "guardian").unwrap(), rgba);
     assert!(h1_store::picture::built(key::Game::Halo3, "guardian", &rgba[4..]).is_err());
+}
+
+// ---- a stopped import and superseded versions ----------------------------
+
+/// An import under a new converter records the version as it forgets the
+/// sources, so each source it records after that is done at once: a run
+/// stopped part way, with no commit at its end, keeps what it finished.
+#[test]
+fn a_new_converter_is_recorded_as_the_sources_are_forgotten() {
+    let (d, mut s) = open();
+    s.add_source(&src(SourceKind::Disc, "a10"), "a10.map", &[7; 32], &["a10".into()]).unwrap();
+    s.set_converter("1.1.1").unwrap();
+    s.forget_sources("1.1.2").unwrap();
+    assert_eq!(s.converter().as_deref(), Some("1.1.2"));
+    assert!(!s.source_done(SourceKind::Disc, &[7; 32], "1.1.2"), "done under the old converter only");
+    s.add_source(&src(SourceKind::Disc, "a30"), "a30.map", &[8; 32], &["a30".into()]).unwrap();
+    // Stopped here.
+    drop(s);
+    let again = Store::open(d.path()).unwrap();
+    assert!(again.source_done(SourceKind::Disc, &[8; 32], "1.1.2"), "the finished source stays done");
+    assert!(!again.source_done(SourceKind::Disc, &[7; 32], "1.1.2"));
+}
+
+/// After a converter bump each map puts its keys again. A variant that only
+/// older lines of maps which put the key again name goes, with those lines;
+/// the main file, the newest line's variant and a variant a level entry
+/// still names stay. A variant no line names (a run stopped before its
+/// commit) and a stopped write's temporary file go. A file younger than the
+/// grace stays (docs/games/h1/asset-store.md, "Sweeping old variants").
+#[test]
+fn the_sweep_removes_what_a_reconversion_superseded() {
+    use std::time::Duration;
+    let (_d, mut s) = open();
+    let (a10, a30, b30) = (src(SourceKind::Disc, "a10"), src(SourceKind::Disc, "a30"), src(SourceKind::Disc, "b30"));
+    let variant = |o: Outcome| match o {
+        Outcome::Variant(v) => v,
+        o => panic!("{o:?}"),
+    };
+    let shared = k("shared\\bitmap");
+    let held = k("held\\bitmap");
+    // Converter 1: a10 gives the main files, a30 and b30 copies of their own.
+    s.put(&a10, 1, &tag(&shared, 1, &[]), h(1)).unwrap();
+    let old = variant(s.put(&a30, 1, &tag(&shared, 2, &[]), h(2)).unwrap());
+    s.put(&a10, 1, &tag(&held, 1, &[]), h(3)).unwrap();
+    let named = variant(s.put(&b30, 1, &tag(&held, 2, &[]), h(4)).unwrap());
+    let scnr = key::key(g(b"scnr"), "levels\\b30\\b30").unwrap();
+    s.put(&b30, 1, &tag(&scnr, 1, &[&held]), h(5)).unwrap();
+    let mut level = entry("b30", &scnr);
+    level.variants.insert(held.clone(), named.clone());
+    s.add_level(level).unwrap();
+    // Converter 2: a30 and b30 put their keys again; b30's entry still
+    // names its old copy.
+    let bumped = |n: u8| Inputs::new(2).source(&[n]).finish();
+    let new = variant(s.put(&a30, 2, &tag(&shared, 3, &[]), bumped(2)).unwrap());
+    let newer = variant(s.put(&b30, 2, &tag(&held, 3, &[]), bumped(4)).unwrap());
+    s.commit().unwrap();
+    let orphan = s.repo().path_of(&shared, Some("0123456789ab"));
+    std::fs::write(&orphan, b"orphan").unwrap();
+    let temp = s.root().join("halo1/index.tmp4242");
+    std::fs::write(&temp, b"half").unwrap();
+
+    assert!(s.sweep(h1_store::SWEEP_GRACE).unwrap().is_empty(), "too young");
+    let swept = s.sweep(Duration::ZERO).unwrap();
+    let mut gone = vec![s.repo().path_of(&shared, Some(old.as_str())), orphan];
+    gone.sort();
+    assert_eq!(swept.files, gone);
+    assert_eq!(swept.temps, [temp]);
+    assert_eq!(swept.lines, 1);
+    for (key, v) in [(&shared, None), (&shared, Some(&new)), (&held, None), (&held, Some(&named)), (&held, Some(&newer))] {
+        let p = s.repo().path_of(key, v.map(String::as_str));
+        assert!(p.is_file(), "{} stays", p.display());
+    }
+    let reopened = Store::open(s.root()).unwrap();
+    assert_eq!(reopened.entries(&shared).len(), 2);
+    assert!(reopened.entries(&shared).iter().all(|e| e.variant.as_ref() != Some(&old)));
+    assert_eq!(reopened.entries(&held).len(), 3, "no line of a kept copy goes");
+    assert!(s.sweep(Duration::ZERO).unwrap().is_empty(), "nothing left");
 }

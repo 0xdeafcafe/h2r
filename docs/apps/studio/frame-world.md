@@ -1,7 +1,7 @@
 # Studio World and the Engine bench
 
 Status: Partly built. The viewport draws the level and shows the paired game. The Engine bench reads the game’s render and timing data.
-Code: `crates/apps/studio/src/viewport/level.rs`, `crates/apps/studio/src/play/engine.rs`.
+Code: `crates/apps/studio/src/viewport/level.rs`, `crates/apps/studio/src/play/engine.rs`, `crates/apps/studio/src/app/dock.rs` (`Panel::closable`), `crates/apps/studio/src/ui/play/recovery.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
 [Back to The frame: Content, Chain, Bench](frame.md)
@@ -14,7 +14,11 @@ own picture: the open map's game, at rest while editing
 draws no picture of the level. **Play**, **Walk here** and **Launch** mount
 the simulation in the same game; **Stop** unmounts it and the World stays
 the game's picture at the same camera (`Play::back_to_map`). **Play here**
-in Block-out brings the test forward at the camera's ground point.
+in Block-out brings the test forward at the camera's ground point. The
+Cinematics page's stage is the one view that draws before the game's first
+frame: Studio's overlays alone, the cutscene's path and the playhead's
+frustum, with no picture of the level under them
+([cinematics.md](cinematics.md#camera-points)).
 
 The World has one draw path, `ViewportView::draw` (`viewport.rs`): the
 game's frame is the backdrop (`ui/game_view.rs`), and with the editor
@@ -28,6 +32,7 @@ frame from) it draws every overlay and runs every tool on it:
 | Add (Shift+A) and pie (Q, middle click) menus | `viewport/menus.rs`, `ui/viewport_menus.rs` |
 | Tags dropped from the Browser, placed where the cursor meets the level | `ui::interact::drop_target` |
 | Picks, Alt-click cycling, cluster and dot picks, double-click focus, sky hover | `viewport/tools.rs`, `ViewportView::focus_at` |
+| Anything else the game drew under the pointer: its hover outline and label, a click opening its source ([world-pick.md](world-pick.md)) | `viewport/world_pick.rs` |
 | Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
 | Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
 | BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |
@@ -44,16 +49,66 @@ pan, Alt-drag orbit; the moved pose goes to the game each frame it changes
 it shows the picture only, bar a Forge palette item placed by the game's
 own camera sample.
 
-Until the first frame on the open level, the canvas shows launch progress
-or the reason the picture is elsewhere (`PlayUi::world_note`).
-`world.get` and the `world` field of `view.stats` report the source and reason.
+Until the first frame on the open level, the canvas shows the
+[loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
+or the reason the picture is elsewhere (`PlayUi::world_note`). The World is
+never blank: every state below draws the game's picture, one loading line
+or a card with the one way forward, and a card offers no button that
+cannot work.
+`world.get` and the `world` field of `view.stats` report the source and
+reason; `game.status`' `recovery` reports the screen and `world` the phase, map, attempt, host and reason.
 
 | State | Action |
 |---|---|
 | Live World off | **Enable Live World** starts the open level at rest |
-| Failed launch | **Restart** retries the launch after the [failure](game-view.md#when-the-game-exits) |
-| Connected on another level | **Open in Studio** opens the running game's level in the editor |
+| Starting | the start's steps and time; after 8 s what it waits on |
+| Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
+| Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
+| Connected on another level | **Open in ick** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
+| A Halo 1 map read from its source | a card naming the map and the way to its live view ([below](#a-halo-1-map-read-from-its-source)) |
+| No level the game can run, and no Halo 1 map | **No level to show**, no button |
+| `world.source` set to `draft` (tests) | **The World is set to draft**; **Show the game** asks for the game again |
+
+### A Halo 1 map read from its source
+
+A Halo 1 map opened from a disc or folder is read only: Studio reads its
+geometry and placements to look at (the Outliner's **Halo 1: read only**),
+and the game cannot run it. The game plays the level imported into the tag
+store (`halo1_<map>`, [imports.md](imports.md)), so the World offers that
+level (`App::halo1_way`, `ui::play::no_level_card`):
+
+| The store and the content folder | The card's action |
+|---|---|
+| The store holds the level | **Open imported level** opens it (`Action::OpenStoreLevel`), and the live view starts on it |
+| A conversion runs | **Show Imports** shows it on the Imports page |
+| A Halo 1 source in the content folder holds the map | **Import Halo 1** converts it (`App::imports_convert`) and shows Imports |
+| No source in the content folder holds it | the card says where the disc goes, with no button |
+
+`world.get`'s `halo1` reports the map and the way (`open`, `importing`,
+`import`, `no_source`), and its `why` says the live view plays the imported
+level. Tests: `studio::headless::tests::an_open_halo1_map_draws_a_card_in_the_world`,
+`studio::app::tests::a_halo1_map_names_the_way_to_its_live_view`.
+
+### World never closes
+
+The World is the level's picture and the game's loading and recovery
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
+`layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
+`ui/native_menu.rs`). It does not float and does not move to
+another region ([frame.md](frame.md#docking)). Tests:
+`studio::app::dock::tests::the_main_region_never_hides`,
+`studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
+
+A window built in a dock place ends on an item (`theme::settle_cursor`):
+Dear ImGui's `End()` checks that a window does not end on a cursor set
+past its content, and in Studio that check once aborted the whole app
+through `__assert_rtn` under `dock_panel`. In the window, Dear ImGui's
+recoverable errors are logged (`[imgui-error]`, its error tooltip) and
+recovered, not asserted (`studio::recoverable_errors`); the tests keep
+the assert, so a headless frame still fails on one
+(`headless::frame_shots::a_recoverable_imgui_error_does_not_abort_the_window`).
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
@@ -223,11 +278,11 @@ HUD-side post are not drawn: the spike's table of what remains is in
 Studio's picture beside the game's at one camera, by the agent API:
 
 ```sh
-h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
-h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
-h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
-h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
-h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+h2studio call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2studio call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
+h2studio call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2studio call game.snapshot '{"out": "/tmp/game.png"}'
+h2studio call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
@@ -259,5 +314,68 @@ The rows are the game's answers, not Studio's measures, so they are the
 numbers `h2 agent render.passes` and `h2 agent profile.capture` print. They
 are read about every two seconds while the bench is drawn or `bench.engine`
 is read, and the agent API's switches wait for the link's next frame.
-Memory, sim and gpu rows of the concept's table need game methods whose
-shape is not fixed yet; the bench shows the phases the capture names.
+The bench shows the phases the capture names. Process memory, the data
+arrays and GPU memory are the Engine pages' (below); sim rows need a game
+method whose shape is not fixed yet.
+
+## Engine pages
+
+Session, Rendering and Objects are pages about the running game, never
+the open scenario. Each is a page of the strip of its own, one of each,
+opened by its Engine menu row or `shell.open {page}` and drawn over the
+whole width whatever the dock shows or hides (`Studio::page` in
+`ui/frame.rs`; [frame.md](frame.md#pages-and-focus)). Each draw is
+`(ui, app)` with no state of its own:
+
+| Page | Code | Read from the game | Shown |
+|---|---|---|---|
+| Session | `ui/engine_session.rs` | `session.status`, `session.takeover_info`, `game.code`, `load.progress`, `host.memory`, `world.query` (players, skipped during a load) | map, mode, phase, tick, time on the map, a load's stage, process id, window, uptime, footprint, frame rate, tier and build, players |
+| Rendering | `ui/engine_rendering.rs` | the bench's `render.passes` and `profile.capture` (above), `host.memory.gpu` | pass groups and timing as the bench shows them, then the GPU census (`_bytes` names as sizes) |
+| Objects | `ui/engine_objects.rs` | `host.memory`, `world.pools`, one `world.query` page of 250, `world.object` of the selection | footprint against the soft limit (else hard, else peak) with the probes, each data array's use against its capacity, the object table, the selected object's fields |
+
+```text
+page drawn / engine.live ──▶ wanted ──▶ Live::pump (once a frame, Play::engine_pump)
+                                            │  one read per page in flight, every second
+                                            ▼
+                                   worker thread, own connection ──▶ game socket
+                                            │  Done {nonce, id, answers}
+                                            ▼
+                         accept: dropped unless nonce and id are the ones asked
+```
+
+The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
+
+- **Keyed by session.** The key is the game session's nonce
+  (`play/session.rs`), not the socket. A new process at the same socket is
+  a new nonce: the worker is replaced, everything shown is dropped, the
+  selection is cleared, and a late reply of the old session is ignored.
+- **One read at a time.** A page has at most one read in flight. A filter,
+  page or selection changed meanwhile is read as soon as it answers.
+- **Read while shown.** A page is read only while it is drawn or
+  `engine.live` is called for it. With no page shown for five seconds the
+  worker ends and its connection closes. Nothing is read per frame on the
+  window's thread.
+- **States.** `offline` names the page under its glyph and offers the one
+  way to get a game: **Start the game** on an open level, else **Pair a
+  game...**, which opens the bar's game link menu (`Fix::PairGame`);
+  `waiting`; `failed` with the reason; `ready`. Each part of Objects keeps
+  its last value and its own age when its call fails (a map load refuses
+  `world.query`), and the failed calls are listed under the age line. A
+  method the game lacks (`game.code` off `h2 play`) is named, not counted as
+  a failure.
+- **Objects filter.** Words naming a kind (`weapon`, `vehicle`, ...) go to
+  `world.query` as `kind`, the rest as `tag` (part of the definition's
+  name), so the filter covers every object, not just the page read. Prev and
+  Next step by 250. The table says when it is truncated, when the world is
+  empty, and when a filter keeps nothing.
+- **Selection.** A row's id stays selected through refreshes, pages and
+  filters, and is read with `world.object` each refresh; when it leaves the
+  world it reads "Gone" until cleared. Hold pauses the once-a-second
+  refresh and keeps what is shown; a row chosen, a filter or a page is
+  still read once (`Live::pump` reads a dirty gate, and a page with nothing
+  read yet), and "Reading the object" shows only while that read is asked
+  or under way.
+
+`engine.live {page, filter?, offset?, select?, hold?}` answers what a page
+shows and shows it, so an agent reads the same numbers. Only read methods
+are called.

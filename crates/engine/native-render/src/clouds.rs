@@ -88,6 +88,29 @@ pub const STEP_OD: f32 = 0.5;
 /// Passes a frame records: march, resolve, shaft source, shafts, composite.
 pub const PASSES: u64 = 5;
 
+/// The passes [`Clouds::apply`] records each frame after the noise, in
+/// order, as `render.frame` lists them under the `clouds` stage
+/// (docs/engine/native-render/post/clouds.md, "The passes"): each one's
+/// label and the size and format of the colour it draws, for a scene of
+/// `scene` texels marched at `scale` ([`march_scale`]). The march, the
+/// shaft source and the shafts draw at a quarter of the history, the
+/// resolve the history; the composite (`None`) draws the scene's colour.
+pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u32, u32), wgpu::TextureFormat)>); PASSES as usize] {
+    let history = march_size(scene, scale);
+    let quarter = sparse_size(history);
+    [
+        ("Clouds march", Some((quarter, CLOUD_FORMAT))),
+        ("Clouds resolve", Some((history, CLOUD_FORMAT))),
+        ("Clouds shaft source", Some((quarter, CLOUD_FORMAT))),
+        ("Clouds shafts", Some((quarter, SHAFT_FORMAT))),
+        ("Clouds composite", None),
+    ]
+}
+
+/// The label of the noise's passes ([`Clouds::make_noise`]), recorded
+/// once, ahead of the first frame's.
+pub const NOISE_LABEL: &str = "Clouds noise";
+
 /// The march target's size for a history of `march` texels: one texel of
 /// each 2x2 a frame (`clouds.wgsl`'s `march_phase`).
 pub fn sparse_size(march: (u32, u32)) -> (u32, u32) {
@@ -931,8 +954,8 @@ pub mod light {
 
     /// The density over an eroded cloud `c`: full from the item's
     /// `softness` in (`smoothstep(0, softness, c)`). Low (0.3) is a body
-    /// solid to its eroded edge whose strands stand out crisp; high (0.8 to
-    /// 1) a soft shell whose optical depth rises over the whole cloud, the
+    /// solid to its eroded edge whose strands stand out crisp; high (0.8 to 1)
+    /// a soft shell whose optical depth rises over the whole cloud, the
     /// blurred rim of a painted veil.
     pub fn soften(c: f32, softness: f32) -> f32 {
         smoothstep(0.0, softness.max(1e-3), c)
@@ -2671,23 +2694,23 @@ mod tests {
     /// gets `FINE_STEPS_ACROSS` steps across it.
     #[test]
     fn a_fine_step_keeps_a_full_clouds_depth_under_half() {
-        for text in [
-            include_str!("../../../../content/sky/tags/delta.clds.yaml"),
-            include_str!("../../../../content/sky/tags/ascension.clds.yaml"),
-            include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"),
-            include_str!("../../../../content/sky/tags/earth.clds.yaml"),
-            include_str!("../../../../content/sky/tags/zanzibar.clds.yaml"),
-            include_str!("../../../../content/sky/tags/headlong.clds.yaml"),
-            include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"),
-            include_str!("../../../../content/sky/tags/containment.clds.yaml"),
-            include_str!("../../../../content/sky/tags/valhalla.clds.yaml"),
-        ] {
-            let look = sky_clouds::tag::read_source(text).unwrap().0;
+        // Every shipped tag source in content/sky.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/sky/tags");
+        let mut n = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.to_string_lossy().ends_with(".clds.yaml") {
+                continue;
+            }
+            n += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            let look = sky_clouds::tag::read_source(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display())).0;
             let dt = fine_step(&look);
             let density = density_of(&look);
-            assert!(dt * density <= STEP_OD + 1e-6, "{dt} at density {density}");
-            assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6);
+            assert!(dt * density <= STEP_OD + 1e-6, "{}: {dt} at density {density}", path.display());
+            assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6, "{}", path.display());
         }
+        assert!(n >= 8, "{n} sources");
         let thin = SkyClouds { thickness: 28.0, density: 0.01, ..Default::default() };
         assert!((fine_step(&thin) - 1.0).abs() < 1e-6);
     }

@@ -10,6 +10,9 @@ doc = ["engine/sim-collision/collision-queries.md"]
 
 [dependencies]
 sim-collision.workspace = true
+# The neutral collision writer (`wide_twin::Writer`) implements
+# `level_geo::entry::CollisionWriter`.
+level-geo = { path = "../level-geo" }
 mopp = { path = "../../formats/mopp" }
 sim-core.workspace = true
 runtime.workspace = true
@@ -22,6 +25,9 @@ simd.workspace = true
 sim-havok.workspace = true
 sim-anim.workspace = true
 logging.workspace = true
+# Where the object visit marks are (`sim_objects::marks`): the visits
+# mark the installed array, retail's or a larger pool's.
+sim-objects.workspace = true
 
 [features]
 # The exact-exit arms exercised by engine's differential tests.

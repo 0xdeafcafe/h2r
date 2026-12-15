@@ -192,7 +192,7 @@ pub fn start_prompt() -> String {
         .trim();
     let owner_only = crate::api::scope::OWNER_ONLY.join(", ");
     format!(
-        "You are Studio's Chat: the owner talks to you inside Studio (h2-editor), the Halo 2 map and \
+        "You are Studio's Chat: the owner talks to you inside Studio (h2studio), the Halo 2 map and \
 content workbench, and you drive the whole app for them through its agent API.\n\
 \n\
 - $H2_STUDIO is this window's Chat socket. Call it with `h2 studio <method> '<json>'`, or \
@@ -240,24 +240,17 @@ pub fn start_args(
     agent: Option<Harness>,
     prompt: Option<&Path>,
 ) -> Vec<String> {
-    let mut args: Vec<String> = ["session", "start", "--cwd"].map(str::to_owned).into();
-    args.push(cwd.display().to_string());
-    if let Some(agent) = agent {
-        args.extend(["--agent".to_owned(), agent.id().to_owned()]);
+    super::rush_run::SessionSpec {
+        id: id.to_owned(),
+        cwd: cwd.to_owned(),
+        agent,
+        name: NAME.to_owned(),
+        prompt: prompt.map(Path::to_owned),
+        meta: vec![META.to_owned(), format!("studioBinding={}", binding_key(env))],
+        env: env.to_vec(),
+        ..Default::default()
     }
-    args.extend(["--session-id".to_owned(), id.to_owned()]);
-    args.extend(["--name".to_owned(), NAME.to_owned()]);
-    if let Some(prompt) = prompt {
-        args.extend(["--prompt-file".to_owned(), prompt.display().to_string()]);
-    }
-    args.extend(["--meta".to_owned(), META.to_owned()]);
-    args.extend(["--meta".to_owned(), format!("studioBinding={}", binding_key(env))]);
-    for (k, v) in env {
-        args.push("--env".to_owned());
-        args.push(format!("{k}={v}"));
-    }
-    args.push("--json".to_owned());
-    args
+    .args()
 }
 
 /// `rush session info`: whether Rush knows the session (exit 0) or not.
@@ -488,7 +481,8 @@ impl App {
 
     /// The tag the owner is looking at, as `<group>:<path>`, with its
     /// context: the front tag tab, else the Tags tool's selection. `None`
-    /// with no editable tag (a browsed map's tags are read-only).
+    /// with no tag of the open map (the chat's edits are steps of the open
+    /// map's document, `app/agent_edit.rs`; a browsed map's are not).
     pub fn active_tag_context(&self) -> Option<(String, EditContext)> {
         if self.browsing().is_some() {
             return None;
@@ -563,7 +557,7 @@ mod tests {
             source: Some("/maps/disc.iso".into()),
             map: Some("ascension".into()),
             package: None,
-            editor: Some("/Apps/h2-editor".into()),
+            editor: Some("/Apps/h2studio".into()),
         }
     }
 
@@ -578,7 +572,7 @@ mod tests {
             "--meta", &format!("studioBinding={}", binding_key(&env)),
             "--env", "H2_STUDIO=/tmp/me/studio-chat.sock", "--env", "H2_DATA=/data",
             "--env", "H2_STUDIO_SOURCE=/maps/disc.iso", "--env", "H2_STUDIO_MAP=ascension",
-            "--env", "H2_STUDIO_EDITOR=/Apps/h2-editor", "--env", "H2_STUDIO_CHAT=full", "--json",
+            "--env", "H2_STUDIO_EDITOR=/Apps/h2studio", "--env", "H2_STUDIO_CHAT=full", "--json",
         ]
         .map(str::to_owned)
         .into();
@@ -753,6 +747,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.chat_session(), Some(ID));
 
         // A value that is not a UUID is not opened.

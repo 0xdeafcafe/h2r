@@ -66,8 +66,10 @@ pub mod method {
     /// Switch the structure BSP as HaloScript's `switch_bsp` does
     /// ([`super::BspSwitchParams`]): host only, never in a co-op session.
     pub const BSP_SWITCH: &str = "sim.bsp.switch";
-    /// The structure BSPs: `{loaded, active, count}` (indices, -1 for
-    /// none). A read; the debug menu's World > Switch BSP lists them.
+    /// The structure BSPs: `{loaded, active, count, pending}` (indices, -1
+    /// for none; `pending` the BSP of a switch not yet serviced, or null).
+    /// A read; the debug menu's World > Switch BSP and Studio's Rendered
+    /// BSP read it.
     pub const BSPS: &str = "sim.bsps";
     /// Resident map paths and checksums plus the active and copying slots.
     pub const MAP_CACHE: &str = "sim.map_cache";
@@ -122,6 +124,8 @@ pub mod method {
 
     /// Per-brain controller decisions and match combat counters, registered by the game.
     pub const BOT_STATS: &str = "bots.stats";
+    /// What the bots cost per tick, stage by stage (`bots::timing`), registered by the game.
+    pub const BOT_TIMING: &str = "bots.timing";
 
     /// Object and map edits for a paired editor. A host lists each only
     /// when it serves it, so a client decides from `session.methods`.
@@ -144,6 +148,9 @@ pub mod method {
     /// frame ([`super::AnimateParams`]): host only, never in a co-op
     /// session. Not in [`EDITS`]: it changes no placement.
     pub const OBJECT_ANIMATE: &str = "world.object.animate";
+    /// Seat a unit in a vehicle through the guest's own seat entry
+    /// ([`super::UnitEnterParams`]): host only, never in a co-op session.
+    pub const UNIT_ENTER: &str = "sim.unit.enter";
 
     /// The edit methods above.
     pub const EDITS: &[&str] =
@@ -185,6 +192,7 @@ pub mod method {
         PLACEMENT_EDIT,
         PLACEMENT_FILL,
         OBJECT_ANIMATE,
+        UNIT_ENTER,
     ];
 }
 
@@ -658,6 +666,11 @@ pub struct GiveParams {
 pub struct BspSwitchParams {
     /// The index in the scenario's structure BSP block.
     pub bsp: u16,
+    /// Answer as soon as the request is stored (`{from, to, queued}`)
+    /// rather than after the switch; `sim.bsps` says when the game has
+    /// switched. An editor's link is not held through the load.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub queue: bool,
 }
 
 /// `audio.play`: a sound tag started at a player's unit by the game's own
@@ -685,6 +698,23 @@ pub struct AnimateParams {
     /// The animation's name in the object's graph (`idle`), one the graph
     /// itself holds: an inherited one is refused.
     pub animation: String,
+}
+
+/// `sim.unit.enter`: a unit put in a vehicle's seat by the guest's seat
+/// entry (`UNIT_ENTER_VEHICLE`, `0x11ade0`), as the script call
+/// `unit_enter_vehicle` does.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitEnterParams {
+    /// `player.<index>` (that player's unit) or a unit as `world.object`
+    /// spells it (`actor.12340000`).
+    pub unit: String,
+    /// The vehicle, as `world.object` spells it (`vehicle.12340000`).
+    pub vehicle: String,
+    /// The seat's label in the vehicle tag (`warthog_d`), a string ID the
+    /// loaded map names. Default: the vehicle's first seat, the driver's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<String>,
 }
 
 /// `recording.play`: a recorded animation of the loaded scenario
@@ -978,6 +1008,24 @@ mod tests {
             assert!(p.slot_name().is_err());
         }
         assert!(serde_json::from_value::<MarkParams>(json!({"slots": 1})).is_err());
+    }
+
+    #[test]
+    fn unit_enter_params_take_a_seat_by_name_and_refuse_unknown_fields() {
+        let p: UnitEnterParams =
+            serde_json::from_value(json!({"unit": "player.0", "vehicle": "vehicle.12340000"})).unwrap();
+        assert_eq!((p.unit.as_str(), p.seat), ("player.0", None));
+        let p: UnitEnterParams = serde_json::from_value(
+            json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "warthog_p"}),
+        )
+        .unwrap();
+        assert_eq!(p.seat.as_deref(), Some("warthog_p"));
+        assert!(serde_json::from_value::<UnitEnterParams>(json!({"unit": "player.0"})).is_err());
+        assert!(serde_json::from_value::<UnitEnterParams>(
+            json!({"unit": "a", "vehicle": "b", "seats": 1})
+        )
+        .is_err());
+        assert!(method::ALL.contains(&method::UNIT_ENTER));
     }
 
     #[test]

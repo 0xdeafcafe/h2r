@@ -8,6 +8,28 @@ fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| (*x).to_owned()).collect()
 }
 
+#[test]
+fn a_loss_is_saved_quietly_but_a_failed_report_write_is_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut map = MapReport { stem: "guardian".into(), ..MapReport::default() };
+    map.losses.push(Loss {
+        level: map.stem.clone(),
+        tag: "test.rmsh".into(),
+        why: "drawn diffuse only".into(),
+    });
+    let mut lines = Vec::new();
+    say_losses(dir.path(), std::iter::once(&map), false, &mut |s| lines.push(s));
+    assert!(lines.is_empty(), "{lines:?}");
+    let path = dir.path().join("halo3/losses.txt");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("test.rmsh: drawn diffuse only"));
+    say_losses(dir.path(), std::iter::once(&map), true, &mut |s| lines.push(s));
+    assert!(lines.iter().any(|s| s.contains("test.rmsh: drawn diffuse only")));
+    lines.clear();
+    // A file cannot serve as the report directory.
+    say_losses(&path, std::iter::once(&map), false, &mut |s| lines.push(s));
+    assert!(lines.iter().any(|s| s.contains("not written")));
+}
+
 fn built(game: Game, path: &str, marker: u8) -> Built {
     let key = TagKey::new(FourCC(*b"bitm"), format!("{}{path}", game.prefix()));
     let root = Block::new(vec![0, 0, 0, 0, 0, 0, 0, marker]);
@@ -61,7 +83,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
-    assert!(unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
+    unit_result(&cached, "guardian").unwrap();
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -83,8 +105,12 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
     let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
     let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
-    let why = unit_result(&sum, "chill").unwrap_err();
-    assert!(why.contains("2 unresolved") && why.contains("errors.txt"), "{why}");
+    unit_result(&sum, "chill").unwrap();
+    let mut unregistered = Summary::default();
+    let mut lost = MapReport { stem: "lost".into(), ..MapReport::default() };
+    lost.errors.push((built(Game::Halo3, "levels\\lost", 1).tag.key, "bitmap".into()));
+    unregistered.maps.push(lost);
+    assert!(unit_result(&unregistered, "lost").unwrap_err().contains("1 unresolved"));
     assert_eq!(unit_result(&sum, "missing").unwrap_err(), "bad map");
     assert!(unit_result(&sum, "unreported").is_err());
     unit_result(&sum, "clean").unwrap();
@@ -160,6 +186,26 @@ fn converter_changes_expire_obsolete_errors_even_for_maps_outside_the_export() {
     assert!(open().error_lines().is_empty());
 }
 
+/// A run under a new converter records the version as it starts: a map it
+/// finishes stays done when the run is stopped before its end.
+#[test]
+fn a_stopped_run_under_a_new_converter_keeps_the_maps_it_finished() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut store = open();
+    store.set_converter("h3.1").unwrap();
+    drop(store);
+    let mut store = open();
+    assert!(begin_import(&mut store, "h3.2", false).unwrap());
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    store.add_source(&guardian, "guardian.map", &[9; 32], &["guardian".into()]).unwrap();
+    // Stopped here, before the run's last commit.
+    drop(store);
+    let mut store = open();
+    assert!(!begin_import(&mut store, "h3.2", false).unwrap(), "the version is current");
+    assert!(store.source_done(SourceKind::Disc, &[9; 32], "h3.2"), "the finished map stays done");
+}
+
 #[test]
 fn reused_sounds_select_the_right_variant_for_each_source() {
     use h1_assets::sounds::convert::{ConvertedSound, snd};
@@ -179,12 +225,8 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
         // Same header and path, different payload.
         sound.playback[0] = marker;
         let prepared = SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap();
-        let receipt = SoundReceipt {
-            output: prepared.stored_inputs(CONVERTER),
-            bytes: 0,
-            longest_ms: 0,
-            notes: Vec::new(),
-        };
+        let receipt = Receipt::converted(key.clone(), &prepared.encoded(), 0, 0, Vec::new());
+        assert_eq!(receipt.output, prepared.stored_inputs(CONVERTER));
         (prepared, receipt)
     };
     let (first, main) = prepare(1);
@@ -204,10 +246,118 @@ fn reused_sounds_select_the_right_variant_for_each_source() {
     let riverworld = source_of("riverworld", LevelKind::Multiplayer);
     let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
     assert_eq!(absent.reuse(&mut sink, &key).unwrap(), None);
-    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: None }));
+    assert_eq!(main.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
     assert!(sink.variants.is_empty());
-    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some(Outcome::Reused { variant: Some(hash.clone()) }));
+    assert_eq!(alternate.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: Some(hash.clone()) }, None)));
     assert_eq!(sink.variants[&key], hash);
+}
+
+/// A sound receipt taken under an older converter is put again from the
+/// stored file, main or variant, with the outcome a conversion under this
+/// converter would get, and the memo file keeps it from run to run.
+#[test]
+fn a_sound_receipt_outlives_a_converter_change_and_the_run() {
+    use h1_assets::sounds::convert::{ConvertedSound, snd};
+    use h3_assets::sounds::SoundOut;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\example");
+    let prepare = |marker: u8| {
+        let mut sound = ConvertedSound {
+            header: [0; snd::LEN],
+            playback: [0; 0x38],
+            scale: [0; 0x14],
+            ranges: Vec::new(),
+            promotion: None,
+        };
+        sound.playback[0] = marker;
+        SoundOut { sound, report: Default::default() }.prepare(key.clone()).unwrap()
+    };
+    // Receipts from an older converter carry its hashes: each is served
+    // from the file whose bytes it names, not from its inputs hash.
+    let older = |prepared: &h3_assets::sounds::PreparedSound| Receipt {
+        converter: CONVERTER - 1,
+        output: prepared.stored_inputs(CONVERTER - 1),
+        fresh: false,
+        ..Receipt::converted(key.clone(), &prepared.encoded(), 7, 9, vec!["mixed down".into()])
+    };
+    let (first, second) = (prepare(1), prepare(2));
+    let (main, alternate) = (older(&first), older(&second));
+    let mut variants = BTreeMap::new();
+    let guardian = source_of("guardian", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &guardian, variants: &mut variants };
+    assert_eq!(first.store(&mut sink).unwrap().outcome, Outcome::New);
+    let construct = source_of("construct", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &construct, variants: &mut variants };
+    let Outcome::Variant(hash) = second.store(&mut sink).unwrap().outcome else {
+        panic!("different sample payload should produce a variant")
+    };
+
+    // A store whose index holds no line of these inputs (nothing was
+    // committed), as after a converter raise; the files and raws stay.
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    variants.clear();
+    let riverworld = source_of("riverworld", LevelKind::Multiplayer);
+    let mut sink = StoreSink { store: &mut store, source: &riverworld, variants: &mut variants };
+    let (outcome, again) = main.reuse(&mut sink, &key).unwrap().expect("the main file serves it");
+    assert_eq!(outcome, Outcome::Reused { variant: None });
+    let again = again.expect("put again under this converter");
+    assert_eq!((again.converter, again.output, again.content), (CONVERTER, prepare(1).stored_inputs(CONVERTER), main.content));
+    let (outcome, _) = alternate.reuse(&mut sink, &key).unwrap().expect("the variant serves it");
+    assert_eq!(outcome, Outcome::Variant(hash.clone()));
+    assert_eq!(sink.variants[&key], hash);
+    // Under this converter the store now decides it without the file.
+    assert_eq!(again.reuse(&mut sink, &key).unwrap(), Some((Outcome::Reused { variant: None }, None)));
+    // Another key's receipt, or one whose bytes no file holds, converts.
+    let other = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\other");
+    assert_eq!(main.reuse(&mut sink, &other).unwrap(), None);
+    let gone = Receipt { content: [0; 32], ..main.clone() };
+    assert_eq!(gone.reuse(&mut sink, &key).unwrap(), None);
+
+    // The file keeps every receipt; `--force` serves only this run's.
+    let memo_dir = dir.path().join("memo");
+    let fp = |n: u8| h1_store::InputsHash([n; 32]);
+    let mut memo = Memo::load(&memo_dir, false);
+    memo.extend(vec![(fp(1), again.clone()), (fp(2), main.clone())]);
+    memo.save(&memo_dir).unwrap();
+    let loaded = Memo::load(&memo_dir, false);
+    assert_eq!(loaded.serves(&fp(1)), Some(&Receipt { fresh: false, ..again.clone() }));
+    assert_eq!(loaded.serves(&fp(2)), Some(&main));
+    assert_eq!(loaded.serves(&fp(3)), None);
+    let mut forced = Memo::load(&memo_dir, true);
+    assert_eq!(forced.serves(&fp(1)), None);
+    forced.extend(vec![(fp(1), again.clone())]);
+    assert_eq!(forced.serves(&fp(1)), Some(&again));
+
+    // The bitmap memo keeps its own file and only `bitm` keys.
+    let bitmap = Receipt {
+        key: TagKey::new(FourCC(*b"bitm"), r"halo3\bitmaps\example"),
+        bytes: 0,
+        longest_ms: 0,
+        notes: Vec::new(),
+        ..again.clone()
+    };
+    let mut bitmaps = Memo::load_bitmaps(&memo_dir, false);
+    assert_eq!(bitmaps.serves(&fp(1)), None);
+    bitmaps.extend(vec![(fp(4), bitmap.clone()), (fp(5), again.clone())]);
+    bitmaps.save(&memo_dir).unwrap();
+    let bitmaps = Memo::load_bitmaps(&memo_dir, false);
+    assert_eq!(bitmaps.serves(&fp(4)), Some(&Receipt { fresh: false, ..bitmap }));
+    assert_eq!(bitmaps.serves(&fp(5)), None);
+    assert_eq!(Memo::load(&memo_dir, false).serves(&fp(2)), Some(&main));
+}
+
+/// A bitmap's fingerprint names its disc, map and path: another map's tag
+/// of the same path, or another disc, is another bitmap.
+#[test]
+fn a_bitmap_fingerprint_names_its_disc_map_and_path() {
+    let (a, b) = ([1u8; 32], [2u8; 32]);
+    let fp = bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\x");
+    assert_eq!(fp, bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&b, "guardian", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&a, "riverworld", r"levels\shared\bitmaps\x"));
+    assert_ne!(fp, bitmap_fingerprint(&a, "guardian", r"levels\shared\bitmaps\y"));
 }
 
 #[test]
@@ -253,6 +403,7 @@ fn no_halo2_exports_is_an_error_before_writing_halo3_tags() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let err = import(&req, &mut |_| {}).err().unwrap();
     assert!(err.to_string().contains("h2 tags extract"), "{err:#}");
@@ -357,6 +508,7 @@ fn disc_guardian_imports_into_a_temp_store() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
@@ -381,7 +533,9 @@ fn disc_guardian_imports_into_a_temp_store() {
         let code = h3_map::FourCc::new(group).unwrap();
         for id in map.main.tags_of_group(code) {
             let key = h3_assets::sounds::key_or_prefixed(group.parse().unwrap(), map.main.tag_name(id).unwrap());
-            assert!(sounds.stored.contains(&key) || m.errors.iter().any(|(k, _)| *k == key), "unaccounted {key}");
+            assert!(sounds.stored.contains(&key)
+                || sounds.notes.iter().any(|n| n.starts_with(&format!("{key}: empty resource ")))
+                || m.errors.iter().any(|(k, _)| *k == key), "unaccounted {key}");
         }
     }
     assert!(sounds.sounds.new >= 4, "the two tracks of each background sound");
@@ -393,7 +547,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
     // The waypoint and ring panels use diffuse glow. The editor gizmo
     // adds a single overlay map. All must reach the native family.
-    for (_, why) in m.errors.iter().chain(&m.level.unmapped) {
+    for (_, why) in m.errors.iter().chain(&m.level.unmapped).chain(&m.level.losses) {
         for rejected in ["no native family (self_illumination=self_illum_times_diffuse)", "no native family (overlay=additive)"] {
             assert!(!why.contains(rejected), "Guardian still uses a placeholder for {rejected}");
         }
@@ -414,8 +568,33 @@ fn disc_guardian_imports_into_a_temp_store() {
         .filter(|(stem, _, _)| *stem == "guardian" || stem.starts_with("shared-"))
         .filter_map(|(stem, key, why)| Some((stem.to_owned(), key.clone(), why?.to_owned())))
         .collect();
-    assert_eq!(sum.check_complete().is_ok(), expected.is_empty());
+    assert!(expected.is_empty(), "{expected:?}");
+    sum.check_complete().unwrap();
+    unit_result(&sum, "guardian").unwrap();
     drop(store);
+
+    // `materials/` removed: the packs alone are rebuilt from the recorded
+    // job inputs, no tag converted, to the same bytes.
+    let materials = data.path().join(level_packs::texture_pack::DIRECTORY);
+    let files = |dir: &Path| -> BTreeMap<PathBuf, Vec<u8>> {
+        walk(dir).into_iter().map(|p| (p.strip_prefix(dir).unwrap().to_owned(), std::fs::read(&p).unwrap())).collect()
+    };
+    let whole = files(&materials);
+    assert!(whole.keys().any(|p| p.ends_with(level_packs::texture_pack::FILE)), "{:?}", whole.keys());
+    assert!(crate::h3_store_parts::JobInputs::load(&root.join(Game::Halo3.dir())).of("guardian").is_some());
+    std::fs::remove_dir_all(&materials).unwrap();
+    let rebuilt = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    let g = &rebuilt.maps[0];
+    assert!(g.skipped && g.failed.is_none(), "{}", g.line());
+    assert_eq!(g.refreshed, vec![crate::h3_store_parts::PACKS]);
+    assert_eq!((g.bitmaps.new + g.bitmaps.reused, g.bsps.new + g.bsps.reused), (0, 0), "no tag converted");
+    assert!(packs_present(data.path(), "guardian"));
+    let again_files = files(&materials);
+    assert_eq!(again_files.keys().collect::<Vec<_>>(), whole.keys().collect::<Vec<_>>());
+    for (path, bytes) in &whole {
+        assert!(again_files[path] == *bytes, "{} differs from the whole conversion's", path.display());
+    }
+    unit_result(&rebuilt, "guardian").unwrap();
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
     let again = import(&req, &mut |_| {}).unwrap();
@@ -424,7 +603,8 @@ fn disc_guardian_imports_into_a_temp_store() {
         .flat_map(|m| m.errors.iter().map(move |(key, why)| (m.stem.clone(), key.clone(), why.clone())))
         .collect();
     assert_eq!(retained, expected);
-    assert_eq!(again.check_complete().is_ok(), expected.is_empty());
+    again.check_complete().unwrap();
+    unit_result(&again, "guardian").unwrap();
     let forced = import(&Request { force: true, ..req }, &mut |_| {}).unwrap();
     let f = &forced.maps[0];
     assert_eq!((f.bitmaps.new, f.bsps.new, f.sounds.looping.new, f.sounds.sounds.new), (0, 0, 0, 0));
@@ -434,6 +614,20 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(store.keys().count(), keys);
     let level = workspace::level_sandbox::level_ref(&root, "guardian").unwrap();
     assert_eq!(level.variants[&hud], variant);
+}
+
+/// Every file under `dir`, sorted.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() { todo.push(p) } else { out.push(p) }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// A temporary store over an extracted one: its top files copied, every
@@ -500,6 +694,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let l = &sum.maps[0].level;
@@ -547,7 +742,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // not touched, named.
     assert!(r.crate_palette >= 2, "the battery and the power core: {:?}", l.unmapped);
     assert!(r.crates >= 2, "{}", r.crates);
-    let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
+    let crate_lines = l.losses.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
     assert_eq!(crate_lines, 0, "no crate is left out: {:?}", l.unmapped);
     for name in [
         "man_cannon_guardian_ii",
@@ -559,7 +754,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         "jittery_holo_04",
         "jittery_holo_05",
     ] {
-        let named = l.unmapped.iter().any(|(k, w)| {
+        let named = l.losses.iter().any(|(k, w)| {
             [
                 h3_convert::objects::CRATE_NO_COLLISION,
                 h3_convert::objects::CRATE_COLLISION_LEFT_OUT,
@@ -578,10 +773,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         let keys: Vec<String> = Store::open_game(Game::Halo3, &root).unwrap().keys().filter(|k| k.path.contains(name)).map(|k| k.to_string()).collect();
         assert!(named || stored, "{name}: {keys:?}: its collision from the physics model, or its loss, is named: {:?}", l.unmapped);
     }
-    // A tag the level reaches carries no error: its losses are under the
-    // scenario's objects key.
-    let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
-    assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    // The optional effect library contains effects with no playable part.
+    // Keep their own keys in the loss report without rejecting the level.
+    assert!(l.losses.iter().any(|(k, why)| k.group == FourCC(*b"effe") && why.contains("no part Halo 2 plays")));
+    unit_result(&sum, "guardian").unwrap();
+    sum.check_complete().unwrap();
     // A crate's static bodies and a weapon's physics model are no loss.
     assert!(
         !l.losses.iter().any(|(_, w)| w.contains("static: its Halo 3 rigid bodies") || w.contains("Halo 2 items have none")),
@@ -685,8 +881,25 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     linked_store(&extracted, &root);
     let maps = s(&RETAIL_MULTIPLAYER);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false, loose: &[] };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    // A level can build while the install unit and the explicit command
+    // still report failure. Check both, including shared cast diagnostics.
+    for m in sum.maps.iter().chain(&sum.shared) {
+        for (k, why) in m.errors.iter().chain(&m.level.unmapped) {
+            eprintln!("{}: {k}: {why}", m.stem);
+        }
+    }
+    sum.check_complete().unwrap();
+    for stem in &maps {
+        unit_result(&sum, stem).unwrap();
+    }
+    let cached = import(&req, &mut |_| {}).unwrap();
+    cached.check_complete().unwrap();
+    assert!(cached.maps.iter().all(|m| m.skipped));
+    for stem in &maps {
+        unit_result(&cached, stem).unwrap();
+    }
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
     let mut rows = Vec::new();
@@ -734,8 +947,8 @@ fn explicit_campaign_source_requires_a_unique_playable_header() {
     assert_eq!(source.level, LevelKind::Campaign);
     assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
     assert_eq!(select_source(&maps, "100_citadel").unwrap().level, LevelKind::Campaign);
+    maps.push(disc::DiscMap { stem: "missing_insertion".into(), kind: Ok(h3_map::MapType::Campaign) });
     for stem in ["005_intro", "130_epilogue", "missing_insertion"] {
-        maps.push(disc::DiscMap { stem: stem.into(), kind: Ok(h3_map::MapType::Campaign) });
         assert!(select_source(&maps, stem).is_err(), "{stem}");
     }
     for rejected in ["mainmenu", "campaign", "shared", "broken", "missing"] {
@@ -771,12 +984,216 @@ fn campaign_receipt_requires_both_opening_packs_and_their_checksums() {
         sha: [0; 32],
         required: vec![(0, 41), (1, 42)],
     };
-    let mut packs = BTreeMap::from([(0, 41), (2, 42)]);
+    let mut packs = BTreeMap::from([(0, Ok(41)), (2, Ok(42))]);
     assert!(receipt.verify(&packs).is_err());
-    packs.insert(1, 41);
+    packs.insert(1, Ok(41));
     assert!(receipt.verify(&packs).is_err());
-    packs.insert(1, 42);
+    packs.insert(1, Ok(42));
     receipt.verify(&packs).unwrap();
+}
+
+// 050_floodvoi and 070_waste: a source pack whose write failed was reported
+// as "lacks a matching lightmap bundle and texture pack", like one that
+// carries another checksum. Each case now says which it is.
+#[test]
+fn campaign_receipt_tells_a_failed_write_from_a_wrong_checksum() {
+    let receipt = CampaignReceipt {
+        source: source_of("050_floodvoi", LevelKind::Campaign),
+        sha: [0; 32],
+        required: vec![(6, 0x5), (7, 0x17140317), (8, 0x8)],
+    };
+    let path = "/data/materials/050_floodvoi-source-bsp7/textures.h2tp";
+    let written = format!("halo3\\levels\\solo\\050_floodvoi\\050_bsp_070.ltmp: texture pack: {path}: No space left on device (os error 28)");
+    let packs = BTreeMap::from([(6, Ok(0x6)), (7, Err(written.clone()))]);
+    let why = receipt.verify(&packs).unwrap_err().to_string();
+    assert!(why.contains("opening BSP 6: its lightmap bundle and texture pack carry checksum 0x6, the structure 0x5"), "{why}");
+    assert!(why.contains(&format!("opening BSP 7 (checksum 0x17140317) not written: {written}")), "{why}");
+    assert!(why.contains("opening BSP 8 (checksum 0x8): no lightmap bundle or texture pack was built"), "{why}");
+    assert!(!why.contains("lacks"), "{why}");
+    // Only the failed write: its tag, path and OS error, and nothing else.
+    let packs = BTreeMap::from([(6, Ok(0x5)), (7, Err(written.clone())), (8, Ok(0x8))]);
+    let why = receipt.verify(&packs).unwrap_err().to_string();
+    assert_eq!(why, format!("opening BSP 7 (checksum 0x17140317) not written: {written}"));
+}
+
+/// A store that cannot write: every refusal and error record fails, as on
+/// a full disk, naming the file it was writing.
+struct FullDisk;
+
+fn no_space(file: &str) -> StoreError {
+    StoreError::Io(std::io::Error::new(
+        std::io::ErrorKind::StorageFull,
+        format!("{file}: {}", std::io::Error::from_raw_os_error(28)),
+    ))
+}
+
+impl Refusals for FullDisk {
+    fn refuse(&mut self, _: &str, _: &TagKey) -> h1_store::Result<()> {
+        Err(no_space("/data/tags/halo3/errors.txt"))
+    }
+    fn record(&mut self, _: &str, _: &[(TagKey, String)]) -> h1_store::Result<()> {
+        Err(no_space("/data/tags/halo3/index"))
+    }
+}
+
+// 120_halo and 110_hc: a structure tag that did not store reached the
+// report only as "BSP 0 did not convert", and a refusal whose commit failed
+// replaced the cause with a bare "store I/O". Both causes now survive.
+#[test]
+fn a_failed_tag_write_and_a_failed_refusal_both_reach_the_map_report() {
+    let tag_file = "/data/tags/halo3/levels/solo/120_halo/120_bsp_000_lighting.bitm";
+    let pair = [
+        built(Game::Halo3, "levels\\solo\\120_halo\\120_bsp_000", 1),
+        built(Game::Halo3, "levels\\solo\\120_halo\\120_bsp_000_lighting", 2),
+    ];
+    let mut report = MapReport::default();
+    let mut variants = BTreeMap::new();
+    let mut put = |b: &Built| {
+        if b.tag.key.path.ends_with("_lighting") { Err(no_space(tag_file)) } else { Ok(Outcome::New) }
+    };
+    let why = put_structure(&mut put, &pair, &mut report, &mut variants).unwrap_err();
+    assert!(why.starts_with("halo3\\levels\\solo\\120_halo\\120_bsp_000_lighting.bitm: store I/O: "), "{why}");
+    assert!(why.contains(tag_file) && why.contains("os error 28"), "{why}");
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert_eq!(report.bsps.new, 1);
+
+    // The opening reads the BSP's cause, not only its absence.
+    let mut members: Members = BTreeMap::from([(0, Err(why.clone()))]);
+    let mut uses = BTreeMap::from([(0, 1)]);
+    let cause = opening_member(&mut members, &mut uses, "120_halo", 0, 0).unwrap_err();
+    assert_eq!(cause.to_string(), format!("120_halo: BSP 0 is missing for zone 0: {why}"));
+    let mut uses = BTreeMap::from([(1, 1)]);
+    let absent = opening_member(&mut members, &mut uses, "120_halo", 1, 0).unwrap_err();
+    assert_eq!(absent.to_string(), "120_halo: BSP 1 did not convert for zone 0");
+
+    // The refusal's commit and the error record fail too: the cause stays first.
+    let scenario = TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\solo\\120_halo\\120_halo".to_owned());
+    let failed = refused_opening(&mut FullDisk, "120_halo", &scenario, &cause, &report.errors);
+    assert!(failed.starts_with(&format!("composing the opening: 120_halo: BSP 0 is missing for zone 0: {why}")), "{failed}");
+    assert!(failed.contains("; refusing the level failed too: store I/O: /data/tags/halo3/errors.txt: "), "{failed}");
+    assert!(failed.contains("; recording its errors failed too: store I/O: /data/tags/halo3/index: "), "{failed}");
+    assert_eq!(refuse(&mut FullDisk, "120_halo", &scenario, "the cause".into()),
+        "the cause; refusing the level failed too: store I/O: /data/tags/halo3/errors.txt: No space left on device (os error 28)");
+
+    // each_map keeps it, and says a store error's OS error once.
+    let reports = each_map(&s(&["120_halo", "110_hc"]), &mut |_| {}, |stem, _| match stem {
+        "120_halo" => Ok(MapReport { stem: stem.to_owned(), failed: Some(failed.clone()), ..MapReport::default() }),
+        _ => Err(anyhow::Error::from(no_space("/data/tags/halo3/index")).context("scenario refused: halo3\\levels\\solo\\110_hc\\110_hc.scnr")),
+    });
+    assert_eq!(reports[0].failed.as_deref(), Some(failed.as_str()));
+    assert_eq!(reports[1].failed.as_deref(), Some(
+        "scenario refused: halo3\\levels\\solo\\110_hc\\110_hc.scnr: store I/O: /data/tags/halo3/index: No space left on device (os error 28)"));
+}
+
+fn pack(checksum: u32, key: u64) -> level_packs::texture_pack::Pack {
+    use level_packs::texture_pack::{Curve, Format, Pack, Texture};
+    let texture = Texture {
+        key,
+        width: 8,
+        height: 8,
+        format: Format::Rgba8,
+        curve: Curve::Srgb,
+        levels: vec![(0..=255).collect(), (0..64).collect(), (0..16).collect(), (0..4).collect()],
+    };
+    Pack { structure_checksum: checksum, textures: vec![texture] }
+}
+
+// 100_citadel and Outskirts: slot packs of one zone hold the same maps
+// (394 MB each before packs were indexes). The pixels are stored once; each
+// pack is an index with its own checksum, and the raw prune keeps them.
+#[test]
+fn texture_packs_of_the_same_maps_store_their_pixels_once() {
+    use crate::h3_store_packs::PackFiles;
+    use level_packs::texture_pack::{Pack, Wrote, path_for};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let files = PackFiles::default();
+    let (slot1, slot2) = (pack(0x1111, 7), pack(0xc5ca1d67, 7));
+    let (p1, p2) = (path_for(data, "100_citadel", 1), path_for(data, "100_citadel", 2));
+    let bytes = slot1.bytes() as u64;
+    assert_eq!(files.write(&slot1, &p1).unwrap(), Wrote { bytes, new: bytes });
+    assert_eq!(files.write(&slot2, &p2).unwrap(), Wrote { bytes, new: 0 });
+    // A source pack of the same maps stores nothing new either.
+    let source = path_for(data, "100_citadel-source", 9);
+    assert_eq!(files.write(&pack(0x9, 7), &source).unwrap().new, 0);
+    assert_eq!(files.totals(), Wrote { bytes: 3 * bytes, new: bytes });
+    for (path, p) in [(&p1, &slot1), (&p2, &slot2), (&source, &pack(0x9, 7))] {
+        assert_eq!(&Pack::read(path).unwrap(), p);
+        assert!(std::fs::metadata(path).unwrap().len() < 100, "{} is an index", path.display());
+    }
+    // The raw prune counts the packs' hashes as named: the pixels stay, and
+    // a raw file nothing names goes.
+    let tags = content::store::tags_root(data);
+    let stray = level_packs::texture_pack::raw_dir(data).join("00").join("00".repeat(32));
+    std::fs::create_dir_all(stray.parent().unwrap()).unwrap();
+    std::fs::write(&stray, b"stray").unwrap();
+    let named = tags::repo::prune::named_raws(&tags, &[]).unwrap();
+    assert!(named.contains(&slot1.textures[0].pixel_hash().to_string()));
+    let pruned = tags::repo::prune::prune_raws(&tags, &[], std::time::Duration::ZERO, false).unwrap();
+    assert_eq!(pruned.removed, ["00".repeat(32)]);
+    assert_eq!(Pack::read(&p2).unwrap(), slot2);
+}
+
+// A store imported before packs were indexes: its version 1 packs are
+// rewritten in place and read back the same, with no map converted again.
+#[test]
+fn version_1_texture_packs_upgrade_without_converting_their_maps() {
+    use crate::h3_store_packs::{PackFiles, upgrade_all};
+    use level_packs::texture_pack::{Pack, path_for};
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let old = pack(0x5, 7);
+    let mut v1 = b"H2TP".to_vec();
+    for w in [1, old.structure_checksum, 1] {
+        v1.extend_from_slice(&w.to_le_bytes());
+    }
+    let t = &old.textures[0];
+    v1.extend_from_slice(&t.key.to_le_bytes());
+    v1.extend_from_slice(&t.width.to_le_bytes());
+    v1.extend_from_slice(&t.height.to_le_bytes());
+    v1.extend_from_slice(&[t.format as u8, t.curve as u8, t.levels.len() as u8, 0]);
+    for l in &t.levels {
+        v1.extend_from_slice(&(l.len() as u32).to_le_bytes());
+        v1.extend_from_slice(l);
+    }
+    let (p0, p1) = (path_for(data, "030_outskirts", 0), path_for(data, "030_outskirts-source", 1));
+    for p in [&p0, &p1] {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, &v1).unwrap();
+    }
+    let broken = path_for(data, "030_outskirts", 2);
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+    std::fs::write(&broken, &v1[..v1.len() - 1]).unwrap();
+    let files = PackFiles::default();
+    let (upgraded, failed) = upgrade_all(data, &files);
+    assert_eq!(upgraded, 2);
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].starts_with(&broken.display().to_string()), "{failed:?}");
+    let bytes = old.bytes() as u64;
+    assert_eq!((files.totals().bytes, files.totals().new), (2 * bytes, bytes), "the two packs share one copy");
+    assert_eq!(Pack::read(&p0).unwrap(), old);
+    assert_eq!(Pack::read(&p1).unwrap(), old);
+    // A second run finds nothing to do.
+    assert_eq!(upgrade_all(data, &PackFiles::default()).0, 0);
+}
+
+#[test]
+fn a_texture_pack_that_does_not_write_names_its_path_and_leaves_no_temporary() {
+    use crate::h3_store_packs::PackFiles;
+    use level_packs::texture_pack::path_for;
+    let dir = tempfile::tempdir().unwrap();
+    let files = PackFiles::default();
+    let good = path_for(dir.path(), "120_halo", 0);
+    files.write(&pack(0x1, 7), &good).unwrap();
+    // A file where the pack's directory should be: the write fails.
+    let blocked = path_for(dir.path(), "120_halo", 1);
+    std::fs::write(blocked.parent().unwrap(), b"not a directory").unwrap();
+    // The pixels store; the index does not.
+    for (checksum, key) in [(0x2, 7), (0x3, 9)] {
+        let why = files.write(&pack(checksum, key), &blocked).unwrap_err();
+        assert!(why.starts_with(&format!("{}: ", blocked.display())), "{why}");
+    }
+    assert!(!blocked.exists());
 }
 
 // Walk the actual rebuilt references. A model path alone can still name
@@ -862,7 +1279,7 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     linked_store(&extracted, &root);
     let maps = s(&["010_jungle"]);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false, loose: &[] };
     let summary = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let result = &summary.maps[0];
     assert!(result.level.entered, "{:?} {:?}", result.failed, result.level.refused);
@@ -957,15 +1374,18 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
 }
 
 #[test]
-fn the_default_maps_are_every_multiplayer_map_on_the_disc() {
+fn default_import_selects_multiplayer_then_the_nine_playable_missions() {
     let dir = tempfile::tempdir().unwrap();
     let iso = dir.path().join("halo3.iso");
     std::fs::write(&iso, fixture_disc(&retail_listing())).unwrap();
-    assert_eq!(disc_maps(&DiscRef::Path(iso.clone())).unwrap(), RETAIL_MULTIPLAYER);
-    // A disc with no multiplayer map, and no disc, are named.
+    let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
+    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
+    // A partial source selects only the missions it actually holds.
+    std::fs::write(&iso, fixture_disc(&[("010_jungle.map".into(), h3_header(0))])).unwrap();
+    assert_eq!(disc_maps(&DiscRef::Path(iso)).unwrap(), ["010_jungle"]);
     let empty = dir.path().join("empty.iso");
     std::fs::write(&empty, fixture_disc(&[("shared.map".into(), h3_header(3))])).unwrap();
-    assert!(disc_maps(&DiscRef::Path(empty)).unwrap_err().to_string().contains("no multiplayer map"));
+    assert!(disc_maps(&DiscRef::Path(empty)).unwrap_err().to_string().contains("no playable Halo 3 map"));
     assert!(disc_maps(&DiscRef::Path(dir.path().join("none.iso"))).is_err());
 }
 
@@ -1009,9 +1429,9 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         return;
     };
     let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
-    assert_eq!(maps, RETAIL_MULTIPLAYER);
+    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
     let content = crate::repo_root().join("content");
-    for m in &maps {
+    for m in &maps[..RETAIL_MULTIPLAYER.len()] {
         let menu = crate::h3_store_info::read(|| File::open(&iso).map(BufReader::new), m);
         assert!(menu.notes.is_empty(), "{m}: {:?}", menu.notes);
         assert!(menu.info.names.contains_key("en") && menu.info.descriptions.contains_key("en"), "{m}");
@@ -1109,4 +1529,22 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
     for name in ["skipped", "failed", "incomplete", "absent"] {
         assert!(cast_sounds(&rows, name, &mut cast).is_none());
     }
+}
+
+/// A step run again on its own learns every key it gave, stored or
+/// reused (`refresh`); the log stops when taken.
+#[test]
+fn the_put_log_names_stored_and_reused_keys_until_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let src = source_of("guardian", LevelKind::Multiplayer);
+    let (a, b) = (built(Game::Halo3, "ui\\chud\\a", 1), built(Game::Halo3, "ui\\chud\\b", 2));
+    store.put_built(&src, CONVERTER, &a).unwrap();
+    store.log_puts();
+    assert_eq!(store.put_built(&src, CONVERTER, &a).unwrap(), Outcome::Reused { variant: None });
+    assert_eq!(store.put_built(&src, CONVERTER, &b).unwrap(), Outcome::New);
+    let log = store.take_put_log();
+    assert_eq!(log, [a.tag.key.clone(), b.tag.key.clone()].into_iter().collect());
+    store.put_built(&src, CONVERTER, &built(Game::Halo3, "ui\\chud\\c", 3)).unwrap();
+    assert!(store.take_put_log().is_empty());
 }

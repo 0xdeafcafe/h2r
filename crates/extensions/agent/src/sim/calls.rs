@@ -108,6 +108,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
+mod incursion;
+pub use incursion::{IncursionCall, IncursionRegion, incursion_commit, submit_incursion};
+
 use super::edits::{PreparedMapReload, ReservedMapReload, active_options, refused, replay_options};
 use agent_proto::{ObjectId, RpcError, code};
 use guest_layout::{GuestMemory, MemFault};
@@ -174,6 +177,8 @@ pub fn at_rest() -> bool {
     AT_REST.load(Ordering::SeqCst)
 }
 
+pub const INCURSION_TEAM_TEST: u32 = 0x001d_f560;
+
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -195,6 +200,9 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::GAME_TICK.base,
     guest_layout::points::AI_SQUAD_PLACE.base,
     guest_layout::points::AI_SET_TEAM.base,
+    guest_layout::points::AI_ERASE.base,
+    INCURSION_TEAM_TEST,
+    guest_layout::points::SIM_COLLISION_QUERY.base,
     // GameStep::Call targets supplied by the game transition producers.
     guest_layout::points::OPTIONS_NEW.base,
     guest_layout::points::OPTIONS_QUEUE.base,
@@ -213,6 +221,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
     ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
+    ("agent::sim::calls::wake", wake::GUEST_CALLS),
 ];
 
 /// Scratch layout: the placement, then three vectors, then a game options
@@ -402,6 +411,7 @@ fn forge_axes(frame: &::forge::Frame) -> ([f32; 3], [f32; 3]) {
 /// One piece of work for the game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Call {
+    Incursion(IncursionCall),
     /// Move a player's unit and/or turn it and the player's view.
     Teleport {
         /// The player's salted handle.
@@ -437,6 +447,9 @@ pub enum Call {
     /// Start the animation `name` (a string ID) of the object's own graph
     /// on its first channel (`world.object.animate`).
     Animate { id: ObjectId, name: u32 },
+    /// Seat `unit` in `vehicle`'s seat labelled `seat` (a string ID; none
+    /// is the vehicle's first seat) by `UNIT_ENTER_VEHICLE` (`sim.unit.enter`).
+    UnitEnter { unit: u32, vehicle: u32, seat: Option<u32> },
     /// Start the `snd!` tag `sound` at `unit`'s head marker
     /// (`audio.play`).
     Sound { unit: u32, sound: u32 },
@@ -493,6 +506,10 @@ pub enum Call {
     /// game system rebuilds its per-BSP state over the BSP's tag data as
     /// it is now (module doc, "Reactivate the structure").
     ReactivateStructure,
+    /// Wake the objects whose bounding spheres touch any box, and their
+    /// physics components, so resting bodies re-test their ground after
+    /// live collision hulls change (`wake`; `world.instance.*`).
+    WakeNear { boxes: Vec<wake::Aabb> },
 }
 
 /// What came of a call: the answer's fields, or why not.
@@ -1697,6 +1714,7 @@ async fn run_call(
     ticket: Option<u64>,
 ) -> Result<Outcome, EntryError> {
     match *call {
+        Call::Incursion(ref task) => Ok(task.run(cx.clone(), scratch).await),
         Call::Animation { unit, path, overlay } => {
             crate::probe::animation::lookup(cx, scratch, unit, path, overlay).await
         }
@@ -1706,6 +1724,31 @@ async fn run_call(
                 Err(e) => return Ok(Err(e)),
             };
             Ok(cx.write(|m| crate::probe::animation::start(m, body.addr, name)))
+        }
+        Call::UnitEnter { unit, vehicle, seat } => {
+            if cx.read(|m| body_of(m, unit)).is_none() {
+                return Ok(Err(unavailable("the unit is gone (it died?)")));
+            }
+            if cx.read(|m| body_of(m, vehicle)).is_none() {
+                return Ok(Err(unavailable("the vehicle is gone")));
+            }
+            let Some(label) = seat.or_else(|| cx.read(|m| objects::first_seat_label(m, vehicle)))
+            else {
+                return Ok(Err(unavailable("the vehicle's tag has no seats")));
+            };
+            cx.call(
+                GuestCall::new(guest_layout::points::UNIT_ENTER_VEHICLE.base)
+                    .ebx(vehicle)
+                    .args([unit, label]),
+            )
+            .await?;
+            // The routine answers nothing: only the unit's parent says it sat.
+            if cx.read(|m| body_of(m, unit)?.parent(m).ok()?) != Some(DatumHandle(vehicle)) {
+                return Ok(Err(unavailable(format!(
+                    "the game seated no one (UNIT_ENTER_VEHICLE, 0x11ade0, left the unit out of seat {label:#010x}: the vehicle has no seat with that label, the seat is taken, or the unit's animation graph has no mode for it)"
+                ))));
+            }
+            Ok(Ok(json!({ "unit": hex(unit), "vehicle": hex(vehicle), "seat": hex(label) })))
         }
         Call::Projectile { tag, target, node, from, to, shield } => {
             let line = cx.read(|m| crate::probe::line(m, target, node, from, to))?;
@@ -2048,6 +2091,7 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::WakeNear { ref boxes } => wake::run(cx, boxes).await,
         Call::UnitAbility { unit, actor, power } => {
             cx.call(power.call(unit, actor)).await?;
             Ok(Ok(json!({ "unit": hex(unit), "id": power.info().id })))
@@ -2430,6 +2474,7 @@ pub(crate) fn variant_name_lookup_faults(m: &dyn GuestMemory) -> bool {
 }
 
 mod activation;
+pub mod wake;
 pub use activation::reload_hook_points;
 pub(crate) use activation::install_reload_recovery;
 

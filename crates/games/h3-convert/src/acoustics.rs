@@ -11,8 +11,7 @@
 //! `+0xdc`), and each cluster names one of each (`+0x72`, `+0x74`). So each
 //! acoustics entry becomes a background sound element (when it names one)
 //! and a sound environment element (when it names one), and each cluster
-//! names the elements of its entry. An extra cluster (a full cluster's
-//! spill) takes its parent's.
+//! names the elements of its entry.
 //!
 //! | Halo 2 field | From |
 //! |---|---|
@@ -177,14 +176,12 @@ fn put(e: &mut [u8], at: usize, v: f32) {
 }
 
 /// Halo 2's ambient sound of `entries`, whose `clusters` (one per Halo 3
-/// cluster) name them, with each extra cluster (`spill_parents`, after the
-/// Halo 3 clusters) taking its parent's. Keys are under `prefix`. More than
+/// cluster) name them. Keys are under `prefix`. More than
 /// [`MAX_PALETTE`] entries, or a cluster naming an entry past the palette,
 /// is an error.
 pub fn convert(
     entries: &[Entry],
     clusters: &[i16],
-    spill_parents: &[u16],
     prefix: &str,
 ) -> Result<Acoustics> {
     if entries.len() > MAX_PALETTE {
@@ -255,14 +252,7 @@ pub fn convert(
         out.census[a as usize].1 += 1;
         source.push(*pair);
     }
-    out.clusters = source.clone();
-    for &p in spill_parents {
-        out.clusters.push(
-            *source
-                .get(p as usize)
-                .ok_or_else(|| invalid(format!("spill parent {p} is no cluster")))?,
-        );
-    }
+    out.clusters = source;
     Ok(out)
 }
 

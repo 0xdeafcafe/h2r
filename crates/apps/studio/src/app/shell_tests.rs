@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tags::registry::Registry;
 
 use super::kinds;
-use super::shell::{Scope, ScopeState, tool_for};
+use super::shell::{Body, Dest, LinkPage, Page, Scope, ScopeState, tool_for};
 use super::tag_api::set_field;
 use super::tag_tests::{self, weap_id};
 use super::*;
@@ -47,7 +47,7 @@ pub(crate) struct Temp(pub PathBuf);
 impl Temp {
     pub(crate) fn new(tag: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("h2-editor-shell-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("h2studio-shell-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
@@ -401,7 +401,7 @@ fn the_script_is_a_document_tab() {
     assert_eq!(app.surface(), Surface::Playlists);
     assert_eq!(app.doc_id(Doc::Rules), "rules");
     assert_eq!(app.doc_title(Doc::Rules), app.rules.title);
-    assert!(app.doc_dirty(Doc::Rules), "a starter has no file yet");
+    assert!(!app.doc_dirty(Doc::Rules), "an untouched starter is clean");
 
     let text = app.rules.text.clone();
     app.dispatch(Action::CloseDoc(Doc::Rules));
@@ -925,4 +925,724 @@ fn the_home_tab_shows_the_levels_and_leaves_the_documents_open() {
     app.dispatch(Action::FocusDoc(kit));
     assert!(!app.home_front());
     assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+}
+
+/// Closing the front tab brings back the tab used last, not its
+/// neighbour; a tab opened twice is one tab, used once; closing a tab
+/// behind the front leaves the front alone (docs/apps/studio/frame.md,
+/// "Pages and focus").
+#[test]
+fn closing_the_front_tab_returns_to_the_last_used_tab_not_its_neighbour() {
+    let t = Temp::new("focus-history");
+    let mut app = app(&t.0);
+    let (weap, kit) = (Doc::Tag(weap_id()), Doc::Tag(kit_id()));
+    app.dispatch(Action::OpenDoc(weap));
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(docs(&app), [Doc::Map, weap, kit]);
+    assert_eq!(app.tabs.history().iter().filter(|&&d| d == kit).count(), 1);
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.dispatch(Action::FocusDoc(kit));
+    assert_eq!(app.tabs.history(), [weap, Doc::Map, kit]);
+
+    // The weapon is the kit's neighbour, but the map was used last.
+    app.dispatch(Action::CloseDoc(kit));
+    assert_eq!((app.front_doc(), app.tool), (Some(Doc::Map), ToolKind::Scenario));
+    assert_eq!(app.tabs.history(), [weap, Doc::Map]);
+
+    // A tab behind the front closes without moving it.
+    app.dispatch(Action::FocusDoc(weap));
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::CloseDoc(weap));
+    assert_eq!(app.front_doc(), Some(kit));
+    assert_eq!(app.tags.selected, Some(kit_id()));
+    assert_eq!(app.tabs.history(), [Doc::Map, kit]);
+
+    // Behind Home, a close leaves Home in front.
+    app.dispatch(Action::ShowHome);
+    app.dispatch(Action::CloseDoc(kit));
+    assert!(app.home_front());
+    assert_eq!(app.front_page(), Page::Home);
+}
+
+/// A close the unsaved-changes prompt cancels keeps the front and the
+/// history; closed after all with no tab and no level left, Home shows.
+#[test]
+fn a_cancelled_close_keeps_the_front_and_the_history() {
+    let t = Temp::new("close-cancel");
+    let mut app = app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    set(&mut app, kit_id(), "count", json!(9));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    let history = app.tabs.history().to_vec();
+
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert!(app.pending().is_some());
+    app.resolve(Answer::Cancel);
+    assert!(app.session.is_open());
+    assert_eq!(docs(&app), [Doc::Map, kit]);
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(app.tabs.history(), history.as_slice());
+
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    app.resolve(Answer::Discard);
+    assert!(docs(&app).is_empty());
+    assert!(app.tabs.history().is_empty());
+    assert!(app.frame.home);
+    assert_eq!(app.front_page(), Page::Home);
+}
+
+/// Two packages' items of one name are two tabs with two keys, and the
+/// map's tab is the pinned World page.
+#[test]
+fn two_sources_of_one_name_are_two_pages() {
+    let t = Temp::new("two-sources");
+    let mut app = app(&t.0);
+    let key = {
+        let tag = app.tags.tag(kit_id()).unwrap();
+        tags::repo::TagKey::new(tag.group, &tag.name)
+    };
+    let first = app.source_assets.len();
+    for package in ["alpha", "beta"] {
+        app.source_assets.push(Some(super::assets::SourceAsset {
+            id: format!("item:{package}:0"),
+            package: package.to_owned(),
+            key: Some(key.clone()),
+            view: super::assets::SourceView::Tag(String::new()),
+        }));
+    }
+    let (a, b) = (Doc::SourceAsset(first), Doc::SourceAsset(first + 1));
+    app.dispatch(Action::OpenDoc(a));
+    app.dispatch(Action::OpenDoc(b));
+    assert_eq!(app.doc_title(a), app.doc_title(b), "one name");
+    assert_eq!(app.doc_key(a), "source:item:alpha:0");
+    assert_eq!(app.doc_key(b), "source:item:beta:0");
+    assert_eq!(app.doc_key(Doc::Map), "world");
+    assert_eq!(app.front_doc(), Some(b));
+    app.dispatch(Action::CloseDoc(b));
+    assert_eq!(app.front_doc(), Some(a));
+    assert_eq!(app.doc_key(a), "source:item:alpha:0", "the key outlives its neighbour");
+}
+
+/// The frame's description: the front page, the body it draws and the
+/// strip, World pinned first.
+#[test]
+fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
+    use super::level_tab::LevelTab;
+    let t = Temp::new("frame-view");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    assert_eq!(app.front_page(), Page::World);
+    assert_eq!(app.page_body(Page::World), Body::Dock);
+
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(app.front_page(), Page::Doc(kit));
+    assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
+    assert_eq!(
+        app.strip_pages(),
+        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Doc(kit)]
+    );
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    assert_eq!(app.page_body(Page::Doc(Doc::Playlists)), Body::Bench);
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert!(app.choose_level_tab(LevelTab::Scripts));
+    assert_eq!(app.front_page(), Page::Scripts);
+    assert_eq!(app.page_body(Page::Scripts), Body::Scripts);
+
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+    assert_eq!(app.page_body(Page::Tags), Body::Dock);
+    app.frame.repository = false;
+
+    app.dispatch(Action::ShowHome);
+    assert_eq!(app.front_page(), Page::Home);
+    assert_eq!(app.page_body(Page::Home), Body::Home);
+    let view = app.frame_view();
+    assert_eq!(view["front"], "home");
+    assert_eq!(view["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
+}
+
+/// A drawn body that is not the front page's is kept once while it lasts
+/// and again when it comes back; nothing is checked before a frame draws.
+#[test]
+fn a_body_that_disagrees_with_the_front_page_is_kept_once() {
+    let t = Temp::new("frame-check");
+    let mut app = level_app(&t.0);
+    app.check_body(Page::World, Body::Dock);
+    assert_eq!(app.frame_view()["mismatches"]["count"], 0);
+
+    app.frame.body_drawn = Some("dock");
+    app.check_body(Page::World, Body::Dock);
+    let view = app.frame_view();
+    assert_eq!(view["front"], "world");
+    assert_eq!((view["body"].clone(), view["agrees"].clone()), (json!("dock"), json!(true)));
+    assert_eq!(view["strip"][0]["front"], true);
+
+    // A full-width bench (the VR page) drawn while World is in front.
+    app.frame.body_drawn = Some("bench");
+    for _ in 0..3 {
+        app.check_body(Page::World, Body::Dock);
+    }
+    let view = app.frame_view();
+    assert_eq!(view["agrees"], false);
+    assert_eq!(view["mismatches"]["count"], 1);
+    assert_eq!(
+        view["mismatches"]["kept"][0],
+        json!({"n": 1, "page": "world", "expected": "dock", "drawn": "bench"})
+    );
+
+    app.frame.body_drawn = Some("dock");
+    app.check_body(Page::World, Body::Dock);
+    app.frame.body_drawn = Some("bench");
+    app.check_body(Page::World, Body::Dock);
+    assert_eq!(app.frame_view()["mismatches"]["count"], 2);
+}
+
+/// The keys `shell.tabs` lists under `frame.strip`, and the one lit.
+fn strip(app: &App) -> (Vec<String>, Vec<String>) {
+    let view = app.frame_view();
+    let pages = view["strip"].as_array().unwrap();
+    let key = |p: &Value| p["key"].as_str().unwrap().to_owned();
+    (pages.iter().map(key).collect(), pages.iter().filter(|p| p["front"] == true).map(key).collect())
+}
+
+/// VR over World: an old open action opens the VR page, a tab of its own
+/// in front, drawing the full-width bench; World again leaves it in the
+/// strip, and Close page takes it out (docs/apps/studio/frame.md, "Pages
+/// and focus").
+#[test]
+fn a_link_page_is_its_own_page_not_a_body_over_world() {
+    let t = Temp::new("link-page");
+    let mut app = level_app(&t.0);
+    assert_eq!(app.front_page(), Page::World);
+
+    app.dispatch(Action::OpenEngineVr);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    let (keys, lit) = strip(&app);
+    let map = app.loaded_map().unwrap().to_owned();
+    assert_eq!(keys, ["world".to_owned(), format!("scripts:{map}"), format!("cinematics:{map}"), "tags".into(), "vr".into()]);
+    assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
+    assert_eq!(app.frame_view()["body"], "bench");
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert_eq!(app.front_page(), Page::World);
+    let (keys, lit) = strip(&app);
+    assert!(keys.contains(&"vr".to_owned()), "{keys:?}");
+    assert_eq!(lit, ["world"]);
+
+    app.open_page("vr").unwrap();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+    // The other old open actions are pages too, on the full-width Bench,
+    // never in the dock's, which can be hidden.
+    app.dispatch(Action::OpenFonts);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    app.dispatch(Action::OpenPage("session".into()));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Session));
+    assert_eq!(strip(&app).0[4..], ["vr", "fonts", "session"]);
+
+    app.close_link_page(LinkPage::Session);
+    assert_eq!(app.front_page(), Page::World, "the page under it shows");
+    app.close_link_page(LinkPage::Vr);
+    assert_eq!(strip(&app).0[4..], ["fonts"]);
+    assert!(app.open_page("no-such-page").is_err());
+}
+
+/// The pages the Content and Engine menus open, with what each is.
+fn menu_pages() -> [(&'static str, Page); 12] {
+    [
+        ("engine-session", Page::Link(LinkPage::Session)),
+        ("engine-rendering", Page::Link(LinkPage::Rendering)),
+        ("engine-objects", Page::Link(LinkPage::Objects)),
+        ("engine-vr", Page::Link(LinkPage::Vr)),
+        ("engine-ui", Page::Doc(Doc::Ui)),
+        ("engine-hud", Page::Doc(Doc::Hud)),
+        ("text", Page::Link(LinkPage::Strings)),
+        ("fonts", Page::Link(LinkPage::Fonts)),
+        ("films", Page::Link(LinkPage::Films)),
+        ("tags", Page::Tags),
+        ("devices", Page::Link(LinkPage::Devices)),
+        ("pose", Page::Link(LinkPage::Pose)),
+    ]
+}
+
+/// Each page the menus open is a page of the strip, one of each: its menu
+/// row and its key bring the same page forward, with no game paired, no
+/// headset, no screen and no HUD; a second open is still one page; World
+/// and back finds it as it was. The Engine pages and Devices draw their
+/// own page, the others the full-width Bench, never the dock's
+/// (docs/apps/studio/frame.md, "Pages and focus").
+#[test]
+fn each_menu_page_opens_once_from_its_row_and_its_key() {
+    use super::commands::BarTarget;
+    use super::commands::menu_bar::bar_target;
+    let t = Temp::new("menu-pages");
+    let mut app = level_app(&t.0);
+    assert_eq!(app.front_page(), Page::World);
+    for (id, page) in menu_pages() {
+        let key = app.page_key(page);
+        // Devices is the bar's own button (`ui::bar`), its key the same.
+        let action = match bar_target(&app, id) {
+            Some(BarTarget::Action(action)) => action,
+            _ if id == "devices" => Action::OpenPage(key.clone()),
+            _ => panic!("{id} has no action"),
+        };
+        assert_eq!(action, Action::OpenPage(key.clone()), "{id} opens its page by its key");
+        app.dispatch(action.clone());
+        app.sync_pages();
+        assert_eq!(app.front_page(), page, "{id}");
+        app.dispatch(action);
+        app.sync_pages();
+        let (keys, lit) = strip(&app);
+        assert_eq!(keys.iter().filter(|k| **k == key).count(), 1, "{id}: one page, {keys:?}");
+        assert_eq!(lit, std::slice::from_ref(&key), "{id}: the one tab lit");
+        let body = app.page_body(page);
+        // The Tags home is the dock; no other page draws in the dock's Bench.
+        assert!(page == Page::Tags || body != Body::Dock, "{id}: never in the dock's Bench");
+        if let Page::Link(link) = page {
+            assert_eq!(body, link.body(), "{id}");
+        }
+        // World, then the page again by its key: the same page.
+        app.dispatch(Action::OpenPage("world".into()));
+        assert_eq!(app.front_page(), Page::World, "{id}");
+        assert!(strip(&app).0.contains(&key) || page == Page::Tags, "{id} stays in the strip");
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page, "{id} by key");
+        app.dispatch(Action::OpenPage("world".into()));
+    }
+    assert!(app.open_page("no-such-page").is_err());
+}
+
+/// Closing a page from World shows World again and takes the page out of
+/// the strip: a link page's Close page, the UI's and the HUD's tab close.
+/// The Engine pages open and close with no level open too, and say they
+/// have no game.
+#[test]
+fn a_closed_menu_page_gives_the_front_back() {
+    let t = Temp::new("menu-pages-close");
+    let mut app = level_app(&t.0);
+    for (id, page) in menu_pages() {
+        let key = app.page_key(page);
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page, "{id}");
+        match page {
+            Page::Link(link) => app.close_link_page(link),
+            Page::Doc(doc) => app.dispatch(Action::CloseDoc(doc)),
+            _ => continue,
+        }
+        app.sync_pages();
+        assert_eq!(app.front_page(), Page::World, "{id} closed");
+        assert!(!strip(&app).0.contains(&key), "{id} left the strip");
+    }
+
+    // No level, no game: the Engine pages, Devices and Imports still open
+    // and close.
+    let mut bare = App::new();
+    bare.set_data_root(t.0.join("bare"));
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices, LinkPage::Imports, LinkPage::Pose] {
+        bare.open_page(link.key()).unwrap();
+        assert_eq!(bare.front_page(), Page::Link(link));
+        assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
+        bare.close_link_page(link);
+        assert_ne!(bare.front_page(), Page::Link(link));
+    }
+    // The UI and HUD tabs open with nothing in them, and close.
+    for (key, doc) in [("ui", Doc::Ui), ("hud", Doc::Hud)] {
+        bare.open_page(key).unwrap();
+        assert_eq!(bare.front_page(), Page::Doc(doc), "{key}");
+        assert!(bare.tabs().iter().any(|t| t.doc == doc), "{key} has a tab");
+        bare.dispatch(Action::CloseDoc(doc));
+        assert!(!bare.tabs().iter().any(|t| t.doc == doc), "{key} closed");
+    }
+    assert!(bare.open_page("world").is_err(), "World needs a level");
+}
+
+/// Home is `frame.home`. Go > Get Started shows Home; a jump from Home to
+/// the editor that leaves Home's layout behind draws the front tab's page,
+/// and the description says so.
+#[test]
+fn home_is_in_front_only_while_home_is_shown() {
+    let t = Temp::new("home-front");
+    let mut app = level_app(&t.0);
+    app.dispatch(Action::ShowHome);
+    assert_eq!((app.front_page(), app.page_body(Page::Home)), (Page::Home, Body::Home));
+    assert_eq!(strip(&app).1, Vec::<String>::new(), "no tab lit over Home");
+
+    // Home's Return to editor: Home's layout stays, Home does not.
+    app.frame.home = false;
+    assert!(app.home_front());
+    assert_eq!(app.front_page(), Page::World);
+    assert_eq!(app.frame_view()["body"], "dock");
+    assert_eq!(strip(&app).1, ["world"]);
+}
+
+/// A tool's document opened over the Tags home comes to the front as a
+/// tab of the strip, not a tab behind the Tags home.
+#[test]
+fn a_tool_document_opened_over_the_tags_home_comes_to_the_front() {
+    let t = Temp::new("tags-home-open");
+    let mut app = level_app(&t.0);
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    assert!(!app.frame.repository);
+    assert_eq!(strip(&app).1, ["playlists"]);
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+}
+
+/// A level that lands after another page came to the front opens its tab
+/// behind that page; left alone, it comes to the front.
+#[test]
+fn a_level_that_lands_late_does_not_take_the_front() {
+    let opened = |tag: &str| {
+        let t = Temp::new(tag);
+        std::fs::write(t.0.join("alpha.map"), fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.loads.background = true;
+        app.dispatch(Action::OpenSource(t.0.clone()));
+        app.dispatch(Action::SelectMap("alpha".into()));
+        assert!(app.loads.busy());
+        (t, app)
+    };
+
+    let (_t, mut app) = opened("late-load-alone");
+    app.wait_loads();
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(app.front_page(), Page::World);
+
+    let (_t, mut app) = opened("late-load-moved");
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    app.wait_loads();
+    assert!(app.session.is_open());
+    assert!(docs(&app).contains(&Doc::Map), "the level's tab opens");
+    assert_eq!(app.front_doc(), Some(Doc::Playlists));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+}
+
+/// One asset, one tab: a page key (a review's tag), a field (a Problems
+/// row's finding), a document and a queued route all land on the same tab.
+#[test]
+fn the_same_tag_opens_one_tab_from_every_route() {
+    let t = Temp::new("go-same-tab");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    let asset = {
+        let tag = app.tags.tag(kit_id()).unwrap();
+        format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+    };
+    app.go(Dest::Key(asset.clone())).unwrap();
+    assert_eq!(app.front_doc(), Some(kit));
+    let tabs = app.tabs().len();
+    let routes = [
+        Dest::Field { asset: asset.clone(), field: "count".into() },
+        Dest::Doc(kit),
+        Dest::Key(asset.clone()),
+    ];
+    for dest in routes {
+        app.dispatch(Action::FocusDoc(Doc::Map));
+        assert_eq!(app.front_page(), Page::World);
+        app.go(dest.clone()).unwrap();
+        assert_eq!(app.front_doc(), Some(kit), "{dest:?}");
+        assert_eq!(app.tabs().len(), tabs, "{dest:?} opened no second tab");
+    }
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.dispatch(Action::Go(Dest::Key(asset)));
+    assert_eq!((app.front_doc(), app.tabs().len()), (Some(kit), tabs));
+    // A tag the open level lacks is refused, nothing opened.
+    assert!(app.go(Dest::Key("tag:weap:objects\\nothing".into())).is_err());
+    assert_eq!(app.tabs().len(), tabs);
+}
+
+/// A route that edits the level brings World forward over whatever is in
+/// front: a tab, the Tags home, Scripts. A level tool comes with it, as a
+/// pick in the viewport asks. With no level, the Tags home shows.
+#[test]
+fn routes_that_edit_the_level_bring_world_forward() {
+    let t = Temp::new("go-world");
+    let mut app = level_app(&t.0);
+    app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Tag(kit_id())));
+    app.go(Dest::Level).unwrap();
+    assert_eq!(app.front_page(), Page::World);
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    app.go(Dest::Tool(ToolKind::Scenario)).unwrap();
+    assert_eq!((app.front_page(), app.tool), (Page::World, ToolKind::Scenario));
+
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+    app.dispatch(Action::Go(Dest::Level));
+    assert_eq!(app.front_page(), Page::World);
+
+    let scripts = app.page_key(Page::Scripts);
+    app.open_page(&scripts).unwrap();
+    assert_eq!(app.front_page(), Page::Scripts);
+    app.go(Dest::Level).unwrap();
+    assert_eq!(app.front_page(), Page::World, "Scripts gives way to World");
+
+    let mut bare = App::new();
+    bare.set_data_root(t.0.join("bare"));
+    bare.go(Dest::Level).unwrap();
+    assert_eq!(bare.front_page(), Page::Tags);
+}
+
+/// The level's Scripts and Cinematics are keyed by the level: the open
+/// one's keys open them, another level's are refused.
+#[test]
+fn scripts_and_cinematics_are_keyed_by_the_open_level() {
+    let t = Temp::new("go-level-keys");
+    let mut app = level_app(&t.0);
+    for page in [Page::Scripts, Page::Cinematics] {
+        let key = app.page_key(page);
+        let (word, map) = key.split_once(':').expect("a level's key names it");
+        assert_eq!(Some(map), app.loaded_map());
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page);
+        assert!(app.open_page(&format!("{word}:elsewhere")).is_err(), "{word} of a level not open");
+        assert_eq!(app.front_page(), page);
+    }
+}
+
+/// The keyboard's way through the strip: the next and the previous page,
+/// wrapping, and Close page on a tab; World stays.
+#[test]
+fn the_strip_steps_and_closes_from_the_keyboard() {
+    let t = Temp::new("go-step");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    let strip = app.strip_pages();
+    assert_eq!(strip.last(), Some(&Page::Doc(kit)));
+    app.step_page(true).unwrap();
+    assert_eq!(app.front_page(), strip[0], "the last page wraps to the first");
+    app.step_page(false).unwrap();
+    assert_eq!(app.front_page(), Page::Doc(kit), "and back");
+    for _ in 0..strip.len() {
+        app.step_page(true).unwrap();
+    }
+    assert_eq!(app.front_page(), Page::Doc(kit), "a full turn comes home");
+
+    app.close_front_page().unwrap();
+    assert!(!app.tabs().iter().any(|t| t.doc == kit));
+    app.go(Dest::Level).unwrap();
+    assert!(app.close_front_page().is_err(), "World is pinned");
+    assert_eq!(app.front_page(), Page::World);
+}
+
+/// Films and clips open through the same keys: a film's key brings
+/// Captures forward, a clip that is not listed is refused in words.
+#[test]
+fn films_and_clips_open_by_key() {
+    let t = Temp::new("go-films");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    let film = t.0.join("data/films/none.film");
+    app.open_page(&format!("{}:{}", super::films::FILM, film.display())).unwrap();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Films));
+    let e = app.open_page("clip:0-1:nowhere").unwrap_err();
+    assert!(e.contains("films.clips.list"), "{e}");
+}
+
+/// The deep links write no focus of their own: Problems rows, reviews,
+/// viewport picks, a field's references, the chain's hops and the Rules
+/// rows go through the one resolver (`App::go`, `App::open_page`,
+/// `App::hop_to`). The old writers stay at zero: a tool switch, the
+/// setup-page switch, the lens hop beside the resolver, a direct tool
+/// write.
+#[test]
+fn deep_links_write_no_focus_of_their_own() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let read = |rel: &str| std::fs::read_to_string(src.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+    let old = [
+        concat!("Action::", "SetTool("),
+        concat!("Action::", "Show(Surface"),
+        concat!("self.", "tool = "),
+        concat!("app.", "tool = "),
+        concat!(".set_", "tool("),
+    ];
+    let deep_links = [
+        "app/problems.rs",
+        "app/review.rs",
+        "fields.rs",
+        "ui.rs",
+        "ui/tags.rs",
+        "ui/level_assets.rs",
+        "ui/frame.rs",
+        "ui/content_rows.rs",
+        "ui/game_setup.rs",
+        "app/game_setup.rs",
+        "app/game_setup/game_content.rs",
+        "app/game_setup/game_type.rs",
+    ];
+    let mut found = Vec::new();
+    for rel in deep_links {
+        for (n, line) in read(rel).lines().enumerate() {
+            for writer in old.iter().filter(|w| line.contains(**w)) {
+                found.push(format!("{rel}:{}: {writer}", n + 1));
+            }
+        }
+    }
+    // The setup-page switch and the lens hop are gone from the crate.
+    let gone = [concat!("Setup", "Page"), concat!("hop", "_lens")];
+    let mut stack = vec![src.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                for word in gone.iter().filter(|w| text.contains(**w)) {
+                    found.push(format!("{}: {word}", path.display()));
+                }
+            }
+        }
+    }
+    assert_eq!(found, Vec::<String>::new(), "focus written beside the resolver");
+}
+
+/// Save and Undo resolve from the page in front: a page that edits no
+/// document saves nothing of the changed level behind it, Strings saves
+/// its own drafts, and an Undo there brings the level's editor forward
+/// before it steps.
+#[test]
+fn save_and_undo_follow_the_page_in_front() {
+    use super::commands::MenuCommand;
+    use super::string_drafts::DraftKey;
+    let t = Temp::new("visible-save");
+    let mut app = app(&t.0);
+    let first = count(&app);
+    set(&mut app, kit_id(), "count", json!(first + 1));
+    assert_eq!(app.visible_doc(), Some(Doc::Map));
+    for key in ["session", "devices", "strings"] {
+        app.open_page(key).unwrap();
+        assert_eq!(app.visible_doc(), None, "{key}");
+        assert!(app.save_action().is_err(), "{key} saves nothing of the level");
+        assert!(MenuCommand::Save.item(&app).action.is_none(), "{key}: File > Save is off");
+    }
+    let draft = DraftKey { map: "alpha".into(), language: "English".into(), id: "x".into(), package: String::new() };
+    app.string_drafts.set(draft, "words".into());
+    // Another group in view: the draft is not the page's to save.
+    let shown = |language: &str| super::string_drafts::DraftGroup { map: "alpha".into(), language: language.into(), package: String::new() };
+    app.string_drafts.listed = Some(shown("French"));
+    assert!(app.save_action().is_err(), "Strings saves only the group it lists");
+    app.string_drafts.listed = Some(shown("English"));
+    assert_eq!(app.save_action(), Ok(Action::SaveStrings), "Strings saves its drafts");
+    assert_eq!(MenuCommand::Save.item(&app).action, Some(Action::SaveStrings));
+
+    app.open_page("session").unwrap();
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), first, "the level's step is taken");
+    assert_eq!(app.front_page(), Page::World, "and the level is in sight");
+}
+
+/// An open brings the bench to the tag it puts in front, as a tab click
+/// does: the selected tab, the header's link and the work area's lens name
+/// one document. Open as fields shows the field panel also for a tag whose
+/// link remembered another lens on an earlier visit.
+#[test]
+fn an_open_brings_the_bench_to_the_tag_in_front() {
+    let t = Temp::new("open-bench");
+    let mut app = app(&t.0);
+    let asset = |app: &App, id: TagId| {
+        let tag = app.tags.tag(id).unwrap();
+        format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+    };
+    // The tag the header's link addresses, and its lens.
+    let bench = |app: &App| -> Option<(TagId, String)> {
+        let link = app.frame.chain.current()?;
+        let super::graph::Address::Tag { key, .. } = &link.address else {
+            return None;
+        };
+        let id = app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path)?.id;
+        Some((id, link.lens.clone()))
+    };
+    let (weap, kit) = (asset(&app, weap_id()), asset(&app, kit_id()));
+
+    app.dispatch(Action::OpenAsset { asset: weap.clone(), map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
+    assert_eq!(bench(&app).map(|b| b.0), Some(weap_id()));
+
+    app.dispatch(Action::OpenFields { asset: kit.clone(), map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+    assert_eq!(bench(&app), Some((kit_id(), "fields".to_owned())));
+
+    // Back to the weapon, then the weapon as fields: its remembered link
+    // takes the field panel.
+    app.dispatch(Action::OpenAsset { asset: weap.clone(), map: None });
+    assert_eq!(bench(&app).map(|b| b.0), Some(weap_id()));
+    app.dispatch(Action::OpenFields { asset: weap, map: None });
+    assert_eq!(app.front_doc(), Some(Doc::Tag(weap_id())));
+    assert_eq!(bench(&app), Some((weap_id(), "fields".to_owned())));
+}
+
+/// The side panel's Inspector beside the World edits a placement's tag in
+/// place (docs/apps/studio/editor-tags.md, "The side inspector"): the write
+/// is the tag's change in the one document, the World stays in front with
+/// the placement selected, the paired game is sent it, and the tag's own
+/// Undo takes it back. A refusal is kept for the Inspector to say, with
+/// the page unchanged.
+#[test]
+fn a_side_inspector_edit_keeps_the_world_and_reaches_the_game() {
+    let t = Temp::new("side-inspector-edit");
+    let mut app = level_app(&t.0);
+    app.sync_tags();
+    let placement = (BlockKind::Weapons, 0);
+    app.dispatch(Action::Select(Some(placement)));
+    let (page, front) = (app.front_page(), app.front_doc());
+    assert_eq!(page, Page::World);
+    let kept = |app: &App| {
+        assert_eq!(app.front_page(), page, "the page stays");
+        assert_eq!(app.front_doc(), front, "the tab stays");
+        assert_eq!(app.session.selection(), vec![placement], "the selection stays");
+    };
+
+    let write = set_field(&app.tags, weap_id(), "speed", &json!(3.5)).unwrap();
+    app.dispatch(Action::InspectorTag(write));
+    app.dispatch(Action::InspectorTag(TagAction::Seal));
+    assert_eq!(speed(&app), 3.5);
+    assert!(app.tags.is_changed(weap_id()), "the tag is changed, as a Tags page edit marks it");
+    kept(&app);
+
+    // What the paired game is sent: the document's diff from what it holds.
+    let (writes, _) = crate::play::tag_sync::diff(&crate::play::tag_sync::TagBaseline::default(), &app.tags);
+    assert!(
+        writes.iter().any(|w| w.tag == weap_id() && w.at == tag_tests::WEAP && w.value == 3.5f32.to_le_bytes()),
+        "the speed write goes to the game"
+    );
+
+    // The tag's Undo, the Inspector's row: the edit goes, the World stays.
+    assert!(app.doc_can(Doc::Tag(weap_id())).0, "the tag's Undo is on");
+    app.dispatch(Action::UndoDoc(Doc::Tag(weap_id())));
+    assert_eq!(speed(&app), 2.5);
+    assert!(!app.tags.is_changed(weap_id()));
+    kept(&app);
+
+    // A refused edit is said for its tag, beside the World.
+    app.dispatch(Action::InspectorTag(TagAction::Write(TagWrite {
+        tag: weap_id(),
+        address: 0xffff_ff00,
+        bytes: vec![0; 4],
+        label: "nowhere".into(),
+        merge: None,
+    })));
+    assert!(app.tag_refusal(weap_id()).is_some_and(|why| why.contains("outside")), "{:?}", app.tag_refusal(weap_id()));
+    kept(&app);
+    let write = set_field(&app.tags, weap_id(), "speed", &json!(4.0)).unwrap();
+    app.dispatch(Action::InspectorTag(write));
+    assert!(app.tag_refusal(weap_id()).is_none(), "an edit made clears it");
 }

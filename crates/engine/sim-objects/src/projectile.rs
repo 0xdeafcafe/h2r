@@ -4,15 +4,17 @@
 //! writes to the body. No registers, no `runtime`; the update is `async`
 //! over [`ProjectileHost`], which makes its guest calls (the early mover's
 //! displacement `109a00`, the step) as typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"). The register-level bodies in
-//! `engine::sim_objects::{projectile, projectile_step}` are what these are
-//! tested against (`engine::sim_objects::projectile_tests`).
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"). The typed entries
+//! (`sim_bridge::sim_projectile`) are tested against the lifted `f8eb0`
+//! (`sim_projectile/step_tests.rs`).
 //!
 //! Float arithmetic is `f32` adds in retail's operand order, which is
 //! `addss` on every host this runs on, so results are bit-identical.
 
 use guest_layout::{Fault, Mem, MemMut};
 use std::future::Future;
+
+pub mod import;
 
 guest_layout::layout! {
     /// A projectile's body (`proj`), the fields the update and the step's

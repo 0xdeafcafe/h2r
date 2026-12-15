@@ -105,6 +105,8 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     (&points::SIM_EVENT_GENERATE, &[]),
     (&points::GAME_SETUP_EVENT, &[]),
     (&points::WEAPON_UPDATE, &[]),
+    // `272020`'s jump table (0x2726e4..0x272700, seven entries) comes right before.
+    (&points::AI_PATH_RECORD_AT, &[]),
     // 0xd50e0..0xd50d8, 0x211773..0x21179e and 0x35875..0x35881 are the
     // last entries of the previous functions' jump tables.
     (&points::DAMAGE_BLOCK_ELEMENT, &[]),
@@ -116,6 +118,9 @@ pub static DECLARED: &[(&Point, &[Check])] = &[
     // `hud_seats_update` follows the previous function's tail jump at
     // 0x1391e8 (`jmp 0x13ac30`); it opens with `push ebx; push esi; push edi`.
     (&points::HUD_SEATS_UPDATE, &[]),
+    // The creature query after-step (`mov ecx, [0x4e0300]`) follows the previous
+    // function's jump table (0x1195ac..0x1195c0, five entries).
+    (&points::CREATURE_QUERY_AFTER, &[]),
     // After the previous function's tail jump at 0x2c521f (`jmp 0x22e391`).
     (&points::UI_LOADING_WIDGET_INIT, &[Frame]),
     // After the previous function's tail jump at 0x2c52e2 (`jmp 0x28950`).

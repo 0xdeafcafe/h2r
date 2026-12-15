@@ -26,6 +26,7 @@ pub(super) mod lines;
 pub(super) mod new_line;
 mod setup;
 mod targets;
+mod training;
 
 /// The document's UI-only state.
 #[derive(Default)]

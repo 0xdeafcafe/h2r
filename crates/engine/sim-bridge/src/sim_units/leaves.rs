@@ -3,9 +3,9 @@
 //! the idle test `c85c0`, the
 //! direction clamp `cba50` and the seat iterator `d0620`, `d0690`. Each runs
 //! the kernel the update runs (`sim_objects::unit_update::{idle, clamp,
-//! SeatWalk}`) and answers what retail's register-level body answered: `al`
+//! SeatWalk}`) and answers what retail's function answered: `al`
 //! (the other registers are dead to every caller,
-//! `scripts/sim-liveness.py`). The iterator is the six-word record in guest
+//! `cargo xtask probe sim-liveness`). The iterator is the six-word record in guest
 //! memory the damage walk keeps on its frame: `d0620` writes its top, its
 //! current parent and its first child, `d0690` the child, the current parent
 //! and, when it finds a unit, its parent, handle and seat (a word, as retail
@@ -173,7 +173,6 @@ pub(super) fn seats_next(host: &UnitCalls, it: u32) -> bool {
 /// The five run no guest body: [`REPLACED`]'s guest code is left out of the
 /// lift.
 pub(crate) fn install(b: &mut Builder) {
-    super::after_root::install(b);
     b.raw()
         .implement_async(&points::UNIT_IMPORT_FRACTION, LABEL, |cx| -> EntryFuture { Box::pin(import_fraction_entry(cx)) })
         .replaces_guest();

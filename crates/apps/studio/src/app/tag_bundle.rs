@@ -766,7 +766,7 @@ impl App {
     ) -> Result<ImportReport, String> {
         if let Some(b) = self.browsing() {
             return Err(format!(
-                "{b} is browsed read-only: import into the open scenario (Back to the open scenario)"
+                "{b} is browsed: a bundle imports into the open scenario, whose save writes the tags it adds (Back to the open scenario)"
             ));
         }
         self.sync_tags();

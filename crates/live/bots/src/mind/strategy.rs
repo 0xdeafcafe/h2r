@@ -19,7 +19,7 @@ impl Mind {
         // assists; Firefight's (crate::firefight) near its home base.
         let weights = self.profile_weights();
         let coop = self.coop.plan(p, &me, weights);
-        let firefight = self.firefight.plan(p, &me, weights);
+        let firefight = self.firefight.plan(p, &me, weights, seen);
         let ordered = self.decisions.ordered_goal(p).or(coop).or(firefight);
         let goal = ordered.or_else(|| {
             // A rules script's places for the bot's team are its objective

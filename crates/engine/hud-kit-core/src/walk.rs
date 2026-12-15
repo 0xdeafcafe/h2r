@@ -238,6 +238,258 @@ pub fn gate(state: &[u8], words: &Words, record: &[u8]) -> bool {
 /// number ([`zoom_text`]).
 pub const ZOOM_INPUT: u8 = 0x2b;
 
+/// Bitmap special type for a legacy vitality meter with an empty-state
+/// warning. The first input remains its fill, the second is the HUD clock.
+/// Clear of the digit bits (`0x0100`, `0x0200`, `tags::hud_digit`) and of
+/// the dual reticle halves `0x0400` and `0x0401`
+/// (`h1_contract::hud::RETICLE_LEFT`, `RETICLE_RIGHT`).
+pub const DEPLETION_METER: u16 = 0x0800;
+
+/// The HUD input a converted reticle reads in its fourth input byte to
+/// follow the aim target: `0x12`, the unit's "autoaimed" (record `+0x20`
+/// at 1 or more, [`inputs`]), the input Halo 2's own crosshairs turn red
+/// on.
+pub const TARGET_INPUT: u8 = 0x12;
+
+/// Bitmap special type of a reticle copy drawn only while the aim is on
+/// a target ([`on_target`]), in [`TARGET_COLOUR`].
+pub const TARGET_RETICLE: u16 = 0x0801;
+
+/// Bitmap special type of a reticle drawn only while the aim is not on a
+/// target: the at-rest sprite a [`TARGET_RETICLE`] copy stands in for.
+pub const REST_RETICLE: u16 = 0x0802;
+
+/// Bitmap special type of a reticle drawn always and turned
+/// [`TARGET_COLOUR`] on a target.
+pub const FOLLOW_RETICLE: u16 = 0x0803;
+
+/// A scope sprite whose outermost texels continue to the edge of the view.
+pub const SCOPE_BORDER: u16 = 0x0804;
+
+/// Bitmap special type of a legacy meter whose colour follows its level
+/// ([`vitality_colour`]): the health meter a build adds to a player's HUD
+/// (`workspace::sandbox_health`). The first input is its fill, the second
+/// the HUD clock.
+pub const VITALITY_METER: u16 = 0x0805;
+
+/// Bitmap special type of a widget laid on a [`DEPLETION_METER`]: its
+/// frame. The first input is the meter's fill and the second the HUD
+/// clock, as the meter's are; its shader is given neither. While the meter
+/// is empty its colours move to [`WARNING_PEAK`] and back
+/// ([`frame_warning`]).
+pub const DEPLETION_FRAME: u16 = 0x0806;
+
+/// Bitmap special type of a [`VITALITY_METER`] on a HUD whose shield is the
+/// layered meter (special type 5): it is drawn in that meter's own colour
+/// for the user's state ([`shield_layer_colours`]) and warns in that HUD's
+/// red ([`LAYERED_DANGER`]).
+pub const LAYERED_VITALITY_METER: u16 = 0x0807;
+
+/// At or under this fill a [`VITALITY_METER`] is drawn in
+/// [`CAUTION_COLOUR`]: half, four of its eight segments.
+pub const VITALITY_CAUTION: f32 = 0.5;
+
+/// At or under this fill a [`VITALITY_METER`] flashes red as an empty
+/// [`DEPLETION_METER`] does: a quarter, two of its eight segments.
+pub const VITALITY_DANGER: f32 = 0.25;
+
+/// The colour of a [`VITALITY_METER`] at or under [`VITALITY_CAUTION`],
+/// ARGB: Halo 2's HUD warning yellow (V `shared.map`:
+/// `ui\hud\shaders\dashlight_yellow`, colour 3, `#fee181`).
+pub const CAUTION_COLOUR: u32 = 0xfffe_e181;
+
+/// The dual reticle's halves (`h1_contract::hud::RETICLE_LEFT`,
+/// `RETICLE_RIGHT`): converted reticles too, which keep their special
+/// type for the crop.
+pub const RETICLE_HALVES: [u16; 2] = [0x0400, 0x0401];
+
+/// The colour a converted reticle takes on a target, ARGB: Halo 3's enemy
+/// crosshair red (`ui\chud\globals` `crosshair_enemy`, `#f60606`).
+pub const TARGET_COLOUR: u32 = 0xfff6_0606;
+
+fn special(widget: &[u8]) -> Option<u16> {
+    widget.get(0x60..0x62).map(|b| u16::from_le_bytes([b[0], b[1]]))
+}
+
+/// Whether the aim is on a target for bitmap widget `widget` (drawn with
+/// `inputs`): its fourth input byte is [`TARGET_INPUT`] and that input
+/// reads 1 or more. Says nothing of whether the widget is a reticle.
+pub fn on_target(widget: &[u8], inputs: &[f32; 4]) -> bool {
+    widget.get(7) == Some(&TARGET_INPUT) && inputs[3] >= 1.0
+}
+
+/// The colour a converted reticle takes while on a target
+/// ([`TARGET_COLOUR`]); it replaces any seam colour. Only a widget the
+/// build marked both ways: [`TARGET_INPUT`] in its fourth input and a
+/// reticle special type ([`TARGET_RETICLE`], [`FOLLOW_RETICLE`],
+/// [`RETICLE_HALVES`]). A stock widget that reads `0x12` with any other
+/// special type keeps its own colour.
+pub fn target_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    // A depletion glow takes its colour the same way ([`glow_colour`]).
+    if special(widget) == Some(DEPLETION_GLOW) {
+        return glow_colour(widget, inputs);
+    }
+    let reticle = special(widget).is_some_and(|s| s == TARGET_RETICLE || s == FOLLOW_RETICLE || RETICLE_HALVES.contains(&s));
+    (reticle && on_target(widget, inputs)).then_some(TARGET_COLOUR)
+}
+
+/// Whether bitmap widget `widget` is shown for the aim: a
+/// [`TARGET_RETICLE`] only on a target, a [`REST_RETICLE`] only off one,
+/// a [`DEPLETION_GLOW`] only while its meter is empty, any other widget
+/// always.
+pub fn target_shown(widget: &[u8], inputs: &[f32; 4]) -> bool {
+    match special(widget) {
+        Some(TARGET_RETICLE) => on_target(widget, inputs),
+        Some(REST_RETICLE) => !on_target(widget, inputs),
+        Some(DEPLETION_GLOW) => empty(inputs),
+        // A HUD's damage glow marker: the HUD draw finds it, the walk never
+        // lays it out (`crate::damage_glow`).
+        Some(crate::damage_glow::SPECIAL) => false,
+        _ => true,
+    }
+}
+
+/// Bitmap special type of a glow around an empty meter: shown only while
+/// its first input (the meter's fill) is empty ([`target_shown`]), the
+/// second the HUD clock; its shader is given neither. It draws its
+/// texels' alpha in [`GLOW_COLOUR`], scaled from [`GLOW_REST`] to 1 on
+/// the warning flash ([`glow_colour`]), through a shader whose colour
+/// [`target_colour`] sets (`widget_gradient_flash`). Clear of the run
+/// from [`DEPLETION_METER`] up.
+pub const DEPLETION_GLOW: u16 = 0x0810;
+
+/// The colour of a [`DEPLETION_GLOW`], RGB: Halo 3's shield glow
+/// (V `ui\chud\spartan`, `shield_meter`, widget `flahsy`: custom colour
+/// a, `#ff1111`, on all its colour outputs).
+pub const GLOW_COLOUR: u32 = 0x00ff_1111;
+
+/// How much of its texels' alpha a [`DEPLETION_GLOW`] keeps at the
+/// flash's rest: Halo 3's `flahsy` (`chud_meter`'s unfilled alpha
+/// `(1 - flash) * d + flash * c`, scalar d 0.1, c 1).
+pub const GLOW_REST: f32 = 0.1;
+
+/// The colour of a [`DEPLETION_GLOW`] while its meter is empty, ARGB: the
+/// RGB is [`GLOW_COLOUR`], the alpha what of the texels' alpha it keeps,
+/// from [`GLOW_REST`] at the flash's rest to 1 at its peak
+/// ([`warning_strength`]).
+pub fn glow_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if special(widget) != Some(DEPLETION_GLOW) || !empty(inputs) {
+        return None;
+    }
+    let kept = GLOW_REST + (1.0 - GLOW_REST) * warning_strength(inputs[1]);
+    Some((((kept * 255.0).round() as u32).min(255) << 24) | GLOW_COLOUR)
+}
+
+/// The colour an empty meter rests at between flashes, RGB: Halo 3's shield
+/// meter past its fill (V `ui\chud\spartan`, `shield_meter`, widget
+/// `meter`: colour output d, its custom colour b, `#032037`).
+pub const WARNING_REST: u32 = 0x0003_2037;
+
+/// The colour of a warning flash at its peak, RGB: Halo 3's `flash`
+/// (V `ui\chud\globals`, `#f02525`), colour output e of the shield
+/// meter and of its border.
+pub const WARNING_PEAK: u32 = 0x00f0_2525;
+
+/// Seconds a warning flash takes from rest to peak, and as long back: Halo
+/// 3's `ui\chud\animations\shields_out` (V: its flash track runs 0 to 1
+/// in 150 ms and loops there and back).
+pub const WARNING_RISE: f32 = 0.15;
+
+/// What a low [`VITALITY_METER`] rests at between flashes, RGB: a dim
+/// [`WARNING_PEAK`], so its lit segments stay red.
+pub const DANGER_REST: u32 = 0x0060_2525;
+
+/// The rest and peak of a low [`LAYERED_VITALITY_METER`], RGB: the flash
+/// pair of Halo 2's own HUD (V `shared.map`:
+/// `ui\hud\shaders\widget_gradient_flash`, `#910000` and `#ff0000`;
+/// the shield mask's `widget_flash_red_pulse` peaks at the same red).
+pub const LAYERED_DANGER: (u32, u32) = (0x0091_0000, 0x00ff_0000);
+
+/// Whether a meter's fill (its first input) reads as none at all.
+fn empty(inputs: &[f32; 4]) -> bool {
+    inputs[0].is_finite() && inputs[0] <= 0.0
+}
+
+/// How far a warning flash is from rest (0) to peak (1), `clock` seconds
+/// on the HUD clock: up in [`WARNING_RISE`], down in as long, again.
+pub fn warning_strength(clock: f32) -> f32 {
+    if !clock.is_finite() {
+        return 0.0;
+    }
+    let turn = (clock / WARNING_RISE).rem_euclid(2.0);
+    if turn > 1.0 { 2.0 - turn } else { turn }
+}
+
+/// The opaque colour `by` of the way from `from` to `to` (both RGB).
+fn mix(from: u32, to: u32, by: f32) -> u32 {
+    let channel = |shift: u32| {
+        let (a, b) = (((from >> shift) & 0xff) as f32, ((to >> shift) & 0xff) as f32);
+        ((a + (b - a) * by).round() as u32).min(255) << shift
+    };
+    0xff00_0000 | channel(16) | channel(8) | channel(0)
+}
+
+/// The colour of an empty [`DEPLETION_METER`], which [`bitmap_widget`]
+/// draws whole: from [`WARNING_REST`] to [`WARNING_PEAK`] and back.
+/// Read the displayed inputs so a held HUD value and split-screen players
+/// each get the warning for their own meter.
+pub fn depletion_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if special(widget) != Some(DEPLETION_METER) || !empty(inputs) {
+        return None;
+    }
+    Some(mix(WARNING_REST, WARNING_PEAK, warning_strength(inputs[1])))
+}
+
+/// What a [`DEPLETION_FRAME`] moves to while its meter is empty, ARGB: the
+/// RGB is [`WARNING_PEAK`] and the alpha how far its own colours are moved
+/// to it (255 all the way).
+pub fn frame_warning(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if special(widget) != Some(DEPLETION_FRAME) || !empty(inputs) {
+        return None;
+    }
+    let by = (warning_strength(inputs[1]) * 255.0).round() as u32;
+    Some((by.min(255) << 24) | WARNING_PEAK)
+}
+
+/// The second and third colours of the layered shield meter's first layer
+/// (`0x0022aff1`, special type 5), RGB: the Elite's for a user in its
+/// state, else the Master Chief's.
+pub fn shield_layer_colours(user_state: bool) -> (u32, u32) {
+    if user_state { (0x0045_059a, 0x009c_46c1) } else { (0x0000_55aa, 0x0000_78f0) }
+}
+
+/// The colour a vitality meter takes for its fill (`inputs[0]`; the HUD
+/// clock is `inputs[1]`), ARGB.
+///
+/// | Fill | [`VITALITY_METER`] | [`LAYERED_VITALITY_METER`] |
+/// |---|---|---|
+/// | above [`VITALITY_CAUTION`] | none: the shader's own | the layered shield meter's for `user_state` |
+/// | down to [`VITALITY_DANGER`] | [`CAUTION_COLOUR`] | [`CAUTION_COLOUR`] |
+/// | at or under it | [`DANGER_REST`] to [`WARNING_PEAK`] | [`LAYERED_DANGER`] |
+///
+/// The low colours flash as an empty [`DEPLETION_METER`] does
+/// ([`warning_strength`]). Any other widget, and a fill that is not a
+/// number, has none.
+pub fn vitality_colour(widget: &[u8], inputs: &[f32; 4], user_state: bool) -> Option<u32> {
+    let layered = match special(widget) {
+        Some(VITALITY_METER) => false,
+        Some(LAYERED_VITALITY_METER) => true,
+        _ => return None,
+    };
+    let fill = inputs[0];
+    if !fill.is_finite() {
+        return None;
+    }
+    if fill > VITALITY_CAUTION {
+        return layered.then(|| 0xff00_0000 | shield_layer_colours(user_state).1);
+    }
+    if fill > VITALITY_DANGER {
+        return Some(CAUTION_COLOUR);
+    }
+    let (rest, peak) = if layered { LAYERED_DANGER } else { (DANGER_REST, WARNING_PEAK) };
+    Some(mix(rest, peak, warning_strength(inputs[1])))
+}
+
 /// `0x0013ad48`: a widget's four inputs from its four input bytes. The
 /// bytes `0x28` to `0x2a` are answered at the HUD's override seam
 /// (`render_bridge::native_hud`: grenade slots, charge), [`ZOOM_INPUT`]
@@ -625,6 +877,17 @@ pub fn bitmap_widget(
     let reg_x = (right - left) * f32_at(w, registration) + left;
     let reg_y = (bottom - top) * f32_at(w, registration + 4) + top;
     let mut pending: Vec<(u32, u32)> = inputs.iter().enumerate().map(|(i, v)| (global::INPUTS + 4 * i as u32, v.to_bits())).collect();
+    // An empty depletion meter is drawn whole, in its warning colour
+    // ([`depletion_colour`]). Its frame reads the meter's inputs, which its
+    // shader is not given.
+    match u16_at(w, 0x60) {
+        DEPLETION_METER if empty(inputs) => pending[0].1 = 1.0f32.to_bits(),
+        DEPLETION_FRAME | DEPLETION_GLOW => {
+            pending[0].1 = 0;
+            pending[1].1 = 0;
+        }
+        _ => {}
+    }
     let mut basis = Basis { origin, x: [1.0, 0.0], y: [0.0, 1.0] };
     effects((u32_at(w, 0x58), u32_at(w, 0x5c)), inputs, &mut basis)?;
     let (height, width) = (sprite.height as f32, sprite.width as f32);
@@ -686,11 +949,7 @@ pub fn bitmap_widget(
                 pending.push((global::INPUTS, shown.to_bits()));
                 pending.push((global::INPUTS + 4, level.to_bits()));
                 write3(&mut pending, global::COLOUR_A, colour);
-                let (second, third) = match (k, art.user_state) {
-                    (0, true) => (0x0045_059a, 0x009c_46c1),
-                    (0, false) => (0x0000_55aa, 0x0000_78f0),
-                    _ => (layer, layer),
-                };
+                let (second, third) = if k == 0 { shield_layer_colours(art.user_state) } else { (layer, layer) };
                 write3(&mut pending, global::COLOUR_B, rgb(second));
                 write3(&mut pending, global::COLOUR_C, rgb(third));
                 quads.push(Quad { writes: std::mem::take(&mut pending), corners, bounds: [left, right, top, bottom] });
@@ -760,7 +1019,42 @@ pub fn bitmap_widget(
             quads.push(mirrored(true, true));
         }
     }
+    if u16_at(w, 0x60) == SCOPE_BORDER {
+        extend_scope(&mut quads, point, screen, &sprite);
+    }
     Ok(Some(BitmapDraw { anchor, point, bitmap: tag, shader, sprite, quads, writes: pending }))
+}
+
+/// Stretch only the outside edges. A mirrored quadrant has two edges on
+/// the aim point which must stay put. Sample inside the last texel so an
+/// adjacent sprite in the atlas never bleeds into the border.
+fn extend_scope(quads: &mut Vec<Quad>, point: [f32; 2], screen: &Screen, sprite: &Sprite) {
+    let [top, left, bottom, right] = screen.window.map(f32::from);
+    let strips = |a: f32, b: f32, centre: f32, span: f32, u: f32, v: f32, size: f32| {
+        let inset = (v - u).signum() * 0.5 / size.max(1.0);
+        let lo = if a < centre { a - span } else { a };
+        let hi = if b > centre { b + span } else { b };
+        [(lo, a, u + inset, u + inset), (a, b, u, v), (b, hi, v - inset, v - inset)]
+    };
+    for i in 0..quads.len() {
+        let q = &quads[i];
+        let [x, y] = q.corners[0];
+        let [xx, yy] = q.corners[2];
+        let [u, uu, v, vv] = q.bounds;
+        let xs = strips(x, xx, point[0], right - left, u, uu, sprite.width as f32);
+        let ys = strips(y, yy, point[1], bottom - top, v, vv, sprite.height as f32);
+        for (l, r, u0, u1) in xs {
+            for (t, b, v0, v1) in ys {
+                if l < r && t < b && !(l == x && t == y) {
+                    quads.push(Quad {
+                        writes: Vec::new(),
+                        corners: [[l, t], [r, t], [r, b], [l, b]],
+                        bounds: [u0, u1, v0, v1],
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// The depth and w the shader quad gives every vertex (`[0x0045dd40]`).
@@ -868,6 +1162,11 @@ pub struct TextPlace {
     pub font: Option<i16>,
     /// The basis after the widget's effects, in the frame's pixels.
     pub basis: Basis,
+    /// The text's scale for its mode (`+0x34`, `+0x38`, `+0x3c`), when
+    /// positive: a field the guest's draw does not read. The native overlay
+    /// scales a converted definition's glyphs and advance by it
+    /// (docs/engine/native-render/ui/native-hud-overlay.md, "Text scale").
+    pub scale: Option<f32>,
 }
 
 /// `0x0022aa16` up to its string: the text widget `w`'s place. `Ok(None)`:
@@ -898,7 +1197,8 @@ pub fn text_widget(
     let origin = [f32::from(i16_at(w, offset)) + point[0], f32::from(i16_at(w, offset + 2)) + point[1]];
     let mut basis = Basis { origin, x: [1.0, 0.0], y: [0.0, 1.0] };
     effects((u32_at(w, 0x4c), u32_at(w, 0x50)), inputs, &mut basis)?;
-    Ok(Some(TextPlace { anchor, point, shader, string, flags: u16_at(w, 0x1e), justification: u16_at(w, 0x2c), font, basis }))
+    let scale = Some(f32_at(w, 0x34 + 4 * mode)).filter(|s| s.is_finite() && *s > 0.0);
+    Ok(Some(TextPlace { anchor, point, shader, string, flags: u16_at(w, 0x1e), justification: u16_at(w, 0x2c), font, basis, scale }))
 }
 
 /// Text flags (`+0x1e`): the string is a number, the input named at

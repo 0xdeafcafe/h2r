@@ -103,6 +103,9 @@ pub struct Light {
     /// Linear colour; the light's passes' colour A with its scale undone.
     pub colour: [f32; 3],
     pub falloff: Falloff,
+    /// A gelled first-person cone. Keep the offered falloff at its
+    /// authored width so a Retail capture can use the same light list.
+    pub first_person_spot: bool,
 }
 
 /// The falloff constants of [`Light`].
@@ -271,7 +274,11 @@ pub fn of_scene(light: &frame_scene::Light) -> Result<Light, Refusal> {
         }
         LightVolume::Projected { .. } => return Err(Refusal::Shape),
     };
-    Ok(Light { handle: light.handle, position, forward, colour, falloff })
+    let first_person_spot = falloff.cone_scale > 0.0 && c.constants.as_ref().is_some_and(|variants| {
+        let u = &variants.unshadowed;
+        engine::light_passes::takes_spot(u.flags, u.definition_flags as u8, u.gel.is_some())
+    });
+    Ok(Light { handle: light.handle, position, forward, colour, falloff, first_person_spot })
 }
 
 /// The squared distance from `p` to `b` (0 inside).
@@ -325,9 +332,16 @@ pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>,
     out.extend_from_slice(bytemuck::cast_slice(&crate::day::Day::words(day)));
     let direct = sun.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]);
     out.extend_from_slice(bytemuck::bytes_of(&direct));
+    let focus = if live && native_render::glow_lights::spot_enabled() { native_render::glow_lights::spot_focus() } else { 1.0 };
     for l in order {
         let slot = if live { slots.and_then(|s| s.get(&l.handle).copied()) } else { None };
-        out.extend_from_slice(bytemuck::bytes_of(&l.gpu(slot)));
+        let mut gpu = l.gpu(slot);
+        if l.first_person_spot {
+            // The cone term falls with 1 - cos(angle), quadratic near
+            // its axis. Shape its core without cutting off the spill.
+            gpu.colour[3] *= focus * focus;
+        }
+        out.extend_from_slice(bytemuck::bytes_of(&gpu));
     }
     out
 }

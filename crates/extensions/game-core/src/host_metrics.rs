@@ -216,6 +216,7 @@ pub fn install(
             reply["late_ticks"] = json!(timing.map(|(_, late)| late));
             reply["age_ms"] = json!(now.duration_since(*at).as_millis() as u64);
             drop(state);
+            reply["thermal_state"] = json!(thermal_state());
             let wakeups = process_wakeups();
             add_wakeups(&mut reply, wakeups, timeline::now_ns());
             let split = crate::host_mem::resident_split();
@@ -231,8 +232,41 @@ pub fn install(
             reply["host_light"] = json!(host_light);
             Ok(reply)
         });
+        // The window is waited out on the connection thread, never the game's.
+        agent.add_connection_read(method::HOST_THREADS, |params| {
+            let window = agent_proto::host_threads::parse_window(&params)
+                .map_err(|why| RpcError::new(code::INVALID_PARAMS, format!("host.threads: {why}")))?;
+            agent_proto::host_threads::measure(window)
+                .map(|r| r.to_value())
+                .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "this host cannot list its threads' CPU"))
+        });
     }
     Ok(())
+}
+
+/// Machine-wide pressure at request time. Keep the platform call off
+/// the tick path even when nobody is taking performance measurements.
+fn thermal_state() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        thermal_label(objc2_foundation::NSProcessInfo::processInfo().thermalState())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn thermal_label(state: objc2_foundation::NSProcessInfoThermalState) -> Option<&'static str> {
+    use objc2_foundation::NSProcessInfoThermalState as State;
+    match state {
+        State::Nominal => Some("nominal"),
+        State::Fair => Some("fair"),
+        State::Serious => Some("serious"),
+        State::Critical => Some("critical"),
+        _ => None,
+    }
 }
 
 /// Process-lifetime counters, sampled by the request handler outside the tick lock.
@@ -298,6 +332,17 @@ fn resident_bytes() -> Option<u64> {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn thermal_pressure_is_named_and_unknown_states_stay_null() {
+        use objc2_foundation::NSProcessInfoThermalState as State;
+        assert_eq!(thermal_label(State::Nominal), Some("nominal"));
+        assert_eq!(thermal_label(State::Fair), Some("fair"));
+        assert_eq!(thermal_label(State::Serious), Some("serious"));
+        assert_eq!(thermal_label(State::Critical), Some("critical"));
+        assert_eq!(json!(thermal_label(State(99))), serde_json::Value::Null);
+    }
 
     #[test]
     fn wakeups_preserve_zero_and_report_missing_samples_as_null() {

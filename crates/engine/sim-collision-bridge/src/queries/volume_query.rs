@@ -7,10 +7,12 @@
 //! transfer resumed at the retail site after it
 //! (`guest_layout::points::COLLISION_VOLUME_QUERY`).
 mod bounds;
+pub(crate) mod records;
 
 use crate::glue::{Memory, add_flags, call, logic_flags, pop, push, ret};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_core::det::{self, X87};
+use sim_objects::marks::{self, Marks};
 
 type Out = Result<TransferAbi, GuestFault>;
 
@@ -33,10 +35,12 @@ const CLUSTER_FLAG: u32 = 0x004e_7411;
 const INSTANCE_MARKS: u32 = 0x004e_7c20;
 const INSTANCE_COUNTER: u32 = 0x004e_7c1c;
 const INSTANCE_FLAG: u32 = 0x004e_7c18;
-/// The object marks (`+ 4 * index`), their counter and its flag.
-const OBJECT_MARKS: u32 = 0x004d_e300;
-const OBJECT_COUNTER: u32 = 0x004d_e2fc;
-const OBJECT_FLAG: u32 = 0x004d_e2f8;
+/// The object marks' counter and its flag; each index's mark is the
+/// installed array's (`sim_objects::marks`, retail's `0x4de300 + 4 * index`).
+#[cfg(test)]
+const OBJECT_MARKS: u32 = Marks::RETAIL.base;
+const OBJECT_COUNTER: u32 = Marks::RETAIL.generation;
+const OBJECT_FLAG: u32 = Marks::RETAIL.active;
 /// The object table header and the object cluster lists' table.
 const OBJECT_TABLE: u32 = 0x004d_e2e4;
 const OBJECT_LISTS: u32 = 0x004d_e2e0;
@@ -153,6 +157,24 @@ fn widen(c: &mut CpuAbi, a: u32, b: u32) -> u32 {
 
 fn after_search(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
     if c.eax & 0xff != 0 && c.ebx != 0 {
+        if let Some((bsp, topology)) = sim_collision::wide_level::named_edges(c.edi) {
+            // A wide structure BSP: its records come from its own arrays,
+            // as `0x245aa0` would leave them (`records`).
+            let a = records::Args {
+                matrix: 0,
+                height: g.u32(c.esp.wrapping_add(0x1038))?,
+                value: g.u32(c.esp.wrapping_add(0x103c))?,
+                first: u32::MAX,
+                second: u32::MAX,
+                block: c.ebp,
+            };
+            let [surfaces, edges, vertices] = records::read_lists(g, c.esi)?;
+            let lists = records::Lists { surfaces: &surfaces, edges: &edges, vertices: &vertices };
+            c.ebx = c.ebp;
+            c.edi = c.esi;
+            records::write(c, g, &bsp, &topology, &lists, c.esi, &a)?;
+            return after_instances(c, g);
+        }
         c.eax = g.u32(c.esp.wrapping_add(0x103c))?;
         c.ecx = g.u32(c.esp.wrapping_add(0x1038))?;
         push(c, g, u32::MAX)?;
@@ -234,17 +256,26 @@ fn cluster(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
     objects(c, g)
 }
 
-/// `0x16a5e0`: one of the cluster's instance keys; `edx` is the instance
-/// counter.
+/// `0x16a5e0`: the cluster's instance keys from `edi`; `edx` is the
+/// instance counter.
 fn instance(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
-    c.eax = g.u32(c.esi.wrapping_add(0x9c))?;
-    c.ecx = g.u16(c.eax.wrapping_add(c.edi.wrapping_mul(2)))? as i16 as i32 as u32;
-    c.eax = c.ecx as u16 as i16 as i32 as u32;
-    let mark = INSTANCE_MARKS.wrapping_add(c.eax.wrapping_mul(4));
-    if g.u32(mark)? == c.edx {
-        return instance_next(c, g);
+    // Mark every first visit before culling, as the retail loop does.
+    let query = bounds::Query::read(c, g);
+    loop {
+        c.eax = g.u32(c.esi.wrapping_add(0x9c))?;
+        c.ecx = g.u16(c.eax.wrapping_add(c.edi.wrapping_mul(2)))? as i16 as i32 as u32;
+        c.eax = c.ecx as u16 as i16 as i32 as u32;
+        let mark = INSTANCE_MARKS.wrapping_add(c.eax.wrapping_mul(4));
+        if g.u32(mark)? != c.edx {
+            g.set_u32(mark, c.edx)?;
+            if !query.as_ref().is_some_and(|q| q.instance_disjoint(g, c.eax)) {
+                break;
+            }
+        }
+        if !next_key(c, g)? {
+            return objects(c, g);
+        }
     }
-    g.set_u32(mark, c.edx)?;
     // The frame's arguments again, six of them: flags, a1, a2, a3, a4, a7.
     c.edx = g.u32(c.esp.wrapping_add(0x1048))?;
     c.eax = g.u32(c.esp.wrapping_add(0x103c))?;
@@ -262,13 +293,22 @@ fn instance(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
 
 /// `0x16a637`: the next instance key, or the cluster's objects.
 fn instance_next(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
+    if next_key(c, g)? {
+        return instance(c, g);
+    }
+    objects(c, g)
+}
+
+/// Advance `edi`; past the last key, `ecx` takes the cluster's mark offset
+/// back.
+fn next_key(c: &mut CpuAbi, g: &mut impl Memory) -> Result<bool, GuestFault> {
     c.eax = g.u32(c.esi.wrapping_add(0x98))?;
     c.edi = c.edi.wrapping_add(1);
     if (c.edi as i32) < (c.eax as i32) {
-        return instance(c, g);
+        return Ok(true);
     }
     c.ecx = g.u32(c.esp.wrapping_add(0x14))?;
-    objects(c, g)
+    Ok(false)
 }
 
 /// `0x16a646`: the cluster's object list, when the flags ask for objects.
@@ -311,13 +351,16 @@ fn object(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
     // A cluster can hold hundreds of objects. Mark every first visit
     // before culling, exactly as the original object-list loop does.
     let query = bounds::Query::read(c, g);
+    let marks = marks::current();
     loop {
         c.edx = g.u32(OBJECT_COUNTER)?;
         c.eax = c.ecx & 0xffff;
-        let mark = OBJECT_MARKS.wrapping_add(c.eax.wrapping_mul(4));
-        if g.u32(mark)? != c.edx {
+        // A slot past the marks counts as marked, with a gap.
+        if let Some(mark) = marks::at_or_gap(&marks, c.ecx, "volume query 16a440")
+            && g.u32(mark)? != c.edx
+        {
             g.set_u32(mark, c.edx)?;
-            if !query.as_ref().is_some_and(|q| q.disjoint(g, c.ecx)) {
+            if !query.as_ref().is_some_and(|q| q.object_disjoint(g, c.ecx)) {
                 break;
             }
         }

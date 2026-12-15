@@ -113,6 +113,25 @@ pub fn wrote(app: &mut App) {
     forget(app);
 }
 
+/// Drops the draft over the source (`EnvState::world_source_draft`): the
+/// source's world is in force again, as an undoable step. The
+/// unsaved-edits list's Discard and the Environment header's Revert run
+/// it. Nothing to do with no draft or with the tag in the open map.
+pub fn discard_draft(app: &mut App) -> Result<(), String> {
+    if app.pairing.environment.world_draft.is_none() {
+        return Ok(());
+    }
+    let t = find(app)?;
+    let (None, Some(saved)) = (t.doc, t.saved) else { return Ok(()) };
+    if set(app, saved, true).is_err() {
+        // A source that fails the check still drops the draft over it.
+        app.pairing.environment.world_draft = None;
+        app.pairing.environment.world = None;
+        env::sync_world(app);
+    }
+    Ok(())
+}
+
 /// What a save would write, without reading the source again: the source
 /// and the fields changed since it.
 pub fn pending(app: &mut App) -> Result<(PathBuf, Vec<&'static str>), String> {
@@ -318,7 +337,7 @@ pub fn save(app: &mut App) -> Result<String, String> {
 
 fn source_text(map: &str, w: &SkyWorld) -> String {
     let mut text = format!(
-        "# {map}'s world: the `wrld` tag (docs/engine/native-render/lighting/day-night.md),\n# added in Studio. A value counts only with its `own_` bit in flags.\nfields:\n"
+        "# {map}'s world: the `wrld` tag (docs/engine/native-render/lighting/day-night.md),\n# added in ick. A value counts only with its `own_` bit in flags.\nfields:\n"
     );
     for k in ["kind", "flags"].into_iter().chain(VALUES.iter().map(|(n, _)| *n)) {
         if let Some(v) = yaml_value(w, k) {
@@ -336,7 +355,7 @@ pub fn plan_add(app: &mut App) -> Result<SavePlan, String> {
     if let Some(i) = &t.item {
         return Err(format!("{} already takes its wrld tag from {}", t.map, i.source));
     }
-    let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and Studio runs outside a checkout")?;
+    let dir = sky_tags::sky_dir(app).ok_or("no content/sky package: the game named none and ick runs outside a checkout")?;
     let w = now(app, &t).unwrap_or_else(|| SkyWorld::of(WorldKind::Planet));
     let changes = vec![format!("a {} for {}", WRLD.noun, t.map)];
     sky_tags::plan_add(&dir, &t.map, WRLD, source_text(&t.map, &w), changes)

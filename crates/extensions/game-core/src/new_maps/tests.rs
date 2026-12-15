@@ -341,6 +341,31 @@ fn ids_avoid_retail_ids_and_each_other() {
     assert_eq!(dirs(data).len(), 4);
 }
 
+/// A kit staged beside its base is opened under an alias (`m-<id>-<hash>`);
+/// the bots look its nav data up under the base map's name, and only for a
+/// Firefight kit.
+#[test]
+fn a_firefight_kit_alias_names_its_base_map_for_the_bots() {
+    let t = Temp::new("kit-base");
+    let data = &t.0;
+    // Two packages of one base map are each served under an alias.
+    package(data, "one", "coldsnap", &body(1), "");
+    package(data, "two", "coldsnap", &body(2), "");
+    let mut d = disc();
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.mounts.len(), 2, "{r:?}");
+    let mut mounts = r.mounts.clone();
+    mounts[0].1.package.manifest.package.mode = Some(content::manifest::MODE_FIREFIGHT.into());
+    let kit = mounts[0].1.alias.clone().expect("a kit beside its base is aliased");
+    let plain = mounts[1].1.alias.clone().expect("so is the other package");
+    assert!(kit.starts_with("m-") && kit != "coldsnap");
+    let maps = vfs::ContentMaps::default();
+    maps.replace(mounts);
+    assert_eq!(kit_base_in(&maps, &kit).as_deref(), Some("coldsnap"));
+    assert_eq!(kit_base_in(&maps, &plain), None, "a plain package keeps its own name");
+    assert_eq!(kit_base_in(&maps, "lockout"), None, "a map no package serves keeps its name");
+}
+
 #[test]
 fn images_defaults_and_the_map_pack_template() {
     let t = Temp::new("image");

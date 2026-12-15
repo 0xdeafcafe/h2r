@@ -1,6 +1,6 @@
 //! Which maps Studio's offline baker takes (docs/apps/studio/light-bake-background.md,
 //! "Which maps bake"): only a custom map with no lightmap of its own
-//! shipped, a map made with File > New map. Halo 1, 2 and 3 maps, and every
+//! shipped, a map made with File > New scenario. Halo 1, 2 and 3 maps, and every
 //! map built from one, keep the lighting they shipped with: Studio never
 //! bakes them, by hand, in a queue or in the background.
 //!
@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use super::App;
 
 /// The words every refusal ends on.
-pub const KEPT_WORDS: &str = "Halo 1, 2 and 3 maps keep the lighting they shipped with; only a map made with File > New map bakes";
+pub const KEPT_WORDS: &str = "Halo 1, 2 and 3 maps keep the lighting they shipped with; only a map made with File > New scenario bakes";
 
 /// How long a verdict is kept before the packages are read again.
 const FRESH: Duration = Duration::from_secs(2);
@@ -41,7 +41,7 @@ pub type Verdict = Result<Custom, String>;
 /// when it is. Every field that could carry shipped lighting refuses.
 pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     if !m.package.studio_made() {
-        return Err("was not made with Studio's File > New map");
+        return Err("was not made with ick's File > New scenario");
     }
     // Modes always use a retail base. Give the more specific reason first.
     if m.package.mode.is_some() {
@@ -149,7 +149,7 @@ impl App {
     }
 }
 
-/// Writes a package for `map` under `data` as File > New map writes one
+/// Writes a package for `map` under `data` as File > New scenario writes one
 /// (`[package] tool = "studio"`, `[base] derived = true`, the whole map
 /// the first layer), so a test map bakes.
 #[cfg(test)]
@@ -220,7 +220,7 @@ mod tests {
         write_package(d.path(), "h1_bloodgulch", "h1_bloodgulch", "", "derived = true\n");
         let maps = content::store::maps_dir(d.path());
         let why = verdict(&maps, "h1_bloodgulch").unwrap_err();
-        assert!(why.contains("was not made with Studio's File > New map"), "{why}");
+        assert!(why.contains("was not made with ick's File > New scenario"), "{why}");
     }
 
     #[test]

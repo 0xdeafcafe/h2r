@@ -31,6 +31,9 @@ use crate::{Error, Result};
 
 pub use level_store::index::{IndexEntry, LEVEL_OWN, level_own};
 
+mod sweep;
+pub use sweep::{RAW_GRACE, SWEEP_GRACE, Swept};
+
 /// What to do with a key before converting it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -122,6 +125,8 @@ pub struct Store {
     reached: BTreeMap<String, BTreeSet<TagKey>>,
     /// The conversion memo ([`crate::memo`]).
     pub(crate) memo: crate::memo::Memo,
+    /// Every key put or reused since [`Store::log_puts`], while it is on.
+    put_log: Option<BTreeSet<TagKey>>,
 }
 
 fn corrupt(file: &str, why: impl Into<String>) -> Error {
@@ -132,13 +137,20 @@ fn corrupt(file: &str, why: impl Into<String>) -> Error {
 }
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        hostfs::create_dir_all(dir)?;
-    }
     let tmp = path.with_extension(format!("tmp{}", timeline::process_id()));
-    hostfs::write(&tmp, bytes)?;
-    hostfs::rename(&tmp, path)?;
-    Ok(())
+    let written = (|| -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            hostfs::create_dir_all(dir)?;
+        }
+        hostfs::write(&tmp, bytes)?;
+        hostfs::rename(&tmp, path)
+    })();
+    // The error names the file (a full disk fails every write alike), and
+    // only this write's temporary file is removed.
+    written.map_err(|e| {
+        let _ = hostfs::remove_file(&tmp);
+        Error::Io(std::io::Error::new(e.kind(), format!("{}: {e}", path.display())))
+    })
 }
 
 fn read_opt(path: &Path) -> Result<Option<String>> {
@@ -193,6 +205,7 @@ impl Store {
             source_diagnostics: false,
             reached: BTreeMap::new(),
             memo: Default::default(),
+            put_log: None,
         };
         s.load()?;
         Ok(s)
@@ -649,12 +662,19 @@ impl Store {
         self.commit()
     }
 
-    /// Forgets every recorded source: an import under a new converter
-    /// starts with none done, so a map the run does not import is
-    /// converted again on its next import rather than counted as done.
-    pub fn forget_sources(&mut self) -> Result<()> {
+    /// Forgets every recorded source and records `converter` as the
+    /// version the sources are imported under: an import under a new
+    /// converter starts with none done, so a map the run does not import
+    /// is converted again on its next import rather than counted as done.
+    /// Each source the run records from here on ([`Store::add_source`]) is
+    /// done under `converter` at once, so a run stopped part way keeps
+    /// the sources it finished. The emptied list is committed before the
+    /// version is written: a stop between the two leaves the old version,
+    /// and the next import forgets again.
+    pub fn forget_sources(&mut self, converter: &str) -> Result<()> {
         self.sources.clear();
-        self.commit()
+        self.commit()?;
+        self.set_converter(converter)
     }
 
     /// Records a source file: its kind, SHA-256 and the levels it gave.
@@ -718,7 +738,22 @@ impl Store {
             .retain(|e| !matches!(e, ErrLine::Error { level: l, .. } if l == level));
     }
 
+    /// Starts a log of every key put or reused from here (stored, reused,
+    /// generated): a step run again on its own learns which keys it gave,
+    /// whatever their outcome ([`Store::take_put_log`]).
+    pub fn log_puts(&mut self) {
+        self.put_log = Some(BTreeSet::new());
+    }
+
+    /// The keys put or reused since [`Store::log_puts`]; the log stops.
+    pub fn take_put_log(&mut self) -> BTreeSet<TagKey> {
+        self.put_log.take().unwrap_or_default()
+    }
+
     fn accept_key(&mut self, key: &TagKey) {
+        if let Some(log) = &mut self.put_log {
+            log.insert(key.clone());
+        }
         if !self.source_diagnostics {
             self.clear_errors(key);
         }
@@ -907,8 +942,10 @@ impl Store {
         let want = self.game.format();
         // A tag in a format with an engine extension area has the root to
         // the area's end: a reader that goes by the marker reads the area
-        // (`defs::encode_as`).
+        // (`defs::encode_as`). A tag of another game is refused by its
+        // marker below, not by this game's size.
         if let Body::Tree(t) = &tag.body
+            && (t.format == want || t.format == TagFormat::Halo2)
             && let Some(def) = tags::defs::Defs::builtin().group(tag.key.group)
             && let Some(end) = def.extension_end(want)
             && t.nodes.first().is_some_and(|root| root.size < end)
@@ -1109,7 +1146,18 @@ impl Store {
     /// ([`level_store::CLOUDS_FILE`] in the level's folder), or removes a
     /// stale one when `yaml` is `None` (the sky has no cloud layer).
     pub fn put_level_clouds(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
-        let path = level_store::level_dir(&self.dir(), stem).join(level_store::CLOUDS_FILE);
+        self.put_level_file(stem, level_store::CLOUDS_FILE, yaml)
+    }
+
+    /// Writes level `stem`'s world ([`level_store::WORLD_FILE`] in the
+    /// level's folder), or removes a stale one when `yaml` is `None` (the
+    /// import gives the level no world: the default planet).
+    pub fn put_level_world(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
+        self.put_level_file(stem, level_store::WORLD_FILE, yaml)
+    }
+
+    fn put_level_file(&self, stem: &str, file: &str, yaml: Option<&str>) -> Result<()> {
+        let path = level_store::level_dir(&self.dir(), stem).join(file);
         match yaml {
             Some(text) => write_atomic(&path, text.as_bytes()),
             None => match hostfs::remove_file(&path) {

@@ -110,16 +110,21 @@ impl Drop for RetireFence {
 }
 
 /// Map builds take turns per lane, so each lane's scratch allocation
-/// headroom holds one build at a time. The world (BSP, screen effects) has
-/// a lane of its own: it shares no state with the object definitions,
-/// first-person models and light models, so a long object preload does not
-/// keep the level on D3D. Waits on a loader thread for an older build in
-/// the same lane to leave and for detached resources to be destroyed.
+/// headroom holds one build at a time. Three lanes, by what their builds
+/// share ([`Lane`]): the world (BSP, screen effects); the objects (object
+/// definitions, first-person models), which compile through the process's
+/// one object pass memo (`native_render::object_program::clear_pass_memo`,
+/// emptied as an object load starts and ends), so one of them at a time;
+/// and the light models, which open their own map and build their own
+/// sections, programs and stage images, and share no state with either.
+/// A long object preload then keeps neither the level nor the lights
+/// waiting. Waits on a loader thread for an older build in the same lane
+/// to leave and for detached resources to be destroyed.
 pub fn begin_load(
     stage: timeline::setup::Stage,
     current: impl Fn() -> bool,
 ) -> Option<MutexGuard<'static, ()>> {
-    let guard = lane(stage).lock().unwrap_or_else(|e| e.into_inner());
+    let guard = lane(Lane::of(stage)).lock().unwrap_or_else(|e| e.into_inner());
     if !current() {
         return None;
     }
@@ -136,14 +141,40 @@ pub fn begin_load(
     current().then_some(guard)
 }
 
-/// The loader lane a stage's build waits in: the world's, or the models'
-/// (objects, first person, lights).
-fn lane(stage: timeline::setup::Stage) -> &'static Mutex<()> {
+/// The loader lane a stage's build waits in ([`begin_load`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lane {
+    /// BSP, screen effects.
+    World,
+    /// Object definitions and first-person models: they share the object
+    /// pass memo, which an object load empties, so they never overlap.
+    Objects,
+    /// The light passes' models (`native_lights_glue::models`): their own
+    /// map reader, shader library and buffers, and no pass memo.
+    Lights,
+}
+
+impl Lane {
+    fn of(stage: timeline::setup::Stage) -> Self {
+        use timeline::setup::Stage;
+        match stage {
+            Stage::World => Self::World,
+            Stage::Lights => Self::Lights,
+            // Objects and first person, and any stage that has not chosen
+            // a lane of its own: the conservative one.
+            _ => Self::Objects,
+        }
+    }
+}
+
+fn lane(lane: Lane) -> &'static Mutex<()> {
     static WORLD: Mutex<()> = Mutex::new(());
-    static MODELS: Mutex<()> = Mutex::new(());
-    match stage {
-        timeline::setup::Stage::World => &WORLD,
-        _ => &MODELS,
+    static OBJECTS: Mutex<()> = Mutex::new(());
+    static LIGHTS: Mutex<()> = Mutex::new(());
+    match lane {
+        Lane::World => &WORLD,
+        Lane::Objects => &OBJECTS,
+        Lane::Lights => &LIGHTS,
     }
 }
 
@@ -316,6 +347,69 @@ pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
     open_with_origin(name).map(|(map, files, _)| (map, files))
 }
 
+/// Whether a first look at the VFS file `name` would wait for a store
+/// level to resolve (`vfs::Vfs::resolves_on_use`, asked as a background
+/// reader, which only looks): if so it is asked for (`vfs::Vfs::prepare`,
+/// the level backend's worker resolves it off this lock) and this is true.
+/// False when the file is ready, is no store level, or cannot be made
+/// ready off the lock (the caller's open then resolves it, as before).
+/// Holds the VFS lock for the look only, never across a resolve
+/// (docs/games/h1/asset-store.md, "Resolved ahead").
+pub fn level_waits(vfs: &Mutex<Vfs>, name: &str) -> bool {
+    level_waits_for(vfs, name, false)
+}
+
+/// [`level_waits`], with the ask urgent when `player` (the player waits for
+/// the level: `vfs::level_map::as_urgent`, a resolve at a load's priority)
+/// and at background priority otherwise.
+pub fn level_waits_for(vfs: &Mutex<Vfs>, name: &str, player: bool) -> bool {
+    let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+    vfs::level_map::as_background_reader(|| {
+        v.resolves_on_use(name)
+            && if player { vfs::level_map::as_urgent(|| v.prepare(name)) } else { v.prepare(name) }
+    })
+}
+
+/// `open()` once the file `name` is ready ([`level_waits`]), else `None`
+/// (it is asked for, and the caller goes on without it).
+pub fn when_ready<T>(vfs: &Mutex<Vfs>, name: &str, open: impl FnOnce() -> T) -> Option<T> {
+    (!level_waits(vfs, name)).then(open)
+}
+
+/// The VFS file [`open`] reads map `name` from when it is not the running
+/// one: an installed content map's, else the disc's.
+fn other_map_file(vfs: &Mutex<Vfs>, name: &str) -> String {
+    let content = vfs.lock().unwrap_or_else(|e| e.into_inner()).content_map_path(name);
+    content.unwrap_or_else(|| format!("{}\\maps\\{name}.map", vfs::CDROM_DEVICE))
+}
+
+/// [`open`] for a map that is not the running one (a donor: the Forge
+/// hologram material's `00a_introduction`), without waiting for it: `None`
+/// while its store level resolves, which this asks for, so a later call
+/// has it. The thread never holds the VFS lock across the resolve, as
+/// [`open`] of a cold level does.
+pub fn open_ready(name: &str) -> Result<Option<(NativeMap, ResourceFiles)>, Error> {
+    let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let file = other_map_file(&sources.vfs, name);
+    when_ready(&sources.vfs, &file, || open(name)).transpose()
+}
+
+/// Ask for map `name` ahead of an [`open_ready`]: its store level resolves
+/// off every lock and is kept until read. Nothing when no VFS is mounted.
+pub fn ask(name: &str) {
+    let Ok(sources) = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner())) else {
+        return;
+    };
+    let file = other_map_file(&sources.vfs, name);
+    level_waits(&sources.vfs, &file);
+}
+
+/// The mounted game's VFS, when a boot has mounted one.
+pub fn mounted_vfs() -> Option<Arc<Mutex<Vfs>>> {
+    let sources = SOURCES.lock().unwrap_or_else(|e| e.into_inner()).upgrade()?;
+    Some(Arc::clone(&sources.vfs))
+}
+
 /// Resolve the world and its lighting policy from the very same slot.
 pub fn open_with_origin(name: &str) -> Result<(NativeMap, ResourceFiles, MapOrigin), Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
@@ -461,9 +555,9 @@ fn resolve(
 ) -> Result<Resolved, Error> {
     let activated = active.as_ref().and_then(|a| a.generation.as_ref())
         .and_then(|file| file.generation.clone());
-    let (local, candidates, shared) = {
+    let (local, search, shared) = {
         let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
-        let mut candidates = Vec::new();
+        let mut search = None;
         let from_active_slot = active.and_then(|a| {
             let custom = activated.is_some() || mounted.is_custom_map(&a.path);
             a.generation.map(FileSource::Host).or_else(|| mounted.file_source(&a.path)).map(|file| (file, custom))
@@ -487,16 +581,25 @@ fn resolve(
             let local = mounted.file_source(&path)
                 .or_else(|| mounted.host_file(&path).map(FileSource::Host));
             if local.is_none() {
-                candidates = crate::map_override::disc_map_paths(&mut mounted, &dir);
+                search = Some(dir);
             }
             local.map(|f| (f, mounted.is_custom_map(&path)))
         };
         // Raw pointers select fixed DVD paths, independent of the loaded map's
         // name and any installed content with the same name.
         let shared = SHARED_MAPS.map(|(file, path)| (file, mounted.file_source(path)));
-        (local, candidates, shared)
+        (local, search, shared)
     };
     let (local, custom) = local.or_else(|| {
+        let dir = search?;
+        // Even listing the DVD can build every cold sandbox image under
+        // a startup override. Probe the known starter slot first.
+        let candidates = crate::map_override::incursion_base(name).into_iter().chain(
+            std::iter::once_with(|| {
+                let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                crate::map_override::disc_map_paths(&mut mounted, &dir)
+            }).flatten(),
+        );
         candidates.into_iter().find_map(|path| {
             let (file, candidate_custom) = {
                 let mut mounted = vfs.lock().unwrap_or_else(|e| e.into_inner());
@@ -709,36 +812,71 @@ mod tests {
         })
     }
 
-    /// A world load starts while an object preload holds its lane; a
-    /// second object load still waits for the first.
-    #[test]
-    fn a_world_load_does_not_wait_behind_a_long_object_preload() {
-        use std::time::Duration;
-        use timeline::setup::Stage;
-        let (held, preloading) = mpsc::channel();
+    /// Holds `stage`'s lane on a thread of its own until the returned
+    /// sender sends (or drops); returns once the lane is held.
+    fn hold_lane(stage: timeline::setup::Stage) -> (mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+        let (held, holding) = mpsc::channel();
         let (finish, finished) = mpsc::channel::<()>();
-        let preload = std::thread::spawn(move || {
-            let guard = begin_load(Stage::Objects, || true).expect("the preload is current");
+        let thread = std::thread::spawn(move || {
+            let guard = begin_load(stage, || true).expect("the held build is current");
             held.send(()).unwrap();
             let _ = finished.recv();
             drop(guard);
         });
-        preloading.recv().unwrap();
-        let try_load = |stage| {
-            let (send, receive) = mpsc::channel();
-            std::thread::spawn(move || {
-                let started = begin_load(stage, || true).is_some();
-                let _ = send.send(started);
-            });
-            receive
-        };
-        let world = try_load(Stage::World);
-        assert_eq!(world.recv_timeout(Duration::from_secs(10)), Ok(true), "the world waited behind the preload");
-        let objects = try_load(Stage::Objects);
-        assert!(objects.recv_timeout(Duration::from_millis(200)).is_err(), "two object builds ran at once");
+        holding.recv().unwrap();
+        (finish, thread)
+    }
+
+    /// Whether a build of `stage` started, on a thread of its own.
+    fn try_lane(stage: timeline::setup::Stage) -> mpsc::Receiver<bool> {
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let started = begin_load(stage, || true).is_some();
+            let _ = send.send(started);
+        });
+        receive
+    }
+
+    /// Exercise both lock orders in one test. Separate tests could run
+    /// concurrently and each hold the lane the other awaits.
+    #[test]
+    fn world_and_light_model_loads_do_not_wait_behind_object_preloads() {
+        use std::time::Duration;
+        use timeline::setup::Stage;
+        let (finish, preload) = hold_lane(Stage::Objects);
+        let world = try_lane(Stage::World);
+        assert_eq!(world.recv_timeout(Duration::from_secs(10)), Ok(true));
+        let lights = try_lane(Stage::Lights);
+        assert_eq!(lights.recv_timeout(Duration::from_secs(10)), Ok(true), "the lights waited behind the preload");
+        let first_person = try_lane(Stage::Objects);
+        assert!(first_person.recv_timeout(Duration::from_millis(200)).is_err(), "first person ran beside the preload's pass memo");
         finish.send(()).unwrap();
         preload.join().unwrap();
-        assert_eq!(objects.recv_timeout(Duration::from_secs(10)), Ok(true));
+        assert_eq!(first_person.recv_timeout(Duration::from_secs(10)), Ok(true));
+
+        let (finish, first) = hold_lane(Stage::Lights);
+        let objects = try_lane(Stage::Objects);
+        assert_eq!(objects.recv_timeout(Duration::from_secs(10)), Ok(true), "the objects waited behind the lights");
+        let second = try_lane(Stage::Lights);
+        assert!(second.recv_timeout(Duration::from_millis(200)).is_err(), "two light model builds ran at once");
+        finish.send(()).unwrap();
+        first.join().unwrap();
+        assert_eq!(second.recv_timeout(Duration::from_secs(10)), Ok(true));
+    }
+
+    /// The lanes by stage: the pass memo's users share one, the light
+    /// models and the world have their own, and a stage with no lane of
+    /// its own takes the objects'.
+    #[test]
+    fn each_stage_waits_in_the_lane_of_what_it_shares() {
+        use timeline::setup::Stage;
+        assert_eq!(Lane::of(Stage::World), Lane::World);
+        assert_eq!(Lane::of(Stage::Lights), Lane::Lights);
+        assert_eq!(Lane::of(Stage::Objects), Lane::Objects);
+        assert_eq!(Lane::of(Stage::Decorators), Lane::Objects);
+        assert!(!std::ptr::eq(lane(Lane::Lights), lane(Lane::Objects)));
+        assert!(!std::ptr::eq(lane(Lane::Lights), lane(Lane::World)));
+        assert!(!std::ptr::eq(lane(Lane::Objects), lane(Lane::World)));
     }
 
     #[test]

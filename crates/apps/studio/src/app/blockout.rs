@@ -878,10 +878,17 @@ impl App {
     }
 
     /// [`Self::blockout_set_mode`] for the window: a map that cannot be
-    /// blocked out says so in the status line, in editor words.
+    /// blocked out says so in the status line, in editor words. Turned
+    /// on, block-out edits the level, so World comes forward
+    /// ([`super::shell::Dest::Level`]).
     pub fn blockout_toggle(&mut self, on: bool) -> bool {
         match self.blockout_set_mode(on, None) {
-            Ok(()) => true,
+            Ok(()) => {
+                if on && let Err(why) = self.go(super::shell::Dest::Level) {
+                    self.error(why);
+                }
+                true
+            }
             Err(_) => {
                 self.info(BLOCKOUT_NEEDS_MAP);
                 false
@@ -959,6 +966,9 @@ impl App {
         }
     }
 }
+
+/// The status line when Block-out has no sketch to work on.
+pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";
 
 #[cfg(test)]
 mod tests {
@@ -1111,6 +1121,3 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
-
-/// The status line when Block-out has no sketch to work on.
-pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";

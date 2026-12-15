@@ -10,13 +10,14 @@
 //! | Halo 3 | Halo 2 |
 //! |---|---|
 //! | cluster `c`'s mesh | cluster `c`'s section |
-//! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
+//! | each instance's mesh, moved by its placement | each triangle baked into the section of every cluster its samples lie in, by point location in the structure collision BSP, a triangle across a portal into each, one located nowhere into the cluster most of its instance took ([`instance_clusters`]) |
+//! | a cluster past one section (65,535 vertices or indices) | the level written wide: each cluster one section in a `wgeo` tag, the `sbsp` keeping part tables ([`Converted::overflow`], [`wide`]) |
 //! | the structure collision BSP | `sbsp+0x14`; the level MOPP code (`+0x1e0`) is built from it and the collidable placements ([`Converted::level_mopp`]), not copied |
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder; a material naming no render method is the placeholder `<prefix>shaders\invalid` |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
 //! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page, or the bundle's stream atlas for an instance lit per vertex, whose vertices' coordinates name their atlas texels instead ([`crate::shader::Chart`], [`level_packs::lightmap_bundle::atlas_coordinates`]) |
-//! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
+//! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`) ([`crate::visibility`]) |
 //!
 //! The writer is Halo 1's ([`h1_convert::structure::Structure`]); a tag's
 //! store key is `<prefix><path>`. The bridge is told the game
@@ -24,6 +25,8 @@
 //! the material keys) are references to tags of the store, not Halo 2
 //! templates.
 
+pub mod instance_clusters;
+pub mod wide;
 pub mod zone;
 
 use std::collections::BTreeMap;
@@ -67,17 +70,18 @@ pub enum Source {
     Instance(usize),
 }
 
-/// One source mesh as converted.
+/// One source mesh as converted, or for an instance whose triangles lie
+/// in several clusters, its part in one of them
+/// ([`instance_clusters::split`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
     /// Where it came from.
     pub source: Source,
-    /// The Halo 2 cluster it was packed with (its triangles may spill into
-    /// an extra cluster when that one is full).
+    /// The Halo 2 cluster it was packed with.
     pub cluster: u16,
-    /// Vertices the source mesh has.
+    /// Vertices the piece has.
     pub vertices: usize,
-    /// Triangles the source mesh has.
+    /// Triangles the piece has.
     pub triangles: usize,
     /// The Halo 3 lightmap texture its lightmap coordinates address (the
     /// lighting tag's cluster or instance `lightprobe_texture_array_index`),
@@ -275,6 +279,8 @@ pub struct Written {
     pub root: Block,
     /// The `ltmp` payload.
     pub light: Block,
+    /// The `wgeo` tag's datum, on a wide level ([`Converted::overflow`]).
+    pub wgeo: Option<TagId>,
 }
 
 /// A converted structure BSP.
@@ -286,11 +292,21 @@ pub struct Converted {
     pub ltmp: TagKey,
     /// Per source mesh, what became of it.
     pub pieces: Vec<Piece>,
-    /// Render sections, one per Halo 2 cluster; the first
-    /// [`Self::source_clusters`] are Halo 3's clusters, the rest spill.
+    /// Render sections, one per cluster: each cluster's first.
     pub sections: Vec<Section>,
-    /// Halo 3's cluster count.
+    /// Each cluster's sections past its first, with the cluster, in pack
+    /// order: a cluster whose triangles pass one retail section (65,535
+    /// vertices or indices). With any, the level is written wide: each
+    /// cluster draws as one section of a `wgeo` tag ([`Self::to_store`],
+    /// [`wide`]); with none, the level stays in retail form.
+    pub overflow: Vec<(u16, Section)>,
+    /// Halo 3's cluster count, the sections'.
     pub source_clusters: usize,
+    /// The scenario structure slot the level's `wgeo` tag names
+    /// (`wgeo::Root::structure`): the BSP's index for a structure
+    /// converted alone ([`convert`]); the importer sets a composed zone
+    /// slot's.
+    pub structure_slot: u32,
     /// Each collision leaf's cluster.
     pub leaf_clusters: Vec<u16>,
     /// The structure collision BSP.
@@ -322,12 +338,14 @@ pub struct Converted {
     /// Definitions added as scaled copies for the collidable placements
     /// whose scale is not 1 ([`Definition::scaled`]).
     pub scaled_definitions: usize,
-    /// Halo 3's portals and cluster portal lists, with the link portals to
-    /// the extra clusters ([`crate::visibility::build`]); the link planes
-    /// are the last of [`Self::collision`]'s planes.
+    /// The instances' triangles over clusters: instances split over
+    /// several, triangles written to more than one (and the extra copies,
+    /// drawn beyond [`Self::source`]'s triangles), and
+    /// triangles that fell back ([`instance_clusters`]).
+    pub instance_clusters: instance_clusters::Report,
+    /// Halo 3's portals and cluster portal lists
+    /// ([`crate::visibility::build`]).
     pub visibility: Visibility,
-    /// Per extra cluster, the Halo 3 cluster it takes its overflow from.
-    pub spill_parents: Vec<u16>,
     /// Halo 3 portals turned to wind counter-clockwise seen from their
     /// plane's front.
     pub rewound_portals: usize,
@@ -346,9 +364,9 @@ pub struct Converted {
     /// (docs/games/h3/scenario.md, "Fog and the structure"). [`convert`]
     /// sets it; the import clears it for a level without `[fog]`.
     pub fogged: bool,
-    /// Each section's camera atmosphere slot ([`crate::atmosphere::cluster_slot`]),
-    /// a spilled cluster its parent's; empty when the level's camera
-    /// selection is one setting ([`Self::camera_slots`] 0).
+    /// Each cluster's camera atmosphere slot ([`crate::atmosphere::cluster_slot`]);
+    /// empty when the level's camera selection is one setting
+    /// ([`Self::camera_slots`] 0).
     pub cluster_slots: Vec<u8>,
     /// How many settings the level's camera selection chooses between
     /// ([`crate::atmosphere::camera_table`]) when the palettes name more
@@ -780,30 +798,17 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     // Each render method's path, for a water surface's look.
     let method_paths: Vec<String> = materials.iter().map(|m| m.path.clone()).collect();
     let render_method_path = |k: i16| usize::try_from(k).ok().and_then(|k| method_paths.get(k).cloned()).unwrap_or_default();
+    // A source mesh's piece (an instance split over clusters is one piece
+    // a cluster), drawn through `chart` ([`chart_of`], read off the whole
+    // source mesh).
     let mut add = |src: Source,
                    cluster: u16,
-                   mut m: geometry::Mesh,
+                   m: geometry::Mesh,
                    place: Option<&Placement>,
                    lightmap_texture: Option<i16>,
-                   per_vertex: Option<(u32, u32)>,
+                   chart: crate::shader::Chart,
                    pieces: &mut Vec<Piece>|
      -> Result<()> {
-        // Lit per vertex: each vertex's lightmap coordinates address its
-        // texel of the bundle's stream atlas, the stream holding one texel
-        // a mesh vertex in order (docs/games/h3/lighting.md, "Per-vertex SH").
-        if let Some((first, count)) = per_vertex {
-            if m.vertices.len() != count as usize {
-                return Err(invalid(format!(
-                    "{src:?}: {} vertices lit by {count} per-vertex elements",
-                    m.vertices.len()
-                )));
-            }
-            for (j, v) in m.vertices.iter_mut().enumerate() {
-                v.lightmap = Some(level_packs::lightmap_bundle::atlas_coordinates(first + j as u32));
-            }
-        }
-        source.vertices += m.vertices.len();
-        source.triangles += m.triangle_count();
         pieces.push(Piece {
             source: src,
             cluster,
@@ -812,16 +817,6 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             lightmap_texture,
         });
         let vertices: Vec<h1s::Vertex> = m.vertices.iter().map(|v| to_h1(v, place)).collect();
-        // The piece's chart: the page its lightmap coordinates address
-        // whole, when it has a page and coordinates (docs/games/h3/lighting.md,
-        // "Draw to chart").
-        let chart = match (lightmap_texture, per_vertex) {
-            (_, Some(_)) => crate::shader::Chart::Vertex,
-            (Some(t), None) if m.vertices.iter().all(|v| v.lightmap.is_some()) => {
-                crate::shader::Chart::Page(t as u32)
-            }
-            _ => crate::shader::Chart::None,
-        };
         let mut by: BTreeMap<i16, Vec<[u32; 3]>> = BTreeMap::new();
         for p in &m.parts {
             if p.material < 0 || p.material as usize >= materials.len() {
@@ -860,8 +855,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
         let method = |k: i16| render_method_path(k);
         water.extend(crate::water::split(&mut m, mesh(mi)?, c as u32, tex.map(|t| t as u32), &method)?);
-        add(Source::Cluster(c), c as u16, m, None, tex, None, &mut pieces)?;
+        source.vertices += m.vertices.len();
+        source.triangles += m.triangle_count();
+        let chart = chart_of(tex, false, &m);
+        add(Source::Cluster(c), c as u16, m, None, tex, chart, &mut pieces)?;
     }
+    let mut instance_report = instance_clusters::Report::default();
     for (i, p) in placements.iter().enumerate() {
         let d = definitions
             .get(p.definition as usize)
@@ -890,17 +889,31 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         };
         let mut m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
         structure_streams(&m, &mut left_out);
-        let cluster = cluster_of(&cluster_boxes, p.sphere.0);
+        let near = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
         // The instance's water parts join the water pack, moved by the
         // placement, like a cluster's (docs/games/h3/geometry.md,
         // "Instanced geometry").
         let method = |k: i16| render_method_path(k);
-        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, u32::from(cluster), tex.map(|t| t as u32), &method)?;
+        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, u32::from(near), tex.map(|t| t as u32), &method)?;
         crate::water::place(&mut placed, p);
-        water.extend(placed);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
-        add(Source::Instance(i), cluster, m, Some(p), tex, per_vertex, &mut pieces)?;
+        atlas_lit(Source::Instance(i), &mut m, per_vertex)?;
+        source.vertices += m.vertices.len();
+        source.triangles += m.triangle_count();
+        let chart = chart_of(tex, per_vertex.is_some(), &m);
+        // Each triangle goes to the clusters it lies in, so the instance
+        // draws from whichever of them the portal flood reaches; its water
+        // takes the cluster most of its triangles took.
+        let split = instance_clusters::split(m, |q| p.point(q), &collision, &leaf_clusters, near);
+        for w in &mut placed {
+            w.surface.cluster = u32::from(split.home);
+        }
+        water.extend(placed);
+        instance_report.add(split.report);
+        for (cluster, m) in split.pieces {
+            add(Source::Instance(i), cluster, m, Some(p), tex, chart, &mut pieces)?;
+        }
     }
 
     // The scenario's decals: projected onto the meshes, appended as meshes
@@ -911,18 +924,18 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let (material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();
     let flipped = h1s::fix_winding(&mut meshes_out);
     let n_clusters = cluster_boxes.len();
+    // Each cluster's triangles in retail sections: the first is its
+    // section; more than one makes the level wide ([`Converted::overflow`]).
     let mut sections = Vec::with_capacity(n_clusters);
-    let mut spill = Vec::new();
+    let mut overflow = Vec::new();
     for c in 0..n_clusters {
         let mine: Vec<usize> = (0..meshes_out.len())
             .filter(|&i| usize::from(meshes_out[i].cluster) == c)
             .collect();
         let mut packed = h1s::pack_order(&meshes_out, &material_of, mine).into_iter();
         sections.push(packed.next().unwrap_or_default());
-        spill.extend(packed.map(|s| (c as u16, s)));
+        overflow.extend(packed.map(|s| (c as u16, s)));
     }
-    let spill_parents: Vec<u16> = spill.iter().map(|&(c, _)| c).collect();
-    sections.extend(spill.into_iter().map(|(_, s)| s));
 
     // A collidable placement with a scale other than 1 takes a copy of its
     // definition scaled to match, one per distinct (definition, scale),
@@ -976,21 +989,17 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         collision.vertices.iter().map(|v| v.point).chain(
             sections
                 .iter()
+                .chain(overflow.iter().map(|(_, s)| s))
                 .flat_map(|s| s.vertices.iter().map(|v| v.position)),
         ),
         &cluster_boxes,
     )?;
-    // The portals: Halo 3's, and links from each full cluster to its extra
-    // clusters, whose planes join the collision planes (no surface names
-    // them, so the level MOPP built at write time skips them).
-    let mut collision = collision;
     let (portals, lists) = crate::visibility::read(&sbsp.root, n_clusters, collision.planes.len())?;
-    let vis = crate::visibility::build(portals, lists, &spill_parents, &mut collision, bounds)?;
+    let vis = crate::visibility::build(portals, lists, &collision)?;
     let (entries, cluster_acoustics) = crate::acoustics::read(&set.main, &sbsp.root)?;
-    let acoustics = crate::acoustics::convert(&entries, &cluster_acoustics, &spill_parents, prefix)?;
+    let acoustics = crate::acoustics::convert(&entries, &cluster_acoustics, prefix)?;
     let cluster_slots: Vec<u8> = if camera_table.len() > 1 {
-        let extra = spill_parents.iter().map(|&p| source_slots.get(usize::from(p)).copied().unwrap_or(0));
-        source_slots.iter().copied().chain(extra).collect()
+        source_slots
     } else {
         Vec::new()
     };
@@ -999,7 +1008,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         ltmp: key(prefix, FourCC(*b"ltmp"), &sbsp_name),
         pieces,
         sections,
+        overflow,
         source_clusters: n_clusters,
+        structure_slot: bsp as u32,
         leaf_clusters,
         collision,
         definitions,
@@ -1014,8 +1025,8 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         losses,
         left_out,
         scaled_definitions,
+        instance_clusters: instance_report,
         visibility: vis.visibility,
-        spill_parents,
         rewound_portals: vis.rewound,
         acoustics,
         decals,
@@ -1026,6 +1037,40 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         camera_lost,
         pathfinding: None,
     })
+}
+
+/// Lit per vertex (`per_vertex` is the first element and count): each
+/// vertex's lightmap coordinates address its texel of the bundle's stream
+/// atlas, the stream holding one texel a mesh vertex in order
+/// (docs/games/h3/lighting.md, "Per-vertex SH"). Set on the whole source
+/// mesh, before it is split over clusters.
+fn atlas_lit(src: Source, m: &mut geometry::Mesh, per_vertex: Option<(u32, u32)>) -> Result<()> {
+    let Some((first, count)) = per_vertex else {
+        return Ok(());
+    };
+    if m.vertices.len() != count as usize {
+        return Err(invalid(format!(
+            "{src:?}: {} vertices lit by {count} per-vertex elements",
+            m.vertices.len()
+        )));
+    }
+    for (j, v) in m.vertices.iter_mut().enumerate() {
+        v.lightmap = Some(level_packs::lightmap_bundle::atlas_coordinates(first + j as u32));
+    }
+    Ok(())
+}
+
+/// A source mesh's chart: the stream atlas when lit per vertex, else the
+/// page its lightmap coordinates address whole, when it has a page and
+/// every vertex has coordinates (docs/games/h3/lighting.md, "Draw to
+/// chart"). Read off the whole mesh, so every piece of a split instance
+/// draws through the same chart.
+fn chart_of(lightmap_texture: Option<i16>, vertex_lit: bool, m: &geometry::Mesh) -> crate::shader::Chart {
+    match lightmap_texture {
+        _ if vertex_lit => crate::shader::Chart::Vertex,
+        Some(t) if m.vertices.iter().all(|v| v.lightmap.is_some()) => crate::shader::Chart::Page(t as u32),
+        _ => crate::shader::Chart::None,
+    }
 }
 
 /// The material slot of `materials[mat]` drawn through `chart`: the
@@ -1132,9 +1177,9 @@ pub fn to_h1(v: &geometry::Vertex, place: Option<&Placement>) -> h1s::Vertex {
 }
 
 impl Converted {
-    /// Triangles over every section.
+    /// Triangles over every section, the overflow's included.
     pub fn triangles(&self) -> usize {
-        self.sections.iter().map(|s| s.indices.len() / 3).sum()
+        self.all_sections().map(|(_, s)| s.indices.len() / 3).sum()
     }
 
     /// The atmosphere element every cluster names (`+0x6f`): the authored
@@ -1159,9 +1204,10 @@ impl Converted {
     /// 2's global materials in order
     /// ([`h1_convert::materials::global_materials`]): each collision
     /// material's Halo 3 global material becomes the index of its Halo 2
-    /// namesake ([`crate::materials`]).
-    pub fn to_store(&self, halo2_globals: &[String]) -> Result<[Built; 2]> {
-        let Written { set, sbsp, ltmp, refs, root, light } = self.written(halo2_globals)?;
+    /// namesake ([`crate::materials`]). On a wide level the `wgeo` tag
+    /// follows, keyed `<sbsp path>.wgeo`, out of the BSP region.
+    pub fn to_store(&self, halo2_globals: &[String]) -> Result<Vec<Built>> {
+        let Written { set, sbsp, ltmp, refs, root, light, wgeo } = self.written(halo2_globals)?;
         let raws: Vec<(Vec<u8>, u32)> =
             set.raw.iter().map(|b| (b.bytes.clone(), b.align)).collect();
         let sbsp_tag =
@@ -1170,7 +1216,82 @@ impl Converted {
         let ltmp_tag =
             Built::new_in(Game::Halo3, self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?
                 .in_bsp_region();
-        Ok([sbsp_tag, ltmp_tag])
+        let mut out = vec![sbsp_tag, ltmp_tag];
+        if let Some(id) = wgeo {
+            let block = match set.tag(id).map(|t| &t.payload) {
+                Some(TagPayload::Built(b)) => b,
+                _ => return Err(invalid("the wide writer left no wgeo")),
+            };
+            let key = TagKey::new(FourCC(level_geo::wgeo::GROUP), self.sbsp.path.clone());
+            out.push(Built::new_in(Game::Halo3, key, block, &raws, Some(id), &refs, None)?);
+        }
+        Ok(out)
+    }
+
+    /// Whether the level is written wide: a cluster past one retail
+    /// section ([`Self::overflow`]).
+    pub fn is_wide(&self) -> bool {
+        !self.overflow.is_empty()
+    }
+
+    /// Each cluster's sections: its first, then its overflow
+    /// ([`wide::pieces`]).
+    pub fn cluster_sections(&self, c: usize) -> Vec<&Section> {
+        match self.sections.get(c) {
+            Some(first) => wide::pieces(first, &self.overflow, c),
+            None => Vec::new(),
+        }
+    }
+
+    /// Every section with its cluster: the first of each, then the
+    /// overflow.
+    pub fn all_sections(&self) -> impl Iterator<Item = (usize, &Section)> {
+        self.sections
+            .iter()
+            .enumerate()
+            .chain(self.overflow.iter().map(|(c, s)| (usize::from(*c), s)))
+    }
+
+    /// Section `i` of [`Self::all_sections`]'s order.
+    pub fn section_mut(&mut self, i: usize) -> Option<&mut Section> {
+        let n = self.sections.len();
+        match i.checked_sub(n) {
+            None => self.sections.get_mut(i),
+            Some(k) => self.overflow.get_mut(k).map(|(_, s)| s),
+        }
+    }
+
+    /// Cluster `c`'s render bounds over all its sections, `[x min, x max,
+    /// y min, y max, z min, z max]`; zero for none.
+    pub fn cluster_bounds(&self, c: usize) -> [f32; 6] {
+        h1s::bounds(
+            self.cluster_sections(c)
+                .into_iter()
+                .flat_map(|s| s.vertices.iter().map(|v| v.position)),
+        )
+    }
+
+    /// Each cluster as written wide ([`wide::cluster`]); refused naming the
+    /// cluster.
+    fn wide_clusters(&self) -> Result<Vec<wide::Cluster>> {
+        if let Some((c, _)) = self.overflow.iter().find(|(c, _)| usize::from(*c) >= self.sections.len()) {
+            return Err(invalid(format!(
+                "{}: a section names cluster {c} of {}",
+                self.sbsp.path,
+                self.sections.len()
+            )));
+        }
+        (0..self.sections.len())
+            .map(|c| {
+                wide::cluster(&self.cluster_sections(c), |m| self.part_kind(m))
+                    .map_err(|e| invalid(format!("{}: cluster {c}: {e}", self.sbsp.path)))
+            })
+            .collect()
+    }
+
+    /// Material `m`'s part kind (opaque when there is none).
+    fn part_kind(&self, m: u16) -> u16 {
+        self.materials.get(usize::from(m)).map_or(PART_KIND, |m| m.part_kind)
     }
 
     /// The `sbsp` root and `ltmp` payload as written, before they are laid
@@ -1227,10 +1348,15 @@ impl Converted {
         // with none authored, from no element (its sky's, which has none).
         let atmosphere = self.cluster_atmospheres();
         let mopp = self.level_mopp()?;
+        // A wide level gives the writer each cluster's proxy, whose block
+        // is cut to the part table below ([`wide`]).
+        let wide = if self.is_wide() { Some(self.wide_clusters()?) } else { None };
+        let proxies: Option<Vec<Section>> =
+            wide.as_ref().map(|w| w.iter().map(|c| c.proxy.clone()).collect());
         let s = Structure {
             collision: &self.collision,
             collision_materials: self.collision_materials.len(),
-            sections: &self.sections,
+            sections: proxies.as_deref().unwrap_or(&self.sections),
             materials: &materials,
             bounds: self.bounds,
             // Halo 3's structure keeps no vehicle floor or ceiling.
@@ -1267,7 +1393,34 @@ impl Converted {
             Some(TagPayload::Built(b)) => b.clone(),
             _ => return Err(invalid("the structure writer left no ltmp")),
         };
-        Ok(Written { set, sbsp, ltmp, refs, root, light })
+        let wgeo = match &wide {
+            None => None,
+            Some(w) => Some(self.write_wide(&mut set, &mut root, w)?),
+        };
+        Ok(Written { set, sbsp, ltmp, refs, root, light, wgeo })
+    }
+
+    /// The wide half of [`Self::written`]: each cluster's proxy block cut
+    /// to its part table, the leaf runs emptied ([`wide::apply`]), and the
+    /// `wgeo` tag added, named as the `sbsp`: every cluster's section, then
+    /// a none per instanced definition (they have no render geometry).
+    fn write_wide(&self, set: &mut TagSet, root: &mut Block, clusters: &[wide::Cluster]) -> Result<TagId> {
+        let what = &self.sbsp.path;
+        let cuts = clusters
+            .iter()
+            .enumerate()
+            .map(|(c, w)| {
+                wide::cut(&w.proxy, &w.wide, |m| self.part_kind(m))
+                    .map_err(|e| invalid(format!("{what}: cluster {c}: {e}")))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        wide::apply(set, root, &cuts).map_err(|e| invalid(format!("{what}: {e}")))?;
+        let sections: Vec<level_geo::WideSection> = clusters
+            .iter()
+            .map(|c| c.wide.clone())
+            .chain(std::iter::repeat_n(level_geo::WideSection::none(), self.definitions.len()))
+            .collect();
+        wide::add_tag(set, what, self.structure_slot, &sections).map_err(|e| invalid(format!("{what}: {e}")))
     }
 
     fn physics_instances(&self) -> h1_convert::instances::Instances<&Bsp> {

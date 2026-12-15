@@ -66,7 +66,8 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    for id in ["drawer-row"] {
+    {
+        let id = "drawer-row";
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
@@ -77,13 +78,20 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
+    // under the minimum width (docs/apps/studio/ui-quality-gate.md).
+    let size = h.size;
+    let geometry = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+        .into_iter()
+        .chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows));
+    found.extend(geometry.map(|f| f.line()));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
 #[test]
 fn the_frame_screens_render_with_one_shape() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -121,14 +129,11 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // Follow the tools rail. The drawer and pinned Imports can add
-    // ancestors without changing the width or position of this panel.
-    let mut rails = h.scene.windows.iter().filter_map(|w| w.name.strip_prefix("##dock-rail-"));
-    let path = rails.next().expect("the scenario tools rail").to_owned();
-    assert!(rails.next().is_none(), "the map tools share one rail");
-    let strip_name = format!("dock-strip-{path}");
+    // Follow the side panel's rail of tools: one rail, beside the tool's head.
+    let rails = h.scene.windows.iter().filter(|w| w.name.contains("##side-rail")).count();
+    assert_eq!(rails, 1, "the map tools share one rail");
     let panel_w = |h: &Headless| {
-        let strip = rect(h, &strip_name).expect("the strip above the tools");
+        let strip = rect(h, "side-head").expect("the tool's name above it");
         // The head over the tool, and the rail beside it.
         strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
@@ -140,21 +145,21 @@ fn the_frame_screens_render_with_one_shape() {
     // The Map home has its tools in one place of the dock, Map tags and
     // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    use crate::app::dock::Panel;
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Tags), "the map's tags are a tool of the Scenario home");
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Environment), "Environment is a tool");
+    use crate::app::dock::{Panel, Region};
+    assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a tool of the Scenario home");
+    assert_eq!(Panel::Environment.region(), Region::Side, "Environment is a tool");
     assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
     // The place's rail lists its tools, and a click brings one to the front.
     for job in jobs {
         let label = format!("###level-tab-{}", job.label());
         assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
     }
-    assert!(rect(&h, &format!("dock-rail-{path}")).is_some(), "the rail is beside the place's panel");
+    assert!(rect(&h, "side-rail").is_some(), "the rail is beside the side panel's body");
     h.step(&mut app, &click("###level-tab-Environment")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
-    let group = app.frame.docks[1].group_of(Panel::Environment).expect("docked");
-    assert_eq!(group.panels[group.active], Panel::Environment, "and brings it to the front of its place");
+    let side = app.frame.dock_seen.iter().find(|(p, _)| p.region() == Region::Side).map(|(p, _)| *p);
+    assert_eq!(side, Some(Panel::Environment), "and brings it to the front of the side panel");
     app.choose_level_tab(LevelTab::Outliner);
     h.frames(&mut app, 3).unwrap();
     app.choose_level_tab(LevelTab::Environment);
@@ -176,7 +181,6 @@ fn the_frame_screens_render_with_one_shape() {
     let w = panel_w(&h);
     assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
     assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Cinematics), "the last tool is in the place");
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
@@ -191,6 +195,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "bench-scenario",
             LevelTab::Tags => "level-map-tags",
             LevelTab::Environment => "level-light",
+            LevelTab::Lighting => "level-lighting",
             LevelTab::Geometry => "level-geometry",
             LevelTab::Encounters => "level-encounters",
             LevelTab::Firefight => "level-firefight",
@@ -226,7 +231,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
     h.frames(&mut app, 4).unwrap();
-    assert!(jobs.iter().all(|job| app.frame.docks[1].is_docked(Panel::of_tool(*job))));
+    assert!(jobs.iter().all(|job| Panel::of_tool(*job).region() == Region::Side));
     crate::app::bench_share::reset(&mut app);
     h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
@@ -414,22 +419,24 @@ fn the_frame_screens_render_with_one_shape() {
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", &strip_name);
+    let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // A tag parks the World by default. Asking for it beside the form
-    // brings it back at the form's 50 / 50 share.
+    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
+    // edit is seen in the game as it is made. World beside off parks it.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
-    app.frame.world_beside = Some(true);
+    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
+    app.frame.world_beside = Some(false);
     h.frames(&mut app, 3).unwrap();
-    // The Bench holds the Map tags column and the tag's sheet.
-    let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
+    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
+    app.frame.world_beside = None;
+    h.frames(&mut app, 3).unwrap();
+    // The Bench holds the tag's page alone: no Scenario tags column.
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
-    assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
-    let bench = head[2] - column[0];
+    let bench = head[2] - head[0];
     let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
     assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
@@ -463,8 +470,8 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems, jobs and imports: {footer:?}"
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Review"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems, jobs, pending edits and review: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
@@ -475,6 +482,9 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+    // The kit's header is the page's one title, with its commands.
+    assert!(h.scene.find("Import\u{2026}###packages-import").is_ok());
+    assert!(h.scene.find("New package\u{2026}###packages-new").is_ok());
 
     // Game types are global: the bar's Content menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -546,7 +556,7 @@ fn the_frame_screens_render_with_one_shape() {
 fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     use scenario_edit::BlockKind::{self, *};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -606,7 +616,7 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     use crate::viewport::{GizmoOp, gizmo_look};
     use scenario_edit::BlockKind::{NetgameFlags, Weapons};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -648,7 +658,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     use crate::app::map_cards::Kind::{Campaign, Multiplayer};
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -719,7 +729,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
     // Hovering a shared name raises no duplicate-ID count.
-    for id in ["h2-beavercreek"] {
+    {
+        let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
@@ -779,7 +790,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -816,7 +827,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
-    h.step(&mut app, &Step::Click("Tags###home-repository".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("Tag library###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
@@ -854,13 +865,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 
 /// The Map home's Map tags tool (frame.md, "Map tags"): the map's tags by
 /// type with the scenario's among them, the chips and the path filter, a
-/// selected placement's tag, Find uses and a click that opens the tag.
+/// selected placement's tag, Find uses and a click that edits the tag
+/// beside the World.
 #[test]
 fn the_map_home_lists_the_maps_tags_by_type() {
     use crate::app::level_tab::LevelTab;
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -931,34 +943,48 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
 
-    // A click opens the tag on the chain.
+    // A click edits the tag under the list, beside the World: no tab
+    // opens and the page in front stays.
     app.frame.map_tags.text = "blaster".into();
     h.frames(&mut app, 2).unwrap();
+    let before = app.front_doc();
     h.step(&mut app, &click(&row)).unwrap();
-    let link = app.frame.chain.current().expect("the tag's link");
-    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-
-    // The click previews the tag in a tab, its fields editable at once,
-    // the map's tags in a column beside it and the scope chip in the head.
-    app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
-    assert_eq!(app.front_doc(), Some(weap));
-    assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
-    assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
-    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
-    shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
+    assert_eq!(app.front_doc(), before, "a click changes no page");
+    assert!(!app.tabs().iter().any(|t| t.doc == weap), "a click opens no tab");
+    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
+    assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
+    assert!(h.scene.find("##sidebar-tag-edit-close").is_ok(), "the tag's editor is under the list");
+    assert!(h.scene.find("win:##map-tags-form").is_ok(), "its fields scroll on their own");
+    shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
 
-    // Another tag clicked in the column takes the preview tab (the words
-    // open its group).
-    app.frame.map_tags.text = "kit".into();
-    h.frames(&mut app, 2).unwrap();
-    let kit = crate::app::shell_tests::kit_id();
-    h.step(&mut app, &click(&format!("###map-tags-column-tag-{:08x}", kit.0))).unwrap();
+    // Open in a tab gives the tag its whole editor in a kept tab, the
+    // write chip in its head, its edits for this map only.
+    app.frame.map_tags.text.clear();
+    h.step(&mut app, &click("##sidebar-tag-edit-tab")).unwrap();
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-    assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
-    shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
+    assert_eq!(app.front_doc(), Some(weap));
+    assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
+    let link = app.frame.chain.current().expect("the tag's link");
+    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
+    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
+    assert!(words.ends_with(" only"), "edits reach this map only: {words}");
+    shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
+
+    // Back at the level, another tag picked takes the editor's place, and
+    // still no tab opens for it (the words open its group).
+    app.frame.chain.restore(app.scenario_link());
+    app.choose_level_tab(LevelTab::Tags);
+    app.frame.map_tags.text = "kit".into();
+    h.frames(&mut app, 3).unwrap();
+    let kit = crate::app::shell_tests::kit_id();
+    h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.tags.selected, Some(kit));
+    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit)), "the kit is edited beside the World");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked
@@ -971,7 +997,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
 #[test]
 fn the_world_draws_through_a_load_in_flight() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let t = crate::play::testing::Temp::new("world-load-in-flight");
@@ -1008,7 +1034,7 @@ fn the_world_draws_through_a_load_in_flight() {
 fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     use dear_imgui_rs::{Condition, WindowFlags};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
         return;
     };
     let mut seen = Vec::new();
@@ -1032,6 +1058,33 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
         .unwrap();
     }
     assert_eq!(seen, [(true, false), (true, false)]);
+    drop(turn);
+}
+
+/// The window's setting ([`crate::recoverable_errors`] with no assert): a
+/// window that ends on a cursor set past its content, the error behind
+/// the `__assert_rtn` abort in `ImGui::End()` under `dock_panel`, is
+/// recovered and the frame goes on.
+#[test]
+fn a_recoverable_imgui_error_does_not_abort_the_window() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
+        return;
+    };
+    crate::recoverable_errors(h.ctx.io_mut(), false);
+    let drew = h.draw(|ui| {
+        ui.window("Unsettled###unsettled")
+            .size([240.0, 200.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SAVED_SETTINGS)
+            .build(|| {
+                ui.button("Strip");
+                ui.set_cursor_pos([0.0, 400.0]);
+            });
+    });
+    crate::recoverable_errors(h.ctx.io_mut(), true);
+    drew.unwrap();
     drop(turn);
 }
 
@@ -1069,7 +1122,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     use std::time::Instant;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1400,7 +1453,7 @@ fn the_vr_workspace_shots() {
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1539,7 +1592,7 @@ fn the_vr_workspace_shots() {
 fn the_command_bar_previews_the_selected_row_with_its_actions() {
     use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();

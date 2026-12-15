@@ -28,7 +28,7 @@ pub struct Interact;
 const CLIP: &str = r#"{"kind":"placements|element|block|field|tag|text|null","summary":"string|null","text":"string|null (what the system clipboard holds)","clip":"object|null (the clip as JSON: placements carry their entries' bytes as hex)"}"#;
 const DID: &str = r#"{"did":"[string] (the status lines)","clipboard":"the clipboard.get reply"}"#;
 const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|elements|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root; for what=elements the list's: parts)","names?":"[string] (what=fields: the field names to copy)","indices?":"[integer] (what=elements: the elements of the list, in any order)","from?":"integer (what=elements: the first of a range)","to?":"integer (what=elements: the last of the range)","text?":"string"}"#;
-const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
+const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {surface: {origin: [x,y,z], dir: [x,y,z], narrow?: boolean}} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
 
 impl Provider for Interact {
     fn methods(&self) -> Vec<MethodDef> {
@@ -83,7 +83,7 @@ impl Provider for Interact {
             def(m::CLIPBOARD_CLEAR, "Empty the clipboard", "{}", CLIP, "{}"),
             def(
                 m::DROP_CHECK,
-                "What a drag would do if let go here, or why it is refused: the window's drop highlight and its refusal line. A tag drops on a reference field (set), the viewport (placed from the level's palettes) or a list of references (added); files drop on the window (a .wav, .png or model .yaml is imported, a .h2variant is refused (game types are .rules scripts), a map, disc image or folder opens as the source); a list element drops on another of its list (moved there); a placement drops on a Scene row of its block (moved there) or on its own layer (shown). Nothing is edited",
+                "What a drag would do if let go here, or why it is refused: the window's drop highlight and its refusal line. A tag drops on a reference field (set), the viewport (placed from the level's palettes) or a list of references (added); a shader (`shad`) drops on the level's surface (`target.surface` {origin, dir, narrow?}: the pointer's ray, `narrow` for Alt) and answers \"<old> → <new>, N faces\" (the hit face's material over every cluster, \"N faces of this flat area\" when narrow, \"the N selected faces\" when the hit face is selected); files drop on the window (a .wav, .png or model .yaml is imported, a .h2variant is refused (game types are .rules scripts), a map, disc image or folder opens as the source); a list element drops on another of its list (moved there); a placement drops on a Scene row of its block (moved there) or on its own layer (shown). Nothing is edited",
                 DROP,
                 r#"{"ok":"boolean","does":"string|null","why":"string|null (the refusal)"}"#,
                 r#"{"payload":{"tag":"tag:weap:objects\\test\\blaster"},"target":{"viewport":[1,2,3]}}"#,
@@ -97,7 +97,7 @@ impl Provider for Interact {
             ),
             def(
                 m::SHORTCUT_LIST,
-                "The one shortcut table: every key Studio answers, the context it is live in (a context's keys reach it and the contexts inside it; `over` marks a row that hides an outer one on purpose), and who runs it (`shell` from the table, `panel` for a widget's own). `clashes` is empty: a chord bound twice in a context, or hiding one silently, is a test failure. The Cmd+/ sheet is this list",
+                "The one shortcut table: every key ick answers, the context it is live in (a context's keys reach it and the contexts inside it; `over` marks a row that hides an outer one on purpose), and who runs it (`shell` from the table, `panel` for a widget's own). `clashes` is empty: a chord bound twice in a context, or hiding one silently, is a test failure. The Cmd+/ sheet is this list",
                 r#"{"context?":"string (one context's rows)"}"#,
                 r#"{"contexts":"[{id,title,parent}]","shortcuts":"[{keys,context,does,run:\"shell|panel\",over}]","clashes":"[string]"}"#,
                 r#"{"context":"scene"}"#,
@@ -313,7 +313,7 @@ fn one_key<'a>(v: &'a Value, what: &str, keys: &str) -> Result<(&'a str, &'a Val
 
 fn drop_parts(app: &mut App, p: &P) -> Result<(Payload, Target), RpcError> {
     const PAYLOADS: &str = "{tag}, {files}, {element}, {placements}";
-    const TARGETS: &str = "{field}, {viewport}, {list}, {element}, {placement}, {layer}, {window}";
+    const TARGETS: &str = "{field}, {viewport}, {surface}, {list}, {element}, {placement}, {layer}, {window}";
     // The tag document is the open map's before anything is looked up.
     app.sync_tags();
     let payload = p.get("payload").ok_or_else(|| bad("payload is required"))?;
@@ -347,6 +347,14 @@ fn drop_parts(app: &mut App, p: &P) -> Result<(Payload, Target), RpcError> {
             Target::Field { tag, path }
         }
         ("viewport", v) => Target::Viewport { at: vec3("target.viewport", v)? },
+        ("surface", v) => {
+            let o = P(v);
+            let dir = o.vec3("dir")?;
+            if dir == [0.0; 3] {
+                return Err(bad("target.surface.dir: give a direction, not zero"));
+            }
+            Target::Surface { origin: o.vec3("origin")?, dir, narrow: o.bool("narrow")? }
+        }
         ("list", v) => {
             let (tag, path) = tag_path(app, v, "target.list")?;
             Target::List { tag, path }

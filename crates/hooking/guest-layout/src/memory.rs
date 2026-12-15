@@ -313,7 +313,7 @@ impl GuestMemory for FlatMemory {
 /// NUL stored with its later bytes zeroed; padding is bytes until `dst` is
 /// aligned, then dwords, then bytes. Dword reads can touch up to three bytes
 /// past the NUL, as the original's do.
-pub(crate) fn strncpy(
+pub fn strncpy(
     m: &mut dyn GuestMemory,
     mut dst: u32,
     mut src: u32,

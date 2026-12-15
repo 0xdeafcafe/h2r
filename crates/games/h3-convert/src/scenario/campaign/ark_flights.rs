@@ -1041,7 +1041,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             assert_eq!(placed_hunters, if difficulty == 3 {vec![16]} else {vec![16,17,18]});
             assert_eq!(host.counts.get(&293), Some(&1));
             assert_eq!(host.counts.get(&90), Some(&1));
-            assert!(cave_save[1] >= dispatch+1);
+            assert!(cave_save[1] > dispatch);
             if difficulty == 1 {
                 assert!((450..=481).contains(&(cave_save[1]-dispatch)));
                 assert!(cave_save[2] >= 2300);

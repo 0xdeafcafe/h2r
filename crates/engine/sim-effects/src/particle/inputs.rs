@@ -225,7 +225,11 @@ pub fn evaluate_from(s: &dyn Source, mask: u32, out: &mut [u32]) {
         let bit = rest.trailing_zeros();
         rest &= !(1 << bit);
         let len = out.len();
-        let slot = out.get_mut(bit as usize).unwrap_or_else(|| panic!("particles: input {bit} past the {len} values the particle holds"));
+        let Some(slot) = out.get_mut(bit as usize) else {
+            // Retail writes past the frame's values; nothing reads them.
+            logging::gap!((), "particles: input {bit} is past the {len} values the particle holds; it is not computed");
+            continue;
+        };
         *slot = value(s, bit).to_bits();
     }
 }

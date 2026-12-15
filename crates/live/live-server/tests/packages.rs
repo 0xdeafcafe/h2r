@@ -3,12 +3,12 @@
 //! cases on its SQL store (`live-worker`, `worker_packages`).
 use crate::common::*;
 #[path = "support/packages.rs"]
-mod packages;
+mod cases;
 
 #[tokio::test]
 async fn native_packages() {
     let h = harness().await;
-    packages::exercise(h.live.clone()).await;
+    cases::exercise(h.live.clone()).await;
 }
 
 /// A second server on the same log reads the same packages, credit and
@@ -19,7 +19,7 @@ async fn packages_replay_from_the_log() {
     use std::sync::Arc;
     let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let h = start(store.clone(), live_server::Policy::default()).await;
-    packages::exercise(h.live.clone()).await;
+    cases::exercise(h.live.clone()).await;
     let first = h.live.package_list();
     let again = start(store, live_server::Policy::default()).await;
     let second = again.live.package_list();

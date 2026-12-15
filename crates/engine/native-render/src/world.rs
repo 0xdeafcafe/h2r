@@ -154,10 +154,11 @@ pub struct LightmapKey {
 pub struct WorldDraw {
     pub owner: Owner,
     /// The part's index in its section (transparent and undrawn parts
-    /// counted too): the low byte of a layer item's render argument,
-    /// which the build `0x0004cbf0` uses as the index into the section's
-    /// parts (`[section+4] + 0x48·part`).
-    pub part: u8,
+    /// counted too). A guest layer item names a part by its render
+    /// argument's low byte, which the build `0x0004cbf0` uses as the
+    /// index into the section's parts (`[section+4] + 0x48·part`); a wide
+    /// section (docs/engine/wide-geometry.md) has parts past that byte.
+    pub part: u32,
     /// Index into the BSP's materials (`sbsp+0xa4`), `u16::MAX` none.
     pub material: u16,
     pub lightmap: Option<LightmapKey>,
@@ -206,10 +207,11 @@ fn section_inputs(s: &SectionInput, lit: bool) -> u16 {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TransparentDraw {
     pub owner: Owner,
-    /// The part's index in its section (opaque parts counted too): the low
-    /// byte of the entry's render argument (S: the build `0x0004cbf0`
-    /// reads it as the section's part).
-    pub part: u8,
+    /// The part's index in its section (opaque parts counted too). A guest
+    /// entry names it by its render argument's low byte (S: the build
+    /// `0x0004cbf0` reads it as the section's part); a wide section has
+    /// parts past that byte.
+    pub part: u32,
     /// Index into the BSP's materials (`sbsp+0xa4`), `u16::MAX` none.
     pub material: u16,
     pub lightmap: Option<LightmapKey>,
@@ -260,7 +262,7 @@ pub struct SectionInput {
 pub struct PartInput {
     pub material: u16,
     pub transparent: bool,
-    pub triangles: Vec<[u16; 3]>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// How a section is placed: rigid rotation (rows are where local x, y,
@@ -325,6 +327,9 @@ pub struct World {
     /// Sorted by batch.
     pub draws: Vec<WorldDraw>,
     pub batches: Vec<Batch>,
+    /// Placement lighting resolved before reflection and shader-level splits.
+    /// Absence means this world has not been grouped for Dynamic.
+    pub lighting_placements: Option<std::collections::HashMap<Owner, u32>>,
     /// The transparent parts, sorted by (owner, part) for
     /// [`World::transparent`].
     pub transparents: Vec<TransparentDraw>,
@@ -418,7 +423,7 @@ impl World {
         }
         let base = run.first_vertex;
         let inputs = section_inputs(section, section.lightmap_uvs.len() == n);
-        for (&(_, part), ranges) in self.light_parts.range((owner, 0)..=(owner, u8::MAX)) {
+        for (&(_, part), ranges) in self.light_parts.range((owner, 0)..=(owner, u32::MAX)) {
             // Placements keep per-instance lightmap coordinates and lighting.
             let inputs = if matches!(owner, Owner::Instance(_)) {
                 let bucket = (1 << 5) | (1 << 6);
@@ -435,7 +440,7 @@ impl World {
             .map(|d| (d.part, d.first_index, d.index_count))
             .chain(self.transparents.iter().filter(|t| t.owner == owner).map(|t| (t.part, t.first_index, t.index_count)));
         for (part, first, count) in ranges {
-            let Some(p) = section.parts.get(usize::from(part)) else {
+            let Some(p) = section.parts.get(part as usize) else {
                 return Err(SectionRefusal::Triangles);
             };
             let (kept, _) = part_indices(&p.triangles, n, base);
@@ -540,16 +545,17 @@ pub fn model_rows(element: &[u8]) -> Option<ModelRows> {
 /// A part's triangles as absolute indices from `base`, the ones with an
 /// index past the section's `n` vertices or a repeated corner left out,
 /// and how many were.
-fn part_indices(triangles: &[[u16; 3]], n: usize, base: u32) -> (Vec<u32>, u32) {
+fn part_indices<I: Copy + Into<u32>>(triangles: &[[I; 3]], n: usize, base: u32) -> (Vec<u32>, u32) {
     let mut kept = Vec::with_capacity(triangles.len() * 3);
     let mut dropped = 0;
     for t in triangles {
-        let bad = t.iter().any(|&i| usize::from(i) >= n) || t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
+        let t = t.map(Into::<u32>::into);
+        let bad = t.iter().any(|&i| i as usize >= n) || t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
         if bad {
             dropped += 1;
             continue;
         }
-        kept.extend(t.iter().map(|&i| base + u32::from(i)));
+        kept.extend(t.iter().map(|&i| base + i));
     }
     (kept, dropped)
 }
@@ -672,7 +678,7 @@ impl WorldBuilder {
             if index_count == 0 {
                 continue;
             }
-            let Ok(part_index) = u8::try_from(index) else { continue };
+            let part_index = index as u32;
             if let Some(source) = &section.source
                 && let Some(ranges) = source.append(part_index, &mut self.indices,
                     first_index..first_index + index_count, n, base, part.material, inputs)
@@ -732,6 +738,7 @@ impl WorldBuilder {
             light_parts: std::sync::Arc::new(self.light_parts),
             draws: self.draws,
             batches,
+            lighting_placements: None,
             transparents: self.transparents,
             bounds: (!bounds.is_empty()).then_some(bounds),
             stats: self.stats,
@@ -746,6 +753,7 @@ impl WorldBuilder {
 /// game, the editor, Theater's host view).
 pub fn keep_draws(mut world: World, keep: &dyn Fn(&WorldDraw) -> bool) -> World {
     world.draws.retain(|d| keep(d));
+    world.lighting_placements = None;
     rebuild_batches(&mut world.draws, &mut world.batches);
     world
 }
@@ -797,6 +805,7 @@ impl World {
     /// Regroup the resident layer-3 draws after assigning a program slot
     /// to each (BSP material, lighting implementation) pair.
     pub fn regroup_draws(&mut self) {
+        self.lighting_placements = None;
         sort_and_batch(&mut self.draws, &mut self.batches);
     }
 
@@ -863,7 +872,7 @@ impl World {
     }
 
     /// The transparent part `part` of `owner`'s section.
-    pub fn transparent(&self, owner: Owner, part: u8) -> Option<&TransparentDraw> {
+    pub fn transparent(&self, owner: Owner, part: u32) -> Option<&TransparentDraw> {
         self.transparents
             .binary_search_by_key(&(owner, part), |t| (t.owner, t.part))
             .ok()
@@ -1130,6 +1139,29 @@ mod tests {
         assert_eq!(w.vertices[3].lightmap_uv, [0.5; 2]);
     }
 
+    /// A wide section's parts past the guest's part byte draw like the
+    /// rest (docs/engine/wide-geometry.md, W1).
+    #[test]
+    fn a_wide_section_draws_its_parts_past_255() {
+        let mut b = WorldBuilder::new();
+        let mut s = quad(3, false, true);
+        for n in 1..300u32 {
+            s.parts.push(PartInput {
+                material: if n == 299 { 4 } else { 3 },
+                transparent: n == 299,
+                triangles: vec![[0, 1, 2]],
+            });
+        }
+        b.add_section(Owner::Cluster(0), &s, &Placement::IDENTITY, PAGE);
+        let w = b.finish();
+        assert_eq!(w.draws.len(), 299, "opaque parts 0 to 298");
+        let mut parts: Vec<u32> = w.draws.iter().map(|d| d.part).collect();
+        parts.sort_unstable();
+        assert_eq!(parts, (0..299).collect::<Vec<u32>>());
+        let t = w.transparent(Owner::Cluster(0), 299).expect("part 299");
+        assert_eq!((t.part, t.material), (299, 4));
+    }
+
     #[test]
     fn a_cluster_keeps_its_positions_bit_for_bit() {
         // The D3D path feeds a cluster's positions to the world program
@@ -1256,6 +1288,30 @@ mod tests {
         assert_eq!(bits[2], [words[3], words[6], words[9], words[12]]);
         assert_eq!(model_rows(&e[..PLACEMENT_ROW_BYTES]).map(|r| r.map(|r| r.map(f32::to_bits))), Some(bits));
         assert_eq!(model_rows(&e[..PLACEMENT_ROW_BYTES - 1]), None);
+    }
+
+    #[test]
+    fn dynamic_splits_shared_pages_before_shader_levels() {
+        let mut b = WorldBuilder::new();
+        for owner in [Owner::Cluster(0), Owner::Cluster(0), Owner::Cluster(2), Owner::Instance(0)] {
+            b.add_section(owner, &quad(5, false, true), &Placement::IDENTITY, PAGE);
+        }
+        let mut world = b.finish();
+        assert_eq!(world.batches.len(), 1);
+        crate::program::split_lighting_clusters(&mut world, |_| true);
+        world.add_level_batches(&[(5, vec![1])].into());
+        let clusters = crate::program::batch_clusters(&world);
+        let levels = world.level_batches();
+        assert_eq!(world.draws[0].batch, world.draws[1].batch);
+        for draw in &world.draws {
+            let batch = draw.batch as usize;
+            let want = match draw.owner {
+                Owner::Cluster(i) => i,
+                Owner::Instance(_) => crate::cluster_light::OUTDOOR,
+            };
+            assert_eq!(clusters[batch], want);
+            assert_eq!(clusters[levels[&(batch, 1)]], want);
+        }
     }
 
     #[test]

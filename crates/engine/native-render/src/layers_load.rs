@@ -32,7 +32,36 @@ pub const PER_DRAW: &str = "per-draw inputs";
 
 pub use crate::layer_items::TRANSPARENT_LAYER;
 
-pub type Part = ((Owner, u8), (u32, u32, Option<LightmapKey>, u16));
+/// Templates whose animated texture is an unlit image of a daylight
+/// surface. They draw with the sky's change in colour and brightness.
+static SKY_LAYERS: std::sync::RwLock<Vec<&'static str>> = std::sync::RwLock::new(Vec::new());
+
+/// Called by game renderers at registration. A template must end in
+/// straight R0 colour and alpha, with no other final-combiner inputs.
+pub fn register_sky_layers(templates: &[&'static str]) {
+    let mut names = SKY_LAYERS.write().unwrap_or_else(|e| e.into_inner());
+    for &name in templates {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+}
+
+/// RGB = R0 * final C0. Leave the texture chain and its alpha intact.
+fn modulate_sky(bytes: &mut [u8; shaders::psh::PSDEF_SIZE]) -> bool {
+    use shaders::psh::{PixelShaderDef, bits::*};
+    let mut def = PixelShaderDef::from_bytes(bytes).expect("fixed-size pixel shader definition");
+    if def.final_inputs_abcd != inputs(REG_ZERO, REG_ZERO, REG_ZERO, REG_R0)
+        || def.final_inputs_efg != final_efg(REG_ZERO, REG_ZERO, REG_R0 | CHAN_ALPHA, 0)
+    {
+        return false;
+    }
+    def.final_inputs_abcd = inputs(REG_R0, REG_C0, REG_ZERO, REG_ZERO);
+    *bytes = def.to_bytes();
+    true
+}
+
+pub type Part = ((Owner, u32), (u32, u32, Option<LightmapKey>, u16));
 
 /// The plan's view of the load's resolved shaders: each material as the
 /// load resolved it, with its instance. A per-draw resolution (a pass
@@ -84,7 +113,7 @@ pub fn refusal_name(r: &LayerRefusal) -> &'static str {
 #[derive(Default)]
 pub struct LayerData {
     /// Parts with a declared layer whose material or streams could not be loaded.
-    pub unavailable: Vec<(Owner, u8, u16, &'static str)>,
+    pub unavailable: Vec<(Owner, u32, u16, &'static str)>,
     /// Each material's compiled passes, in draw order.
     pub programs: HashMap<u16, Vec<FogProgram>>,
     /// Each material's own fog words, resolved over the device's at the ask.
@@ -92,10 +121,10 @@ pub struct LayerData {
     /// The parts the set draws, in the world's draw order.
     pub parts: Vec<Part>,
     /// Each drawn part with its material index and shader datum.
-    pub part_set: HashMap<(Owner, u8), (u16, u32)>,
+    pub part_set: HashMap<(Owner, u32), (u16, u32)>,
     /// The planned parts the GPU set then refused, with why
     /// ([`fog_gpu::FogSet::refusal`]); they are not in `part_set`.
-    pub dropped: HashMap<(Owner, u8), &'static str>,
+    pub dropped: HashMap<(Owner, u32), &'static str>,
     /// Whether any pass's state writes depth.
     pub writes_depth: bool,
     /// Why each material that has passes of the layer does not draw, with
@@ -109,7 +138,14 @@ pub struct LayerData {
     /// that is one horizontal plane ([`WaterPlane::of`]): the lakes and
     /// pools the frame graph mirrors (`frame_graph::lake`), whose passes
     /// compile with the mirror's fallback (`program::lake_scope`).
-    pub water: HashMap<(Owner, u8), WaterPlane>,
+    pub water: HashMap<(Owner, u32), WaterPlane>,
+    /// Layer 8 only: each drawn part of a material that is not water, has
+    /// a pass with a marked cube reflection and is one horizontal plane
+    /// ([`WaterPlane::of`]): the reflective floors the frame graph may
+    /// give a shared mirror (`frame_graph::lake`, "The floor mirror"),
+    /// which the passes compile to read
+    /// (`program::floor_scope`).
+    pub floors: HashMap<(Owner, u32), WaterPlane>,
 }
 
 impl LayerData {
@@ -333,6 +369,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             // A water template's reflections fall back to the view's lake
             // mirror where the march misses, in any layer.
             let _lake = program::lake_scope(water.contains(&m));
+            // Any other surface's reflections fall back to the view's floor
+            // mirror where its fragment lies on the plane, then the probe.
+            let _floor = program::floor_scope(!water.contains(&m));
             match compile(map, files, &lib, images, &mut out.layered, decoder, material, layer, selection, given, properties) {
                 Ok(p) => {
                     data.words
@@ -388,6 +427,18 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             .filter_map(|&(k, (_, _, _, m))| Some((k, (m, shaders.get(usize::from(m))?.0))))
             .collect();
         data.water = water_planes(world, &data.part_set, &water);
+        if layer == crate::frame_graph::reflections::LAYER {
+            let reflective: HashSet<u16> = data
+                .programs
+                .iter()
+                .filter(|(m, passes)| {
+                    !water.contains(*m)
+                        && passes.iter().any(|p| p.program.pixel_options.ssr != 0 && p.program.pixel_options.ssr_planar == 0)
+                })
+                .map(|(&m, _)| m)
+                .collect();
+            data.floors = water_planes(world, &data.part_set, &reflective);
+        }
         if !data.programs.is_empty() || !refused.is_empty() {
             logging::debug!(
                 target: "native_layers",
@@ -407,9 +458,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
 /// vertices are one horizontal plane ([`WaterPlane::of`]), by part.
 pub fn water_planes(
     world: &World,
-    parts: &HashMap<(Owner, u8), (u16, u32)>,
+    parts: &HashMap<(Owner, u32), (u16, u32)>,
     water: &HashSet<u16>,
-) -> HashMap<(Owner, u8), WaterPlane> {
+) -> HashMap<(Owner, u32), WaterPlane> {
     if water.is_empty() {
         return HashMap::new();
     }
@@ -445,9 +496,14 @@ fn compile<R: std::io::Read + std::io::Seek>(
     given: Option<&[u8; program::VIEW_CONSTANTS]>,
     properties: &[tags::shader::AnimatedProperty],
 ) -> Result<Vec<FogProgram>, String> {
-    let passes = fog_gpu::sampled_layer_passes(material, usize::from(layer), selection, properties).map_err(|r| r.describe())?;
+    let mut passes = fog_gpu::sampled_layer_passes(material, usize::from(layer), selection, properties).map_err(|r| r.describe())?;
+    let sky_layer = layer == TRANSPARENT_LAYER && map.tags().get(material.template.index())
+        .filter(|t| t.id == material.template)
+        .and_then(|t| t.name.as_deref())
+        .is_some_and(|name| SKY_LAYERS.read().unwrap_or_else(|e| e.into_inner()).contains(&name));
     let mut out = Vec::with_capacity(passes.len());
-    for p in &passes {
+    for p in &mut passes {
+        let modulated = sky_layer && modulate_sky(&mut p.look.pixel_shader);
         let code = look::world_program(map, lib.metadata(), p.look.vertex_shader)
             .ok_or("no world-space vertex program")?;
         if let Some(why) = given.and_then(|g| program::ungiven_view_read(&code, g)) {
@@ -482,6 +538,7 @@ fn compile<R: std::io::Read + std::io::Seek>(
         // make the upload, so its programs still refuse them.
         let structure = selection.structure && usize::from(layer) != crate::fog::FOG_LAYER;
         let mut program = FogProgram::compile_structure(p, &code, None, dims, structure)?;
+        program.program.sky_modulated = modulated;
         if let Some(rigid) = look::rigid_program(map, lib.metadata(), p.look.vertex_shader)
             && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
             && let Ok(r) = program::compile_section_rigid(&p.look, p.state.alpha_test, &rigid, dims)
@@ -1022,7 +1079,7 @@ pub type Fogs = HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>;
 pub struct StaticSet {
     pub set: fog_gpu::FogSet,
     /// The parts the set draws, in the world's draw order.
-    pub selected: Vec<(Owner, u8)>,
+    pub selected: Vec<(Owner, u32)>,
     /// Fog off for every drawn material: the game-free run state has no
     /// fog, and [`plan_without_game`] refused the materials whose own
     /// words enable it.
@@ -1089,7 +1146,7 @@ pub fn upload_static_data(
     if let Some(image) = view.default_texture.and_then(|b| images.get(&(b, 0))) {
         set.set_default_texture(crate::gpu::texture(device, queue, image, "native layers default texture"));
     }
-    let selected: Vec<(Owner, u8)> = plan
+    let selected: Vec<(Owner, u32)> = plan
         .parts
         .iter()
         .map(|&(k, _)| k)
@@ -1153,6 +1210,33 @@ pub fn upload_layers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sky_modulation_keeps_flow_opacity_and_the_authored_colour_at_unity() {
+        use shaders::psh::{PixelShaderDef, bits::*, interp};
+        let mut def = PixelShaderDef {
+            combiner_count: 1,
+            final_inputs_abcd: inputs(REG_ZERO, REG_ZERO, REG_ZERO, REG_R0),
+            final_inputs_efg: final_efg(REG_ZERO, REG_ZERO, REG_R0 | CHAN_ALPHA, 0),
+            ..Default::default()
+        };
+        def.rgb_inputs[0] = inputs(REG_V0, REG_V1, REG_ZERO, REG_ZERO);
+        def.alpha_inputs[0] = inputs(REG_V0 | CHAN_ALPHA, REG_V1 | CHAN_ALPHA, REG_ZERO, REG_ZERO);
+        def.rgb_outputs[0] = outputs(REG_R0, REG_ZERO, REG_ZERO, OUT_IDENTITY);
+        def.alpha_outputs[0] = def.rgb_outputs[0];
+        let mut bytes = def.to_bytes();
+        assert!(modulate_sky(&mut bytes));
+        assert!(!modulate_sky(&mut bytes), "leave a material with its own final multiply alone");
+        let lit = PixelShaderDef::from_bytes(&bytes).unwrap();
+        let input = interp::Inputs { d0: [0.5; 4], d1: [1.0, 0.5, 0.25, 0.5], ..Default::default() };
+        let draw = |shader, scale| {
+            let mut u = interp::Uniforms::default();
+            u.c0[8] = scale;
+            interp::run(shader, &Default::default(), &input, &u, &interp::NoTextures).unwrap()
+        };
+        assert_eq!(draw(&lit, [1.0; 4]), draw(&def, [0.0; 4]));
+        assert_eq!(draw(&lit, [0.125, 0.25, 0.5, 0.0]), [0.0625, 0.0625, 0.0625, 0.25]);
+    }
 
     #[test]
     fn the_plan_reads_only_what_the_load_resolved() {
@@ -1256,7 +1340,7 @@ mod tests {
         let (pool, glass) = (4u16, 5u16);
         let water: HashSet<u16> = [pool].into();
         let flat = Aabb { min: [0.0, -40.0, 0.0], max: [60.0, 40.0, 0.004] };
-        let part = |part: u8, material: u16, bounds: Aabb| TransparentDraw {
+        let part = |part: u32, material: u16, bounds: Aabb| TransparentDraw {
             owner: Owner::Cluster(0),
             part,
             material,
@@ -1274,7 +1358,7 @@ mod tests {
             ],
             ..World::default()
         };
-        let parts: HashMap<(Owner, u8), (u16, u32)> =
+        let parts: HashMap<(Owner, u32), (u16, u32)> =
             [2, 3, 4].map(|p| ((Owner::Cluster(0), p), (if p == 4 { glass } else { pool }, 0xe000_0000 | u32::from(p)))).into();
         let planes = water_planes(&world, &parts, &water);
         assert_eq!(planes.len(), 1, "only the flat water_pool part: {planes:?}");
@@ -1291,7 +1375,7 @@ mod tests {
         let ops = vec![lk::stage(0, Some(7), Vec::new()), lk::stage(0, Some(TRANSPARENT_LAYER), vec![plane])];
         for reflections in [Reflections::Planar, Reflections::Full] {
             let planned = lake::plan(&ops, &lk::cameras(), RenderOptions { reflections, ..Default::default() });
-            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height }], "{reflections:?}");
+            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height, filtered: false, floor: false }], "{reflections:?}");
         }
         assert!(lake::plan(&ops, &lk::cameras(), RenderOptions::default()).is_empty(), "Retail");
     }

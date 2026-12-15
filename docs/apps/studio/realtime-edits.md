@@ -87,7 +87,12 @@ written span back from guest memory and puts it at its file offset in
 the loaded map, translated through the tag's own region in the map's
 index (`hot_glue::Spaces`: the ordinary metadata, or the region of the
 structure BSP or lightmap the tag is; map-format.md, "BSP and lightmap
-metadata"). A span with no file offset, as in a block moved into the
+metadata"). The index is read from the bytes the VFS serves at the path
+the current cache slot was copied from (`map_override::active_map_bytes`,
+where tag names come from too; `hot_glue::SpacesCache`): a disc map, an
+editor override's file (Studio's per-launch `store-*` directory), or a
+store level's image (a converted `halo1_` or `halo3_` level), which
+streams and has no host file. A span with no file offset, as in a block moved into the
 edit arena, is left out, so the native `Map` reads a moved block where
 the file has it. Metadata runs are served as raw runs are, and the guest
 reads them when it re-reads a BSP's region from its slot at a switch;
@@ -182,7 +187,7 @@ load drops what is queued:
 | Refresh | Does |
 |---|---|
 | `Section` same counts | decodes the section from the overlaid file as the load does (`native_render::load::load_sections`; a definition once per placement), calls `GpuWorld::replace_section` (a `queue.write_buffer` of the section's run of both vertex buffers; the buffers carry `COPY_DST`), and recomputes the draw and world bounds and `Ready::part_bounds` (**Code**, `native_world_glue::refresh_world`) |
-| `Section` with changed counts, or any refusal above | `native_map_work::reload_bsp`: the world reloads on its worker from the overlaid file and is published when ready; until then `BspKey::current` fails and the parts keep their D3D draws from guest memory (**Code**) |
+| `Section` with changed counts, or any refusal above | `native_map_work::reload_bsp_swap` (`native_world_glue::reload_for_edit`): the world reloads on its worker from the overlaid file; the world drawn keeps drawing until the new one is complete (`MapState::drawn`), and a reload that fails keeps it, with a log line saying the edit is not applied (`MapState::keep_serving`). The reload is asked for in the same step, so no frame finds the world gone with nothing in flight (**Code**) |
 | `Model { tag }` | decodes the `mode` from the overlaid file as the load does, uploads it into a staging set and moves it into `LitObjects` under the draw set's lock with its new coverage; a model that no longer loads natively leaves the native path and draws from guest memory; covers moved and grown sections alike. `GpuModels::replace_model` does the same for the editor's and Theater's models (**Code**, `native_objects_glue::refresh_models`) |
 | `Image { bitmap, image }` | re-decodes the image at each stage that samples it (`stage_images::decode_stages`), and `queue.write_texture`s every level of every material program texture made from it, each signed variant biased (`GpuWorld::rewrite_image`, `LitObjects::rewrite_image`); a changed size, level count or format is refused with a log line, all or nothing (**Code**) |
 
@@ -609,11 +614,24 @@ A `Tag` is sorted by its group (`native_edits::Edit::normalized`):
 |---|---|---|
 | `shad`, `stem`, `spas`, `vrtx` | `Shader` | the programs compiled from it (below) |
 | `mode` | `Model` | every copy of the model loads it again: objects, first person, light models, decorators |
-| `sbsp` of the world's BSP, `ltmp` | `Tag` | the world rebuilds (`native_map_work::reload_bsp`) from the overlaid metadata, since its load reads instances, materials, fog and lightmap records from it; skipped when the same drain replaces a section of that BSP, whose in-place refresh recomputes the bounds the write carried (`native_world_glue::refresh_plan`) |
+| `sbsp` of the world's BSP, `ltmp` | `Tag` | the world rebuilds (`native_map_work::reload_bsp_swap`) from the overlaid metadata, since its load reads instances, materials, fog and lightmap records from it; skipped when the same drain replaces a section of that BSP, whose in-place refresh recomputes the bounds the write carried (`native_world_glue::refresh_plan`) |
 | any other | `Tag` | nothing: those copies read no other group's metadata, or (`bitm` headers, `sky `) take it at the next load |
 
 A world rebuild builds the native copy of the loaded BSP on a worker,
 as a BSP switch does: the map, the simulation and every object stay.
+It is a swap: the world drawn keeps drawing until the rebuilt one is
+complete, edits queued meanwhile apply to the rebuilt world, and a
+rebuild that fails leaves the world drawn as it was and logs that the
+edit is not applied.
+
+A map the VFS serves no bytes for holds no metadata edits in the
+overlay ("the loaded map's file is not found";
+`native_edits::set_unbacked`). The world's refresh then leaves its `Tag`
+and `Shader` edits out (`native_world_glue::backed_edits`) and says so: a
+refresh or a rebuild from the file would read the old bytes. Raw edits
+still apply. `edit.batch` answers such a load with `unbacked` (the
+reason), and Studio shows it in the viewport at each batch and in its log
+once a load (`Play::unbacked`).
 
 A `Shader` edit refreshes what was compiled from the shader, read again
 through the metadata overlay ("The edit overlay"). A material is built
@@ -625,10 +643,31 @@ uses it as template, pass or vertex shader
 |---|---|
 | world material programs | `native_world_glue::refresh_shaders` compiles each native material built from the tag again, as the load does (`material_programs`, limited to those materials), and puts it in place with `GpuWorld::refresh_programs` (`ProgramSet::refresh`). `MaterialProgram::change_to` sorts the change: `Constants` (the vertex and pixel uniforms, the rigid program's vertex constants) rewrites the material's uniform buffers and its rigid slots in place; `Program` (module, stage image, sampler, texture shape, signedness, inputs, pass state, rigid module) builds that material's `Gpu`, rigid program and batch groups again, binding the lightmap pages the load uploaded. Materials that do not use the tag are not touched. All or nothing: a material with no program or a stage that does not decode refuses the lot |
 | world materials on the D3D path | nothing: their draws read the edit from guest memory |
-| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world reloads (`native_map_work::reload_bsp`), naming them in the log |
+| fog, water, layers, lights, decorators, opaque pass | they hold their own compiled copy; when one draws an edited shader (`FogView::programs`, `WaterData::programs`, `LayerData::programs`, `LightsWorld::draws_material`, `DecoratorLooks::shaders`, or an opaque pass whose programs or stage recipe differ, `opaque_materials::Library::same_for`) the world's own materials take the edit in place first, then the world reloads (`native_map_work::reload_bsp_swap`) to build their copies again, naming them in the log |
 | world, when a refresh cannot hold | an edited material that no longer compiles, or that would draw other parts than it does, reloads the world |
 | objects | `native_objects_glue::refresh_models` loads each resident model with a part whose shader is built from the tag (`LitObjects::model_shaders`) again, as a `Model` edit does |
 | first person | `native_first_person_glue` drops its map state; the next ask loads the viewmodels by map name, through the overlay |
+
+### Applied paths
+
+Each native copy counts how it took a drain of live edits
+(`render_bridge::native_edits::applied`), logs it at debug under
+`live_edits`, and `edit.paths` answers the totals:
+
+| Path | What it is | Taken by |
+|---|---|---|
+| `in_place` | rewritten where it lies, nothing built again | a shader whose constants changed, a texture, a lightmap page, a gel, a section of the same counts |
+| `refresh` | built again beside the old copy and swapped in | a shader whose program changed (stages, samplers, state), an edited or shader-edited model |
+| `reload` | the world loaded again as a swap | a grown section, a structure or lightmap field, a shader the fog, water, layers, lights or decorators draw (after the in-place refresh), a refresh that cannot hold |
+| `skipped` | left out | a tag or shader edit on a map whose file holds none (`unbacked`) |
+
+A light's, fog's or any other group's field write rebuilds no native
+copy: the guest reads the field where it lies at its next frame. A
+world that draws reconstructed lightmap pages (an offline bake) keeps
+them through a shader's constants, a texture and a reload (the old world
+draws as it was until the swap); a replaced section, an edited lightmap
+page or a rebuilt material program drops them, and the world draws
+retail's (`RefreshPlan::relit_by`).
 
 ### Tag-write notices
 
@@ -834,7 +873,7 @@ string IDs touch every cache keyed by tag index (XL, not sliced).
 |---|---|---|---|---|---|
 | **R8** Tag-write notice (S; built, live check not run) | after a batch or revert applies, one notice per changed tag (`group`, datum, range) to host subscribers; `native_edits` gains `Tag { group, tag }`; subscribers: the clip store flushes that tag's clips, the HUD kit re-copies edited widget blocks, aim assist adopts an edited field as retail, bot data is marked stale | `crates/extensions/hot-tags/src/batch.rs`, `crates/extensions/game-core/src/hot_glue.rs`, `crates/engine/render-bridge/src/native_edits.rs`, `crates/engine/sim-anim/src/store.rs`, `crates/extensions/game-core/src/hud_kit.rs`, `crates/extensions/game-core/src/aim_assist.rs` | fake game: a field batch queues one notice per tag and a revert another; a flushed clip is rebuilt from the edited bytes; aim assist's next activation keeps an edited value | `edit.set` on an `nhdt` widget colour shows on the HUD within a frame | nothing |
 | **R9** Metadata overlay (M; built, live check not run) | each applied tag write and revert also enters the raw overlay at the metadata's file offset (ordinary metadata, or the active BSP region's translation); live opens read the `Map` through the overlay; these entries do not refuse snapshots, since guest memory holds the same bytes | `crates/runtime/vfs/src/map_override/overlay.rs`, `crates/extensions/game-core/src/native_map.rs`, `crates/extensions/game-core/src/hot_glue.rs` | a `Map` opened after a write reads the written bytes; a revert restores the file's; a BSP-region write lands at that region's offset | `edit.set` then a BSP switch: the native world's shader library holds the edited value | R8 |
-| **R10** Native shader refresh (L; built, live check not run) | `native_edits::Edit::Shader { tag }`, queued by R8 for `shad`, `stem`, `spas`, `vrtx`; a constants-only change rewrites the material's uniform buffers; any other change rebuilds the programs of the parts that use it in the world, layers, fog, water, lights, decorators, objects and first person; a consumer that cannot rebuild asks for `reload_bsp` or a model reload | `crates/engine/native-render`, `crates/extensions/game-render/src/native_world_glue.rs`, `crates/extensions/game-render/src/native_objects_glue.rs`, the fog, water, layers, lights, decorators and first-person glue | a refreshed `ProgramSet` equals one built from the edited shader; a template change rebuilds only the parts that use it | `edit.set` on `postprocess[0].colors[0].color` of a world shader: `render.frame` with `snap` shows the colour on the native path (`native_world_opaque_*` counters non-zero) | R9 |
+| **R10** Native shader refresh (L; built, live check not run) | `native_edits::Edit::Shader { tag }`, queued by R8 for `shad`, `stem`, `spas`, `vrtx`; a constants-only change rewrites the material's uniform buffers; any other change rebuilds the programs of the parts that use it in the world, layers, fog, water, lights, decorators, objects and first person; a consumer that cannot rebuild asks for `reload_bsp_swap` or a model reload | `crates/engine/native-render`, `crates/extensions/game-render/src/native_world_glue.rs`, `crates/extensions/game-render/src/native_objects_glue.rs`, the fog, water, layers, lights, decorators and first-person glue | a refreshed `ProgramSet` equals one built from the edited shader; a template change rebuilds only the parts that use it | `edit.set` on `postprocess[0].colors[0].color` of a world shader: `render.frame` with `snap` shows the colour on the native path (`native_world_opaque_*` counters non-zero) | R9 |
 | **R11** Textures and models everywhere (M; built, live check not run) | the `Image` refresh reaches lightmap pages, fog, water and layer stage images, decorator looks, the lights' textures and first person; first person and light models drain `Model`; decorators drain `Section` and `Model`; the screen-effects slot is keyed by map generation | `crates/engine/native-render/src/gpu.rs`, `crates/extensions/game-render/src/native_first_person_glue.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `crates/extensions/game-render/src/native_decorators_glue.rs`, `crates/extensions/game-render/src/native_post_glue.rs` | each holder's texture equals a decode of the edited image; a lightmap page rewrite changes the sampled texel | paint a lightmap page and a first-person weapon texture; both show natively | R2 |
 | **R12** Respawn by definition (M; built, live check not run) | `world.object.respawn {definition}`: every placed object of a definition remade linked; held, occupied and engine-made objects listed with why and left to their next creation; Studio's **Respawn now** for `next_spawn` rows of the `obje` family, `hlmt` and `phmo` | `crates/extensions/agent/src/sim/calls.rs`, `crates/extensions/agent/src/sim/calls/placement.rs`, `crates/apps/studio/src/play/objects` | fake game: two placements of one definition both remade with their indices; a held weapon reported, not touched | edit a vehicle's `hlmt` variant and respawn by definition: `world.object` lists the new objects | R3 |
 | **R13** `applies` evidence (M; built in part, no live check) | `applies=` on group, struct and block lines, with evidence, for `weap`, `proj`, `jpt!`, `vehi`, `bipd`, `effe`, `prt3`, `nhdt`, `matg`, `bitm`, `ligh` | `crates/formats/tag-defs-data/defs` | the definitions' own tests; `builtin_applies_lines_carry_evidence` (every `applies=` has an `E` or `V` word) and `builtin_applies_timings_for_the_covered_groups` (`crates/formats/tags/src/defs/tests.rs`); the share of `not_known` fields per group reported: `nhdt` 61 of 88 typed fields carry a timing, `prt3` 21 of 70, `effe` 15 of 59, `ligh` 8 of 25, `obje` 5 of 51, `proj` 2 of 60, `matg` 3 of 184; `weap`, `jpt!`, `vehi`, `bipd` and `bitm` none, for want of recorded reader evidence | the Pending chip of an `nhdt` widget offset reads **Now**, a `prt3` emitter lifespan **Next use**, an `obje` model **Next spawn**; `edit.set` on a widget `offset_full` moves it on the HUD within a frame |
@@ -1016,7 +1055,13 @@ which is why R4 follows R1.
   visible, and whether drawing the old copy until then is needed.
 - Havok contacts on appended collision: resting bodies, vehicles, a biped
   standing where a solid appears, and how odd the gap between rays and
-  bodies looks before the activation.
+  bodies looks before the activation. Built, not yet seen running: a
+  change to live instances (`world.instance.set`, `.remove`, `.clear`)
+  queues `Call::WakeNear`, which wakes the objects within one world unit
+  of the changed hulls, as they were and as they are, and their physics
+  components, so a resting body re-tests its ground
+  ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md), "Live
+  instances").
 - Bots after a collision change: their walls follow it, their nav mesh
   does not.
 - A System Link host with clients after local geometry, pixel and

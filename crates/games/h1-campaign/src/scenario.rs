@@ -117,7 +117,7 @@ fn cluster_datum(b: &BspSlot) -> Block {
 }
 
 /// Squad records reserved in the native campaign game-state allocation.
-pub const MAX_SQUADS: usize = engine::campaign_squad_pool::LIMIT;
+pub const MAX_SQUADS: usize = engine::ai_pools::squads::LIMIT;
 /// Squad groups the engine holds: the array at `0x002009ad` (`mov
 /// ebx,64h`, `0x38` per datum), one datum per `+0x158` element. **E**.
 pub const MAX_SQUAD_GROUPS: usize = 0x64;
@@ -1039,7 +1039,7 @@ pub fn write(
         }
     }
     if opts.ai
-        && !engine::campaign_squad_pool::holds(plan.ai.squads.len(), plan.ai.squad_groups.len())
+        && !engine::ai_pools::squads::holds(plan.ai.squads.len(), plan.ai.squad_groups.len())
     {
         return Err(invalid(format!(
             "ai: {} squads and {} squad groups, the native campaign squad and group pools cannot hold them",
@@ -1782,12 +1782,17 @@ fn install_scripts(
     .map_err(|e| invalid(format!("scripts: {e}")))?;
     crate::scripts::compile::add_startup_placements(&mut c, &s.target, INITIAL_SCRIPT, initial)
         .map_err(|e| invalid(format!("scripts: {e}")))?;
-    let (threads, _) = engine::hs_pool::capacities(c.globals.len() as u32)
+    // The limits the running game will load these scripts under
+    // (engine::hs_pool::limits): a level they do not fit is refused here,
+    // by the same rule the load refuses it with.
+    let limits = engine::hs_pool::limits(c.globals.len() as u32)
         .ok_or_else(|| invalid("scenario globals exceed HaloScript storage"))?;
-    let persistent = c.scripts.iter().filter(|s| u16::from_le_bytes([s[32], s[33]]) <= 2).count();
-    if persistent >= threads as usize {
-        return Err(invalid(format!("{persistent} persistent scripts leave no free thread in {threads}")));
-    }
+    let need = hs::vm::Need {
+        syntax_nodes: c.nodes.len(),
+        globals: c.globals.len(),
+        scheduled: c.scripts.iter().filter(|s| u16::from_le_bytes([s[32], s[33]]) <= 2).count(),
+    };
+    limits.admit_need(need).map_err(|e| invalid(format!("scripts: {e}")))?;
     if let Some(op) = s.catalog.index_of("cinematic_screen_effect_set_video")
         && t.nodes.iter().any(|n| n.live() && !n.atom() && !n.script_call() && n.opcode() == op)
     {

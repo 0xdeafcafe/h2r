@@ -2,7 +2,7 @@
 //! accumulator uses the source's 30 Hz aging rule.
 
 use guest_layout::{DatumHandle, memory::{GuestMemory, MemFault}, view::{Record, objects}};
-use engine::campaign_squad_pool;
+use engine::ai_pools::squads as campaign_squad_pool;
 use std::cmp::Ordering;
 
 use hooks::{Builder, Flow, points};
@@ -439,10 +439,16 @@ mod tests {
         let mut guest = FakeGuest::new();
         let squad_storage = 0x10000;
         let group = squad_storage + campaign_squad_pool::SQUAD_BYTES;
+        // The arrays as `ai_pools` makes them with the campaign reservation.
+        guest.map(engine::ai_pools::TEST_RECORD, engine::ai_pools::RECORD_BYTES);
+        engine::ai_pools::assume_made(&mut guest, 335, campaign_squad_pool::LIMIT as u32, campaign_squad_pool::ACTOR_STATE_SIZE).unwrap();
         guest
             .put_u32(0x51e9d8, squad_storage)
             .put_u32(0x51e9dc, group)
-            .map(group, campaign_squad_pool::GROUP_ALLOCATION_BYTES);
+            .map(group, campaign_squad_pool::group_allocation_bytes(256))
+            .put_u32(actors::ACTORS, 0x0083_0000)
+            .put_u32(0x0083_0000 + guest_layout::datum::layout::MAXIMUM_COUNT, 256)
+            .put_u32(0x0083_0000 + guest_layout::datum::layout::SIGNATURE, guest_layout::datum::SIGNATURE);
         let actor = actors::Actor {
             handle: 0x8123_0002,
             at: 0,

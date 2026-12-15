@@ -209,6 +209,13 @@ held barrel on each new press once its recovery has run, so the pistol
 (3.5 rounds/s) needs it. A press and release takes two ticks, so a faster
 trigger needs none.
 
+`h1_sim::seam` registers `register_release_cancels_repeat` for the source
+format under every gameplay model. After a shot, releasing an automatic
+trigger clears the pending repeat before the barrel checks its next firing
+period. Holding the input keeps the source cadence. Charge and single-shot
+arms retain their own release rules.
+
+
 An energy weapon's barrels name no magazine. H1's plasma pistol has one
 magazine holding nothing (initial, maximum and loaded maximum 0), and both
 triggers name it with 0 rounds a shot; heat and battery age limit the

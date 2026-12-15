@@ -311,7 +311,7 @@ fn disc_every_multiplayer_maps_materials_resolve_to_ported_elements() {
                 (m.friction, m.restitution, m.density),
                 "{stem}: {n}"
             );
-            assert!(halo2.iter().any(|h| *h == p.alias) || p.alias == DEFAULT, "{n}: alias {}", p.alias);
+            assert!(halo2.contains(&p.alias) || p.alias == DEFAULT, "{n}: alias {}", p.alias);
         }
         eprintln!("{stem}: {} names, every one {}", named.len(), if misses.is_empty() { "ported" } else { "checked" });
         all.extend(named);

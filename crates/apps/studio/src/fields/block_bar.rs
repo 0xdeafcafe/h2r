@@ -1,27 +1,37 @@
 //! A list on the form (docs/apps/studio/editor-tags.md, "The form"): a
-//! header line, banded, that folds, `Parts  2 items  < 1 of 2 >`, where
-//! the button is the element drop-down (a popup of the list's element rows,
-//! with a filter past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
-//! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
-//! the rest), and, open, the strip of its elements, on the line itself
-//! when they all fit, else under it: a chip each, which a click shows, a
-//! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
-//! of (insert, copy, cut, paste before, after and over, move, delete) and
-//! a drag reorders. The element's fields follow, indented beside a rail, and
-//! share the page's scroll. Over them, a line naming the element they change
-//! and every element it is inside, then a toolbar that needs no hover:
-//! **Add**, **Insert**, **Duplicate** and **Move to** an index. An empty
-//! list is one quiet line with **Add** and **Paste**.
+//! header line, banded, that folds, `Parts  17 elements · 0–16 of 32`
+//! (`app::tag_structure::count_words`), with the list's commands at its
+//! right end in one order on every list ([`Cx::bar_cluster`]): **Add**,
+//! **Duplicate**, **Delete**, ↑ ↓ and **More** (`…`, the rest). Open, a
+//! list opens by its count ([`Opens`]): one element shows its fields; two
+//! to eight show the strip of chips, its tabs, on the line itself when
+//! they all fit, else under it, which a click shows, a Shift- or Cmd-click
+//! picks into a chunk, a right-click opens the menu of (insert, copy, cut,
+//! paste before, after and over, move, delete, compare) and a drag
+//! reorders; a strip too long for its line, and every longer list, has
+//! the stepper (`< 2 of 5 >`, its button the element drop-down, with a
+//! filter past [`FILTER_AFTER`] elements); more show the element table
+//! (`fields::table`). The element's fields follow, indented beside a
+//! rail, and share the page's scroll, or the comparison of two elements
+//! (`fields::compare`). Over them, a line naming the element they change,
+//! every element it is inside, and where a change of the list is kept.
+//! Every command runs as one list command (`app::tag_structure`), off
+//! with its reason. An empty list is one quiet line, "No elements", with
+//! **Add** in its place and **Paste**. A list a tab has not opened or
+//! folded yet opens as its kind was last left
+//! ([`super::Settings::open_lists`]).
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, TreeNodeToken};
+use dear_imgui_rs::{ListClipper, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
-use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row};
+use super::table::Opens;
+use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
+use crate::app::tag_structure::{self as structure, Op};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
 use crate::ui::interact::{self as pick, Pick};
@@ -34,6 +44,51 @@ const PICKER_ROWS: usize = 14;
 const CHIP_CHARS: usize = 22;
 /// Space between the strip's chips, in points.
 const CHIP_GAP: f32 = 4.0;
+/// Space between the list line's command buttons: the segmented
+/// control's, so the cluster reads as one group.
+const ICON_GAP: f32 = theme::SEGMENT_GAP;
+/// The list line's command buttons: Add, Duplicate, Delete, ↑, ↓ and More.
+const CLUSTER: usize = 6;
+
+/// The width of the list line's commands ([`Cx::bar_cluster`]): six
+/// squares one control high.
+fn cluster_width() -> f32 {
+    CLUSTER as f32 * theme::control_h() + (CLUSTER - 1) as f32 * ICON_GAP
+}
+
+/// The hover text of the command just drawn: `why` it is off, else the
+/// tooltip `tip` makes (only while hovered).
+fn explain(ui: &Ui, why: Option<&str>, tip: impl FnOnce() -> String) {
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        match why {
+            Some(why) => ui.set_item_tooltip(why),
+            None => ui.set_item_tooltip(tip()),
+        }
+    }
+}
+
+/// An icon command of the list line (the icon role, [`theme::icon_button`]):
+/// off with `why` as its tooltip, else on with the tooltip `tip` makes.
+/// Whether it was pressed while on.
+fn icon_verb(ui: &Ui, glyph: &str, id: &str, why: Option<&str>, tip: impl FnOnce() -> String) -> bool {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(why.is_some());
+        theme::icon_button(ui, glyph, id, "", false)
+    };
+    explain(ui, why, tip);
+    clicked && why.is_none()
+}
+
+/// A text glyph the icons font lacks (`↑`, `<`, `…`) in the icon role's
+/// square, one control high, labelled `{text}###{id}`: as [`icon_verb`].
+fn square(ui: &Ui, text: &str, id: &str, why: Option<&str>, tip: impl FnOnce() -> String) -> bool {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(why.is_some());
+        theme::ButtonKind::Ghost.draw_sized(ui, format!("{text}###{id}"), theme::control_h())
+    };
+    explain(ui, why, tip);
+    clicked && why.is_none()
+}
 
 impl<'a> Cx<'a, '_> {
     /// The bar's header line: the list's name, folding on a click. Other
@@ -79,6 +134,9 @@ impl Cx<'_, '_> {
             let opened = self.st.settings.form.set_open(tag, &r.path, true);
             self.st.settings_changed |= moved || opened;
         }
+        // A list this view has not set yet opens as its kind was last left.
+        let remembered = self.remembered_open(r);
+        self.st.settings_changed |= self.st.settings.form.decide(tag, &r.path, remembered);
         let shown = self
             .st
             .settings
@@ -93,11 +151,24 @@ impl Cx<'_, '_> {
         let mut inline_strip = false;
         hierarchy::header_band(ui, top, right, self.is_selected(r));
         self.dot(r);
-        let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
+        // The element commands' cluster at the line's right end, the same
+        // place on every list ([`Cx::bar_cluster`]).
+        let cluster = cluster_width();
+        // The count, the range and the room: `893 elements · 0–892   of 2,048`.
+        let count = match structure::list(self.doc, tag, &r.path) {
+            Ok(l) => structure::count_words(n, l.capacity, structure::can_grow(self.doc, tag, &l)),
+            Err(_) if n == 0 => "No elements".to_owned(),
+            Err(_) => structure::count_words(n, n, true),
+        };
+        let opens = Opens::of(n);
+        // Two to eight elements are tabs (the strip) when they fit on a
+        // line; else, and for longer lists, the stepper.
+        let strip_room = right - top[0] - theme::space().indent_spacing - ui.calc_text_size("+0000")[0] - CHIP_GAP;
+        let tabs = self.form && opens == Opens::Chips && self.strip_fits(&list, child, strip_room);
         let count_width = ui.calc_text_size(&count)[0];
         let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
             .max(crate::fields::label_col(ui))
-            .min(x0 + right - top[0] - count_width - GAP);
+            .min(x0 + right - top[0] - cluster - count_width - GAP);
         let node = {
             let _clip = theme::tree_label_clip(ui, top[0] + count_x - x0 - GAP);
             self.bar_node(r, open, n == 0)
@@ -129,102 +200,92 @@ impl Cx<'_, '_> {
         };
         if n > 0 && node.is_some() != open {
             self.st.settings.form.set_open(tag, &r.path, !open);
+            self.remember_open(r, !open);
             self.st.settings_changed = true;
         }
         ui.same_line_with_pos(count_x.max(x0));
         ui.align_text_to_frame_padding();
         ui.text_disabled(&count);
-        if n == 0 {
-            let b = form::buttons(self.doc, tag, pair, child, 0, r.read_only);
-            let pad = 2.0 * theme::space().bar_control_pad;
-            let gap = ui.clone_style().item_spacing()[0];
-            let mut total = ui.calc_text_size("Add")[0] + pad + gap;
-            if self.form {
-                total += ui.calc_text_size("Paste")[0] + pad + gap;
-            }
-            if ui.item_rect_max()[0] + total <= right {
-                ui.same_line();
-            }
-            if command(ui, "Add##add", b.add, "Add a blank element") {
-                self.bar_op(r, child, 0, 0, BlockOp::Add);
-            }
-            if self.form {
-                ui.same_line();
-            }
-            if self.form && command(ui, "Paste##paste-empty", b.add, "Paste compatible elements into this list") {
-                self.paste(PasteTo::Field {
-                    tag,
-                    path: r.path.clone(),
-                });
-            }
-        } else {
-            // The current element follows the count: `<  2 of 5  >`.
+        if n > 0 {
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
             {
                 ui.set_item_tooltip(summary);
             }
-            if open && n > 1 {
+            // The current element follows the count: `<  2 of 5  >`, where
+            // the list is not tabs.
+            if open && n > 1 && !tabs {
                 let style = ui.clone_style();
                 let (pad, gap) = (style.frame_padding()[0] * 2.0, style.item_spacing()[0]);
                 let position = form::position(n, shown);
-                let total = 2.0 * (ui.calc_text_size("<")[0] + 16.0) + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
-                let stepper_left = right - self.tail_width(r) - total;
+                let total = 2.0 * theme::control_h() + ui.calc_text_size(&position)[0] + pad + 2.0 * gap;
+                let stepper_left = right - cluster - self.tail_width(r) - total;
                 if ui.item_rect_max()[0] + gap <= stepper_left {
                     ui.same_line();
                 }
                 let mut to = None;
-                {
-                    let _off = ui.begin_disabled_with_cond(shown == 0);
-                    if crate::ui::controls::ghost(ui, "<", "element-prev") {
-                        to = Some(shown - 1);
-                    }
+                if square(ui, "<", "element-prev", (shown == 0).then_some("The first element is shown"), || {
+                    format!("Show element {}", shown.saturating_sub(1))
+                }) {
+                    to = Some(shown - 1);
                 }
-                ui.same_line();
+                ui.same_line_with_spacing(0.0, ICON_GAP);
                 if let Some(i) = self.element_picker(r, &list, child, shown) {
                     to = Some(i);
                 }
-                ui.same_line();
-                {
-                    let _off = ui.begin_disabled_with_cond(shown + 1 >= n);
-                    if crate::ui::controls::ghost(ui, ">", "element-next") {
-                        to = Some(shown + 1);
-                    }
+                ui.same_line_with_spacing(0.0, ICON_GAP);
+                if square(ui, ">", "element-next", (shown + 1 >= n).then_some("The last element is shown"), || {
+                    format!("Show element {}", shown + 1)
+                }) {
+                    to = Some(shown + 1);
                 }
                 if let Some(i) = to {
                     self.st.settings.form.set_element(tag, &r.path, i);
                     self.st.settings.form.set_open(tag, &r.path, true);
                     self.st.settings_changed = true;
                 }
-                // A short list's chips follow the stepper on the line; a
-                // longer one's go under it.
-                if self.form {
-                    let gap = ui.clone_style().item_spacing()[0];
-                    let dots = ui.frame_height() + gap;
-                    let room = right - self.tail_width(r) - dots - ui.item_rect_max()[0] - 2.0 * gap;
-                    if self.strip_fits(&list, child, room) {
-                        ui.same_line();
-                        self.element_strip(r, &list, child, shown, self.tail_width(r) + dots);
-                        inline_strip = true;
-                    }
+            }
+            // A short list's tabs follow the count on the line when they
+            // all fit, else they take the line under it. Past
+            // [`super::table::CHIPS_UPTO`] the list opens as its table.
+            if open && tabs {
+                let gap = ui.clone_style().item_spacing()[0];
+                let reserve = self.tail_width(r) + cluster + gap;
+                let room = right - reserve - ui.item_rect_max()[0] - 2.0 * gap;
+                if self.strip_fits(&list, child, room) {
+                    ui.same_line();
+                    self.element_strip(r, &list, child, shown, reserve);
+                    inline_strip = true;
                 }
             }
         }
         self.scene_button(at, r, shown);
         self.tail(r);
-        if n > 0 {
-            self.bar_menu(r, &list, child, shown, (x0, top, right), open);
-        }
+        self.bar_cluster(r, &list, child, shown, (x0, top, right), open);
         let opened = node.is_some();
         if let Some(_node) = node {
-            if self.form && n > 1 && !inline_strip {
+            // Two to eight elements: the strip, unless it overflows (the
+            // stepper's drop-down lists them then).
+            if self.form && opens == Opens::Chips && !inline_strip {
                 self.element_strip(r, &list, child, shown, 0.0);
             }
-            let title = row::element_title(self.doc, tag, list.address + shown * child.size, child);
-            self.scope.push(hierarchy::step(&r.label, shown, title.as_deref()));
+            let titles = titles::of_list(self.doc, tag, pair, &list, child);
+            self.scope.push(hierarchy::step(&r.label, shown, titles::title(&titles, shown)));
             self.scope_line(r, shown, n);
-            self.block_toolbar(r, &list, child, shown);
-            self.open_element(r, &list, child, shown);
+            // 9 elements and up: the table, the element's rows under it.
+            if self.form && opens == Opens::Table
+                && let Some(i) = self.element_table(r, &list, child, shown)
+            {
+                self.st.settings.form.set_element(tag, &r.path, i);
+                self.st.settings_changed = true;
+            }
+            // **Compare with** shows the comparison in the element's place.
+            let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
+            let comparing = self.form
+                && other.is_some_and(|o| self.compare_in_place(r, &list, child, shown, o));
+            if !comparing {
+                self.open_element(r, &list, child, shown);
+            }
             self.scope.pop();
         }
         drop(group);
@@ -238,8 +299,31 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// Whether lists of `r`'s kind were last left open
+    /// ([`super::Settings::open_lists`]).
+    fn remembered_open(&self, r: &Row) -> bool {
+        self.doc
+            .tag(self.tag)
+            .is_some_and(|t| self.st.settings.open_lists.contains(&super::list_key(t.group, &r.path)))
+    }
+
+    /// Keep that lists of `r`'s kind were left `open`, for the next tag of
+    /// the kind a tab shows.
+    fn remember_open(&mut self, r: &Row, open: bool) {
+        let Some(group) = self.doc.tag(self.tag).map(|t| t.group) else {
+            return;
+        };
+        let key = super::list_key(group, &r.path);
+        if open {
+            self.st.settings.open_lists.insert(key);
+        } else {
+            self.st.settings.open_lists.remove(&key);
+        }
+    }
+
     /// The line over an open list's element: which element the fields under
-    /// it change, with every element it is inside.
+    /// it change, with every element it is inside, and where a change of
+    /// the list is kept.
     fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
         let ui = self.ui;
         let picked = pick::picked_elements(self.tag, &r.path)
@@ -247,9 +331,17 @@ impl Cx<'_, '_> {
             .filter(|&k| k < n)
             .count();
         let words = hierarchy::scope_words(&self.scope, picked);
+        let dest = if self.form {
+            structure::list(self.doc, self.tag, &r.path)
+                .ok()
+                .map(|l| structure::destination(self.doc, self.tag, &l, &Op::Block(BlockOp::Add)))
+        } else {
+            None
+        };
         ui.text_disabled("Editing");
         ui.same_line();
-        let room = ui.content_region_avail()[0];
+        let dest_width = dest.map_or(0.0, |d| ui.calc_text_size(d.words())[0] + 2.0 * GAP);
+        let room = (ui.content_region_avail()[0] - dest_width).max(40.0);
         ui.text(crate::ui::controls::fit_text(ui, &words, room));
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
@@ -260,108 +352,254 @@ impl Cx<'_, '_> {
             };
             ui.set_item_tooltip(format!("{words} · {path} · Fields edit this element only{chunk}"));
         }
+        if let Some(dest) = dest {
+            ui.same_line_with_spacing(0.0, 2.0 * GAP);
+            ui.text_disabled(dest.words());
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(match dest {
+                    structure::Destination::Package => "A package line keeps this list's changes",
+                    structure::Destination::ExportMap => {
+                        "A package keeps field values, not a list that grew, shrank or moved: \
+                         Save the map or Export map keeps it"
+                    }
+                });
+            }
+        }
     }
 
-    /// The open list's commands, on their own line under it: Add, Insert
-    /// and Duplicate at the element shown, and **Move to** the typed
-    /// index (from 0, as the chips are numbered) for that element or the
-    /// picked chunk. Each is one undo step. What does not fit wraps.
-    fn block_toolbar(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+    /// The list line's commands, at its right end on every list, in one
+    /// order: **Add** (a blank element at the end), **Duplicate** and
+    /// **Delete** of the element shown, **↑** and **↓** one place, then
+    /// **More** (`…`: insert, copy, cut, paste, the moves, **Move to** an
+    /// index and the list's own commands, [`Cx::element_menu`]). An open
+    /// list shows them always and a folded one while its line is hovered;
+    /// an empty one has **Add** in its place and **Paste** after it. Each
+    /// is one undo step, checked before it runs ([`structure::refusal`]):
+    /// an off one says why on hover, and a full list's Add and Duplicate
+    /// say `(full)`. With a chunk picked, Delete and the moves take it.
+    /// `line` is the line's start (window x, screen position) and its
+    /// right edge.
+    fn bar_cluster(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, line: (f32, [f32; 2], f32), open: bool) {
         let ui = self.ui;
-        let (tag, n) = (self.tag, list.count);
-        let b = form::buttons(self.doc, tag, r.address, child, shown, r.read_only);
+        let (x0, top, right) = line;
+        let (doc, tag, n) = (self.doc, self.tag, list.count);
+        let menu = "##block-actions-menu";
+        let hovered = ui.is_mouse_hovering_rect(top, [right, top[1] + ui.frame_height()]) || ui.is_popup_open(menu);
+        if n > 0 && !open && !hovered {
+            return;
+        }
+        let at = right - cluster_width();
+        if ui.item_rect_max()[0] + ICON_GAP <= at {
+            ui.same_line_with_pos(x0 + at - top[0]);
+        } else {
+            ui.same_line();
+        }
+        let b = form::buttons(doc, tag, r.address, child, shown, r.read_only);
+        // The Tags tool's form runs list commands with their preflight;
+        // the inspector its block commands.
+        let sl = if self.form { structure::list(doc, tag, &r.path).ok() } else { None };
+        let full = sl.as_ref().is_some_and(|l| structure::is_full(doc, tag, l));
+        // Why a command is off: the row's reason, else the command's own.
+        let why = |op: Op, plain: Option<&'static str>| -> Option<String> {
+            match &sl {
+                Some(l) => r.read_only.map(str::to_owned).or_else(|| structure::refusal(doc, tag, l, &op)),
+                None => plain.map(str::to_owned),
+            }
+        };
+        let grows = |word: &str| if full { format!("{word} (full)") } else { word.to_owned() };
+
+        let add = why(Op::Block(BlockOp::Add), b.add);
+        if icon_verb(ui, icon::PLUS, "block-add", add.as_deref(), || format!("{}: a blank element at the end", grows("Add"))) {
+            self.bar_op(r, child, n, shown, BlockOp::Add);
+        }
+        if n == 0 {
+            if self.form {
+                ui.same_line_with_spacing(0.0, ICON_GAP);
+                if command(ui, "Paste##paste-empty", b.add, "Paste compatible elements into this list") {
+                    self.paste(PasteTo::Field { tag, path: r.path.clone() });
+                }
+            }
+            return;
+        }
         let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
             .into_iter()
             .filter(|&k| k < n)
             .collect();
         let many = picked.len() > 1;
         let chunk = if many { picked } else { vec![shown] };
-        let gap = ui.clone_style().item_spacing()[0];
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-        let pad = 2.0 * theme::space().bar_control_pad;
-        // Stay on the line when the next `width` points fit.
-        let flow = |width: f32| {
-            if ui.item_rect_max()[0] + gap + width <= right {
-                ui.same_line();
-            }
-        };
-        let button = |text: &str| ui.calc_text_size(text)[0] + pad;
 
-        if command(ui, "Add##block-add", b.add, "Add a blank element at the end") {
-            self.bar_op(r, child, n, shown, BlockOp::Add);
-        }
-        flow(button("Insert"));
-        let tip = format!("Insert a blank element at index {shown}; it and the later ones move up");
-        if command(ui, "Insert##block-insert", b.insert, &tip) {
-            self.bar_op(r, child, n, shown, BlockOp::Insert(shown));
-        }
-        flow(button("Duplicate"));
-        let why = if many {
-            Some("Duplicate copies one element: copy the picked ones and paste them")
+        ui.same_line_with_spacing(0.0, ICON_GAP);
+        let duplicate = if many {
+            Some("Duplicate copies one element: copy the picked ones and paste them".to_owned())
         } else {
-            b.duplicate
+            why(Op::Block(BlockOp::Duplicate(shown)), b.duplicate)
         };
-        let tip = format!("Copy element {shown} to index {}", shown + 1);
-        if command(ui, "Duplicate##block-duplicate", why, &tip) {
+        if icon_verb(ui, icon::COPY, "block-duplicate", duplicate.as_deref(), || {
+            let copies = sl
+                .as_ref()
+                .and_then(|l| structure::copy_plan(doc, tag, l, shown).ok())
+                .and_then(|c| c.words())
+                .map_or(String::new(), |w| format!(": {w}"));
+            self.renumber_tip(
+                r,
+                &Op::Block(BlockOp::Duplicate(shown)),
+                n,
+                format!("{}: element {shown} to index {}{copies}", grows("Duplicate"), shown + 1),
+            )
+        }) {
             self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
         }
+
+        ui.same_line_with_spacing(0.0, ICON_GAP);
+        let delete = if many {
+            b.delete.map(str::to_owned)
+        } else {
+            why(Op::Block(BlockOp::Remove(shown)), b.delete)
+        };
+        let what = if many { format!("Delete the {} picked elements", chunk.len()) } else { format!("Delete element {shown}") };
+        if icon_verb(ui, icon::TRASH, "block-delete", delete.as_deref(), || {
+            self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone())
+        }) {
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
+                    tag,
+                    path: r.path.clone(),
+                    indices: chunk.clone(),
+                })));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, shown, BlockOp::Remove(shown));
+            }
+        }
+
+        // ↑ and ↓: the element shown, or the picked chunk, one place.
+        let moving = chunk.len() as u32;
+        let first = chunk.iter().copied().min().unwrap_or(shown);
+        let fixed = r.read_only.or_else(|| doc.refusal(tag));
+        for (arrow, id, to) in [
+            ("\u{2191}", "block-up", first.checked_sub(1)),
+            ("\u{2193}", "block-down", (first + moving < n).then_some(first + 1)),
+        ] {
+            ui.same_line_with_spacing(0.0, ICON_GAP);
+            let off = fixed.or_else(|| to.is_none().then_some(if n < 2 { "The list has one element" } else { "Already there" }));
+            if square(ui, arrow, id, off, || {
+                let order = form::moved_order(n, &chunk, to.unwrap_or(first));
+                self.renumber_tip(r, &Op::Move(order), n, "Move one place, as one undo step".to_owned())
+            }) && let Some(to) = to
+            {
+                self.move_chunk(r, list, child, &chunk, shown, to);
+            }
+        }
+
+        ui.same_line_with_spacing(0.0, ICON_GAP);
+        if square(ui, theme::ELLIPSIS, "block-more", None, || {
+            "Insert, copy, cut, paste, move to an index and the list's own commands".to_owned()
+        }) {
+            crate::ui::controls::open_popup_below(ui, menu);
+        }
+        if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, menu) {
+            if self.form {
+                self.element_menu(r, list, child, shown);
+                self.move_box(r, list, child, shown);
+            } else if ui.menu_item("Show bytes") {
+                self.show_bytes(list, child, shown);
+            }
+        }
+    }
+
+    /// **Move to** in the line's More: the index (from 0, as the tabs are
+    /// numbered) the element shown, or the picked chunk, moves to, as one
+    /// undo step that renumbers the index fields into the list.
+    fn move_box(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+        let ui = self.ui;
+        let (tag, n) = (self.tag, list.count);
         if n < 2 {
             return;
         }
-
+        let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
+            .into_iter()
+            .filter(|&k| k < n)
+            .collect();
+        let many = picked.len() > 1;
+        let chunk = if many { picked } else { vec![shown] };
         let moving = chunk.len() as u32;
-        let what = if many {
-            format!("Move {moving} picked to index")
-        } else {
-            format!("Move element {shown} to index")
-        };
-        let range = format!("of 0\u{2013}{}", n - moving);
-        let box_width = ui.calc_text_size("00000")[0] + pad;
-        flow(ui.calc_text_size(&what)[0] + gap + box_width);
+        ui.separator();
+        let what = if many { format!("Move {moving} picked to") } else { format!("Move element {shown} to") };
         ui.align_text_to_frame_padding();
         ui.text_disabled(&what);
         ui.same_line();
+        let fixed = r.read_only.or_else(|| self.doc.refusal(tag));
         let mut draft = self.st.settings.form.move_draft(tag, &r.path);
-        ui.set_next_item_width(box_width);
+        ui.set_next_item_width(ui.calc_text_size("00000")[0] + 2.0 * theme::space().bar_control_pad);
         let entered = {
-            let _off = ui.begin_disabled_with_cond(r.read_only.or_else(|| self.doc.refusal(tag)).is_some());
+            let _off = ui.begin_disabled_with_cond(fixed.is_some());
             ui.input_text("##block-move-to", &mut draft)
                 .enter_returns_true(true)
                 .build()
         };
-        let to = form::move_index(&draft, n, moving);
         if ui.is_item_hovered() {
             ui.set_item_tooltip("The new index, counted from 0; Enter moves");
         }
-        flow(ui.calc_text_size(&range)[0]);
-        ui.align_text_to_frame_padding();
-        ui.text_disabled(&range);
+        ui.same_line();
+        ui.text_disabled(format!("of 0\u{2013}{}", n - moving));
+        let to = form::move_index(&draft, n, moving);
         let order = to.as_ref().map(|&to| form::moved_order(n, &chunk, to));
-        let why = r
-            .read_only
-            .or_else(|| self.doc.refusal(tag))
-            .or_else(|| match &order {
-                Err(_) => Some("Type an index in the range shown"),
-                Ok(order) if order.iter().copied().eq(0..n) => Some("Already there"),
-                Ok(_) => None,
-            });
-        flow(button("Move"));
+        let why = fixed.or_else(|| match &order {
+            Err(_) => Some("Type an index in the range shown"),
+            Ok(order) if order.iter().copied().eq(0..n) => Some("Already there"),
+            Ok(_) => None,
+        });
+        ui.same_line();
         let clicked = command(ui, "Move##block-move", why, "Move there, as one undo step");
         if (clicked || entered)
             && why.is_none()
-            && let Ok(order) = order
-            && let Some(action) = form::reorder(self.doc, tag, &r.path, list.address, child, &order)
+            && let Ok(to) = to
         {
-            // The element shown stays shown, wherever it went.
-            if let Some(at) = order.iter().position(|&i| i == shown) {
-                self.st.settings.form.set_element(tag, &r.path, at as u32);
-                self.st.settings_changed = true;
-            }
-            pick::clear_elements();
-            self.actions.push(Action::Tag(action));
+            self.move_chunk(r, list, child, &chunk, shown, to);
             draft.clear();
+            ui.close_current_popup();
         }
         self.st.settings.form.set_move_draft(tag, &r.path, draft);
+    }
+
+    /// The elements `chunk` of the list in row `r` move together so the
+    /// first lands at `to`, as one undo step; the element shown stays
+    /// shown, wherever it went. On the form the move renumbers the index
+    /// fields into the list ([`structure::Op::Move`]).
+    fn move_chunk(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, chunk: &[u32], shown: u32, to: u32) {
+        let tag = self.tag;
+        let order = form::moved_order(list.count, chunk, to);
+        let action = if self.form {
+            Some(Action::Structure(structure::Command {
+                tag,
+                path: r.path.clone(),
+                op: Op::Move(order.clone()),
+            }))
+        } else {
+            form::reorder(self.doc, tag, &r.path, list.address, child, &order).map(Action::Tag)
+        };
+        let Some(action) = action else {
+            return;
+        };
+        if let Some(at) = order.iter().position(|&i| i == shown) {
+            self.st.settings.form.set_element(tag, &r.path, at as u32);
+            self.st.settings_changed = true;
+        }
+        pick::clear_elements();
+        self.actions.push(action);
+    }
+
+    /// `tip`, with the index fields `op` would renumber when there are
+    /// any (read while the command is hovered).
+    fn renumber_tip(&self, r: &Row, op: &Op, n: u32, tip: String) -> String {
+        if !self.form {
+            return tip;
+        }
+        let refs = structure::index_refs(self.doc, self.tag, &r.path);
+        match structure::renumber_preview(&refs, op, n) {
+            Some(more) => format!("{tip} \u{b7} {more}"),
+            None => tip,
+        }
     }
 
     /// The element drop-down: a button with the shown element's row text
@@ -376,13 +614,11 @@ impl Cx<'_, '_> {
     ) -> Option<u32> {
         let ui = self.ui;
         let (doc, tag, pair) = (self.doc, self.tag, r.address);
-        let text_of = |i: u32| {
-            let title = row::element_title(doc, tag, list.address + i * child.size, child);
-            row::element_text(i, title.as_deref())
-        };
+        let titles = titles::of_list(doc, tag, pair, list, child);
+        let text_of = |i: u32| titles::text(&titles, i);
         // The button reads `2 of 5`; the element's own row text is its tooltip.
         if crate::theme::ButtonKind::Ghost.draw(ui, format!("{}##element", form::position(list.count, shown))) {
-            ui.open_popup("##elements");
+            crate::ui::controls::open_popup_below(ui, "##elements");
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip(format!("{}: click to pick another", text_of(shown)));
@@ -390,7 +626,7 @@ impl Cx<'_, '_> {
         let mut picked = None;
         // A row dragged onto another takes its place.
         let mut moved: Option<(Action, u32)> = None;
-        if let Some(_popup) = ui.begin_popup("##elements") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##elements") {
             let hits: Vec<u32> = if list.count > FILTER_AFTER {
                 let filter = self.st.filters.entry((tag, pair)).or_default();
                 ui.set_next_item_width(PICKER_WIDTH);
@@ -464,38 +700,6 @@ impl Cx<'_, '_> {
         picked
     }
 
-    /// The list's one menu, an ellipsis button at the right end of its line
-    /// while the line is hovered or the list is open: Add, Insert, Duplicate,
-    /// Delete, Paste and the rest of [`Cx::element_menu`], for the element
-    /// shown. `line` is the line's start (window x, screen position) and
-    /// its right edge.
-    fn bar_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, line: (f32, [f32; 2], f32), open: bool) {
-        let ui = self.ui;
-        let (x0, top, right) = line;
-        let menu = "##block-actions-menu";
-        let height = ui.frame_height();
-        let hovered = open || ui.is_mouse_hovering_rect(top, [right, top[1] + height]) || ui.is_popup_open(menu);
-        if hovered {
-            let at = right - height;
-            if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] <= at {
-                ui.same_line_with_pos(x0 + at - top[0]);
-            } else {
-                ui.same_line();
-            }
-            if crate::ui::controls::ghost(ui, theme::ELLIPSIS, "block-more") {
-                ui.open_popup(menu);
-            }
-            ui.set_item_tooltip("Add, insert, duplicate, delete, paste and move elements");
-        }
-        if let Some(_menu) = ui.begin_popup(menu) {
-            if self.form {
-                self.element_menu(r, list, child, shown);
-            } else if ui.menu_item("Show bytes") {
-                self.show_bytes(list, child, shown);
-            }
-        }
-    }
-
     /// Whether every chip of the list's strip fits in `room` points.
     fn strip_fits(&self, list: &row::List, child: &Arc<Layout>, room: f32) -> bool {
         let ui = self.ui;
@@ -529,10 +733,8 @@ impl Cx<'_, '_> {
         let (doc, tag) = (self.doc, self.tag);
         let n = list.count;
         let picked = pick::picked_elements(tag, &r.path);
-        let text_of = |i: u32| {
-            let title = row::element_title(doc, tag, list.address + i * child.size, child);
-            row::element_text(i, title.as_deref())
-        };
+        let titles = titles::of_list(doc, tag, r.address, list, child);
+        let text_of = |i: u32| titles::text(&titles, i);
         let chip_text = |i: u32| {
             let text = text_of(i);
             if text.chars().count() > CHIP_CHARS {
@@ -639,7 +841,7 @@ impl Cx<'_, '_> {
     /// and Delete of the element, or of the picked chunk when it is one of
     /// it; Paste before, after and over; the four moves; then the list's
     /// own commands and the element's bytes.
-    fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+    pub(super) fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
         let ui = self.ui;
         let tag = self.tag;
         let n = list.count;
@@ -746,6 +948,13 @@ impl Cx<'_, '_> {
         }) {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
+        let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
+        if self.form && i != shown && item(&format!("Compare with element {shown}"), true) {
+            let mut view = self.st.settings.form.table(tag, &r.path);
+            view.compare = Some(i);
+            self.st.settings.form.set_table(tag, &r.path, view);
+            self.st.settings_changed = true;
+        }
         ui.separator();
         if item("Show bytes", true) {
             self.show_bytes(list, child, i);
@@ -774,7 +983,7 @@ impl Cx<'_, '_> {
     }
 
     /// Show element `i`'s bytes in the Bytes lens.
-    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
+    pub(super) fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
         self.st.bytes = Some(Element {
             tag: self.tag,
             at: list.address + i * child.size,
@@ -792,6 +1001,8 @@ impl Cx<'_, '_> {
 
     /// Run a block command from the bar of a list that has `n` elements
     /// and shows `shown`: the element shown follows it ([`form::Shown::after`]).
+    /// The Tags tool's form runs it as a list command ([`structure`]: a
+    /// deep copy, index fields renumbered); the inspector as a block command.
     fn bar_op(&mut self, r: &Row, child: &Arc<Layout>, n: u32, shown: u32, op: BlockOp) {
         // The picked chunk's indices are the list's before the command.
         pick::clear_elements();
@@ -800,11 +1011,16 @@ impl Cx<'_, '_> {
             .form
             .after(self.tag, &r.path, &op, n, shown);
         self.st.settings_changed = true;
-        self.actions.push(Action::Tag(TagAction::Block {
-            tag: self.tag,
-            pair: r.address,
-            layout: child.clone(),
-            op,
-        }));
+        let action = if self.form {
+            Action::Structure(structure::Command { tag: self.tag, path: r.path.clone(), op: Op::Block(op) })
+        } else {
+            Action::Tag(TagAction::Block {
+                tag: self.tag,
+                pair: r.address,
+                layout: child.clone(),
+                op,
+            })
+        };
+        self.actions.push(action);
     }
 }

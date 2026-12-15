@@ -107,6 +107,7 @@ fn game_world(world: native_render::world::World, program: MaterialProgram, page
         parts,
         cutouts: HashMap::new(),
         layer3_cutouts: HashMap::new(),
+        shader_names: HashMap::new(),
     }
 }
 
@@ -176,7 +177,7 @@ fn invented_bake(ambient: [f32; 3]) -> Baked {
 /// graph's attachments, under the graph's Lighting.
 struct GameStage {
     gpu: GpuWorld,
-    parts: Vec<(Owner, u8)>,
+    parts: Vec<(Owner, u32)>,
 }
 
 impl LevelLayer for GameStage {

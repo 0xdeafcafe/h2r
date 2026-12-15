@@ -38,11 +38,14 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   frames; one that does not shows the stall's time only. With frame stats
   off, `no_frame_stats` says the counts are missing.
 - **Object preparation.** `sets_ms.objects` measures elapsed time until
-  residency. `setup_object_lane_wait_ns` covers waiting for the model
-  lane and resource retirement. `setup_object_read_ns` covers the reader's
-  work before sending each message. `setup_object_read_wait_ns` measures
+  residency. `setup_object_lane_wait_ns` covers waiting for the objects'
+  lane and resource retirement. `setup_object_read_ns` sums work across
+  readers and can exceed wall time. `setup_object_read_wait_ns` measures
   the uploader waiting for those messages and `setup_object_upload_ns`
-  covers model uploads including shader waits. The reader and uploader
+  covers model uploads including shader waits. `setup_object_upload_textures_ns`,
+  `setup_object_upload_buffers_ns` and `setup_object_upload_modules_ns` split
+  it (stage texture creation, vertex and index buffers, shader module
+  lookups) as time on the uploader, nested inside the upload total. The readers and uploader
   overlap. Use the individual timings to locate a bottleneck and the
   residency time to compare launches.
 - **Now.** While no tick has come for 500 ms, `current` is the stall so far,
@@ -132,7 +135,7 @@ h2 agent wait '{"map":"mainmenu"}' 120000 && h2 agent loads 1
 
 ## Loading a level
 
-`game.load {scenario, difficulty?, variant?}` (act) queues any campaign
+`game.load {scenario, difficulty?, variant?, set?}` (act) queues any campaign
 mission or multiplayer map on the disc as the next game, from the main
 menu or a running game. `scenario` is a map file's stem
 (`03a_oldmombasa`, `lockout`) or a scenario path, any case, or a level of
@@ -143,7 +146,14 @@ a campaign installed under the data root (`a30`), resolved as
 `oddball`, `juggernaut`, `king`, `ctf`, `assault` or `territories`: a
 local game on that game type's default variant, built by
 `VARIANT_DEFAULTS` as the level boot builds Slayer's
-([community-gametypes.md](../../formats/variants/community-gametypes.md)). The options
+([community-gametypes.md](../../formats/variants/community-gametypes.md)). An installed Firefight kit map (`firefight-<map>`,
+its list name `Firefight · <map>` or its `m-…` alias; `game.levels` lists them) is a
+Firefight match: `variant` `firefight` or none writes the Firefight variant
+record of the wave set `set` names (a built-in set that suits the map;
+default the first, `game.levels`' `sets`), so the director runs as it does
+from the lobby. A retail game type on a kit map plays that type on it as
+above. Difficulty and skulls come from the settings' `firefight.*` choices,
+not from `game.load`. The options
 are the level boot's ([level-boot.md](../../apps/app/level-boot.md)), made by the
 agent's guest calls at the next tick (`Call::QueueGame`), as
 `maps.test.load` queues a test map. A store level loads in the sandbox in
@@ -154,28 +164,33 @@ copies the new build, since the queue retires the running slot's key
 feature.
 
 The answer comes after the next tick: `{name, scenario, kind, difficulty?,
-variant?, check, queued}`, `kind` being `campaign` or `multiplayer`,
+variant?, set?, check, queued}`, `kind` being `campaign` or `multiplayer`,
 `check` the game's options check and `queued` whether the options went to
 the next transition. Wait for the level with `session.wait` on its `map`
 and `phase: "gameplay"`.
 
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
-campaign mission and an unknown difficulty or game type. A co-op or
+campaign mission, an unknown difficulty or game type, `firefight` on a map
+that is not an installed kit, and an unknown `set`, a set the map's kit does not take or a
+`set` without Firefight (each names the valid choices). A co-op or
 networked session (simulation modes 2 to 5) is `UNAVAILABLE`: every
 machine plays its game, so leave it first with `game.menu`. Without the
 `agent-calls` feature, `UNAVAILABLE`.
 
 `game.levels` (read, no params) lists what `scenario` takes:
 `{campaign: [{name, scenario}], multiplayer: [{name, scenario}],
-difficulties, variants}`, the disc's maps sorted by name (read once and
-kept). Installed campaigns' levels are not listed but load by name.
+firefight: [{name, scenario}], difficulties, variants, sets}`, the disc's
+maps sorted by name (read once and kept); `firefight` is the installed kits
+as `firefight-<base>`, read at each call, and `sets` the built-in wave set
+names. Installed campaigns' levels are not listed but load by name.
 
 ```sh
 h2 agent game.levels
 h2 agent game.load '{"scenario":"03a_oldmombasa","difficulty":"heroic"}'
 h2 agent wait '{"map":"03a_oldmombasa","phase":"gameplay","map_ticks":30}' 120000
 h2 agent game.load '{"scenario":"lockout","variant":"ctf"}'
+h2 agent game.load '{"scenario":"firefight-coagulation","set":"holdout"}'
 ```
 
 ## Live session links
@@ -275,6 +290,7 @@ answers `UNAVAILABLE` ([`crates/extensions/game-core/src/host_metrics.rs`](../..
 | `late_ticks` | Number of intervals in that same window longer than 36 ms. Both interval fields are `null` outside the light profile. |
 | `cpu_percent` | Whole-process CPU over the wall interval; 100 is one fully used core |
 | `cpu_seconds` | User and system CPU seconds consumed by this game process through the request |
+| `thermal_state` | Machine-wide thermal pressure when the agent receives the request. macOS reports `nominal`, `fair`, `serious` or `critical` through `NSProcessInfo`. Unknown states and other platforms return `null`. |
 | `package_idle_wakeups`, `interrupt_wakeups` | Process-lifetime counts from macOS `proc_pid_rusage` (`ri_pkg_idle_wkups` and `ri_interrupt_wkups`). Each successful request samples both counters together. |
 | `wakeups_at_ns` | Monotonic sample time in nanoseconds, or `null` when wakeup counters are unavailable. For two readings from the same process, divide the change in each count by the change in `wakeups_at_ns` and multiply by 1e9 for wakeups per second. |
 | `rss_bytes` | Resident bytes at the end of the interval on macOS and Linux, including resident shared pages |
@@ -288,6 +304,25 @@ A platform counter that is unavailable is `null`. Compare active
 gameplay windows after loading; a stale sample can survive a gap in ticks.
 The CPU fields exclude sleeping; the wall field shows the pace the host
 sustained.
+
+### `host.threads`
+
+`h2 agent hostthreads [MS]`; params `{"window_ms": N}` (1 to 10000, default
+1000). It takes each thread's CPU time, waits the window on the connection
+thread (the game keeps ticking), and takes it again
+([`crates/extensions/agent-proto/src/host_threads.rs`](../../../crates/extensions/agent-proto/src/host_threads.rs),
+registered in `host_metrics.rs`). macOS reads `proc_pidinfo`
+(`PROC_PIDLISTTHREADS`, then `PROC_PIDTHREADINFO` per thread); Linux reads
+`/proc/self/task/*/stat` and `comm`. Other platforms answer `UNAVAILABLE`.
+
+| Field | Meaning |
+|---|---|
+| `window_ms` | Wall time between the two samples |
+| `process_cpu_percent` | Whole-process CPU over the window; 100 is one core. `null` without a process clock |
+| `threads` | `[{name, count, cpu_percent, cpu_ms}]` grouped by thread name (`"(unnamed)"` for none), costliest first; rows under 0.1% are left out. `count` is the threads of that name alive at the end; a thread that ended in the window counts nothing |
+
+`studio.threads` gives the same view for Studio
+([agent-api-perf.md](../../apps/studio/agent-api/agent-api-perf.md#studiothreads)).
 
 ### `host.memory`
 
@@ -345,7 +380,7 @@ scopes and can sample their allocation stacks.
 ### Finding a leak after the fact
 
 Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
-`h2-editor`) keeps evidence that outlives it
+`h2studio`) keeps evidence that outlives it
 (`crates/runtime/mem-watch/src/recorder.rs`):
 
 - **Flight recorder.** Every 10 s the process appends one JSON line to
@@ -374,7 +409,7 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   stream is deleted. Recorders and preserved streams share a 512 MiB
   budget per directory. When it is full, a new process runs without a
   recorder and logs where to move the evidence from.
-- **Heap tags.** `h2` and `h2-editor` allocate through
+- **Heap tags.** `h2` and `h2studio` allocate through
   `mem_watch::TaggedAllocator`. A one-word trailer on each allocation
   names the scope tag current on the allocating thread, so a free on
   any thread credits the same tag. Scope guards
@@ -583,6 +618,8 @@ or the game's UI state without UI watch. All are read-only except
   A Halo 2-only installation also reports `page`
   (`home`, `picker`, `options`, `levels`, `rally`, `difficulty`, `skulls`, `sandbox`, `review`, `dialog` or `other`),
   `game` (the selected campaign key on the game-specific pages),
+  `selected` (the campaign key the level lists follow, on every page, the
+  co-op lobby's Select Level dialog included),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
   focus is null. Home rows are `resume.<game>` for each available save,
   `new_campaign` and `co_op`. A focused save reports `card.save` with
@@ -774,6 +811,28 @@ Rust walk gives a widget its four inputs). Names are `shield`, `body`,
 `frags`, `plasmas`, `heat`, `rounds` and `battery`, or an input byte
 (`16`, `0x31`); `null` lets one go and `clear` lets every one go. Nothing in
 the simulation reads the table. It answers `{held: {"<byte>": value}}`.
+
+### Damage feedback: `hud.damage`
+
+`hud.damage {user?}` reads what a hit shows one local user (`user` 0 to 3,
+default 0), so a hit is checkable without a screenshot
+(`game_core::hud_damage`). A windowed game answers it; a headless host has
+no native HUD and does not register it. It answers:
+
+| Field | Meaning |
+|---|---|
+| `user`, `shielded`, `view` | the user, whether its unit's shield is above 0, the HUD window (left, top, right, bottom) in pixels, 640 by 480 when none is read |
+| `flash` | the full-screen flash now showing, or null: `type` (1 lighten), `priority`, `fade`, `colour_argb`, `peak` (the written intensity), `intensity` (this frame's, after the fade), `ticks_left`, `duration_ticks`, `seconds_left`, `drawn` (a lighten flash's `cover_alpha`, colour alpha times intensity, and `added_rgb`: pixel = added + scene times one less cover; null for another type) ([damage-flash.md](../../engine/sim-objects/damage-flash.md)) |
+| `feedback` | the last call of the damage feedback for the user, or null: `tick`, `effect`, `scale` (its argument, 1 for a bullet's hit) and `scale_shape` (its transition, the peak's factor), `shielded`, `on_foot`, `response` (the index picked) and `response_duration`, `preset` (`long`, `short`, `own` for a converted effect, `gated`, `no response`), `written` (the tint took it) and `flash` (what the path writes: `type`, `priority`, `duration`, `fade`, `intensity`, `peak`, `colour_argb`, `peak_cover`) |
+| `fade_drawn` | the fade words the last view's frame drew from (`0x00485870`, a scripted fade too), or null: `mode`, `fraction`, `colour_argb`, `drawn` (`cover_alpha`, `added_rgb`) |
+| `hits[]` | the unit's recent hits: `tick`, `age` (seconds), `effect` (the `jpt!` datum), `shielded` at the hit, `from_world` and `direction` (where it came from in the camera's right, up and forward), `source` (`effect`; `default: <name>` from the HUD's game; `none: ...` says why nothing lights), the `flash` used, `strength` (0 to 1 after the fade) and its `glow` |
+| `glows[]` | each lit glow slot, up to four: `side` (`left`, `right`, `top`, `bottom`, `centre`), `centre` and `radius` in view heights, `alpha` (at the centre), `wash_alpha`, `rgb`, `rect` in the view's guest pixels and `rect_1280x720` (the same part of a 1280 by 720 output the view is stretched over) |
+| `read_at` | where `hits` and `glows` come from: `{from: "hud draw", tick}`, the HUD's last draw of the glow with its camera and window, or `{from: "now"}` when the HUD drew no glow (no marker) |
+| `drawn` | the HUD's last draw of the glow: `tick`, `marked` (the HUD has the marker widget), `window`, `glows`, `cells`, `placed` (the host was placed this frame) |
+
+`glows` are the slots the draw took; with `drawn.cells` 0 or `drawn.placed`
+false they were taken but not drawn, and with `drawn.marked` false the HUD
+has no glow widget.
 
 ### Crawling the menus
 

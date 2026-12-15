@@ -12,17 +12,15 @@ name: Xbox
 # off the repository. Nothing is packed or signed.
 
 on:
-  push:
-    branches: [master]
+  # Every six hours on master's head, and on demand: too long for every push
+  # (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 env:
   CARGO_INCREMENTAL: "0"

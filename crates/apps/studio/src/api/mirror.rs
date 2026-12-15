@@ -119,7 +119,7 @@ fn apply(app: &mut App, p: &P) -> Reply {
     let s = app.pairing.published.as_ref().ok_or_else(|| {
         err(
             code::REFUSED,
-            "pairing needs the editor window or h2-editor --serve",
+            "pairing needs the editor window or h2studio --serve",
         )
     })?;
     if s["state"] != "connected" {

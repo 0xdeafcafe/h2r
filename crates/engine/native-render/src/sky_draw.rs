@@ -109,13 +109,13 @@ pub struct SkyBlock {
     pub camera: [[f32; 4]; 5],
     /// The view's rectangle in the scene's texels.
     pub rect: [f32; 4],
-    /// x [`SKY_DEPTH`]; yzw 0.
+    /// x [`SKY_DEPTH`], yzw the tint floor at the horizon.
     pub sky_depth: [f32; 4],
     /// The painted sky's tint for the live sun (`atmosphere::SkyTint`,
     /// read by `fs_sky_tint`), rgb each: the zenith's (w the dome's share,
     /// `SkyTint::dome`), the horizon's three
     /// rows towards the sun and three away from it, the glow round it, the
-    /// night's floor (w 1 when the tint is drawn), and towards the sun
+    /// night's floor overhead (w 1 when the tint is drawn), and towards the sun
     /// (xyz) with the repaint's share (w), then the sun's disc: its
     /// colour (rgb, `atmosphere::sun_disc` before the profile) and radius
     /// in radians (w).
@@ -126,14 +126,30 @@ pub struct SkyBlock {
     pub bodies: [[f32; 4]; crate::sky_bodies::ROWS],
 }
 
+/// Multipliers on the painted sky at the horizon and overhead. The night
+/// floor is a linear light ratio, but the tint pass multiplies display
+/// values, so take its square root (gamma two). Approximate the longer
+/// path through luminous air low in the sky with three times the light
+/// at the horizon and half overhead. Ease in over civil twilight. The 3D
+/// sky composes its own air and needs the linear floor unchanged.
+fn painted_floor(t: &crate::atmosphere::SkyTint, sky_3d: bool) -> [[f32; 3]; 2] {
+    if sky_3d || t.to_sun[2] >= 0.0 {
+        return [t.floor; 2];
+    }
+    let night = crate::day_cycle::smoothstep(0.0, -6.0, crate::day_cycle::angles(t.to_sun).1.to_degrees());
+    [3.0, 0.5].map(|path| t.floor.map(|v| v + night * ((v * path).sqrt().min(1.0) - v)))
+}
+
 /// The view's block: `camera` the view's lens (each eye's own in a
 /// two-eye draw), `tint` the painted sky's tint (`None`: the sky as
 /// painted, no tint pass).
 pub fn sky_block(camera: &SkyCamera, rect: [f32; 4], tint: Option<&crate::atmosphere::SkyTint>) -> SkyBlock {
     let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+    let sky_3d = crate::day_cycle::sky_3d();
+    let [horizon, overhead] = tint.map_or([[0.0; 3]; 2], |t| painted_floor(t, sky_3d));
     let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
-            rgb(t.zenith, if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }),
+            rgb(t.zenith, if sky_3d { t.dome } else { 1.0 }),
             // w: 1 when the sky has a stars part (`sky_bodies::stars`): only
             // then does the night's dome take the stars' gain and twinkle.
             rgb(t.toward[0], if crate::sky_bodies::stars() { 1.0 } else { 0.0 }),
@@ -147,13 +163,14 @@ pub fn sky_block(camera: &SkyCamera, rect: [f32; 4], tint: Option<&crate::atmosp
             // w: the game clock in seconds, wrapped (`sky_compose::clock`), the stars'
             // scintillation's time.
             rgb(t.glow, crate::sky_compose::clock(crate::sun_live::game_tick())),
-            rgb(t.floor, 1.0),
+            rgb(overhead, 1.0),
             rgb(t.to_sun, t.colour_share()),
             rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
-    crate::sky_compose::note(|s| s.block_w = tint.map(|t| if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }));
-    SkyBlock { camera: camera.rows(), rect, sky_depth: [SKY_DEPTH, 0.0, 0.0, 0.0], sky, bodies: [[0.0; 4]; crate::sky_bodies::ROWS] }
+    crate::sky_compose::note(|s| s.block_w = tint.map(|t| if sky_3d { t.dome } else { 1.0 }));
+    let sky_depth = [SKY_DEPTH, horizon[0], horizon[1], horizon[2]];
+    SkyBlock { camera: camera.rows(), rect, sky_depth, sky, bodies: [[0.0; 4]; crate::sky_bodies::ROWS] }
 }
 
 /// The 3D sky's bodies' paint on the GPU (`sky_paint::worn`): every worn
@@ -1139,7 +1156,49 @@ mod tests {
         assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]));
     }
 
+    #[test]
+    fn the_painted_night_encodes_the_floor_only_for_display() {
+        let floor = crate::day_cycle::Night::default().floor_colour();
+        let t = crate::atmosphere::SkyTint { floor, to_sun: [0.0, 0.0, -1.0], ..crate::atmosphere::SkyTint::NONE };
+        let [low, high] = painted_floor(&t, false);
+        // A painted blue-grey horizon and a darker blue horizon.
+        for paint in [[107.0, 127.0, 175.0], [61.0, 83.0, 128.0]] {
+            let shown = |k: [f32; 3]| luma(std::array::from_fn(|i| paint[i] * k[i]));
+            assert!((24.0..=40.0).contains(&shown(low)), "{paint:?} under {low:?}");
+            assert!(shown(high) < 0.6 * shown(low));
+        }
+        assert_eq!(painted_floor(&t, true), [floor; 2], "3D air uses the linear floor");
+        assert_eq!(painted_floor(&crate::atmosphere::SkyTint { floor, ..crate::atmosphere::SkyTint::NONE }, false), [floor; 2]);
+        assert_eq!(painted_floor(&crate::atmosphere::SkyTint { floor: [0.0; 3], ..t }, false), [[0.0; 3]; 2]);
+    }
+
     /// The lens is orthonormal and looks where the camera does.
+    #[test]
+    fn the_drawn_sun_is_the_lit_sun_at_every_hour() {
+        use crate::day_cycle::{Kind, Night, World};
+        let tag = sky_light::sun::to_sun((-50.0f32).to_radians(), 35.0f32.to_radians());
+        let lens = SkyCamera::of(&camera()).unwrap();
+        for kind in [Kind::Planet, Kind::Ring] {
+            let world = World::of_kind(kind);
+            for hour in [6.5f32, 9.0, 12.0, 15.0, 17.5] {
+                let mut live = crate::sun_live::Live::new();
+                live.set_time_at(Some(hour), 0);
+                let light = live.light_at(tag, 0, &world, &Night::default());
+                // The sky passes draw the disc round the block's sun (`fs_sun_disc`).
+                let tint = crate::atmosphere::tint(light.to_sun, tag);
+                let block = sky_block(&lens, [0.0, 0.0, 720.0, 1280.0], Some(&tint));
+                let drawn = [block.sky[9][0], block.sky[9][1], block.sky[9][2]];
+                assert_eq!(drawn, light.to_sun, "{kind:?} {hour}: the drawn sun is the lit sun");
+                if light.to_sun[2] > 0.02 {
+                    let disc = crate::atmosphere::sun_disc(&tint, light.to_sun);
+                    assert!(disc.iter().any(|&c| c > 0.0), "{kind:?} {hour}: the disc stands at the lit sun");
+                    let mirrored = [-light.to_sun[0], -light.to_sun[1], light.to_sun[2]];
+                    assert_eq!(crate::atmosphere::sun_disc(&tint, mirrored), [0.0; 3], "{kind:?} {hour}: and nowhere else");
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_lens_is_the_cameras() {
         let c = camera();
@@ -1203,7 +1262,7 @@ mod tests {
         let e = elevation.to_radians();
         let sun = [e.cos(), 0.0, e.sin()];
         let authored = [50f32.to_radians().cos(), 0.0, 50f32.to_radians().sin()];
-        let tint = crate::atmosphere::sky_tint(&tables, sun, authored, tables_look.repaint, [0.0; 3]);
+        let tint = crate::atmosphere::sky_tint(&tables, sun, authored, tables_look.repaint, crate::day_cycle::Night::default().floor_colour());
         let camera = SkyCamera {
             eye: [0.0; 3],
             right: [0.0, -1.0, 0.0],
@@ -1319,6 +1378,15 @@ mod tests {
 
     fn luma(c: [f32; 3]) -> f32 {
         0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    #[test]
+    fn the_painted_night_is_blue_and_brighter_low_in_the_sky() {
+        let Some(frame) = sky_frame(-30.0, false) else { return };
+        let low = at_pixel(&frame, EDGE / 2, row_of(0.0));
+        let high = at_pixel(&frame, EDGE / 2, row_of(40.0));
+        assert!((0.12..0.17).contains(&luma(low)), "half-grey horizon under the night sky: {low:?}");
+        assert!(low[2] > low[1] && low[1] > low[0] && luma(high) < 0.7 * luma(low), "{low:?} {high:?}");
     }
 
     /// The sky at sunset is redder than at noon, and the sun's disc goes

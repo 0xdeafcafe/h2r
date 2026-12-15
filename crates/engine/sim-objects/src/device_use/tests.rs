@@ -488,3 +488,74 @@ fn a_network_target_for_a_device_without_a_group_does_nothing() {
     assert_eq!(f.f32(BODY + at::POSITION), 0.5, "the body still takes the position");
     assert_eq!(f.log, [format!("mark {object:#x}")], "notify's mark only");
 }
+
+/// Two devices in slots 3 and 4, both of definition `DEF`: the first's
+/// power group and the second's position group are `GROUP`; the second has
+/// an effect. The iterator answers both.
+fn group_world(f: &mut Fake) -> (u32, u32) {
+    let first = f.object(3, 0x0102, 7, BODY);
+    let second = f.object(4, 0x0103, 8, BODY + 0x400);
+    for body in [BODY, BODY + 0x400] {
+        f.set_u32(body + at::DEFINITION, TAG);
+        f.set_u32(body + at::POWER_GROUP, NONE);
+        f.set_u32(body + at::POSITION_GROUP, NONE);
+    }
+    f.set_u32(BODY + at::POWER_GROUP, GROUP);
+    f.set_u32(BODY + 0x400 + at::POSITION_GROUP, GROUP);
+    f.set_u32(BODY + 0x400 + 0xd4, 0x55);
+    f.tag(5, DEF);
+    f.set_u32(DEF + 0x100, 0xd0);
+    f.set_u32(DEF + 0x108, 0x10c);
+    f.group(2, 0x44, 0, 0.25, 0.0);
+    f.next = vec![(BODY, first), (BODY + 0x400, second)];
+    (first, second)
+}
+
+#[test]
+fn a_group_set_moves_the_group_and_tells_its_devices() {
+    let mut f = Fake::new();
+    let (first, second) = group_world(&mut f);
+    assert_eq!(block_on(group_set(&mut f, GROUP, 2.0)), 1);
+    assert_eq!(f.f32(GROUP_DATA + 2 * 12 + 4), 1.0, "clamped to 1");
+    assert_eq!(f.u16(GROUP_DATA + 2 * 12 + 2), 2, "the set flag");
+    assert_eq!(f.u32(ITERATOR), DEVICES);
+    assert_eq!(f.u32(ITERATOR + 12), 0x8686_8686);
+    assert_eq!(
+        f.log,
+        [
+            format!("next {ITERATOR:#x}"),
+            format!("group trigger {first:#x} 0x10c"),
+            format!("mark {first:#x}"),
+            format!("next {ITERATOR:#x}"),
+            "effect 0x55 0x800".to_owned(),
+            format!("mark {second:#x}"),
+            format!("next {ITERATOR:#x}"),
+        ]
+    );
+}
+
+#[test]
+fn a_group_set_to_zero_triggers_the_decreasing_tag() {
+    let mut f = Fake::new();
+    let (first, _) = group_world(&mut f);
+    assert_eq!(block_on(group_set(&mut f, GROUP, -3.0)), 1);
+    assert_eq!(f.f32(GROUP_DATA + 2 * 12 + 4), 0.0);
+    assert_eq!(f.log[1], format!("group trigger {first:#x} 0xd0"));
+}
+
+#[test]
+fn a_group_set_that_cannot_move_answers_zero() {
+    // No group, the same value, and a group set once already.
+    let mut f = Fake::new();
+    group_world(&mut f);
+    assert_eq!(block_on(group_set(&mut f, NONE, 0.5)), 0);
+    assert_eq!(block_on(group_set(&mut f, GROUP, 0.25)), 0);
+    f.group(2, 0x44, 3, 0.25, 0.0);
+    assert_eq!(block_on(group_set(&mut f, GROUP, 0.5)), 0);
+    assert!(f.log.is_empty());
+    // Once without set moves; a NaN is never equal.
+    f.group(2, 0x44, 1, 0.25, 0.0);
+    assert_eq!(block_on(group_set(&mut f, GROUP, f32::NAN)), 1);
+    assert!(f.f32(GROUP_DATA + 2 * 12 + 4).is_nan());
+    assert_eq!(f.u16(GROUP_DATA + 2 * 12 + 2), 3);
+}

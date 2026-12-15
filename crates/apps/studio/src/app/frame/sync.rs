@@ -131,7 +131,7 @@ impl App {
     /// A caller put the camera where it wants it (`view.camera`): the
     /// open level counts as framed, so neither its opening camera nor a
     /// later fit moves the camera, even when no frame has drawn since the
-    /// level opened (`h2-editor --serve`, whose first frame is a
+    /// level opened (`h2studio --serve`, whose first frame is a
     /// capture's).
     pub(crate) fn keep_level_camera(&mut self) {
         if self.see_level().is_some() {
@@ -220,6 +220,47 @@ impl App {
             && super::TAG_LENSES.contains(&link.lens.as_str())
         {
             link.lens = "primary".into();
+        }
+        self.fields_lens_for(doc);
+    }
+
+    /// A tag opened as fields shows the field panel whatever lens its link
+    /// remembered: an explicit Open as fields wins over the last visit's
+    /// editor (a graph's Motion, which declines a tag marked as fields).
+    fn fields_lens_for(&mut self, doc: Doc) {
+        if let Doc::Tag(id) = doc
+            && self.as_fields(id)
+            && let Some(i) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(i)
+        {
+            link.lens = "fields".into();
+        }
+    }
+
+    /// After an open that put `doc` in front: the bench shows `doc` too, so
+    /// the selected tab, the header and the work area name one document.
+    /// A link already on `doc` (one a browser row or a reference hopped to,
+    /// with its part and selection) is kept; otherwise the bench is brought
+    /// to it as a tab click brings it ([`Self::focus_document_bench`]).
+    pub(crate) fn bench_follows(&mut self, doc: Doc) {
+        if self.front_doc() != Some(doc) {
+            return;
+        }
+        let key = match doc {
+            Doc::Map => self.scenario_key(),
+            Doc::Tag(id) => self.tags.tag(id).map(|t| TagKey::new(t.group, &t.name)),
+            _ => return,
+        };
+        let shows = key.is_some_and(|key| {
+            self.frame
+                .chain
+                .current()
+                .is_some_and(|l| matches!(&l.address, Address::Tag { key: held, .. } if *held == key))
+        });
+        if shows {
+            self.fields_lens_for(doc);
+        } else {
+            self.focus_document_bench(doc);
         }
     }
 
@@ -406,7 +447,7 @@ impl App {
         if self.session.is_open() {
             self.sync_tags();
             if let Some(id) = tag_api::find_tag(&self.tags, &text) {
-                self.tag_browse = None;
+                self.set_browse(None);
                 if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
                     self.error(e);
                     return true;
@@ -438,7 +479,7 @@ impl App {
         match self.open_browse(&map) {
             Ok(mut b) => {
                 b.doc.selected = tag_api::find_tag(&b.doc, &text);
-                self.tag_browse = Some(b);
+                self.set_browse(Some(b));
             }
             Err(e) => self.error(format!("tags: {e}")),
         }

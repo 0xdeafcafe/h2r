@@ -60,9 +60,32 @@ pub fn red_into_alpha(
     mask: &Image,
     mask_px: &[u8],
 ) -> Result<(Image, Vec<u8>)> {
+    masked_image(base, base_px, mask, mask_px, |t| halo2_reflection_mask(t[0]))
+}
+
+/// Keep the colour or normal, cutting both passes at the same threshold.
+/// The depth pass kills only zero alpha, so soft edges need a binary mask.
+pub fn cutout_into_alpha(
+    base: &Image,
+    base_px: &[u8],
+    mask: &Image,
+    mask_px: &[u8],
+) -> Result<(Image, Vec<u8>)> {
+    masked_image(base, base_px, mask, mask_px, |t| {
+        if t[3] >= CUTOUT_THRESHOLD { 255 } else { 0 }
+    })
+}
+
+fn masked_image(
+    base: &Image,
+    base_px: &[u8],
+    mask: &Image,
+    mask_px: &[u8],
+    alpha: fn(&[u8]) -> u8,
+) -> Result<(Image, Vec<u8>)> {
     if base.kind != ImageKind::D2 || mask.kind != ImageKind::D2 {
         return Err(Error::Unsupported(format!(
-            "a reflection mask of type {:?} on a base of type {:?}",
+            "a mask of type {:?} on a base of type {:?}",
             mask.kind, base.kind
         )));
     }
@@ -80,8 +103,8 @@ pub fn red_into_alpha(
             .iter()
             .find(|v| v.face == 0 && v.level == l.level)
             .ok_or_else(|| Error::Invalid(format!("the base has no level {}", l.level)))?;
-        let red = mask_red(&masks, src.width, src.height)?;
-        let blocks = encode_dxt5(src.width, src.height, &src.rgba, &red);
+        let coverage = mask_alpha(&masks, src.width, src.height, alpha)?;
+        let blocks = encode_dxt5(src.width, src.height, &src.rgba, &coverage);
         let n = blocks.len().min(l.size);
         out[l.offset..l.offset + n].copy_from_slice(&blocks[..n]);
     }
@@ -214,6 +237,24 @@ pub fn convert_reflection_mask(
     base: &h1_map::Tag,
     mask: &h1_map::Tag,
 ) -> Result<crate::models::Converted> {
+    convert_mask(map, base, mask, red_into_alpha)
+}
+
+/// The source image with a paired map's cut-out in alpha, at every mip.
+pub fn convert_cutout_mask(
+    map: &h1_map::H1Map,
+    base: &h1_map::Tag,
+    mask: &h1_map::Tag,
+) -> Result<crate::models::Converted> {
+    convert_mask(map, base, mask, cutout_into_alpha)
+}
+
+fn convert_mask(
+    map: &h1_map::H1Map,
+    base: &h1_map::Tag,
+    mask: &h1_map::Tag,
+    bake: impl Fn(&Image, &[u8], &Image, &[u8]) -> Result<(Image, Vec<u8>)>,
+) -> Result<crate::models::Converted> {
     let bm = h1_map::bitmap::Bitmap::read(map, base)?;
     let mm = h1_map::bitmap::Bitmap::read(map, mask)?;
     let pick = paired_image(bm.images.len(), mm.images.len())?;
@@ -222,7 +263,7 @@ pub fn convert_reflection_mask(
         .collect::<std::result::Result<Vec<_>, _>>()?;
     bake_each(map, bm, |i, img, px| {
         let k = pick(i);
-        red_into_alpha(img, px, &mm.images[k], masks[k]).map_err(|e| at_image(i, e))
+        bake(img, px, &mm.images[k], masks[k]).map_err(|e| at_image(i, e))
     })
 }
 
@@ -430,22 +471,22 @@ fn encode_alpha_dxt5(w: u32, h: u32, alpha: &[u8], colour: [u8; 8]) -> Vec<u8> {
     out
 }
 
-/// The red channel of `masks` (face 0) at `w` x `h`, row-major, as
-/// [`halo2_reflection_mask`] halves it.
-fn mask_red(masks: &[Level], w: u32, h: u32) -> Result<Vec<u8>> {
+/// Sample the mask at the target mip's resolution, in row-major order.
+fn mask_alpha(masks: &[Level], w: u32, h: u32, alpha: fn(&[u8]) -> u8) -> Result<Vec<u8>> {
     let face0 = || masks.iter().filter(|m| m.face == 0);
     let m = face0()
         .find(|m| m.width == w && m.height == h)
         .or_else(|| face0().min_by_key(|m| m.level))
         .ok_or_else(|| Error::Invalid("a mask with no levels".into()))?;
-    let mut red = Vec::with_capacity((w * h) as usize);
+    let mut coverage = Vec::with_capacity((w * h) as usize);
     for y in 0..h {
         for x in 0..w {
             let (mx, my) = (x * m.width / w, y * m.height / h);
-            red.push(halo2_reflection_mask(m.rgba[((my * m.width + mx) * 4) as usize]));
+            let at = ((my * m.width + mx) * 4) as usize;
+            coverage.push(alpha(&m.rgba[at..at + 4]));
         }
     }
-    Ok(red)
+    Ok(coverage)
 }
 
 /// DXT5 blocks of a `w` x `h` level: `rgba` its colours (RGBA8 rows),

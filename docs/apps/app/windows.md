@@ -13,7 +13,7 @@ artifact, to check that it starts on a machine with no LLVM. It holds:
 | File | What |
 | --- | --- |
 | `h2.exe` | the game and its command line, release build |
-| `h2-editor.exe` | Studio, the editor |
+| `h2studio.exe` | Studio, the editor |
 | `lld-link.exe` | links the generated game module |
 | `README.txt`, `LICENSE`, `THIRD_PARTIES.md` | |
 
@@ -55,8 +55,8 @@ packaging and controls. See [xbox.md](../uwp-host/xbox.md).
 ## Windows CI
 
 [The Windows workflow](../../../.github/workflows/windows.yml) runs on
-`windows-latest` for pushes to `master`, pull requests and manual
-dispatches, on the Rust toolchain `rust-toolchain.toml` pins. It checks the workspace with test targets, runs synthetic CPU and module
+`windows-latest` every six hours on `master`'s head, for pull requests and
+manual dispatches, on the Rust toolchain `rust-toolchain.toml` pins. It checks the workspace with test targets, runs synthetic CPU and module
 tests, and starts the linked desktop executable. The separate wgpu backend
 PR owns device and surface setup, render passes, shaders, GPU readback and
 Metal integration. The desktop host uses wgpu’s default backend selection. Disc boot, hardware swap-chain presentation,

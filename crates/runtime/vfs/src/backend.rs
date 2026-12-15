@@ -86,6 +86,16 @@ pub trait Backend: Send {
     fn resolves_on_use(&mut self, _path: &str) -> bool {
         false
     }
+    /// A background reader that found `path` [`resolves_on_use`](Self::resolves_on_use)
+    /// asks for it to be made ready off the VFS lock, to read it later
+    /// without waiting (a store level: `level_map`'s worker resolves it).
+    /// True when that is under way; false when no backend makes it ready
+    /// (a map package resolves only on use). Wrappers forward it.
+
+    fn prepare(&mut self, _path: &str) -> bool {
+        false
+    }
+
     fn create(&mut self, _path: &str, _directory: bool, _attributes: u32) -> Result<()> {
         Err(Error::MediaWriteProtected)
     }

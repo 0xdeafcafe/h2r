@@ -2273,6 +2273,66 @@ fn object_animate_queues_the_named_animation_on_the_object_and_refuses_what_it_c
 }
 
 #[test]
+fn unit_enter_queues_the_seat_entry_by_name_and_refuses_what_it_cannot_resolve() {
+    let (h, q) = with_calls();
+    let mut game = game();
+    h.deferred(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "idle"}),
+    );
+    let unit_h = super::state::unit_handle(&game.g, 0).unwrap();
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(
+            *c,
+            super::calls::Call::UnitEnter { unit: unit_h, vehicle: 0x1234_0000, seat: Some(0x4d01) }
+        );
+        Ok(json!({"unit": "00010001", "vehicle": "12340000", "seat": "00004d01"}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert!(r["error"].is_null(), "{r}");
+    assert_eq!(r["result"]["vehicle"], "12340000");
+    // No seat asked: the call leaves the label to the vehicle's first seat.
+    h.deferred(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "actor.12350000", "vehicle": "vehicle.12340000"}),
+    );
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(
+            *c,
+            super::calls::Call::UnitEnter { unit: 0x1235_0000, vehicle: 0x1234_0000, seat: None }
+        );
+        Ok(json!({}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    assert!(h.reply()["error"].is_null());
+    // A seat the map has no string ID for, a vehicle that is not one, bad
+    // ids, a missing field, an unknown one, and a co-op session are refused.
+    for (p, want) in [
+        (json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "nothing"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "scenery.12340000"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "bad"}), code::INVALID_PARAMS),
+        (json!({"unit": "bad", "vehicle": "vehicle.12340000"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "vehicle.12340000", "extra": 1}), code::INVALID_PARAMS),
+    ] {
+        let e = h.err(&mut game, method::UNIT_ENTER, p.clone());
+        assert_eq!(e["code"], want, "{p}: {e}");
+    }
+    *h.kind.lock().unwrap() = SessionKind::CoopHost;
+    let e = h.err(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "player.0", "vehicle": "vehicle.12340000"}),
+    );
+    assert_eq!(e["code"], code::INVALID_REQUEST, "{e}");
+}
+
+#[test]
 fn recording_play_finds_the_recording_by_name_and_queues_the_players_call() {
     let (h, q) = with_calls();
     let mut game = game();
@@ -2431,6 +2491,25 @@ fn bsp_switch_to_the_loaded_bsp_answers_at_once_and_cancels_a_pending_one() {
     game.g.put_u16(BSP_REQUEST, 2).put_u8(BSP_PENDING, 1);
     h.ok(&mut game, method::BSP_SWITCH, json!({"bsp": 1}));
     assert_eq!((game.g.u16(BSP_REQUEST).unwrap(), game.g.u8(BSP_PENDING).unwrap()), (1, 0));
+}
+
+/// A queued switch (Studio's Rendered BSP) answers once the request is
+/// stored, and `sim.bsps` reads the pending BSP back until the game has
+/// switched.
+#[test]
+fn a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch() {
+    let (h, mut game) = (Harness::new(), bsp_game(0, 5));
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!(r, json!({"loaded": 0, "active": 0, "count": 5, "pending": null, "at": r["at"]}));
+    let r = h.ok(&mut game, method::BSP_SWITCH, json!({"bsp": 3, "queue": true}));
+    assert_eq!((r["from"].clone(), r["to"].clone(), r["queued"].clone()), (json!(0), json!(3), json!(true)));
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!((r["loaded"].clone(), r["pending"].clone()), (json!(0), json!(3)), "{r}");
+    // The game's switch point services the request and clears the byte.
+    land_bsp(&mut game, 3);
+    game.g.put_u8(BSP_PENDING, 0);
+    let r = h.ok(&mut game, method::BSPS, json!({}));
+    assert_eq!((r["loaded"].clone(), r["active"].clone(), r["pending"].clone()), (json!(3), json!(3), json!(null)), "{r}");
 }
 
 #[test]

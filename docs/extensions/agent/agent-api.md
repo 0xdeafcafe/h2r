@@ -206,6 +206,10 @@ In [agent-api-host.md](agent-api-host.md#hostperf).
 
 In [agent-api-host.md](agent-api-host.md#hostmetrics).
 
+### `host.threads`
+
+In [agent-api-host.md](agent-api-host.md#hostthreads).
+
 ### `host.memory`
 
 In [agent-api-host.md](agent-api-host.md#hostmemory).
@@ -305,6 +309,11 @@ In [agent-api-edit.md](agent-api-edit.md#editor-a-paired-editor).
 ## Bot combat
 
 In [agent-api-sim.md](agent-api-sim.md#bot-combat).
+
+## Incursion encounters
+
+See [`incursion.encounter` and `incursion.status`](agent-api-sim.md#incursion-encounters)
+for control sequences, traversal without Clankers and the opposing bot pilot.
 
 ## Bounce routes
 

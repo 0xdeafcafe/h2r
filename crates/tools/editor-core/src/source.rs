@@ -404,7 +404,7 @@ mod tests {
 
     #[test]
     fn a_loose_map_finds_its_siblings() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-src-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-src-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("ascension.map");
         std::fs::write(&a, b"not a real map").unwrap();
@@ -421,7 +421,7 @@ mod tests {
 
     #[test]
     fn a_folder_lists_its_maps_sorted() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-folder-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-folder-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         for f in ["b.map", "A.MAP", "notes.txt", "sub/c.map"] {
             std::fs::write(dir.join(f), b"x").unwrap();
@@ -436,7 +436,7 @@ mod tests {
             "only maps directly in the folder"
         );
         std::fs::remove_dir_all(&dir).unwrap();
-        let empty = std::env::temp_dir().join(format!("h2-editor-empty-{}", std::process::id()));
+        let empty = std::env::temp_dir().join(format!("h2studio-empty-{}", std::process::id()));
         std::fs::create_dir_all(&empty).unwrap();
         assert!(MapSource::open(&empty).is_err());
         std::fs::remove_dir_all(&empty).unwrap();
@@ -444,7 +444,7 @@ mod tests {
 
     #[test]
     fn the_executable_is_beside_the_maps_or_one_folder_up() {
-        let root = std::env::temp_dir().join(format!("h2-editor-xbe-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("h2studio-xbe-{}", std::process::id()));
         let maps = root.join("maps");
         std::fs::create_dir_all(&maps).unwrap();
         let map = maps.join("example.map");

@@ -3,13 +3,17 @@
 //! "Gates"). See README.md beside this crate.
 
 mod builds;
+mod census_slots;
 mod crate_graph;
 mod crate_table;
 mod docs_check;
 mod docs_move;
+mod features_match;
+mod generators;
 mod git;
 mod ledger;
 mod manifests;
+mod probe;
 mod proc;
 mod prune;
 mod report;
@@ -43,8 +47,11 @@ Commands:
              `prune --builds [--dry-run] [ROOT]` sweeps every target in
              /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
              superseded units and idle incremental dirs
+  probe      the research tables that read the disc, maps, XBE or call graph
+             (`cargo xtask probe` lists them)
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/engine/sim-tags/src/generated.rs) from the tag
+             definitions; `--check` only says whether the file is stale
   crate-graph  the crate graph: `sizes`, `closure PACKAGE [--features a,b] [--default]`,
              `modules CRATE/src [--closed a,b]`, `layers [--check]`, `game-split
              [--check]` (docs/dev/crate-structure.md); `crate-graph` alone says more
@@ -54,7 +61,15 @@ Commands:
              check the docs against the repository (docs/meta/docs-style.md)
   docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
              citation: `--only PREFIX | --pages FILE | --all [--apply]`
-             definitions; `--check` only says whether the file is stale
+  features-match [--target TRIPLE]
+             fail when a crate in h2's build (`-p cli`) resolves other features
+             beside h2studio (`-p cli -p studio`), so the two never compile
+             it twice (docs/dev/build-speed.md, One feature set)
+  gen        run a generator for checked-in data (`cargo xtask gen` lists them)
+  census-slots  the instructions in the retail image that hard-code the object
+             pool or physics component counts beside their globals, as TSV
+             (`--xbe PATH`, `--pruned PATH`, `--md PATH`, `--function ADDR`;
+             docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md)
 
 Options:
   --base <rev>       compare against the merge base with <rev> (default origin/master)
@@ -160,6 +175,28 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("probe") {
+        let code = match probe::run(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                eprintln!("xtask: {e:#}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
+    if args.first().map(String::as_str) == Some("gen") {
+        let code = match generators::run(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                eprintln!("xtask: {e:#}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
     if let Some(code) = repo_command(&args) {
         std::process::exit(code);
     }
@@ -175,8 +212,9 @@ fn main() {
 }
 
 /// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
-/// `docs-move`) take their own flags and read the tree directly, so they run
-/// before the test runner's option parsing and its `cargo metadata`. The exit
+/// `docs-move`, `census-slots`, `features-match`) take their own flags and read the tree or the
+/// image directly, so they run before the test runner's option parsing and
+/// its `cargo metadata`. The exit
 /// code, or `None` when `args` name another command.
 fn repo_command(args: &[String]) -> Option<i32> {
     let (command, rest) = args.split_first()?;
@@ -185,6 +223,8 @@ fn repo_command(args: &[String]) -> Option<i32> {
         "crate-table" => crate_table::run,
         "docs-check" => docs_check::run,
         "docs-move" => docs_move::run,
+        "census-slots" => census_slots::run,
+        "features-match" => features_match::run,
         _ => return None,
     };
     let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {

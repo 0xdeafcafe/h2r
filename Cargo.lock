@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -103,17 +103,20 @@ dependencies = [
  "hs",
  "image",
  "input",
+ "level-geo",
  "libc",
  "live-proto",
  "live-telemetry",
  "logging",
  "map",
  "mem-watch",
+ "pathfind",
  "render-bridge",
  "runtime",
  "serde",
  "serde_json",
  "settings",
+ "sim-ai",
  "sim-bench",
  "sim-bridge",
  "sim-collision",
@@ -355,6 +358,7 @@ dependencies = [
  "lockstep",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "png 0.18.1",
  "pollster",
@@ -401,6 +405,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "arboard"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
+dependencies = [
+ "clipboard-win",
+ "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "parking_lot 0.12.5",
+ "percent-encoding",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -414,6 +435,7 @@ name = "ark-install"
 version = "0.1.0"
 dependencies = [
  "boot",
+ "campaign-evolved-map",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
@@ -425,7 +447,10 @@ dependencies = [
  "h3-map",
  "level-sources",
  "map",
+ "tags",
  "tempfile",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "workspace",
 ]
 
@@ -910,6 +935,8 @@ dependencies = [
  "audio",
  "bink-hle",
  "bots",
+ "campaign-evolved-game",
+ "campaign-evolved-import",
  "chrono",
  "content",
  "content-hash",
@@ -931,10 +958,13 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1-game",
  "h1-render",
  "h1-runtime",
  "h1-sim",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "h3-render",
  "h3-sim",
  "h3-tags",
@@ -1003,12 +1033,14 @@ dependencies = [
  "h1-map",
  "host-dirs",
  "input",
+ "level-store",
  "live-proto",
  "map",
  "pathfind",
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
+ "sim-collision",
  "superbounce",
  "tags",
  "timeline",
@@ -1132,6 +1164,78 @@ dependencies = [
  "content",
  "map",
  "tags",
+]
+
+[[package]]
+name = "campaign-evolved-convert"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "collision-build",
+ "h1-convert",
+ "h3-convert",
+ "level-geo",
+ "map",
+ "tags",
+]
+
+[[package]]
+name = "campaign-evolved-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
+name = "campaign-evolved-import"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-convert",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "content-kit",
+ "h1-campaign",
+ "h1-convert",
+ "h1-store",
+ "level-geo",
+ "level-store",
+ "map",
+ "serde",
+ "serde_json",
+ "structure-import",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tags",
+ "tempfile",
+]
+
+[[package]]
+name = "campaign-evolved-map"
+version = "0.1.0"
+dependencies = [
+ "level-sources",
+ "lztans",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-tags"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "campaign-evolved-view"
+version = "0.1.0"
+dependencies = [
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "serde",
 ]
 
 [[package]]
@@ -1348,11 +1452,16 @@ dependencies = [
  "analyze",
  "anyhow",
  "app",
+ "app-icon",
  "ark-install",
  "assets",
  "audio",
  "boot",
  "bots",
+ "bytemuck",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
  "cli-common",
  "cli-help",
  "cloud-saves",
@@ -1409,13 +1518,17 @@ dependencies = [
  "notify",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
  "perf-cli",
  "png 0.18.1",
  "proc-macro2",
  "quote",
  "recomp",
  "rules",
+ "rustix 1.1.6",
  "scenario-edit",
  "serde",
  "serde_json",
@@ -1484,6 +1597,15 @@ dependencies = [
  "wasmi",
  "x87",
  "xbe",
+]
+
+[[package]]
+name = "clipboard-win"
+version = "5.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
+dependencies = [
+ "error-code",
 ]
 
 [[package]]
@@ -1719,6 +1841,7 @@ dependencies = [
  "hs",
  "input",
  "kernel",
+ "level-geo",
  "level-packs",
  "level-store",
  "light-bake",
@@ -1728,6 +1851,7 @@ dependencies = [
  "map",
  "map-pack",
  "mappack-layout",
+ "meshopt",
  "native-render",
  "png 0.18.1",
  "rules",
@@ -2551,6 +2675,7 @@ version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "262df86c99f316a4bc451946cb43a60c8783acdfec7520d71794a958789ab66a"
 dependencies = [
+ "arboard",
  "bitflags 2.13.2",
  "dear-imgui-sys",
  "parking_lot 0.13.0",
@@ -2942,9 +3067,9 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "ecdsa"
-version = "0.17.0"
+version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0681a4fc24c767085329728d8dfba959af91228aa4610cca4f8ce317ba46ae0"
+checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
  "der 0.8.3",
  "digest 0.11.3",
@@ -3077,6 +3202,7 @@ dependencies = [
  "host-dirs",
  "hs",
  "ir",
+ "level-geo",
  "lift",
  "lifted",
  "logging",
@@ -3122,6 +3248,12 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "error-code"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
 name = "etcetera"
@@ -3729,6 +3861,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-markers",
+ "game-registry",
  "gfx",
  "guest-layout",
  "hooks",
@@ -3754,6 +3887,7 @@ dependencies = [
  "mem-watch",
  "movies",
  "native-render",
+ "objc2-foundation 0.3.2",
  "perf",
  "png 0.18.1",
  "pogo",
@@ -3770,6 +3904,7 @@ dependencies = [
  "shaders",
  "sim-bench",
  "sim-bridge",
+ "sim-collision-bridge",
  "sim-objects",
  "sim-sound",
  "sim-world",
@@ -3845,6 +3980,10 @@ name = "game-markers"
 version = "0.1.0"
 
 [[package]]
+name = "game-registry"
+version = "0.1.0"
+
+[[package]]
 name = "game-render"
 version = "0.1.0"
 dependencies = [
@@ -3897,6 +4036,7 @@ dependencies = [
  "settings",
  "shaders",
  "sim-bridge",
+ "sim-collision",
  "sim-state",
  "sky-clouds",
  "sky-light",
@@ -4014,6 +4154,7 @@ dependencies = [
  "frame-scene",
  "game-core",
  "game-forge",
+ "game-registry",
  "game-rules",
  "gfx",
  "guest-layout",
@@ -4113,6 +4254,7 @@ dependencies = [
  "collision-build",
  "editor-core",
  "h1-convert",
+ "level-geo",
  "map",
  "mesh-edit",
  "mopp",
@@ -4462,6 +4604,7 @@ dependencies = [
  "h1-store",
  "hostfs",
  "iced-x86",
+ "level-geo",
  "map",
  "mopp",
  "rules",
@@ -4469,7 +4612,9 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "sim-collision-bridge",
  "sky-clouds",
+ "sky-light",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",
@@ -4483,11 +4628,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h1-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "assets",
  "content",
  "content-hash",
  "h1-assets",
@@ -4582,6 +4733,7 @@ dependencies = [
  "game-render",
  "guest-layout",
  "h1-contract",
+ "h1-game",
  "h1-tags",
  "hooks",
  "hs",
@@ -4616,6 +4768,7 @@ dependencies = [
  "sim-objects",
  "sim-tags",
  "sim-world",
+ "tags",
  "xbe",
  "xiso",
 ]
@@ -4683,6 +4836,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h2-lab"
 version = "0.1.0"
 dependencies = [
@@ -4723,6 +4883,7 @@ dependencies = [
  "anyhow",
  "asf",
  "audio",
+ "campaign-evolved-game",
  "cli-common",
  "cli-help",
  "content",
@@ -4732,8 +4893,13 @@ dependencies = [
  "firefight-kit",
  "forge-build",
  "forge-doc",
+ "game-registry",
+ "h1-game",
+ "h2-game",
+ "h3-game",
  "hs",
  "hud-kit",
+ "level-geo",
  "lsp-server",
  "lsp-types",
  "map",
@@ -4743,6 +4909,7 @@ dependencies = [
  "settings",
  "sha2 0.10.9",
  "shaders",
+ "sim-collision-bridge",
  "sound-clips",
  "studio-proto",
  "superbounce",
@@ -4753,6 +4920,8 @@ dependencies = [
  "ureq",
  "variants",
  "vfs",
+ "vista-mcc-map",
+ "vista-mcc-tags",
  "wma",
  "workspace",
  "xbe",
@@ -4766,6 +4935,7 @@ dependencies = [
  "assets",
  "font",
  "infinitier_bik_decoder",
+ "level-geo",
  "map",
  "serde",
  "serde_json",
@@ -4785,6 +4955,8 @@ dependencies = [
  "audio",
  "boot",
  "cloud-saves",
+ "content",
+ "content-hash",
  "device-pack",
  "input",
  "kernel",
@@ -4833,6 +5005,8 @@ dependencies = [
  "h3-render",
  "h3-tags",
  "hs",
+ "hud-kit-core",
+ "level-geo",
  "level-light",
  "level-packs",
  "map",
@@ -4850,11 +5024,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3-game"
+version = "0.1.0"
+dependencies = [
+ "game-registry",
+]
+
+[[package]]
 name = "h3-import"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "h1-assets",
  "h1-campaign",
  "h1-convert",
@@ -4871,7 +5053,9 @@ dependencies = [
  "map",
  "sha2 0.10.9",
  "sky-clouds",
+ "sky-light",
  "tag-defs-data",
+ "tag-writers",
  "tags",
  "tempfile",
  "timeline",
@@ -4903,6 +5087,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "h3-tags",
+ "hud-kit-core",
  "level-packs",
  "logging",
  "map",
@@ -5798,6 +5983,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "jma"
+version = "0.1.0"
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6015,6 +6204,15 @@ dependencies = [
  "sky-light",
  "timeline",
  "wgpu",
+]
+
+[[package]]
+name = "level-geo"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tag-defs-data",
+ "tags",
 ]
 
 [[package]]
@@ -6490,6 +6688,7 @@ name = "lowering"
 version = "0.1.0"
 dependencies = [
  "ir",
+ "map",
 ]
 
 [[package]]
@@ -6532,6 +6731,12 @@ name = "lz4_flex"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
+
+[[package]]
+name = "lztans"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bad6ebd0a522f78e2889049a78d31ec62cd646a37524215fa00ea548b20bed0"
 
 [[package]]
 name = "mac_address"
@@ -6874,6 +7079,7 @@ dependencies = [
  "gfx",
  "hot-render",
  "ir",
+ "level-geo",
  "level-packs",
  "lift",
  "lifted",
@@ -7202,6 +7408,7 @@ dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
 ]
@@ -7312,6 +7519,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
+ "bitflags 2.13.2",
  "dispatch2",
  "objc2 0.6.5",
  "objc2-core-foundation",
@@ -7762,9 +7970,9 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -8167,9 +8375,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pkcs1"
@@ -8465,6 +8673,7 @@ dependencies = [
  "h2host",
  "input-hands",
  "ndk-context",
+ "timeline",
 ]
 
 [[package]]
@@ -9416,6 +9625,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "level-geo",
  "level-light",
  "map",
  "mopp",
@@ -9448,11 +9658,13 @@ dependencies = [
  "guest-layout",
  "hud-kit-core",
  "ir",
+ "level-geo",
  "lift",
  "lifted",
  "logging",
  "map",
  "sim-core",
+ "sim-effects",
  "sim-objects",
  "sim-state",
  "sim-tags",
@@ -9580,9 +9792,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -9601,18 +9813,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -9977,6 +10189,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "host-dirs",
+ "level-geo",
  "memmap2",
  "mopp",
  "sha2 0.10.9",
@@ -9989,6 +10202,7 @@ name = "sim-collision-bridge"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "level-geo",
  "logging",
  "mopp",
  "runtime",
@@ -9996,6 +10210,7 @@ dependencies = [
  "sim-collision",
  "sim-core",
  "sim-havok",
+ "sim-objects",
  "simd",
  "smallvec",
  "x87",
@@ -10014,7 +10229,9 @@ name = "sim-effects"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "level-geo",
  "logging",
+ "sim-core",
  "sim-objects",
  "sim-world",
  "simd",
@@ -10049,8 +10266,10 @@ version = "0.1.0"
 name = "sim-objects"
 version = "0.1.0"
 dependencies = [
+ "game-registry",
  "guest-layout",
  "logging",
+ "map",
  "sim-collision",
  "sim-core",
  "sim-tags",
@@ -10553,20 +10772,26 @@ name = "starter-map"
 version = "0.1.0"
 dependencies = [
  "blockout-build",
+ "collision-build",
  "content",
  "content-kit",
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "h1-convert",
  "map",
+ "pathfind",
  "scenario-edit",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tags",
+ "tempfile",
  "thiserror 2.0.21",
+ "xiso",
 ]
 
 [[package]]
@@ -10699,6 +10924,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "structure-import"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "collision-build",
+ "content",
+ "content-kit",
+ "level-geo",
+ "map",
+ "mesh-edit",
+ "png 0.18.1",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10730,6 +10975,7 @@ dependencies = [
  "agent-proto-vr",
  "anim-edit",
  "anyhow",
+ "app",
  "app-icon",
  "ark-install",
  "assets",
@@ -10739,7 +10985,12 @@ dependencies = [
  "blockout-build",
  "boot",
  "bots",
+ "campaign-evolved-import",
+ "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "campaign-evolved-view",
  "cmd-import",
+ "cmd-live",
  "content",
  "content-hash",
  "content-kit",
@@ -10760,6 +11011,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-registry",
  "game-render",
  "geometry-edit",
  "gfx",
@@ -10773,6 +11025,7 @@ dependencies = [
  "h1-view",
  "h2-web",
  "h3-map",
+ "h3-tags",
  "hopper-edit",
  "host-dirs",
  "hot-render",
@@ -10781,6 +11034,7 @@ dependencies = [
  "hud-kit",
  "image",
  "input",
+ "jma",
  "js-sys",
  "level-frame",
  "level-light",
@@ -10795,6 +11049,7 @@ dependencies = [
  "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "pathfind",
  "plan-gen",
  "png 0.18.1",
  "pollster",
@@ -10806,6 +11061,7 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "sha2 0.10.9",
  "sim-bench",
  "sim-sound",
@@ -10814,6 +11070,7 @@ dependencies = [
  "sound-clips",
  "sound-edit",
  "starter-map",
+ "structure-import",
  "studio-proto",
  "superbounce",
  "tag-defs-data",
@@ -11004,6 +11261,7 @@ dependencies = [
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",
+ "vista-mcc-map",
  "xiso",
 ]
 
@@ -11985,6 +12243,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vfs"
 version = "0.1.0"
 dependencies = [
+ "background",
  "content",
  "content-hash",
  "host-dirs",
@@ -11997,6 +12256,26 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "xiso",
+]
+
+[[package]]
+name = "vista-mcc-map"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
+]
+
+[[package]]
+name = "vista-mcc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tag-defs-data",
+ "tag-repo-build",
+ "tag-writers",
+ "tags",
+ "vista-mcc-map",
 ]
 
 [[package]]
@@ -12414,13 +12693,17 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "campaign-evolved-game",
  "content",
  "dsound",
  "game",
  "gfx",
  "guest-layout",
+ "h1-game",
  "h1-import",
  "h1-runtime",
+ "h2-game",
+ "h3-game",
  "h3-import",
  "hooks",
  "hostfs",
@@ -13381,9 +13664,13 @@ dependencies = [
  "forge-doc",
  "game",
  "game-core",
+ "game-registry",
  "gfx",
  "h1-convert",
+ "h1-game",
  "h1-tags",
+ "h2-game",
+ "h3-game",
  "hostfs",
  "hud-kit-core",
  "indexmap",
@@ -13628,12 +13915,18 @@ version = "0.1.0"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "analyze",
  "anyhow",
  "host-dirs",
+ "iced-x86",
  "regex",
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
+ "xbe",
+ "xenos-ucode",
+ "xiso",
+ "zlib-rs",
 ]
 
 [[package]]

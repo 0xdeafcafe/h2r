@@ -181,6 +181,50 @@ pub fn stats(
     Ok(serde_json::json!({ "bots": bots, "maintenance": phantoms.maintenance() }))
 }
 
+/// `bots.timing`'s parameters: all optional.
+#[derive(serde::Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct TimingParams {
+    /// Clear the recorder after reading: the next call covers from now.
+    #[serde(default)]
+    reset: bool,
+    /// Switch recording on or off (on from start-up).
+    enable: Option<bool>,
+}
+
+/// What the bots cost per tick, stage by stage, since the last reset
+/// (`bots::timing`; docs/extensions/agent/agent-api-sim.md, "Bot timing").
+pub fn timing(
+    raw: serde_json::Value,
+    phantoms: &bots::phantom::Phantoms,
+) -> Result<serde_json::Value, agent_proto::RpcError> {
+    let p: TimingParams = if raw.is_null() {
+        TimingParams::default()
+    } else {
+        params(raw, "bots.timing")?
+    };
+    let view = bots::timing::view(p.reset);
+    if let Some(on) = p.enable {
+        bots::timing::set_enabled(on);
+    }
+    let seats = phantoms.list();
+    let joined = seats
+        .iter()
+        .filter(|s| s.state == bots::phantom::State::Joined)
+        .count();
+    Ok(serde_json::json!({
+        "enabled": bots::timing::enabled(),
+        "seconds": view.seconds,
+        "bots": seats.len(),
+        "joined": joined,
+        "mode": format!("{:?}", phantoms.think_mode()),
+        "allocations_counted": timeline::allocs::counting(),
+        "game_thread_ms_total": bots::think::game_thread_ns() as f64 / 1e6,
+        "stages": view.stages,
+        "reset": p.reset,
+    }))
+}
+
 /// A unit's level pair word: the word of its one pair against a fixed
 /// body (`live_telemetry::havok_agents`), which a forced crouch leaves at
 /// -3 (docs/live/superbounce/superbounce.md, "The pair word"). `None` when the unit

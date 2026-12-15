@@ -56,9 +56,9 @@ pub const TIMEOUT_LINE: &str = "The engine didn't answer";
 /// their own words, anything else the general ones.
 pub fn missing_line(only_live_edits: bool) -> &'static str {
     if only_live_edits {
-        "This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it"
+        "This engine build can't take live edits: moves, deletes and respawns stay in ick until you rebuild it"
     } else {
-        "This engine build is older than Studio: some live features stay in Studio until you rebuild it"
+        "This engine build is older than ick: some live features stay in ick until you rebuild it"
     }
 }
 

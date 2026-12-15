@@ -1,6 +1,6 @@
 ---
 name: h2-agent-api
-description: Use h2 agent or the h2-editor socket API to check the running game, drive the game, inspect menus or inputs, measure frame rate, capture a screenshot, or inspect the editor. Use it to attach to an existing window or headless run.
+description: Use h2 agent or the h2studio socket API to check the running game, drive the game, inspect menus or inputs, measure frame rate, capture a screenshot, or inspect the editor. Use it to attach to an existing window or headless run.
 ---
 
 # Inspect and drive an existing game
@@ -133,6 +133,10 @@ h2 agent profile.counters
 h2 agent --timeout 90 capture 600
 ```
 
+`h2 agent hostthreads [MS]` (`host.threads`) says which thread names burn
+the CPU over a window. In Studio, `studio.threads` gives the same view
+since its previous call (the first call answers `UNAVAILABLE`).
+
 `host.metrics` reports process CPU, RSS and tick cost after its first
 complete tick window. Read its sample age when looking at a load or
 pause. `render.stats` reports render pipeline counters and interpolated
@@ -223,7 +227,7 @@ See [Finding a leak after the fact](../../../docs/extensions/agent/agent-api-hos
 
 ## Attach to the editor
 
-Use the editor's own socket with `h2 studio` or `h2-editor call`. It
+Use the editor's own socket with `h2 studio` or `h2studio call`. It
 defaults to `~/Library/Caches/h2recomp/studio.sock` and can be selected
 with `H2_STUDIO` or `--socket`. Check `session.methods` before reading
 or editing the document. Entries marked `planned` answer `NOT_YET`.

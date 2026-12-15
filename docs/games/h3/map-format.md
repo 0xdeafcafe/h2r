@@ -1,8 +1,8 @@
 # Halo 3 cache maps: container, tags and resource pages
 
 Status: Built (slice 1 of [import.md](import.md)). `h3-map` reads Halo 3 Xbox 360 cache maps (version 11, big-endian) from `halo3.iso`: header, four sections, tag index, names, and the `zone`/`play` resource pages. It stops at bytes; field meaning is [tags.md](tags.md).
-Code: `crates/games/h3-map/src` (`H3Map::open`, `disc::open_map`, `resource::MapSet`), `crates/formats/xiso` (`FileSlice`). Tests: `crates/games/h3-map/src/tests.rs`; disc tier `cargo xtask test --disc -p h3-map` (`H3_ISO`, or `disc/halo3.iso` in the main checkout; skipped without).
-Switch: none. Evidence: [notes/2026-12-05-map-format-evidence.md](notes/2026-12-05-map-format-evidence.md).
+Code: `crates/games/h3-map/src` (`H3Map::open`, `disc::open_map`, `resource::MapSet`, `locale`), `crates/formats/xiso` (`FileSlice`). Tests: `crates/games/h3-map/src/tests.rs`, `crates/games/h3-map/src/locale_tests.rs`; disc tier `cargo xtask test --disc -p h3-map` (`H3_ISO`, or `disc/halo3.iso` in the main checkout; skipped without).
+Switch: none. Evidence: [notes/2026-12-05-map-format-evidence.md](notes/2026-12-05-map-format-evidence.md), [notes/2026-12-14-locale-layout.md](notes/2026-12-14-locale-layout.md).
 
 ```
 halo3.iso (XGD2) --xiso partition--> maps/<name>.map
@@ -67,6 +67,25 @@ A level's `play` names the shared files its pages use. `disc::open_set` opens th
 | Bitmaps, geometry, sound | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
 | The importer | `disc::list_maps`, `disc::open_set`, `disc::resource_index`, `disc::read_file` |
 
+## Locale
+
+`h3_map::locale` reads a map's text. The globals (`matg`) name twelve language tables in the locale section. Each `unic` string list picks a run of rows in each language. Evidence: [notes/2026-12-14-locale-layout.md](notes/2026-12-14-locale-layout.md).
+
+```
+matg +0x1bc ─ 12 tables, 0x44 each (en ja de fr es es-mx it ko zh-tw zh-cn pt pl)
+   +0x8 rows  +0xc data size  +0x10 index address  +0x14 data address  (+0x18, +0x2c: two 20-byte hashes)
+index ─ rows x 8: string id, offset into data   data ─ NUL-terminated UTF-8
+unic +0x20 ─ 12 x (first row, row count), u16 each, into that language's index
+```
+
+| Piece | Code | Rule |
+|---|---|---|
+| Tables | `locale::tables` | Addresses are locale-section virtual addresses (`H3Map::read_locale`) |
+| Rows | `locale::rows` | A row whose offset is past the data is an error |
+| A list | `locale::ranges`, `Locale::list` | Rows named by `H3Map::string_id`; an empty range selects nothing wherever it starts |
+
+Text names buttons with codes from U+E400 (by action) and U+E100 (the pad's buttons); [import.md](import.md#strings) maps them to Halo 2's.
+
 ## Font package
 
 `h3_map::font::Package::read` opens `maps/fonts/font_package.bin`. Its headers are little-endian. The first 32 KiB page holds the face directory, logical font slots and the inclusive glyph range for each data page.
@@ -93,5 +112,6 @@ Rolled up in [import.md](import.md), "What's left".
 
 - Page flags, the segment's last four bytes, the resource entry's flags and three words, fixups `+0x34`, the page salt.
 - That a tag's extent is its size (it includes padding).
-- Locale contents, string ids, zone sets.
+- The locale tables' two hashes and their first eight bytes; the `unic`'s first `0x20` bytes. Locale read on `salvation.map` only.
+- String ids, zone sets.
 - Campaign levels: none opened.

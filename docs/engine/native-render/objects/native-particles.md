@@ -316,7 +316,7 @@ not replacement receipts.
 
 The sorted contrail handler's draw (`0x0004b220`, builder `0x00042cf0`, 24-byte vertices) is cut at `EFFECT_PUBLISH`, where its generated stream is complete: `native_effect_items::draw` reads it (`effect_geometry::read_generated`) and pushes a `frame_scene::effect::Ribbon` into the open view's effects (`scene_step::push_effect`), with the material the contrail setup `0x00043720` left (`effect_materials::take_contrail_inputs`: bitmap, image, blend mode, flags). The bitmap's image is decoded from the running map once and registered under its datum and image (`native_render::effect_bitmaps`). The guest's draw does not run.
 
-`frame_graph/ribbons.rs` gives each game view with such items one stage in slot 9, after the particles and before the sorted transparents. It draws the items in the guest's order, each as one triangle strip of its own vertex bytes (`ribbon_draw`). A stage's records pack every item's draw uniform into one uniform buffer (each at the device's uniform offset alignment) and every strip into one vertex buffer (`ribbons::Pack`), so a record makes three buffers whatever its item count, and each item binds and draws its own range: culling off, colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer value and not written, no alpha test, the blend factors and operation of the setup's blend mode (`0x000142f0`'s tables).
+`frame_graph/ribbons.rs` gives each game view with such items one stage in slot 9, right after the particles, at the same place ([Effects in the sorted order](#effects-in-the-sorted-order)). It draws the items in the guest's order, each as one triangle strip of its own vertex bytes (`ribbon_draw`). A stage's records pack every item's draw uniform into one uniform buffer (each at the device's uniform offset alignment) and every strip into one vertex buffer (`ribbons::Pack`), so a record makes three buffers whatever its item count, and each item binds and draws its own range: culling off, colour write RGB, depth tested `LESSEQUAL` against the guest's W-buffer value and not written, no alpha test, the blend factors and operation of the setup's blend mode (`0x000142f0`'s tables).
 
 Mode 10 blends nothing. Modes 8 and 9 blend by the device's blend colour, which no effect tag carries (`0x000142f0` sets only the factors) and no disc contrail takes ([the note](../notes/2026-11-28-effect-leaves.md)): they are refused by name (`blend_constant`).
 
@@ -328,7 +328,7 @@ The map flags set the sampler (bit 0 point filter, bit 1 clamp U, bit 2 clamp V)
 
 Refused by name, as a panic: modes 8, 9 (`blend_constant`) and 11 (`blend_mode`), a bitmap that does not decode, a contrail with no setup's inputs, and an effect quad that is not the UI's inline rectangle (the HUD's own, `native_hud::ui`). The image has no other effect-quad producer: the builder `0x00052020` is passed at one site, `0x00052cd3` in `0x00052040`, whose callers are the UI's.
 
-The stage also draws `EffectQuad` items (20-byte vertices, white); no producer pushes one, as the image makes no effect quad outside the UI. The ribbons draw with the particles, before the sorted transparents, not in their order.
+The stage also draws `EffectQuad` items (20-byte vertices, white); no producer pushes one, as the image makes no effect quad outside the UI. The ribbons draw with the particles, at the effects' place, not each at its own key.
 
 ### Walking completed emission inputs
 
@@ -757,7 +757,7 @@ the placement end to end over a property, the class refusal),
 `native_particle_systems::tests` (the host's publishing). The retail values are
 not compared against a run: no trace or lifted oracle of `0x00224fd0` was made.
 
-`python3 scripts/particle-census.py` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
+`cargo xtask probe particle-census` counts the systems each static refusal blocks over every disc map's `prt3` tags; the last count is in [notes/2026-11-28-particle-routines.md](../notes/2026-11-28-particle-routines.md).
 
 ```mermaid
 flowchart LR
@@ -940,9 +940,9 @@ The latest published set answers diagnostic queries.
 
 | Step | What it does |
 |---|---|
-| place | after the view's last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), so before the sorted transparents `0x0001e370`; after the op's sun stages, before the bodies and markers at the same op |
+| place | the view's effects place in its sorted list (`frame_graph::EffectsPlace`, slot `Transparents`), which the list's maker puts before its first entry of the effects' class 3 or higher (`layer_sort::effects_place`; [Effects in the sorted order](#effects-in-the-sorted-order)); a view whose list has none: after its last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), before the sorted transparents `0x0001e370`, after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
-| record | per system: a pooled `GpuParticles` (one per game view and system, shared by that view's eyes; its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age: the one `mirror` kernel, dispatched directly for the births, in place of the update's three; `GpuParticles::kernels`) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_all`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
+| record | per system: a pooled `GpuParticles` (one per game view and system, shared by that view's eyes; its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age: the one `mirror` kernel, dispatched directly for the births, in place of the update's three; `GpuParticles::kernels`) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_all`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system (`w_buffered_soft` under Soft Particles, [Soft particles](#soft-particles)) into render passes on the scene's colour and depth, one a run of systems alike in whether they read the frame and draw soft, inside the view's viewport, sampling the system's bitmap with a linear sampler |
 
 Encoder transitions and dispatches, not particles, are the stage's GPU cost. Metal System Trace (M1 Max, 3 s, `03a` start, VR stereo, 100 to 350 live particles in about 50 systems): with three kernels a system and a pass an eye, the "particle update" compute encoders took 1124 ms of the 3000 ms of GPU time (37%), 173 encoders in the 3 s (about two a frame, one an eye), about 6.5 ms each; everything else a few percent. The kernels were not slow: 50 systems of a few particles are 150 dispatches in one pass, and each dependent dispatch (update, offsets, scatter, each reading what the last wrote) is a serial step with its own barrier on Metal, about 40 microseconds a step, whatever it computes. On `06b` at the first fight (job 0035, 1080p Retail) the stage was the top GPU stage in heavy frames, 8.6 to 12.5 ms in one pass.
 
@@ -977,6 +977,123 @@ device; a bitmap no longer published is dropped. The stage counts as
 `timeline::native::Stage::Effects`, one range a system with births.
 `frame_scene::effect::ParticleQuad` (an emitter's registers) is not what
 the stage draws.
+
+#### Effects in the sorted order
+
+The guest draws its effects inside the sorted list: a particle system's
+location with layer 15 and a contrail's polygon are entries of class 3
+(`0x0001e4e0`, `0x0001e5e0`; `layer_sort::EFFECT_CLASS`), keyed by the
+depth of their position with no radius. The comparator `0x0001e700` reads
+the class first, so every entry of class 0, 1 or 2 draws before any
+effect, whatever its depth, and class-3 geometry interleaves with the
+effects by depth.
+
+The frame graph draws a view's effects as one particle stage and one
+ribbon stage, so it keeps the class rule and puts them at the head of
+class 3:
+
+```
+sorted list (slot 9):  water | class 0..2 entries | EffectsPlace | class 3 entries
+                                                   ^ particles, then ribbons
+```
+
+- The list's maker (`game_render::native_layers_glue::sorted_plan`,
+  `place_effects`) inserts an `EffectsPlace` stage where
+  `layer_sort::effects_place` puts it; it draws nothing.
+- `frame_graph::effects_anchors` gives the particle and early ribbon
+  stages that op, in slot `Transparents`. A view with no sorted list
+  keeps the stage after its last op before the sorted transparents.
+- A Halo 3 transparent part of the structure takes class 2
+  (`h3_render::world::SORT_CLASS`), so glass draws before the effects:
+  fire over a glass floor is drawn over the glass, and fire behind glass
+  shows through it untinted, since the glass writes no depth.
+- Class-3 geometry still draws after every effect, nearer or farther.
+
+Tests: `layer_sort::tests::the_effects_go_after_the_lower_classes`,
+`sorted_plan::tests::the_effects_draw_after_a_near_halo_3_glass_panel`,
+`frame_graph::particles::tests::a_view_with_an_effects_place_draws_its_particles_there`.
+
+#### Soft particles
+
+Halo 2 retail had no soft particles: a sprite is tested against the
+W-buffer and nothing more, so a smoke quad that crosses a floor or a wall
+is cut along a hard straight line. The Graphics page's Soft Particles row
+(`graphics.soft_particles`, `H2_SOFT_PARTICLES`; on by default for the
+player, Off in `RenderOptions::default`) fades each fragment by how far it
+is in front of the scene behind it, for every game's particles. Off draws
+the retail test, pipeline for pipeline.
+
+| Part | Rule |
+|---|---|
+| Which systems | every blend but `particle_alphatest`, which writes depth (`particle_compute::soft_blend`); it stays hard and draws in a pass that writes depth |
+| The depth it reads | the pass's own depth attachment, held read-only (`depth_ops` and `stencil_ops` `None`) and bound at binding 17 through a depth-only view (`scene_depth`, `frame_graph/particles.rs`). No copy is made: the soft runs and the depth-writing runs get passes of their own (`particles::runs` over `(reads frame, soft)`). Binding 18 holds the surfaces' depth ([Surfaces in front](#surfaces-in-front)), or the same depth again when the view has no surface |
+| The fade | `particle_draw.wgsl` `soft_k`: the gap is the scene's W less the fragment's, both in W-buffer units (the stored depth times `view.depth.x`); behind the surface the fragment is discarded, the hard test's answer, and in front it is `smoothstep` of the gap over the fade distance. The `*_soft` entries scale alpha (blends by source alpha) or the whole colour (premultiplied blends) by it (`soft_alpha`, `soft_whole`) |
+| The fade distance | half the particle's own radius (`SOFT_SHARE`, 0.5): the vertex stage's largest corner reach times the particle's size, carried to the fragment in W units (times the length of `view.w_row.xyz`, `Out.soft`). A 1.125-unit plasma cloud fades over about 0.56 units; a spark over a hair. Strips (contrail-like systems) carry 0 and keep the hard test |
+| Pipelines | `ParticleDraw::w_buffered_soft`: the main pipeline compares `Always` (the fade discards what is behind), the early one (`vs_early`) keeps `LessEqual` so the GPU can still reject behind the surface before shading |
+| Per frame | `frame_graph::walk` sets the row for the stage (`options::set_soft_particles`); a pooled system is bound again when the depth texture it read changes |
+
+```
+fragment W          scene W
+    |<---- gap ---->|
+    alpha *= smoothstep(0, 1, gap / (0.5 * radius))     gap < 0: discarded
+```
+
+Tests:
+`frame_graph::particles::tests::soft_and_depth_writing_systems_draw_in_passes_of_their_own`,
+`every_soft_blend_has_its_soft_entry`, `options::tests`,
+`graphics_options::tests`.
+
+#### Surfaces in front
+
+Glass writes no depth. Over a glass floor, the scene depth is whatever
+lies under the glass. A smoke cloud standing on the floor would draw its
+lower half through the panel at full strength, and the recess walls
+underneath would cut it along a hard edge. Under Soft Particles, the
+transparent surfaces in front of a particle hide it the way a wall does,
+in every game. An explosion seen through a window still draws.
+
+| Part | Rule |
+|---|---|
+| The surfaces | the structure's transparent parts that the view's sorted list draws before the effects' place (class below `layer_sort::EFFECT_CLASS`). This covers Halo 2's and Halo 1's structure glass and Halo 3's parts. The glue (`native_layers_glue::sorted_plan`, `StructureSurfaces`) gives them to the effects' place (`frame_graph::EffectsPlace::surfaces`, `Stage::surfaces`), and the particle stage reads them there |
+| Not surfaces | a part that only adds light: every pass blends Add with destination factor One, or writes no colour (`surface_depth::adds_light`, `GpuWorld::is_surface`). Glow cards and light shafts hide nothing |
+| The depth | `surface_depth::SurfacePass`: one depth-only pass per view and eye into a `Depth32Float` target that is cleared to 1.0. It uses one `draw_indexed` per surface part from the world's placed vertices and indices (`GpuWorld::surfaces`). The nearest surface wins (`LessEqual`). The fragment writes the same W-buffer value that the scene's depth holds. The pass runs in the particle stage's commands before its particle passes, and only when the view draws soft and has a surface |
+| The tested point | the system's origin: where its effect location was born, the same point for all of its particles (`particle_set::System::born`, `View::origin`). The walk gives it as the location's first emitter instance's matrix position, `+0x34` (`render_bridge::particle_births::location_origin`). A detonation that scatters its particle centres both sides of a glass floor is on one side, its origin's. A system with no origin tests each particle's centre: a location that rides with the camera (byte 2 set: its position is camera-relative), one whose read faults or is not finite, first-person systems, and the pogo layers. A moving emitter (one attached to a projectile or an object) gives its origin as of this tick, not where each particle was born |
+| The bias | the tested point moves 0.05 world units towards the eye (`depth::SURFACE_BIAS`), so an effect born on the glass (a grenade lying on it, an impact on it) is on the camera's side and does not change sides from frame to frame |
+| The side test | once per particle, in the vertex stage (`vs_soft`, `vs_early_soft`, `surface_side`). The tested point is projected to its pixel through `view.viewport`, and its depth is compared with the surfaces' depth there. A point nearer than the surface, with no surface at that pixel, or off screen is on the camera's side: every fragment of the particle takes `min(opaque, surface)` as the depth behind it, for both the cut and the fade, wherever the particle's own centre lies. A point behind the surface keeps the opaque depth alone, so an explosion seen through a window still draws. The answer is flat across the quad (`Out.surface`), so a particle is never split along the glass |
+| The flag | `particle_system::depth::SURFACES` (4) in `view.depth.w`, set on the view uniform only when the pass drew. A system with an origin gets view bytes of its own with `View::origin` set (`Drawn::own_view`), staged into its pooled view buffer. First-person particles never take the flag |
+| Off | Soft Particles Off draws the retail test: no surface pass, no binding 18 read |
+
+```
+eye ----- glass ----- origin      origin behind the glass: opaque depth only
+eye ----- origin ---- glass       origin in front: depth = min(opaque, glass)
+                                  for every particle, centres below the glass too
+```
+
+**Cost.** The cost is one depth-only pass for each view and eye, made up
+of a fast clear and one indexed draw per surface part. There is no second
+full scene pass and no copy. Memory is one `Depth32Float` target per
+target size: about 33 MB at 3840x2160 and 8 MB at 1920x1080. A target
+that goes unused for 240 calls is freed. The pass reports to the GPU
+timer as `surface depth`.
+
+**Not covered.** Object glass (vehicle windows, scenery) is not a surface:
+only the structure's parts are. Ribbons (contrails and effect strips) do
+not take the surfaces. Their draw has no soft path, and a strip has no
+single centre to test a side from.
+
+**Checking it.** `render.particles` gives `surface_parts` for the main
+view, and `origin` and `behind_surface` for each system. `behind_surface`
+is the CPU copy of the side test (`surface_depth::behind_surface`): with
+an origin it is 0 or `live`, as the eye-to-origin segment, biased, crosses
+a surface triangle; without one it counts the centres whose segment does.
+On a glass floor, a detonation on the floor reads `behind_surface: 0`.
+The same detonation seen from under the glass reads `live`.
+
+Tests:
+`surface_depth::tests::the_side_of_a_glass_floor_is_the_eyes_segment_crossing_it`,
+`a_part_that_only_adds_light_is_no_surface`,
+`render_particles::tests::particles_seen_through_a_surface_count_behind_it`,
+`particle_births::tests::a_locations_origin_is_its_first_emitters_position`.
 
 #### Sun and smoke shadows
 

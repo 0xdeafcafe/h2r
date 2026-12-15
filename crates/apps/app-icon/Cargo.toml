@@ -1,6 +1,6 @@
 [package]
 name = "app-icon"
-description = "The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon"
+description = "The app icons: the game's for the unbundled Mac windows (content/app-icon) and ick's mark"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

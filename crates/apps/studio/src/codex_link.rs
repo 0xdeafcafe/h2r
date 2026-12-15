@@ -2,7 +2,7 @@
 //!
 //! Codex makes Studio's pictures: the CLI on the user's ChatGPT sign-in,
 //! run by [`crate::imagegen::codex::CodexCli`]. This is the account side of
-//! it, what Content > New picture > Codex and `codex.*` show and do:
+//! it, what File > New picture > Codex and `codex.*` show and do:
 //!
 //! - [`probe`]: `codex --version` and `codex login status`, read into a
 //!   [`Status`] (installed, version, signed in, the account kind);
@@ -76,7 +76,7 @@ impl Status {
         }
         if !self.signed_in {
             return Some(
-                "Codex is signed out: choose Content > New picture > Codex > Sign in (it opens your browser), or run `codex login` in a terminal and sign in with ChatGPT."
+                "Codex is signed out: choose File > New picture > Codex > Sign in (it opens your browser), or run `codex login` in a terminal and sign in with ChatGPT."
                     .to_owned(),
             );
         }
@@ -333,10 +333,26 @@ impl CodexLink {
     /// Reads the status on a thread of its own when it is stale (the
     /// window calls this each frame the Account menu is open).
     pub fn refresh_if_stale(self: &Arc<Self>) {
+        self.probe_on_thread(false);
+    }
+
+    /// Reads the status on a thread of its own however fresh the last read
+    /// is (a **Check again** button); nothing while a read is running.
+    pub fn refresh(self: &Arc<Self>) {
+        self.probe_on_thread(true);
+    }
+
+    /// A status read started by [`Self::refresh`] or
+    /// [`Self::refresh_if_stale`] is still running.
+    pub fn checking(&self) -> bool {
+        self.lock().checking
+    }
+
+    fn probe_on_thread(self: &Arc<Self>, force: bool) {
         self.reap_login();
         let program = {
             let mut g = self.lock();
-            let fresh = g.status.as_ref().is_some_and(|(_, at)| at.elapsed() < STALE);
+            let fresh = !force && g.status.as_ref().is_some_and(|(_, at)| at.elapsed() < STALE);
             if fresh || g.checking {
                 return;
             }
@@ -497,7 +513,7 @@ fn say(e: GenError) -> GenError {
     match e {
         GenError::Missing(_) => GenError::Missing(format!("Codex is not installed: {INSTALL}.")),
         GenError::Unauthenticated(m) => GenError::Unauthenticated(format!(
-            "Codex is signed out: choose Content > New picture > Codex > Sign in, or run `codex login` and sign in with ChatGPT ({m})"
+            "Codex is signed out: choose File > New picture > Codex > Sign in, or run `codex login` and sign in with ChatGPT ({m})"
         )),
         other => other,
     }

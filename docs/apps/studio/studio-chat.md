@@ -146,7 +146,7 @@ The edit lands in the open map, so the editor's draft is replaced by the map's n
 The session drives the whole app: every method the owner's ordinary socket answers, but the owner's verdicts.
 
 ```text
-Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Listener::chat)
+Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listener::chat)
                                                       │ Actor::Chat
                                                       ▼
                                  Api::take: on OWNER_ONLY? ── yes ──► REFUSED owner_only
@@ -164,7 +164,7 @@ Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Liste
 | Part | Rule |
 |---|---|
 | Socket | `chat_session::chat_socket`: `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
-| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. Chat may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
 | Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
 | Refused and held calls | The agent's tool call shows the `REFUSED` answer in the conversation, and the first message asks it to say each refusal and each pending review id in its reply. A `review.wait` parks until the owner's verdict in the Review panel. |
@@ -178,21 +178,23 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `rush spawn claude auth status --json`, `rush spawn codex login status` | `Harness::status_args` |
 | `rush spawn claude auth login`, `rush spawn codex login` (in the PTY) | `Harness::sign_in_args` |
 | `rush session info <short id> --json` | `chat_session::info_args` |
-| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args` |
-| `rush session list --meta studio=chat --json` | `chat::native::read` |
+| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args`, through `rush_run::SessionSpec::args` |
+| `rush session list --meta studio=chat --json` | `chat::native::read` (`rush_run::list_args` builds the same line) |
 | `rush session read <short id> --last 80 --json` | `chat::native::read` |
 | `rush open <short id> --hosted --bare` | `chat_session::open_args` |
 | `rush session send <short id>` (message on stdin) | `chat_session::send_args` |
 
 | Session `--env` | Value |
 |---|---|
-| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2-editor call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
+| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2studio call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
 | `H2_DATA` | Studio's data root. |
 | `H2_STUDIO_SOURCE`, `H2_STUDIO_MAP`, `H2_STUDIO_PACKAGE` | The source, level and package open when the session started, each only when open. |
 | `H2_STUDIO_EDITOR` | This Studio's executable, whose `call` reaches the socket when no `h2` is on PATH. |
 | `H2_STUDIO_CHAT` | `full`: the whole API but the owner's verdicts. |
 
 The first message (`chat_session::start_prompt`) says what the session is, the socket and the owner's verdicts, asks it to report refusals and pending reviews, and carries the [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md) (compiled in with `include_str!`, frontmatter dropped). It asks for one line naming the open map and package, then a wait for the owner. The working folder is the checkout Studio was built from (`App::project_roots`), else Studio's working directory, so a session there also finds the repo's other skills.
+
+The `rush` plumbing is shared with the Director in `crates/apps/studio/src/app/rush_run.rs`: `find_rush`, `path_env`, `Invocation`, `Runner` and `system_runner` (which runs a command), `check_version`, `accounts`, `probe`, `SessionSpec` and the `wait_args`, `needs_args`, `answer_args`, `interrupt_args`, `stop_args`, `list_args` and `read_args` builders. The Chat uses everything up to `check_version` and `accounts`, plus `SessionSpec`; it builds none of `stop_args`.
 
 The `rush` children get PATH with `rush`'s folder first, and never an agent's own `RUSH_*` or `CLAUDE*` variables (`chat_session::inherited_agent_env`).
 

@@ -2,14 +2,19 @@
 //! bodies"; design docs/engine/sim-objects/sim-rewrite-objects.md sections 2 and 7):
 //! the two bounding spheres from the root node matrix and the definition,
 //! and whether the spatial partition must relink. A pure kernel: no guest
-//! memory, no globals. The guest body (`engine::sim_objects::bounds`)
-//! runs the same arithmetic on the guest's `xmm` registers; this is the
-//! form a speculated pass (`sim_core::Spec`, slice 12) computes.
+//! memory, no globals. The typed entry (`sim_bridge::sim_transforms`) runs
+//! it over the guest's memory; this is also the form a speculated pass
+//! (`sim_core::Spec`, slice 12) computes.
 //!
 //! Every operation is retail's scalar SSE in retail's order through
 //! [`Fp`]: exact when every operand is on the fast path, and otherwise
 //! [`Fp::exact`] is false and the caller computes the bounds in the guest
 //! body instead.
+//!
+//! [`update`] is `bdef0` itself: the typed kernel the entry runs, over the
+//! object's typed fields and its guest callouts.
+
+pub mod update;
 
 use crate::defs::Def;
 use crate::object_core::ObjectCore;

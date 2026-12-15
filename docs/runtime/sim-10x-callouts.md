@@ -1,11 +1,11 @@
 # In-place callouts from Rust bodies
 
 Status: Built; not measured.
-Code: `ExecCtx::call_inline` in `crates/runtime/runtime/src/direct.rs`; used by `drive_in_place` in `crates/engine/sim-bridge/src/sim_objects.rs` (the walk table and the objects table). Tests: `crates/runtime/runtime/tests/inline_callouts.rs`.
+Code: `ExecCtx::call_inline` in `crates/runtime/runtime/src/direct.rs`; used by the retail input body (`crates/extensions/game-core/src/bot_glue/retail_input/body.rs`). Tests: `crates/runtime/runtime/tests/inline_callouts.rs`.
 Switch: none of its own. A context with direct calls off (`ExecCtx::enable_direct_calls(false)`, coverage on) leaves every callout to the runner as `off`.
 
 A Rust body that replaces a guest function often has to call guest code
-that is still lifted. The object bodies do it by returning a `CALL`
+that is still lifted. A register-level body does it by returning a `CALL`
 transfer to the runner and being entered again at the call's return site
 ([sim-rewrite-objects.md](../engine/sim-objects/sim-rewrite-objects.md#local-dispatcher)).
 `call_inline` makes the same call on the host stack, as a generated
@@ -31,10 +31,10 @@ above it. Then, per callout:
 2. the callee runs as an outermost handler and acquires its own memory
    view (`h2abi_v1_fast_acquire`);
 3. its `RETURN` to `site` goes through the runner's resume lookup to the
-   body's closure (`sim_bridge::sim_objects::install_table`);
-4. the closure takes a memory guard (`ExecCtx::memory`), checks the float
-   environment (`sim_objects::supported`), and `drive` finds the body by
-   binary search (`Table::at`) and re-enters its `match` on `pc`;
+   body's installed closure;
+4. the closure takes a memory guard (`ExecCtx::memory`), finds the body
+   (for a register-level table, `engine::sim_objects::Table::at`) and
+   re-enters its `match` on `pc`;
 5. every ancestor that lost its host frame is later resumed the same way.
 
 The lifted function makes the same call with one table load, one frame
@@ -102,38 +102,13 @@ The fallbacks, by `Fallback::name`:
 | `resume_observed` | back at the site with an observer opened under the callee | the `RETURN` |
 | `dispatch` | back at the site after `edit_dispatch` (the body may be disabled there) | the `RETURN` |
 
-`ExecCtx::inline_census` counts each per context; the walk counts them
-per body too (`native_walk::Stats::inline` and `left`).
+`ExecCtx::inline_census` counts each per context.
 
 `call_inline` never runs a safe point. An interrupt, an expired slice or
 a parked context is a non-zero leave word, and a non-zero word is a
 `Leave`. So no snapshot, thread switch or interrupt delivery ever happens
 with the body's Rust frame live below it, and bodies stay stateless
 across guest calls in every case that reaches the runner.
-
-### `drive_in_place`
-
-`sim_bridge::sim_objects::drive_in_place` wraps the hook's `drive`:
-
-```
-loop:
-  if !admit(cpu, pc): return original(pc)       // float environment; a site resumes the original
-  t = drive(cpu, ctx.memory(), pc)              // guard held across fused bodies
-  if t is not CALL to a body site: return t
-  match ctx.call_inline(cpu, t.target, t.site):
-      Returned: pc = site; continue             // admit runs again: the callee may change MXCSR
-      Leave { transfer, .. }: return transfer
-```
-
-The body's obligations are the callout contract it already keeps (retail
-frame, all eight registers, stores before the call): at a `Leave` the
-guest state is what the runner path would have seen. A guarded body
-(another feature hooks its point, `Table::guard`) still goes through the
-runtime, so hooks run around it.
-
-The float-environment check after `Returned` exists because a callee may
-change MXCSR or the x87 control word; the runner path makes the same
-check when it re-enters the closure at `site`.
 
 ### Why both arms are bit-identical
 
@@ -159,7 +134,7 @@ and `H2_LOCKSTEP` whole-RAM hashes match.
 
 | Caller | Use |
 |---|---|
-| `sim_bridge::sim_objects::drive_in_place` | every true callout of a walk or object body to one of its sites |
+| the retail input body (`game-core`, `bot_glue/retail_input/body.rs`) | the call its segment ends with |
 | `runtime::tier` (`h2t_call_out`) | a tier function's call to non-tier code |
 | `engine::sim_tick` (lane R1 of sim-10x.md) | the tick driver's call of each phase |
 | Other overrides | may use it where they return `CALL` and are registered to resume at the site; `ExecCtx::call_guest` stays the way to call guest code with a Rust continuation |
@@ -173,8 +148,7 @@ census does.
   model the callee needs the gate; under flat RAM the guard is a mutex
   the callee's own HLE calls would deadlock on.
 - `site` must be a resume the installer registered for the body
-  (`implement(..).resumes(sites)`); `drive_in_place` calls in place only
-  to `Table::resumes` sites. A `Leave` to an unregistered site would
+  (`implement(..).resumes(sites)`). A `Leave` to an unregistered site would
   strand the guest.
 - The depth cap bounds host stack use: body, callee, a thunk under it and
   a body under that all count.
@@ -198,13 +172,10 @@ calls and transfer count compared:
   `observer`, `depth`, `not_live`, `yield`, `fault`, `handed`,
   `dispatch` (the callee disables the body; the original resumes).
 
-The sim-bridge tests run the bodies on a runtime without an entry table,
-so their callouts leave as `off`, the path every callout took before.
-
 Run proof, by the coordinator: `h2 sim diff` with direct calls on
 against `enable_direct_calls(false)` on the sim context, arena hashes on,
-Lockout and Waterworks, 9,000 ticks; then the walk's `inline` and `left`
-counts and three timed medians each (sim-10x.md, M2).
+Lockout and Waterworks, 9,000 ticks; then the census's `inline` and
+`left` counts and three timed medians each (sim-10x.md, M2).
 
 ## Evidence
 
@@ -212,15 +183,10 @@ counts and three timed medians each (sim-10x.md, M2).
 |---|---|---|
 | A thunk-run override's non-return result is handed up by every generated caller | Code | `crates/runtime/runtime/src/direct.rs` module doc; `H2_DIRECT_HANDUP` in `crates/recompiler/emit/c/h2gen.h` |
 | `drive` returns `TransferAbi::call` for a target with no body | Code | `crates/engine/engine/src/sim_objects/mod.rs` |
-| The body's closure takes a guard and checks the environment at every entry and site | Code | `crates/engine/sim-bridge/src/sim_objects.rs` (`install_table`) |
 | A nested generated handler can be invoked from an override | Code | `runtime::handler::OriginalHandler::invoke`; test `override_calling_original_nests` |
-| Callouts per tick with the object bodies on, and the saving | S | sim-10x.md, M2 |
 
 ## Not verified
 
-- How many true callouts a tick makes with the native objects.
-  If M2 counts under 100 a tick, this lane is not worth building for the
-  objects and waits for the tier.
 - That no body relies on the runner's safe point between its callouts to
   let another guest thread run (none should: the lifted code has no safe
   point there when its direct call is quiet).
@@ -232,4 +198,3 @@ counts and three timed medians each (sim-10x.md, M2).
 - [sim-10x.md](../live/sim-bench/sim-10x.md): lever 9, lane K1, measurement M2.
 - [sim-10x-tier.md](../recompiler/emit/sim-10x-tier.md): the tier's call-outs.
 - [contract-thin-transfers-flat-ram.md](contract-thin-transfers-flat-ram.md): the direct call and the thunk this mirrors.
-- [object-update.md](../engine/sim-objects/object-update.md): the bodies and their sites.

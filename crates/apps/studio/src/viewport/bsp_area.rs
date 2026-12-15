@@ -38,7 +38,7 @@ const OUTLINE_POINTS: usize = 3000;
 
 /// The screen points of the area's vertices, sampled down to
 /// [`OUTLINE_POINTS`], for its outline.
-fn screen_points(g: &AreaGeom, camera: &Camera, aspect: f32, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 2]> {
+pub(super) fn screen_points(g: &AreaGeom, camera: &Camera, aspect: f32, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 2]> {
     let step = (g.tris.len() * 3).div_ceil(OUTLINE_POINTS).max(1);
     g.tris
         .iter()

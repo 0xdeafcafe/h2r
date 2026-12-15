@@ -167,9 +167,14 @@ pub struct BlockDef {
     pub remove_refusal: Option<&'static str>,
     /// Why entries may not be added, or `None`.
     pub add_refusal: Option<&'static str>,
-    /// The most entries the engine accepts. Object placements: the
-    /// per-type maximums at `0x0044074c`, which `0x000d5640` sums into one
-    /// bitmask without checking the index (E). Netgame equipment: this
+    /// The most entries the engine accepts. Object placements: this
+    /// engine's [`crate::limits::Limits::ENGINE`] for the block's object
+    /// type, the most its placement index can name (a signed word, and 13
+    /// bits in a network object creation for the types that send it); the
+    /// re-create pass `0x000d5640` sizes its mask from the scenario's
+    /// counts, so retail's per-type maximums at `0x0044074c`
+    /// ([`crate::limits::Limits::RETAIL`]) no longer bind (E;
+    /// docs/tools/scenario-edit/scenario-editor.md section 6). Netgame equipment: this
     /// engine's [`crate::limits::Limits::ENGINE`], the count its state
     /// array is allocated for; retail's array held 100 (`0x0015acf4`) and
     /// the index travels as a byte (`0x0015ac15`) (E;
@@ -258,6 +263,12 @@ const OBJECT: &[FieldDef] = &[
 
 /// Object palettes: a tag reference at +0, stride 0x28 (E for the stride
 /// via the type table pairing, V for the reference).
+/// The engine's placement limit for an object type
+/// ([`crate::limits::Limits::ENGINE`]).
+const fn placements(object_type: usize) -> usize {
+    crate::limits::Limits::ENGINE.placements_of(object_type)
+}
+
 const fn palette(offset: u32, groups: &'static [[u8; 4]]) -> Option<PaletteDef> {
     Some(PaletteDef {
         offset,
@@ -278,7 +289,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(2000),
+        max_count: Some(placements(6)),
         object_type: Some(6),
     },
     BlockDef {
@@ -291,7 +302,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(256),
+        max_count: Some(placements(1)),
         object_type: Some(1),
     },
     BlockDef {
@@ -304,7 +315,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(256),
+        max_count: Some(placements(3)),
         object_type: Some(3),
     },
     BlockDef {
@@ -317,7 +328,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(128),
+        max_count: Some(placements(2)),
         object_type: Some(2),
     },
     BlockDef {
@@ -330,7 +341,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(400),
+        max_count: Some(placements(7)),
         object_type: Some(7),
     },
     BlockDef {
@@ -343,7 +354,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(256),
+        max_count: Some(placements(10)),
         object_type: Some(10),
     },
     BlockDef {
@@ -356,7 +367,7 @@ pub static BLOCKS: &[BlockDef] = &[
         fields: OBJECT,
         remove_refusal: None,
         add_refusal: None,
-        max_count: Some(1024),
+        max_count: Some(placements(11)),
         object_type: Some(11),
     },
     BlockDef {

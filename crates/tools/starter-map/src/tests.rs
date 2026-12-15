@@ -262,11 +262,38 @@ fn invented(t: &Template) -> Vec<u8> {
     }
     let base = set.build().unwrap().0;
     let defs = t.defs();
+    if defs.is_empty() {
+        return base;
+    }
     let headroom = forge_build::blockout::headroom(&base).unwrap();
     forge_build::blockout::install(&base, &defs, false, headroom)
         .expect("the pieces install")
         .bytes
         .expect("the pieces add tags")
+}
+
+#[test]
+fn incursion_saves_the_variant_loadout_alongside_the_pad_pickups() {
+    let mut t = Template::named("incursion").unwrap();
+    // The invented map has just the pad items, without the base's extra tags.
+    t.multiplayer.keep.clear();
+    t.multiplayer.roles.clear();
+    let req = Request::new("Front", Kind::Multiplayer).unwrap();
+    let (s, placed) = build::place(&t, &req, invented(&t)).unwrap();
+    assert_eq!(placed.counts["starting_equipment"], 1);
+    assert_eq!(placed.counts["netgame_equipment"], t.multiplayer.items.len());
+
+    let mut map = s.source().unwrap().open().unwrap();
+    let mut bytes = Cursor::new(Vec::new());
+    scenario_edit::save::write_patched(&mut map, s.scenario().unwrap(), &mut bytes).unwrap();
+    let mut saved = Map::from_reader(Cursor::new(bytes.into_inner())).unwrap();
+    let sc = scenario_edit::Scenario::read(&mut saved).unwrap();
+    build::check(&t, req.kind, &sc).unwrap();
+    assert_eq!(sc.block(BlockKind::NetgameEquipment).len(), t.multiplayer.items.len());
+    let row = sc.block(BlockKind::StartingEquipment).entry(0).unwrap();
+    assert_eq!(row.len(), 0x9c);
+    assert_eq!(&row[4..12], &[12, 0, 12, 0, 12, 0, 12, 0]);
+    assert_eq!(&row[0x3c..0x6c], &[0xff; 48]);
 }
 
 #[test]
@@ -279,6 +306,7 @@ fn the_multiplayer_placements_start_every_mode() {
     assert_eq!(sc.block(BlockKind::StartingLocations).len(), 16);
     assert_eq!(sc.block(BlockKind::NetgameFlags).len(), t.multiplayer.flags.len());
     assert_eq!(sc.block(BlockKind::NetgameEquipment).len(), 2);
+    assert_eq!(sc.block(BlockKind::StartingEquipment).len(), 0);
     Census::read(sc).unwrap().covers(&Mode::ALL).unwrap();
     // Each crate is its piece's definition, at its corner.
     let crates = placed.placed.iter().filter(|p| p.block == "crates");
@@ -334,6 +362,7 @@ fn the_package_is_refused_inside_a_git_checkout() {
         session,
         report: report_stub(placed),
         structure: None,
+        mesh: None,
     };
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(matches!(build::write(&built, here, false), Err(Error::Package(_))));
@@ -357,6 +386,7 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
         placed: placed.counts,
         notes: placed.notes,
         structure: None,
+        imported: None,
         modes: Vec::new(),
         ai: None,
         stage: content_kit::stage::map::Report {
@@ -375,6 +405,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             triangles: 0,
             vertices: 0,
             collision_surfaces: 0,
+            clusters: 1,
+            portals: 0,
             lightmap_side: 0,
             lightmap_density: 0.0,
             file_size: 0,
@@ -383,6 +415,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             scenario_edit: Default::default(),
             gestalt: None,
             gestalt_whole: None,
+            timings: Vec::new(),
         },
+        timings: Vec::new(),
     }
 }

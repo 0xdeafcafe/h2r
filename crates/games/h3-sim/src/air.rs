@@ -326,7 +326,7 @@ pub struct LeaveGround {
 pub fn leaves_ground(n: &AirNumbers, l: &LeaveGround) -> bool {
     let mut seconds = LEAVE_GROUND;
     if n.airborne_reaction_time_scale > 0.0 {
-        seconds = n.airborne_reaction_time_scale * seconds;
+        seconds *= n.airborne_reaction_time_scale;
     }
     if l.fixed_velocity || !l.no_ground {
         return false;

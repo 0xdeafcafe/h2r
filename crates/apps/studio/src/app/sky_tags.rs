@@ -66,6 +66,11 @@ impl Item {
         self.dir.join(&self.source)
     }
 
+    /// The package, in words: its folder's name (`sky`).
+    pub fn package(&self) -> String {
+        self.dir.file_name().map_or_else(|| self.dir.display().to_string(), |n| n.to_string_lossy().into_owned())
+    }
+
     /// The other maps the item takes, in words; `None` for this map alone.
     pub fn shared(&self, map: &str) -> Option<String> {
         match &self.maps {
@@ -96,12 +101,11 @@ pub fn item_of(dir: &Path, map: &str, group: Group) -> Result<Option<Item>, Stri
     Ok(manifest
         .items
         .iter()
-        .filter(|i| {
+        .rfind(|i| {
             i.kind == Kind::Tag
                 && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix))
                 && look::takes(&i.maps, &map)
         })
-        .last()
         .map(|i| Item { dir: dir.to_path_buf(), source: i.source.clone().unwrap_or_default(), maps: i.maps.clone() }))
 }
 
@@ -155,7 +159,8 @@ pub fn write_root(app: &mut App, tag: TagId, group: Group, bytes: Vec<u8>, label
 /// block's count and address).
 pub fn write_root_at(app: &mut App, tag: TagId, group: Group, spans: &[(usize, Vec<u8>)], label: &str, begin: bool) -> Result<(), String> {
     if app.browsing().is_some() {
-        return Err(crate::app::tag_browse::BROWSING.to_owned());
+        // The sky is the open level's: the World and a paired game draw it.
+        return Err("the sky is edited on the level the World shows: open the map in the Scenario tool".to_owned());
     }
     let address = app.tags.tag(tag).ok_or("the tag left the document")?.address;
     if begin {
@@ -280,7 +285,7 @@ pub fn plan_add(dir: &Path, map: &str, group: Group, text: String, changes: Vec<
         manifest.push('\n');
     }
     manifest.push_str(&format!(
-        "\n# {map}: its own {}, added in Studio (Environment tool, {}).\n[[item]]\nkind = \"tag\"\nsource = \"{source}\"\ntag = '{}'\nmaps = [\"{map}\"]\n",
+        "\n# {map}: its own {}, added in ick (Environment tool, {}).\n[[item]]\nkind = \"tag\"\nsource = \"{source}\"\ntag = '{}'\nmaps = [\"{map}\"]\n",
         group.noun, group.add, group.path
     ));
     Manifest::from_toml(&manifest).map_err(|e| format!("the manifest would not read: {e}"))?;
@@ -313,8 +318,7 @@ pub fn plan_remove(map: &str, item: &Item, group: Group) -> Result<SavePlan, Str
     let still = parsed
         .items
         .iter()
-        .filter(|i| i.kind == Kind::Tag && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix)) && look::takes(&i.maps, map))
-        .last()
+        .rfind(|i| i.kind == Kind::Tag && i.source.as_deref().is_some_and(|s| s.ends_with(group.suffix)) && look::takes(&i.maps, map))
         .and_then(|i| i.source.clone());
     let mut changes = vec![match item.shared(map) {
         Some(others) => format!("{map} no longer takes {} ({others} keep it)", item.source),

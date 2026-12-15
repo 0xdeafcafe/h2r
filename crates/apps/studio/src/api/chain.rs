@@ -223,7 +223,7 @@ fn sidebar_groups_json(app: &App) -> Value {
             .collect::<std::collections::HashSet<_>>()
     });
     let label = |g: map::FourCC| crate::fields::row::kind_name(&app.tags, g);
-    let groups = map_tags::groups(tags, view, only.as_ref(), &label);
+    let groups = map_tags::groups(tags, view, only.as_ref(), label);
     let label: &dyn Fn(map::FourCC) -> String = &label;
     map_tags::json(view, Some((tags, groups.as_slice(), label)))
 }
@@ -240,6 +240,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }).transpose()?;
     let drawer = p.opt_str("drawer")?.map(|name| match name {
         "" => Ok(None),
+        "imports" => Err(err(code::INVALID_PARAMS, "imports is a page of the strip, not a drawer: imports.view or shell.open {page: \"imports\"} opens it")),
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;

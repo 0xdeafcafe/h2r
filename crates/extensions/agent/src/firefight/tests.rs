@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_proto::firefight::{
-    Appended, Command, CommandParams, CommandReply, Director, DirectorRun, Kit, KitZone, Log, Role,
-    State,
+    Appended, Command, CommandParams, CommandReply, Director, DirectorRun, Kit, KitPods, KitShip, KitZone, Log, Role,
+    ShipKind, State,
 };
 use agent_proto::{Object, code};
 use guest_layout::GuestMemory;
@@ -100,6 +100,7 @@ impl Source for Fake {
             errors: Vec::new(),
             refused: None,
             placements_unseen: 0,
+            hunt_renewals: 0,
             pods: None,
         }
     }
@@ -164,6 +165,10 @@ impl Source for Fake {
             characters: 1,
             hunt_orders: vec![Some(0), None],
             hold_orders: vec![Some(1), None],
+            ships: vec![KitShip { kind: ShipKind::Phantom, ready: true, zones_with_path: 2 }],
+            pods: KitPods { squad: 4, player: 8, falls: 5 },
+            open: false,
+            volume: None,
         })
     }
 }
@@ -380,6 +385,11 @@ fn kit_reads_the_loaded_scenario() {
     assert_eq!(k["classes"], json!({"elite": 0}));
     assert_eq!(k["bases"], json!([[4.0, 5.0, 6.0], [-4.0, -5.0, 6.0]]));
     assert_eq!(k["hunt_orders"], json!([0, null]));
+    assert_eq!(
+        k["ships"],
+        json!([{"kind": "phantom", "ready": true, "zones_with_path": 2}])
+    );
+    assert_eq!(k["pods"], json!({"squad": 4, "player": 8, "falls": 5}));
     let e = h.err(&mut g, method::KIT, json!({"zone": 1}));
     assert_eq!(e["code"], code::INVALID_PARAMS);
     // A fault reading the scenario.
@@ -395,4 +405,82 @@ fn session_methods_lists_them() {
     for name in method::ALL {
         assert!(m.as_array().unwrap().contains(&json!(name)), "{name}: {m}");
     }
+}
+
+#[test]
+fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
+    use agent_proto::firefight::Real;
+    let body = json!({
+        "slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0,
+        "at": [10.5, -4.0, 2.0], "radius": 1.5,
+    });
+    let want = Command::PlaceSquadAtPoint {
+        slot: 0,
+        class: "elite".into(),
+        count: 2,
+        zone: Some(0),
+        weapon_tier: 0,
+        at: [Real(10.5), Real(-4.0), Real(2.0)],
+        radius: Some(Real(1.5)),
+        facing: None,
+    };
+    // Either name reaches the runtime as the one command.
+    for name in ["place_squad", "place_squad_at_point"] {
+        let mut command = serde_json::Map::new();
+        command.insert(name.to_string(), body.clone());
+        let p = command_params(json!({"command": command, "director": "hold"})).unwrap();
+        assert_eq!(p.command, Some(want.clone()), "{name}");
+        assert_eq!(p.director, Some(DirectorRun::Hold));
+    }
+    // Over the method too: the fake keeps what it was handed.
+    let fake = Fake::new(Some(Role::Host));
+    let (h, mut g) = (Harness::new(Arc::clone(&fake)), game());
+    h.ok(&mut g, method::COMMAND, json!({"command": {"place_squad": body.clone()}}));
+    assert_eq!(fake.got.lock().unwrap().last().unwrap().command, Some(want));
+    // A plain `place_squad` is untouched, and a radius or a facing with no
+    // point is not a command.
+    let plain = json!({"slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0});
+    let p = command_params(json!({"command": {"place_squad": plain.clone()}})).unwrap();
+    assert!(matches!(p.command, Some(Command::PlaceSquad { slot: 0, count: 2, .. })));
+    for extra in ["radius", "facing"] {
+        let mut body = plain.clone();
+        body[extra] = json!(1.0);
+        let e = command_params(json!({"command": {"place_squad": body}})).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{extra}");
+    }
+    // A point that is not three numbers is refused as the params are read.
+    let mut bad = body;
+    bad["at"] = json!([1.0, "two", 3.0]);
+    let e = h.err(&mut g, method::COMMAND, json!({"command": {"place_squad": bad}}));
+    assert_eq!(e["code"], code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_drop_squad_with_a_point_is_the_drop_at_a_point_and_needs_no_zone() {
+    use agent_proto::firefight::{Arrival, Real};
+    let body = json!({
+        "slot": 1, "class": "elite", "count": 3, "weapon_tier": 0,
+        "arrival": "phantom", "ship": "phantom", "at": [400.0, 50.0, 3.0],
+    });
+    let want = Command::DropSquadAtPoint {
+        slot: 1,
+        class: "elite".into(),
+        count: 3,
+        zone: None,
+        weapon_tier: 0,
+        arrival: Arrival::Phantom,
+        ship: Some(ShipKind::Phantom),
+        at: [Real(400.0), Real(50.0), Real(3.0)],
+        radius: None,
+        facing: None,
+    };
+    for name in ["drop_squad", "drop_squad_at_point"] {
+        let mut command = serde_json::Map::new();
+        command.insert(name.to_string(), body.clone());
+        let p = command_params(json!({"command": command})).unwrap();
+        assert_eq!(p.command, Some(want.clone()), "{name}");
+    }
+    // A plain drop names its zone and its ship.
+    let plain = json!({"command": {"drop_squad": {"slot": 1, "class": "elite", "count": 3, "weapon_tier": 0}}});
+    assert_eq!(command_params(plain).unwrap_err().code, agent_proto::code::INVALID_PARAMS);
 }

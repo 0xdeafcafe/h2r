@@ -114,6 +114,15 @@ pub struct PackageEntry {
     /// `[package] image`: a PNG or JPEG in the package directory, when
     /// given (the Maps list's picture).
     pub image: Option<String>,
+    /// `[package] tool` is [`content::manifest::STUDIO_TOOL`]: Studio made or
+    /// saved the package on this machine (a downloaded package drops it).
+    pub studio_made: bool,
+    /// `[package] author`, when given.
+    pub author: Option<String>,
+    /// The manifest's modification time, in seconds since the Unix epoch
+    /// (0 when the file system does not say): Home lists recent packages
+    /// first.
+    pub modified: u64,
 }
 
 impl PackageEntry {
@@ -180,6 +189,13 @@ pub fn list(maps: &Path) -> Vec<PackageEntry> {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         let (description, image) = (get("package", "description"), get("package", "image"));
+        let studio_made = get("package", "tool").as_deref() == Some(content::manifest::STUDIO_TOOL);
+        let author = get("package", "author");
+        let modified = std::fs::metadata(d.path().join(MANIFEST_FILE))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_secs());
         let entry = |halo1| PackageEntry {
             dir: dir.clone(),
             name: name.clone(),
@@ -188,6 +204,9 @@ pub fn list(maps: &Path) -> Vec<PackageEntry> {
             halo1,
             description: description.clone(),
             image: image.clone(),
+            studio_made,
+            author: author.clone(),
+            modified,
         };
         let origins = halo1_origins(&table);
         if origins.is_empty() {
@@ -345,7 +364,7 @@ mod tests {
         assert_eq!(o[1].file.as_deref(), Some("h2/h1_bloodgulch.map"));
         assert_eq!(o[1].source_sha256, Some(src.to_string()));
 
-        let maps = std::env::temp_dir().join(format!("h2-editor-pkgser-{}", std::process::id()));
+        let maps = std::env::temp_dir().join(format!("h2studio-pkgser-{}", std::process::id()));
         let dir = maps.join("h1_bloodgulch");
         let _ = std::fs::remove_dir_all(&maps);
         std::fs::create_dir_all(dir.join("h2")).unwrap();
@@ -363,6 +382,32 @@ mod tests {
                 .all(|entry| entry.map_group() == MapGroup::Halo1Sandbox)
         );
         assert_eq!(read_map(&maps, &listed[1], None).unwrap(), b"map");
+        let _ = std::fs::remove_dir_all(&maps);
+    }
+
+    /// `[package] tool` and `author` list with the entry: Home splits the
+    /// packages Studio made from the ones that came from elsewhere.
+    #[test]
+    fn the_listing_tells_studio_made_packages_from_downloaded_ones() {
+        let maps = std::env::temp_dir().join(format!("h2-editor-pkgtool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&maps);
+        let write = |dir: &str, extra: &str| {
+            std::fs::create_dir_all(maps.join(dir)).unwrap();
+            std::fs::write(
+                maps.join(dir).join("manifest.toml"),
+                format!("[package]\nformat = 1\nname = \"{dir}\"\n{extra}\n[base]\nmap = \"lockout\"\n"),
+            )
+            .unwrap();
+        };
+        write("mine", "tool = \"studio\"\nauthor = \"Me\"\n");
+        write("theirs", "author = \"Them\"\n");
+        let listed = list(&maps);
+        let get = |dir: &str| listed.iter().find(|e| e.dir == dir).unwrap();
+        assert!(get("mine").studio_made);
+        assert_eq!(get("mine").author.as_deref(), Some("Me"));
+        assert!(!get("theirs").studio_made);
+        assert_eq!(get("theirs").author.as_deref(), Some("Them"));
+        assert!(get("mine").modified > 0);
         let _ = std::fs::remove_dir_all(&maps);
     }
 
@@ -387,6 +432,9 @@ mod tests {
             }),
             description: None,
             image: None,
+            studio_made: false,
+            author: None,
+            modified: 0,
         };
         assert_eq!(e.label(), "Blood Gulch (H1 sandbox)");
         assert_eq!(e.key(), "h1_bloodgulch#H1");

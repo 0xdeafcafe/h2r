@@ -74,6 +74,15 @@ pub enum LevelKind {
 /// no cloud layer (docs/games/h1/assets/sky.md, "Clouds").
 pub const CLOUDS_FILE: &str = "clouds.yaml";
 
+/// The file in a level's folder ([`level_dir`]) holding the level's world,
+/// what the day cycle moves its sun by: a `sky_light::world::SkyWorld` as
+/// YAML, written by the import from the level's lore (Halo 1's
+/// `h1_convert::sky_world`, Halo 3's `[world]`), absent when the import
+/// gives none (the default planet). A store level's image takes no
+/// package's `wrld` tag, so this is its world
+/// (docs/engine/native-render/lighting/day-night.md, "Other games").
+pub const WORLD_FILE: &str = "world.yaml";
+
 /// The folder of level `stem`'s own files (its card, its clouds) under a
 /// game's store folder (`<store>/halo1`).
 pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
@@ -84,22 +93,38 @@ pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
 /// at `root`, in whichever game's folder holds its entry; `None` when the
 /// store has no such level. The file itself may be absent.
 pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    level_file(root, stem, CLOUDS_FILE)
+}
+
+/// The world file ([`WORLD_FILE`]) of level `stem`, as [`clouds_path`].
+pub fn world_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    level_file(root, stem, WORLD_FILE)
+}
+
+/// The file `file` in the folder of level `stem` (a stem or a map name).
+fn level_file(root: &std::path::Path, stem: &str, file: &str) -> Option<std::path::PathBuf> {
     let (game, entry) = LevelEntry::find(root, stem).ok().flatten().or_else(|| {
         // A map name that is the scenario's basename and not the stem.
-        Game::ALL.into_iter().find_map(|g| {
+        Game::all().into_iter().find_map(|g| {
             LevelEntry::list_in(g, root)
                 .into_iter()
                 .find(|e| e.scenario.path.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(stem)))
                 .map(|e| (g, e))
         })
     })?;
-    Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
+    Some(level_dir(&root.join(game.dir()), &entry.stem).join(file))
 }
 
-/// The level's picture in its folder ([`level_dir`]), as the import wrote it:
-/// a PNG (Halo 1's cards, `workspace::card::destinations`) or the JPEG a
-/// Halo 3 disc keeps. The map list reads the first that exists.
-pub const PREVIEW_FILES: [&str; 2] = ["preview.png", "preview.jpg"];
+/// The level's picture its own game's menu shows, as the import took it from
+/// the game's files (Halo 1's `ui.map` menu bitmaps, `h1_convert::ui::menu_preview`):
+/// the picture every list shows first (docs/games/h1/level-cards.md).
+pub const MENU_PICTURE: &str = "menu.png";
+
+/// The level's picture in its folder ([`level_dir`]), best first: the game's
+/// own menu picture ([`MENU_PICTURE`]), a rendered card or a user's picture
+/// (`preview.png`, Halo 1's rendered cards, `workspace::card::destinations`),
+/// or the JPEG a Halo 3 disc keeps. The map list reads the first that exists.
+pub const PREVIEW_FILES: [&str; 3] = [MENU_PICTURE, "preview.png", "preview.jpg"];
 
 /// A campaign insertion described by the level. Neither the slot nor
 /// the preload zone specifies a spawn or a script progression index.
@@ -216,7 +241,7 @@ fn parse_key(s: &str) -> Option<TagKey> {
 
 impl LevelEntry {
     /// The entry of level `stem` in the store at `root`, in any game's
-    /// folder ([`Game::ALL`] order), read with nothing opened or created;
+    /// folder ([`Game::all()`] order), read with nothing opened or created;
     /// `None` when the store has no such level.
     pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>, Error> {
         Ok(Self::find(root, stem)?.map(|(_, e)| e))
@@ -229,7 +254,7 @@ impl LevelEntry {
         if let Some((game, bare)) = crate::key::split_qualified(stem) {
             return Ok(Self::read_in(game, root, bare)?.map(|e| (game, e)));
         }
-        for game in Game::ALL {
+        for game in Game::all() {
             if let Some(e) = Self::read_in(game, root, stem)? {
                 return Ok(Some((game, e)));
             }
@@ -260,9 +285,9 @@ impl LevelEntry {
     /// Every level entry of the store at `root` that reads, in every game's
     /// folder, by stem, with nothing opened or created: what the game lists
     /// as levels. An entry that does not read is left out, and a stem two
-    /// games hold is the first's ([`Game::ALL`]).
+    /// games hold is the first's ([`Game::all()`]).
     pub fn list(root: &std::path::Path) -> Vec<Self> {
-        let mut out: Vec<_> = Game::ALL.into_iter().flat_map(|g| Self::list_in(g, root)).collect();
+        let mut out: Vec<_> = Game::all().into_iter().flat_map(|g| Self::list_in(g, root)).collect();
         // Stable sort keeps the first game's entry when two stems match.
         out.sort_by(|a, b| a.stem.cmp(&b.stem));
         out.dedup_by(|a, b| a.stem == b.stem);

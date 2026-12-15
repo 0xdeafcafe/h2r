@@ -660,6 +660,13 @@ pub fn bounces(
     }
 }
 
+/// The private expedition awards Merit through the normal authority queue.
+pub fn bank_merit(player: u8, delta: i32) {
+    if let Some(shared) = current() {
+        shared.lock().bank_merit(player, delta);
+    }
+}
+
 /// What the running script calls a point (its header's `points`), for the
 /// base HUD ([`super::base_hud`]); none while no script runs here.
 pub fn points_label() -> Option<String> {

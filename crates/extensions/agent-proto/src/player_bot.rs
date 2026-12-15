@@ -163,6 +163,35 @@ pub struct BotStatus {
     /// The route, when one was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<RouteStatus>,
+    /// The map's nav mesh as the brain has it, once a game was read.
+    /// Without one the brain has no way to walk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nav: Option<NavStatus>,
+    /// The brain's own diagnostics at its last decision
+    /// (`bots::stats::CombatStats`, the `combat` object of a sim report):
+    /// `sight`, `goal`, `target`, `range`, `last_decisions`,
+    /// `goal_decisions`, `standing_decisions` and its counters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brain: Option<serde_json::Value>,
+    /// In a Firefight match, what the Firefight plan last asked of the
+    /// brain (`bots::firefight::PlanView`): `goal` (`hunt`, `hold` or
+    /// `free`), `at`, `radius`, `actor`, `hunting_since`, `quiet_since`
+    /// and `returning`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub firefight: Option<serde_json::Value>,
+}
+
+/// The nav mesh the seat's brain walks on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NavStatus {
+    /// The name the mesh is kept under: the loaded map's, or for a
+    /// Firefight kit its base map's.
+    pub map: String,
+    /// `ready`, `loading` (being read or built) or `failed`.
+    pub state: String,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 #[cfg(test)]

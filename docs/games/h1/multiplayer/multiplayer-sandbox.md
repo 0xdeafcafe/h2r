@@ -125,6 +125,14 @@ scenery. "Collision" (above) has how.
 
 **Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with half its multipurpose map's red as the reflection mask, since the stem's lighting pass doubles it (`h1bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`) with a flat bump cut out where the base is, since the stem's depth and shadow passes kill by the bump's alpha. The object converter and the tag store bind these derived maps by one rule (`h1_convert::shad::bindings`), so a level built from the store draws them too. A glass (`sgla`) draws on `one_alpha_env` with its diffuse map (`+0x158`) as the picture and its reflection map (`+0xac`) as the cube. Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
 
+**Flowing water.** Timberland's stream (`schi`) multiplies a stationary
+colour mask by a tile that scrolls once every six seconds. Its two-sided
+waterfall (`scex`) uses the mask's alpha for all four channels and samples
+the same tile twice, with four- and eight-second periods. The second
+multiply doubles both colour and alpha. `shad::program::waves` recognises
+these operations from the maps and builds a sorted layer-15 pass with
+source-alpha blending, depth testing and no depth writes.
+
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
 
 An additive `sotr` whose only stage multiplies two 2D textures also uses

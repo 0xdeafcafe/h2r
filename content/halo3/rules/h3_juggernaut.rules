@@ -2,7 +2,7 @@
 // rules, with its six scoring events and its destination zones.
 //
 // Source: the `sily` tags under multiplayer\game_variant_settings\juggernaut\
-// in mainmenu.map (scripts/h3-gametype-settings.py;
+// in mainmenu.map (`cargo xtask probe h3-gametype-settings`;
 // docs/formats/rules/halo3-game-types.md has the table). Differences from Halo 2's
 // Juggernaut (content/core/rules/juggernaut.rules):
 //   juggernaut_score_to_win         default 10, none allowed    (Halo 2: 15)

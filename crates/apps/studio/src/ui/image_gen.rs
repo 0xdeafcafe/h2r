@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use dear_imgui_rs::{Condition, Ui};
 
+use crate::app::asset_maker::{MakeKind, MakeRoute};
 use crate::app::image_gen::{GenInput, ImageAction, RefInput};
 use crate::app::{Action, App};
 use crate::imagegen::Alpha;
@@ -113,12 +114,18 @@ pub(super) fn body(
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Make one like this##gen-make-like", icon::ZAP)) {
         app.maker.ui.like = Some((bitmap.clone(), image));
         app.maker.ui.open = true;
+        if let Err(why) = app.make_choose(MakeKind::Bitmap, MakeRoute::Ai) {
+            app.maker.ui.line = why;
+        }
     }
     ui.set_item_tooltip("Open the Make window on this image: a brief from its measured traits, candidates beside it");
     ui.same_line();
     if crate::theme::ButtonKind::Secondary.draw(ui, "Make with code##gen-make-code") {
         app.maker.ui.like = Some((bitmap.clone(), image));
         app.maker.ui.open = true;
+        if let Err(why) = app.make_choose(MakeKind::Bitmap, MakeRoute::Classic) {
+            app.maker.ui.line = why;
+        }
     }
     ui.set_item_tooltip("Open the Make window: ask the Chat for a generator script");
     theme::section(ui, "Prompt");
@@ -154,7 +161,7 @@ pub(super) fn body(
     {
         app.image_panel.files.push(path);
     }
-    if let Some(_c) = theme::combo(ui, "Alpha##gen-alpha", &alpha_label(app.image_panel.alpha), 200.0) {
+    if let Some(_c) = theme::combo(ui, "Alpha##gen-alpha", alpha_label(app.image_panel.alpha), 200.0) {
         for a in ALPHAS {
             if ui
                 .selectable_config(alpha_label(a))

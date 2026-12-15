@@ -13,6 +13,7 @@ pub mod region;
 pub mod route;
 pub mod search;
 pub mod smooth;
+pub mod state;
 
 /// Drives a future that never suspends: a test's mock answers every call at once.
 #[cfg(test)]

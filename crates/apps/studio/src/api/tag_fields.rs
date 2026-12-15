@@ -17,7 +17,8 @@ use super::scenario::refused;
 use super::{METHODS, MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::tag_api;
-use crate::app::interact::{ClipAction, Payload, Source, Target};
+use crate::app::interact::{ClipAction, Source};
+use crate::app::tag_structure::{self as structure, Op};
 use crate::app::{Action, BlockOp, NavAction, TagAction, ToolKind};
 use crate::fields as panel;
 use crate::fields::picker;
@@ -37,18 +38,18 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>",
-    params: r#"{"tag":"string","path":"string","value":"any"}"#,
-    result: r#"{"value":"any"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean"}"#,
+    result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
 };
 
 const FIELDS: MethodDef = def(
     m::TAG_FIELDS,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -133,9 +134,9 @@ fn rows(
 
 const VIEW: MethodDef = def(
     m::TAG_VIEW,
-    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view. With none it only reads. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items",
-    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string"}"#,
-    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)"}"#,
+    "Drive the Tags tool's field panel and read what it shows. `tag` selects a tag in the Tags tool; `path` (a list element, `parts[1]`) shows that element as the whole panel, as Open alone does (empty for the root); `field` (a tag.set path) focuses a field, opening its lists and its Unnamed fields group (alone, from the root, and clearing the filters); `search` sets the filter row's Search fields (empty clears it); `changed` sets Changed only; `unnamed` sets Show unnamed fields; `show_as` sets how an unnamed value is shown (`as` null for the guess), kept for that field of every tag of the kind; `tab` shows one of the tag's `tabs` (`fields`, or a tag view of its group), refused when the group has no such view; `aside_folded` folds the tag page's side panel (the preview, a sound's player, Links, History) to its 28 pt rail, giving the body its width, or opens it: the user's setting for every tag, saved with the layout, as the panel's fold, its rail and Alt+Cmd+0 set it. With none it only reads. `aside_folded` answers the setting. `path` is the element shown and `breadcrumbs` its crumbs as drawn, `rows` the rows the panel shows of it — with a search or Changed only on, the hit list's rows, each a `tag.fields` row of the field it found — `unnamed_hidden` the unnamed rows in a folded group (0 with a filter on), `header` the header's lines as drawn, with the search budget's sentence last when the walk stopped at 5,000 list items; `location` the tab's view of the tag (its lens, the selected field's address, the path bar's crumbs and the top row they name, each pane's scroll, the width class and the panes' rectangles), null for a tag no tab has shown",
+    r#"{"tag?":"string|integer","path?":"string (a list element shown alone, parts[1]; empty for the root)","field?":"string","search?":"string","changed?":"boolean","unnamed?":"boolean","show_as?":"{path: string, as: decimal|whole_number|hex|null}","tab?":"string","aside_folded?":"boolean"}"#,
+    r#"{"tag":"string|null","path":"string","breadcrumbs":"[string]","field":"string|null","search":"string (empty when none)","changed":"boolean","unnamed":"boolean","rows":"[tag.fields row]","unnamed_hidden":"integer","header":"[string]","tabs":"[{id,label}]","tab":"string (the tab shown)","aside_folded":"boolean","location":"{address,lens,selected:{tag,path,at,len}|null,path_bar:[string],top_row,scroll:{form,outline,aside},class:narrow|medium|wide,own_first,drawer,widths,panes:{path_bar,outline,form,aside,rail,second,drawer}}|null"}"#,
     r#"{"tag":"itmc","search":"reload"}"#,
 );
 
@@ -205,6 +206,11 @@ fn view(app: &mut App, p: &P) -> Reply {
             None => app.tag_fields.show_as.remove(&key),
         };
     }
+    if let Some(v) = p.get("aside_folded") {
+        app.frame.aside_folded = v
+            .as_bool()
+            .ok_or_else(|| err(code::INVALID_PARAMS, "aside_folded: a boolean"))?;
+    }
     if let Some(v) = p.get("tab") {
         let want = v
             .as_str()
@@ -225,7 +231,7 @@ fn view(app: &mut App, p: &P) -> Reply {
             "tag": null, "tabs": [], "tab": panel::rich::FIELDS_TAB, "path": "", "breadcrumbs": [], "field": null,
             "search": app.tag_fields.search, "changed": app.tag_fields.changed,
             "unnamed": app.tag_fields.unnamed, "rows": [],
-            "unnamed_hidden": 0, "header": [],
+            "unnamed_hidden": 0, "header": [], "aside_folded": app.frame.aside_folded,
         }));
     };
     let doc = app.shown_tags();
@@ -298,6 +304,8 @@ fn view(app: &mut App, p: &P) -> Reply {
         "rows": shown,
         "unnamed_hidden": unnamed_hidden,
         "header": header,
+        "aside_folded": app.frame.aside_folded,
+        "location": super::tag_outline::location(app, tag),
     }))
 }
 
@@ -314,9 +322,9 @@ pub(super) fn linked(app: &App) -> (panel::Link, &IssueIndex) {
 
 const FIND: MethodDef = def(
     m::TAG_FIND,
-    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`",
-    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer"}"#,
-    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)"}"#,
+    "The fields of a tag the filter row's search names, or that differ from the loaded file, as the panel's hit list holds them (fields::find): every element of every list from `path` (the root by default) to 12 lists below it and 5,000 list items, in the panel's order (`ranked`: best match first, label, then name or path, then value, then other text). `query`'s words match the label, the name, the path, the description, the type words, the choice and switch names, and the value text (a number, a choice, switches, the referenced tag's row text); a query starting with `=` matches the value text only; `changed` keeps only edited fields (both together intersect); `unnamed` leaves the unnamed rows out; `limit` cuts the hits and sets `truncated` with the budget's `why`. `mode` asks as the tag page's search does (docs/apps/studio/tag-editing.md, \"Finding a field\"): `names` answers `fields`, each field of the schema once with its `pattern` (lists as `[]`), the `path` of its first element, its `lists` and how many `elements` hold it; `values` walks the values (`refs` for references only) from list element `from` (default 0) for `budget` list elements (default 5,000), answering the hits, `searched` (elements walked so far), `total` and `next`, the `from` that continues the walk (null past the last element); `changed` answers the tag's change records whose path or draft value holds the words",
+    r#"{"tag":"string|integer","query?":"string","path?":"string (a list element to search within, parts[1]; default the root)","changed?":"boolean","unnamed?":"boolean (default true)","ranked?":"boolean (default false)","limit?":"integer","mode?":"names|values|refs|changed","from?":"integer (values, refs)","budget?":"integer (values, refs)"}"#,
+    r#"{"hits":"[{path, breadcrumbs, label, type, value, value_text, matched, on: label|name|value|text|spread}]","truncated":"boolean","why":"string|null (the budget's sentence when the walk stopped)","fields?":"[{label, pattern, path, lists, elements, on}] (names)","searched?":"integer","total?":"integer","next?":"integer|null (values, refs)","changes?":"[{path, words, draft, state, why}] (changed)"}"#,
     r#"{"tag":"itmc","query":"reload"}"#,
 );
 
@@ -337,6 +345,15 @@ fn find(app: &mut App, p: &P) -> Reply {
         Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "ranked: a boolean"))?,
     };
     let limit = p.opt_usize("limit")?;
+    match p.opt_str("mode")? {
+        None => {}
+        Some(mode @ ("names" | "values" | "refs" | "changed")) => {
+            return find_mode(app, p, tag, mode, query, path, unnamed);
+        }
+        Some(other) => {
+            return Err(err(code::INVALID_PARAMS, format!("mode: names, values, refs or changed, not {other:?}")));
+        }
+    }
     let (link, issues) = linked(app);
     let mut found = panel::find::find(app.shown_tags(), tag, path, link, issues, query, changed, unnamed)
         .map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
@@ -365,6 +382,89 @@ fn find(app: &mut App, p: &P) -> Reply {
         "truncated": shown < total || found.truncated,
         "why": found.why,
     }))
+}
+
+/// `tag.find` with a `mode`: the tag page's three searches
+/// (`fields::find`'s `Schema`, `ValueWalk` and `changed`).
+fn find_mode(app: &mut App, p: &P, tag: TagId, mode: &str, query: &str, path: &str, unnamed: bool) -> Reply {
+    let steps = tag_api::element_steps(app.shown_tags(), tag, path).map_err(|e| err(code::INVALID_PARAMS, format!("path: {e}")))?;
+    match mode {
+        "names" => {
+            let schema = panel::find::Schema::of(app.shown_tags(), tag, &steps);
+            let fields: Vec<Value> = schema
+                .find(query, unnamed)
+                .into_iter()
+                .map(|h| {
+                    let f = &schema.fields[h.at];
+                    json!({
+                        "label": f.label,
+                        "pattern": f.pattern,
+                        "path": f.first,
+                        "lists": f.lists,
+                        "elements": f.elements,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "fields": fields }))
+        }
+        "changed" => {
+            let records = app.tag_records(Some(tag), false);
+            let root = steps.last().map_or(String::new(), |s| s.path.clone());
+            let changes: Vec<Value> = panel::find::changed(&records, tag, &root, query)
+                .into_iter()
+                .map(|r| {
+                    json!({
+                        "path": r.addr.path.as_str(),
+                        "words": r.addr.path.words(),
+                        "draft": r.draft,
+                        "state": r.state.word(),
+                        "why": r.state.why(),
+                    })
+                })
+                .collect();
+            Ok(json!({ "hits": [], "truncated": false, "why": null, "changes": changes }))
+        }
+        _ => {
+            let from = p.opt_usize("from")?.unwrap_or(0);
+            let budget = p.opt_usize("budget")?.unwrap_or(5_000).max(1);
+            let (link, issues) = linked(app);
+            let doc = app.shown_tags();
+            let mut walk = panel::find::ValueWalk::new(doc, tag, steps, query, mode == "refs", unnamed);
+            // The cursor: walk to `from` (its hits, the scope's own fields'
+            // too, were answered by the call before), then `budget` more.
+            let before = if from > 0 {
+                walk.step(doc, link, issues, from);
+                walk.hits.len()
+            } else {
+                0
+            };
+            walk.step(doc, link, issues, budget);
+            let hits: Vec<Value> = walk.hits[before..]
+                .iter()
+                .map(|h| {
+                    json!({
+                        "path": h.row["path"],
+                        "breadcrumbs": h.breadcrumbs,
+                        "label": h.row["label"],
+                        "type": h.row["type"],
+                        "value": h.row["value"],
+                        "value_text": h.value,
+                        "matched": h.matched,
+                        "on": h.on.id(),
+                    })
+                })
+                .collect();
+            Ok(json!({
+                "hits": hits,
+                "truncated": !walk.done,
+                "why": null,
+                "searched": walk.searched,
+                "total": walk.total,
+                "next": (!walk.done).then_some(walk.searched),
+            }))
+        }
+    }
 }
 
 /// A `show_as` param, `{path, as}`, as the settings key and the view (none
@@ -548,20 +648,17 @@ fn bytes(app: &mut App, p: &P) -> Reply {
 fn reset(app: &mut App, p: &P) -> Reply {
     let tag = resolve(app, p)?;
     let path = p.str("path")?;
-    if app.browsing().is_some() {
-        return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
-    }
     if app.session.scenario().is_some_and(|s| s.tag == tag) {
         return Err(err(code::REFUSED, "the scenario's fields are the Scenario tool's"));
     }
-    let action = tag_api::reset(&app.tags, tag, path)
+    let action = tag_api::reset(app.shown_tags(), tag, path)
         .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
     if let Some(action) = action {
         perform(app, action)?;
     }
-    let (at, _, f) = tag_api::resolve(&app.tags, tag, path)
+    let (at, _, f) = tag_api::resolve(app.shown_tags(), tag, path)
         .map_err(|e| err(code::REFUSED, e))?;
-    Ok(json!({ "value": tag_api::value(&app.tags, tag, at, &f) }))
+    Ok(json!({ "value": tag_api::value(app.shown_tags(), tag, at, &f) }))
 }
 
 const ELEMENTS: MethodDef = def(
@@ -708,17 +805,125 @@ const BLOCK_CLEAR: MethodDef = def(
 
 const BLOCK_MOVE: MethodDef = def(
     m::TAG_BLOCK_MOVE,
-    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step. Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
+    "Move an element of a tag block to another index, as dragging it in the form's element strip does (and its Move up and Move down): the elements between move one slot towards where it was, nothing is added or removed, one undo step, the index fields into the list following their elements (`renumbered`). Refused with the reason on a tag that is not written here, past the count, where it already is, and on the scenario's placement lists",
     r#"{"tag":"string|integer","path":"string (a block, parts or parts[0].bones)","from":"integer","to":"integer"}"#,
     r#"{"count":"integer|null (the block's elements)","index":"integer (where the element is now)"}"#,
     r#"{"tag":"weap","path":"parts","from":0,"to":1}"#,
 );
 
+const TABLE: MethodDef = def(
+    m::TAG_TABLE,
+    "A page of a list's element table, as the Tags tool's form draws it (fields::table): the rows `from` to `from + count` in the table's order, each with its real index, its title (equal titles told apart by the first field that differs), its columns' values as tag.read gives them and whether it differs from the file. `columns` picks the fields shown (the first four one-value fields by default), `filter` keeps the rows whose index, title or columns hold every word (`=0.65` matches a value), `changed` only the changed elements, and `sort` orders by `index`, `title` or a field (a leading `-` sorts down); sorting is a view and the indices stay the list's. `matched` counts the rows kept; `opens` is how the form opens the list by its count (empty, element, chips under 9, table from 9). The head: `head` the count, range and room (`893 elements · 0–892   of 2,048`), `destination` where its commands' changes are kept (package or export_map), `full`, and `commands`, why Add, Insert, Duplicate and Delete at element `at` are off (null for one that is on). `index_fields` lists the fields that hold an index into the list. `compare: [a, b]` adds the two elements' fields side by side",
+    r#"{"tag":"string|integer","path":"string (a list, parts or parts[0].bones)","columns?":"[string]","filter?":"string","changed?":"boolean","sort?":"string (index, title or a field name; -name sorts down)","from?":"integer","count?":"integer (default 50)","at?":"integer (the element the commands act on, default 0)","compare?":"[integer, integer]"}"#,
+    r#"{"count":"integer","capacity":"integer","matched":"integer","opens":"empty|element|chips|table","columns":"[string]","rows":"[{index,title,cells,changed}]","head":"string","destination":"package|export_map","full":"boolean","commands":"{add,insert,duplicate,delete: string|null}","index_fields":"[{path,value}]","compare?":"{differing,rows:[{field,label,left,right,differs}]}"}"#,
+    r#"{"tag":"weap","path":"parts"}"#,
+);
+
+/// `tag.table`: a page of a list's element table and its head.
+fn table(app: &mut App, p: &P) -> Reply {
+    use panel::table::{Sort, SortBy, View};
+    let tag = resolve(app, p)?;
+    let path = p.str("path")?;
+    let doc = app.shown_tags();
+    let bad = |e: String| err(code::INVALID_PARAMS, format!("{path}: {e}"));
+    let l = structure::list(doc, tag, path).map_err(bad)?;
+    let list = panel::row::List { count: l.count, address: l.address, capacity: l.capacity };
+    let mut view = View {
+        filter: p.opt_str("filter")?.unwrap_or_default().to_owned(),
+        changed_only: p.bool("changed")?,
+        ..View::default()
+    };
+    if let Some(columns) = p.get("columns") {
+        let names: Vec<String> = columns
+            .as_array()
+            .ok_or_else(|| bad("columns is a list of field names".into()))?
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned).ok_or_else(|| bad("columns is a list of field names".into())))
+            .collect::<Result<_, _>>()?;
+        if let Some(unknown) = names.iter().find(|n| !l.child.fields.iter().any(|f| &f.name == *n)) {
+            return Err(bad(format!("no field {unknown} in its elements")));
+        }
+        view.columns = Some(names);
+    }
+    if let Some(sort) = p.opt_str("sort")? {
+        let (descending, key) = match sort.strip_prefix('-') {
+            Some(key) => (true, key),
+            None => (false, sort),
+        };
+        let by = match key {
+            "index" => SortBy::Index,
+            "title" => SortBy::Title,
+            name if l.child.fields.iter().any(|f| f.name == name) => SortBy::Field(name.to_owned()),
+            name => return Err(bad(format!("sort by index, title or a field of its elements, not {name}"))),
+        };
+        view.sort = Some(Sort { by, descending });
+    }
+    let from = p.opt_usize("from")?.unwrap_or(0);
+    let count = p.opt_usize("count")?.unwrap_or(50);
+    let at = p.opt_usize("at")?.unwrap_or(0) as u32;
+    let page = panel::table::page(doc, tag, l.pair, &list, &l.child, &view, from, count);
+    let mut out = page.json();
+    let why = |op: BlockOp| structure::refusal(doc, tag, &l, &Op::Block(op));
+    out["head"] = json!(structure::count_words(l.count, l.capacity, structure::can_grow(doc, tag, &l)));
+    out["destination"] = json!(structure::destination(doc, tag, &l, &Op::Block(BlockOp::Add)).id());
+    out["full"] = json!(structure::is_full(doc, tag, &l));
+    out["commands"] = json!({
+        "add": why(BlockOp::Add),
+        "insert": why(BlockOp::Insert(at)),
+        "duplicate": why(BlockOp::Duplicate(at)),
+        "delete": why(BlockOp::Remove(at)),
+    });
+    out["index_fields"] = structure::index_refs(doc, tag, path)
+        .iter()
+        .map(|r| json!({ "path": r.path, "value": r.value }))
+        .collect();
+    if let Some(pair) = p.get("compare") {
+        let two: Vec<u32> = pair
+            .as_array()
+            .filter(|a| a.len() == 2)
+            .map(|a| a.iter().filter_map(Value::as_u64).map(|i| i as u32).collect())
+            .unwrap_or_default();
+        let [a, b] = two[..] else {
+            return Err(bad("compare is two element indices".into()));
+        };
+        if a >= l.count || b >= l.count {
+            return Err(bad(format!("compare indices run from 0 to {}", l.count.saturating_sub(1))));
+        }
+        let side = |i: u32| panel::compare::Side { tag, at: l.address + i * l.child.size };
+        out["compare"] = panel::compare::json(&panel::compare::lines(doc, &l.child, side(a), side(b)));
+    }
+    Ok(out)
+}
+
+/// Run a list command the way the form's bar does (`app::tag_structure`:
+/// a deep copy, the index fields into the list renumbered, one undo step);
+/// a refusal is `REFUSED` with its reason and changes nothing.
+fn list_command(app: &mut App, tag: TagId, path: &str, op: Op) -> Result<structure::Outcome, agent_proto::RpcError> {
+    app.structure(structure::Command { tag, path: path.to_owned(), op })
+        .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))
+}
+
+/// A block method's reply with what the command did besides: `renumbered`
+/// index fields and what a copy `copied`, each only when there was any.
+fn with_outcome(mut reply: Value, done: &structure::Outcome) -> Value {
+    if done.renumbered > 0 {
+        reply["renumbered"] = json!(done.renumbered);
+    }
+    if !done.copied.is_empty() {
+        reply["copied"] = json!({
+            "lists": done.copied.lists,
+            "elements": done.copied.elements,
+            "data": done.copied.data,
+        });
+    }
+    reply
+}
+
 const REFERENCE: MethodDef = def(
     m::TAG_REFERENCE,
-    "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
+    "A tag reference row as the field panel draws it (fields::reference): the tag it names (`target`, null for no tag; `missing` when the map lacks the tag its datum names), its `state` (set, none, unused for a reserved zero, which is shown only and has no Clear, or missing), the row's `text`, the `kinds` it takes, and `buttons`, why each of its four buttons is off (null for one that is on): `pick` (the ... dialog; tag.choices lists it and tag.set picks), `open` (tag.open), `import` (a bundle over the tag it names; tag.import with `tag`) and `clear`. `clear: true` presses Clear first: the reference names no tag and keeps its kind, one undo step, none when it names no tag already",
     r#"{"tag":"string|integer","path":"string (a tag.set path to a tag reference)","clear?":"boolean"}"#,
-    r#"{"target":"{id,group,name}|null","missing":"boolean","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
+    r#"{"target":"{id,group,name}|null","missing":"boolean","state":"set|none|unused|missing","text":"string","kinds":"[{group,name}]","buttons":"{pick,open,import,clear: string|null}","cleared?":"boolean (with clear: whether a step was made)"}"#,
     r#"{"tag":"weap","path":"parts[0].item"}"#,
 );
 
@@ -737,10 +942,7 @@ fn reference(app: &mut App, p: &P) -> Reply {
     let clear = p.bool("clear")?;
     let mut cleared = None;
     if clear {
-        if app.browsing().is_some() {
-            return Err(err(code::REFUSED, "a browsed map's tags are shown, not edited"));
-        }
-        let action = panel::reference::clear_action(&app.tags, tag, path)
+        let action = panel::reference::clear_action(app.shown_tags(), tag, path)
             .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
         cleared = Some(action.is_some());
         if let Some(action) = action {
@@ -882,6 +1084,7 @@ impl Provider for TagFields {
             CHAIN,
             FIELDS,
             VIEW,
+            super::tag_outline::OUTLINE,
             CHOICES,
             BYTES,
             RESET,
@@ -896,17 +1099,18 @@ impl Provider for TagFields {
             ),
             block_def(
                 m::TAG_BLOCK_REMOVE,
-                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`)",
+                "Remove an element of a tag block, or a chunk of it as one undo step (`indices`, in any order, or the range `from` to `to`, in place of `index`); one `index` renumbers the index fields into the list in the same step (`renumbered`), a signed one that named it set to -1",
                 r#"{"tag":"string","path":"string (a block)","index?":"integer","indices?":"[integer]","from?":"integer","to?":"integer"}"#,
             ),
             block_def(
                 m::TAG_BLOCK_DUPLICATE,
-                "Duplicate an element of a tag block",
+                "Duplicate an element of a tag block: a deep copy, its nested lists and data copied into new room of its own (the reply's `copied` counts them; refused with the reason where they cannot be), the index fields into the list renumbered in the same undo step (`renumbered`)",
                 r#"{"tag":"string","path":"string (a block)","index":"integer"}"#,
             ),
             BLOCK_INSERT,
             BLOCK_CLEAR,
             BLOCK_MOVE,
+            TABLE,
             REFERENCE,
             FORM,
         ]
@@ -917,6 +1121,7 @@ impl Provider for TagFields {
         match method {
             m::TAG_FIELDS => return Some(fields(app, &p)),
             m::TAG_VIEW => return Some(view(app, &p)),
+            m::TAG_OUTLINE => return Some(super::tag_outline::outline(app, &p)),
             m::TAG_CHOICES => return Some(choices(app, &p)),
             m::TAG_BYTES => return Some(bytes(app, &p)),
             m::TAG_RESET => return Some(reset(app, &p)),
@@ -927,6 +1132,7 @@ impl Provider for TagFields {
             m::TAG_USES => return Some(uses(app, &p)),
             m::TAG_REFERENCE => return Some(reference(app, &p)),
             m::TAG_FORM => return Some(form(app, &p)),
+            m::TAG_TABLE => return Some(table(app, &p)),
             _ => {}
         }
         if ![
@@ -950,8 +1156,8 @@ impl Provider for TagFields {
             Ok(id) => id,
             Err(e) => return Some(Err(e)),
         };
-        // The scenario tag's edits are the Scenario tool's (a browsed
-        // map's tags are not edited at all: the Tags tool says so).
+        // The open map's scenario tag's edits are the Scenario tool's (a
+        // browsed map's scenario is edited here, as its other tags are).
         if method != m::TAG_READ
             && app.browsing().is_none()
             && app.session.scenario().is_some_and(|s| s.tag == id)
@@ -996,23 +1202,49 @@ impl TagFields {
             m::TAG_READ => tag_api::read_tag(app.shown_tags(), id).map_err(failed),
             m::TAG_SET => {
                 let path = p.str("path")?;
-                let value = p.get("value").cloned().unwrap_or(Value::Null);
+                let mut value = p.get("value").cloned().unwrap_or(Value::Null);
+                // An angle takes the degrees the row and `tag.fields` show,
+                // its stored radians with `raw: true` (finding 15).
+                let raw = p.bool("raw")?;
+                let angle = tag_api::resolve(app.shown_tags(), id, path).is_ok_and(|(_, _, f)| panel::row::is_angle(&f));
+                if angle && !raw {
+                    value = panel::row::radians_json(&value);
+                }
+                // `shared: "both"`: the tab's answer Edit both, so a write into
+                // data another tag holds goes through (tag.owners names them).
+                match p.opt_str("shared")? {
+                    None => {}
+                    Some("both") => app.shown_tags_mut().allow_shared(id),
+                    Some(other) => {
+                        return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
+                    }
+                }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;
                 perform(app, action)?;
-                let (at, _, f) = tag_api::resolve(&app.tags, id, path).map_err(failed)?;
-                Ok(json!({ "value": tag_api::value(&app.tags, id, at, &f) }))
+                // A payload answers as its data reference reads: hex.
+                let field = path.strip_suffix(crate::app::field_addr::FieldPath::DATA).unwrap_or(path);
+                let (at, _, f) = tag_api::resolve(app.shown_tags(), id, field).map_err(failed)?;
+                let stored = tag_api::value(app.shown_tags(), id, at, &f);
+                if angle {
+                    return Ok(json!({ "value": panel::row::degrees_json(&stored), "raw": stored, "unit": "degrees", "raw_unit": "radians" }));
+                }
+                Ok(json!({ "value": stored }))
             }
             m::TAG_BLOCK_MOVE => {
                 no_target(app)?;
                 let path = p.str("path")?;
-                let (from, to) = (p.usize("from")?, p.usize("to")?);
-                let payload = Payload::Element { tag: id, path: format!("{path}[{from}]") };
-                let target = Target::Element { tag: id, path: format!("{path}[{to}]") };
-                app.drop_check(&payload, &target)
-                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
-                act(app, Action::Drop { payload, target })?;
-                Ok(json!({ "count": block_count(app, id, path), "index": to }))
+                let (from, to) = (p.usize("from")? as u32, p.usize("to")? as u32);
+                let n = block_count(app, id, path).unwrap_or(0) as u32;
+                if from >= n || to >= n {
+                    return Err(err(
+                        code::REFUSED,
+                        format!("{path}: no element {} in a list of {n}", from.max(to)),
+                    ));
+                }
+                let order = panel::form::moved_order(n, &[from], to);
+                let done = list_command(app, id, path, Op::Move(order))?;
+                Ok(with_outcome(json!({ "count": block_count(app, id, path), "index": to }), &done))
             }
             m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
                 no_target(app)?;
@@ -1042,38 +1274,39 @@ impl TagFields {
                     .and_then(|(at, _, f)| app.shown_tags().pair(id, at + f.offset))
                     .map(|(n, _)| n);
                 let asked = op.clone();
-                let action = tag_api::block(app.shown_tags(), id, path, op)
-                    .map_err(|e| err(code::REFUSED, format!("{path}: {e}")))?;
-                perform(app, action)?;
-                let count = tag_api::resolve(&app.tags, id, path)
-                    .ok()
-                    .and_then(|(at, _, f)| {
-                        tag_api::value(&app.tags, id, at, &f)
-                            .as_array()
-                            .map(Vec::len)
-                    });
-                match asked {
-                    BlockOp::Insert(index) => Ok(json!({ "count": count, "index": index })),
-                    BlockOp::Clear => Ok(json!({ "count": count, "removed": before })),
-                    _ => Ok(json!({ "count": count })),
-                }
+                let done = list_command(app, id, path, Op::Block(op))?;
+                let count = block_count(app, id, path);
+                let reply = match asked {
+                    BlockOp::Insert(index) => json!({ "count": count, "index": index }),
+                    BlockOp::Clear => json!({ "count": count, "removed": before }),
+                    _ => json!({ "count": count }),
+                };
+                Ok(with_outcome(reply, &done))
             }
         }
     }
 }
 
-/// The elements the block at `path` has now.
+/// The elements the block at `path` has now: its pair's count, not the
+/// length of a read, which stops at `tag_api`'s preview of a long list.
 fn block_count(app: &App, id: TagId, path: &str) -> Option<usize> {
-    let (at, _, f) = tag_api::resolve(&app.tags, id, path).ok()?;
-    tag_api::value(&app.tags, id, at, &f).as_array().map(Vec::len)
+    let (at, _, f) = tag_api::resolve(app.shown_tags(), id, path).ok()?;
+    let Kind::Block(child) = &f.kind else {
+        return None;
+    };
+    app.shown_tags().block(id, at + f.offset, child).map(|(n, _)| n as usize)
 }
 
 /// Run a window command that edits the tag, one undo step; a refusal is
-/// `REFUSED` with its reason.
+/// `REFUSED` with its reason and leaves the tags as they were.
 fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
-    app.perform(action, false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let (of, mark) = (app.shown_of(), app.shown_tags().undo_len());
+    app.perform(action, false).map_err(|r| {
+        app.roll_back_tags_of(of, mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     Ok(())
 }
@@ -1089,9 +1322,15 @@ pub(super) fn no_target(app: &App) -> Result<(), agent_proto::RpcError> {
 
 /// Applies a Tags tool command the way the window does, with its outcome.
 pub(super) fn perform(app: &mut App, action: crate::app::TagAction) -> Result<(), agent_proto::RpcError> {
-    app.perform(Action::Tag(action), false).map_err(|r| match r {
-        crate::app::Refused::Failed(e) => err(code::REFUSED, e),
-        other => refused(other),
+    let (of, mark) = (app.shown_of(), app.shown_tags().undo_len());
+    app.perform(Action::Tag(action), false).map_err(|r| {
+        // A refused command changes nothing: a step it made before the
+        // refusal came is taken back.
+        app.roll_back_tags_of(of, mark);
+        match r {
+            crate::app::Refused::Failed(e) => err(code::REFUSED, e),
+            other => refused(other),
+        }
     })?;
     // End the step: the next call is its own undo step.
     let _ = app.perform(Action::Tag(crate::app::TagAction::Seal), false);

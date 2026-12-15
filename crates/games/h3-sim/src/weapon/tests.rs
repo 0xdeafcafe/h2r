@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use sim_objects::movement::MovementModel;
-use sim_objects::weapon_steps::{BarrelNow, ChargeRule, HeatRule, NoHost, Route, WeaponStep, WeaponStepHost, WeaponSteps};
-use sim_tags::formats::TagFormat;
+use sim_objects::weapon_steps::{BarrelNow, ChargeRule, HeatRule, NoHost, WeaponStep, WeaponStepHost, WeaponSteps};
 use sim_tags::generated::{Weap, WeapBarrels, WeapH3Triggers, WeapTriggers};
 use sim_tags::{Decode, Fault, TagBytes, TagLoc};
 use sim_world::Store;
@@ -149,10 +148,12 @@ fn the_step_is_unported_without_a_weapon_record() {
 fn the_registry_holds_the_weapon_step_under_halo_3() {
     let step = Halo3Weapon;
     assert_eq!(step.model(), MovementModel::Halo3);
-    assert!(step.claims(TagFormat::Halo3) && !step.claims(TagFormat::Halo2) && !step.claims(TagFormat::Halo1));
     let mut steps = WeaponSteps::default();
     crate::seam::register_weapons_in(&mut steps);
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-    assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
+    // The shared router (`sim_objects::bridge`): Halo 3's data under Halo
+    // 3's model runs the step; any other pair is a gap here (no Halo 2 entry).
+    let route = |want, data| format!("{:?}", steps.routes().route(want, data));
+    assert_eq!(route(MovementModel::Halo3, MovementModel::Halo3), "Step(halo3)");
+    assert!(route(MovementModel::Halo2, MovementModel::Halo3).starts_with("Gap"));
+    assert!(route(MovementModel::Halo3, MovementModel::Halo2).starts_with("Gap"));
 }

@@ -30,6 +30,7 @@ pub(crate) static INDEX: Index = Index {
                 ("tags extract|build", "the tag repository"),
                 ("tags project|edits", "the workspace's projects and edit files"),
                 ("tag MAP NAME [GROUP]", "decode one tag"),
+                ("cache export|check|import MAP", "export a map for retail Xbox, this engine, Vista or MCC; import a Vista map"),
                 ("strings MAP", "a map's localized text"),
             ],
         },
@@ -55,6 +56,7 @@ pub(crate) static INDEX: Index = Index {
                 ("siege layout MAP", "scaffold a Siege layout from a map's flags and starts"),
                 ("superbounce scan MAP", "bounce strips and forced-crouch spots in a map"),
                 ("sandbox explain", "the role ladder's facet fills for a sandbox or mix"),
+                ("games list|explain", "the games this build hosts and their capability answers"),
                 ("map testbuild", "builder load-test maps for H2_MAP_DIR"),
                 ("extract-shaders --out DIR", "write every distinct vertex and pixel shader"),
             ],
@@ -103,7 +105,7 @@ mod tests {
         assert!(text.lines().all(|l| l.chars().count() <= cli_help::WIDTH), "{text}");
         let listed = INDEX.commands();
         for tool in [
-            "rules", "variants", "firefight", "forge", "package", "sandbox", "map", "testmap", "maps", "tags", "tag",
+            "rules", "variants", "firefight", "forge", "package", "sandbox", "games", "map", "cache", "testmap", "maps", "tags", "tag",
             "sound", "anim", "collision", "superbounce", "siege", "hud", "object", "strings", "effect", "lights",
             "shader", "hs", "extract-shaders",
         ] {

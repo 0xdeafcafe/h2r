@@ -4,17 +4,14 @@ mod keys;
 
 use super::backend::{KeyStroke, TerminalBackend};
 use dear_imgui_rs::{Key, Ui, sys};
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 pub(super) fn copy(ui: &Ui, backend: &dyn TerminalBackend) -> bool {
     let io = ui.io();
     if !(io.key_super() || (io.key_ctrl() && io.key_shift())) || !ui.is_key_pressed(Key::C) {
         return false;
     }
-    if let Ok(text) = CString::new(backend.copy_text()) {
-        // SAFETY: the owned C string outlives the synchronous clipboard call.
-        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-    }
+    crate::ui::console::copy_text(ui, &backend.copy_text());
     true
 }
 

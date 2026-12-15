@@ -117,9 +117,10 @@ pub fn f2955b0(cx: &mut AiCx, it: &mut FlockIter) -> Option<Handle> {
     Some(Handle::from_raw(at))
 }
 
-/// The flock a handle names.
+/// The flock a handle names (the low word, no salt compare; a free slot as [`crate::slots`]).
+#[track_caller]
 fn flock_of<'a>(cx: &'a AiCx<'_>, flock: Handle) -> &'a crate::records::Flock {
-    cx.ai.flocks.get(flock).expect("the flock is live")
+    crate::slot!(cx.ai, flocks, flock.raw())
 }
 
 /// `293b30` (`ebx` a flock handle): one flock's step. A flock whose definition lies in the loaded
@@ -138,12 +139,12 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
         return;
     };
     if def.bsp != cx.ai.word_4686c4 {
-        cx.ai.flocks.get_mut(flock).expect("live").set_o0c(0);
+        crate::slot_mut!(cx.ai, flocks, flock.raw()).set_o0c(0);
         return;
     }
     if x::ai::f2938c0(cx, flock).await {
         {
-            let f = cx.ai.flocks.get_mut(flock).expect("live");
+            let f = crate::slot_mut!(cx.ai, flocks, flock.raw());
             let timer = f.spawn_timer();
             if timer > 0 {
                 f.set_spawn_timer(timer - 1);
@@ -166,7 +167,7 @@ pub async fn f293b30(cx: &mut AiCx<'_>, flock: Handle) {
                 let spread = i32::from(one_and_half as i16) - i32::from(ticks as i16);
                 let scaled = (spread.wrapping_mul(r as i32) as u32) >> 16;
                 let timer = scaled.wrapping_add(ticks as u32) as u16 as i16;
-                cx.ai.flocks.get_mut(flock).expect("live").set_spawn_timer(timer);
+                crate::slot_mut!(cx.ai, flocks, flock.raw()).set_spawn_timer(timer);
             }
         }
     }
@@ -377,10 +378,7 @@ pub fn f295bd0(cx: &mut AiCx, flag: bool) {
         }
         let mut score = 0.0f32;
         if prop_ref != NONE {
-            let slot = prop_ref as u16;
-            let Some(r) = cx.ai.prop_refs.handle_at(slot).and_then(|r| cx.ai.prop_refs.get(r)) else {
-                panic!("sim-ai: prop reference slot {slot:#x} is free");
-            };
+            let r = crate::slot!(cx.ai, prop_refs, prop_ref);
             let (kind, unseen) = (r.o24(), r.o28());
             if BEST_LOW > unseen {
                 let mut extra = 0.0f32;

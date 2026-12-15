@@ -5,8 +5,8 @@
 //! scope zoom. Boot and the browser pass [`Halo1`] to the shared hook plan
 //! through [`game_core::GameFeatures`].
 //!
-//! The core's and the render crate's modules answer to `crate::x` here
-//! through private globs, so a Halo 1 module names them as it did inside
+//! The core's modules answer to `crate::x` here through a private glob,
+//! so a Halo 1 module names them as it did inside
 //! `game`.
 #![recursion_limit = "256"]
 
@@ -15,7 +15,6 @@
 tag_defs_data::install_for_tests!();
 
 use game_core::*;
-use game_render::*;
 // Named outright (the glob above also carries it) so the AI control's and the
 // conversations' `crate::coop_players::...` paths do not rest on the glob alone.
 use game_core::coop_players;

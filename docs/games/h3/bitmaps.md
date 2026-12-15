@@ -111,7 +111,7 @@ no map order. The steam particle `spout` and the wind tunnel's `dust` in
 `020_base` have empty segments without a populated match, so they stay
 `Error::NoData`.
 
-The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
+The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. All omissions appear in `import.log` and with `--verbose`. The table excludes unused debug and default bitmaps.
 
 | Bitmap | Maps blank | What names it, and why nothing loads it |
 |---|---|---|
@@ -196,7 +196,7 @@ Halo 2 has no DXN or CTX1, so a normal map is A8R8G8B8 with x red, y green, unit
 
 ## Store
 
-`h3_assets::store::to_store` converts one `bitm` of a `MapSet` and puts it as `halo3\<path>.bitm` (lower case) through a `Sink` (`MemorySink` in tests). `put_converted` builds with `Built::new_in(Game::Halo3, ..)`, so `Built::templates` is empty. The real sink is `h3_store_import::StoreSink` (`Store::put_built` on `Store::open_game(Game::Halo3, ..)`; [import.md](import.md), "Import CLI"); the `Source` is `SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`.
+`h3_assets::store::to_store` converts one `bitm` of a `MapSet` and puts it. Its halves are `read_bitmap`, which reads the tag and inflates each image's pages on the map's thread (`h3_map::bitmap::fetch_levels`), and `ReadBitmap::convert`, which untiles and converts with no map, so the import converts a map's bitmaps on one worker per core and puts them in tag order. It puts the tag as `halo3\<path>.bitm` (lower case) through a `Sink` (`MemorySink` in tests). `ReadBitmap::convert` and `put_converted` build with `Built::new_in(Game::Halo3, ..)`, so `Built::templates` is empty. The real sink is `h3_store_import::StoreSink` (`Store::put_built` on `Store::open_game(Game::Halo3, ..)`; [import.md](import.md), "Import CLI"); the `Source` is `SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`. A bitmap an earlier import of the same disc converted is put from the bitmap memo instead ([import.md](import.md), "Sound and bitmap memos").
 
 ## Evidence
 

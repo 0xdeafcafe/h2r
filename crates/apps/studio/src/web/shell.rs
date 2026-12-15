@@ -114,7 +114,7 @@ pub enum Request {
 pub fn too_big(file: &str, held: u64) -> Option<String> {
     (held > MAX_HELD_BYTES).then(|| {
         format!(
-            "{file}: its tags take {} MiB; Studio in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
+            "{file}: its tags take {} MiB; ick in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
             held >> 20,
             MAX_HELD_BYTES >> 20
         )
@@ -275,7 +275,7 @@ impl WebStudio {
         };
         s.say(
             Tone::Info,
-            "Studio in the browser. File > Open disc image or Open game folder, or drop one on the window. \
+            "ick in the browser. File > Open disc image or Open game folder, or drop one on the window. \
              The disc stays on your machine: it is read where it is, a few kilobytes at a time, and nothing is uploaded.",
         );
         s
@@ -363,12 +363,12 @@ impl WebStudio {
         self.open.as_ref().map(|o| o.file.as_str())
     }
 
-    /// The window's title: the map, with a dot while it has edits.
+    /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match &self.open {
-            None => "h2r Studio".to_owned(),
-            Some(o) if o.doc.can_undo() => format!("{} \u{2022} h2r Studio", o.file),
-            Some(o) => format!("{} - h2r Studio", o.file),
+            None => crate::brand::title(None),
+            Some(o) if o.doc.can_undo() => crate::brand::title(Some(&format!("* {}", o.file))),
+            Some(o) => crate::brand::title(Some(&o.file)),
         }
     }
 
@@ -946,7 +946,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
     if let Some(choices) = row["choices"].as_array() {
         let current = show(value);
-        if let Some(_combo) = theme::combo(ui, "##enum", &current.as_str(), ui.content_region_avail()[0]) {
+        if let Some(_combo) = theme::combo(ui, "##enum", current.as_str(), ui.content_region_avail()[0]) {
             for c in choices {
                 let name = c["name"].as_str().unwrap_or_default();
                 if ui.selectable_config(name).selected(name == current).build() && name != current {
@@ -966,7 +966,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             for b in bits {
                 let name = b["name"].as_str().unwrap_or_default();
                 let mut on = set.iter().any(|s| s == name);
-                if theme::checkbox(ui, &name, &mut on) {
+                if theme::checkbox(ui, name, &mut on) {
                     let mut next: Vec<Value> =
                         set.iter().filter(|s| s.as_str() != name).map(|s| Value::String(s.clone())).collect();
                     if on {
@@ -1014,7 +1014,7 @@ fn viewport_panel(ui: &Ui) {
 
 /// Every part the browser build leaves out, and what stands in for it.
 fn gated_panel(ui: &Ui) {
-    ui.text_wrapped("Studio in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2-editor for now:");
+    ui.text_wrapped("ick in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2studio for now:");
     ui.spacing();
     let flags = TableFlags::BORDERS_INNER_V | TableFlags::ROW_BG | TableFlags::RESIZABLE;
     let Some(_t) = ui.begin_table_with_flags("##gated", 2, flags) else {

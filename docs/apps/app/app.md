@@ -227,9 +227,10 @@ the window only shows its outcome. A second signal exits at once, and 20 s
 after the first the process exits regardless. (A job started with a shell's `&` has SIGINT ignored; use SIGTERM.)
 
 Where the input pump runs: after every slice, not once per guest frame. Mouse
-motion is held until the game's `XInputGetState` has read it and is scaled by
-the read interval, so mouse look does not depend on the slice rate or the
-game's frame rate (docs/platform/input/input.md, "Keyboard and mouse"). A manager
+motion is held until the game's `XInputGetState` has read it, and that read
+carries it as a turn of a fixed angle per count, so mouse look does not
+depend on the slice rate or the game's frame rate
+(docs/platform/input/input.md, "Mouse look"). A manager
 with no backend, no gate and no pad (a sim's playerless host) has nothing to
 pull: its sync only counts in the host report (`InputManager::is_idle`), and
 `xapi::service_input` locks XAPI a second time only when a signal is owed.
@@ -300,8 +301,8 @@ surface, clearing the rest to black.
   no redraw; a publish, a resize and `Occluded(false)` still redraw, and
   the first redraw that acquires lifts it. Each turn asks once at most,
   however many of its checks (debug menu, banner, watermark, editor
-  plate, Theater, display grid) want a redraw. The game runs on.
-  Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
+  plate, Theater, display grid) want a redraw. The game runs on: `hold_awake`
+  keeps App Nap off it. Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play

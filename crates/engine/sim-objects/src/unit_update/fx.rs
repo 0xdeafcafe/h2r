@@ -9,11 +9,14 @@ use x87::abi::{self, X87Abi, arith_op, src_kind, unary_op};
 /// The control word the game thread runs under.
 const CONTROL: u16 = 0x027f;
 
+/// A step the model refuses is a gap at its call site: the stack keeps what the
+/// model left and the step goes on.
+#[track_caller]
 fn ok(code: u32) {
-    assert!(
-        code & abi::status::MASK == abi::status::OK,
-        "unit_update: the x87 model does not take this step ({code:#x})"
-    );
+    if code & abi::status::MASK != abi::status::OK {
+        let at = std::panic::Location::caller();
+        logging::gap!((), "unit_update fx ({at}): the x87 model does not take this step ({code:#x})");
+    }
 }
 
 /// An x87 stack.
@@ -26,6 +29,10 @@ impl Fx {
     /// `fld dword`.
     pub(crate) fn fld(&mut self, v: f32) {
         ok(abi::ld_f32(&mut self.0, v.to_bits()));
+    }
+    /// `fild dword`.
+    pub(crate) fn fild(&mut self, v: i32) {
+        ok(abi::ld_int(&mut self.0, i64::from(v)));
     }
     /// `fld st(i)`.
     pub(crate) fn fld_st(&mut self, i: u32) {
@@ -179,6 +186,13 @@ pub(crate) fn jbe(flags: u32) -> bool {
 /// second value is the guest's answer in `xmm0`: the length, or zero for a
 /// vector that stayed.
 pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
+    let (v, xmm0, _) = normalise_framed(v, small);
+    (v, xmm0)
+}
+
+/// [`normalise`], and the word its frame holds at the end: the length as
+/// stored (`fst [esp]` over the pushed `ecx`), in both outcomes.
+pub(crate) fn normalise_framed(v: [f32; 3], small: f32) -> ([f32; 3], f32, f32) {
     let mut x = Fx::new();
     x.fld(v[2]);
     x.fld(v[1]);
@@ -201,16 +215,25 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
     let short = !jbe(x.fcomip(1));
     x.fstp_st(0);
     if short {
-        return (v, 0.0);
+        return (v, 0.0, len);
     }
     let mut s = crate::sse::Sse::new();
     let inv = s.div(1.0, len);
-    ([s.mul(v[0], inv), s.mul(inv, v[1]), s.mul(inv, v[2])], len)
+    ([s.mul(v[0], inv), s.mul(inv, v[1]), s.mul(inv, v[2])], len, len)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A step the model refuses is a gap that returns, not a panic.
+    #[test]
+    fn a_refused_step_is_a_gap_not_a_panic() {
+        ok(abi::status::OK);
+        for code in [abi::status::UNMODELLED, abi::status::MF, abi::status::SUPPRESS] {
+            let _ = logging::gap::probe(|| ok(code));
+        }
+    }
 
     #[test]
     fn acos_domain_preserves_nan_payload_and_stack() {

@@ -31,6 +31,8 @@ flowchart LR
 
 Each BSP installation starts with empty light lists. A view’s world and object passes share its list until another offer replaces it. Finishing a gather for an old BSP cannot overwrite the next BSP’s lights.
 
+Water mirrors and probe faces share the opaque pass's light list, shadow slots, exposure and animation time. `WorldPass::mirror_selection` marks the replay so `H3World::replay_write` updates only the projection and eye. The sorted transparent pass writes the main eye again before drawing.
+
 Imported objects on a level without a Halo 3 BSP read the host’s [object lighting](materials.md#object-lighting) and receive no local light list from a previous level.
 
 ### The response (`dynamic_light`)
@@ -52,6 +54,13 @@ The lights are Halo 2 `ligh` records, so the converter has no Halo 3 constants. 
 | frustum | as the sphere, R the far corner's distance | | | `c21.y = 1/(1 − e)`, `c21.w = −e/(1 − e)`, exponent 1, e the cosine of the wider half angle |
 
 `k` is `SPHERE_FALLOFF` (1): A is 1 at the centre and 0 at R. The colour is the light's unshadowed colour A with its scale mode undone (`colour_of`); a host light's is its colour times intensity.
+
+The [Dynamic flashlight](../../engine/native-render/lighting/flashlight-spot.md#focus)
+uses the same cone with an exponent of `flashlight.focus²` while
+`flashlight.spot` is enabled. The angular falloff varies with the square of
+the angle near the axis, so this narrows the core while retaining light
+up to the cone edge. `lights::bytes` applies focus at upload for the world,
+objects and water. Retail keeps exponent 1 on the same light list.
 
 ### Units
 

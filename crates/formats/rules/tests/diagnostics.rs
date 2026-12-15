@@ -903,7 +903,7 @@ fn type_points_and_about_codes() {
     assert_eq!(m, "a script names its game type: type slayer");
     let m = error(&riding("king", "on tick { }\n"), "name.unknown");
     assert!(m.starts_with("unknown type king: a type is slayer, ctf, assault"), "{m}");
-    assert!(m.ends_with("territories, party, firefight, siege"), "{m}");
+    assert!(m.ends_with("territories, party, firefight, siege, incursion"), "{m}");
     let m = error(&riding("slayer", "type ctf\non tick { }\n"), "syntax");
     assert!(m.contains("the type is named twice"), "{m}");
     // Points defaults to the type's and takes 1 to 32 bytes.

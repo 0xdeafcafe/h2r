@@ -20,9 +20,9 @@ fn fingerprint_preserves_the_installer_source_identity() {
 }
 
 #[test]
-fn every_installer_slug_round_trips_and_only_vista_is_unsupported() {
+fn every_installer_slug_round_trips_and_every_kind_is_supported() {
     for kind in Kind::ALL {
         assert_eq!(Kind::from_slug(kind.slug()), Some(kind));
-        assert_eq!(kind.status() == Status::Unsupported, kind == Kind::Halo2Pc);
+        assert_eq!(kind.status(), Status::Supported, "{kind:?}");
     }
 }

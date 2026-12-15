@@ -22,6 +22,8 @@ mod reads;
 mod rewrite;
 pub mod save_meta;
 pub mod sim_store;
+mod slot_view;
+pub use slot_view::{RaisedSlot, SlotView, SlotViewError, ViewSource, open_source as open_view_source};
 mod state;
 mod status;
 mod stream;
@@ -49,7 +51,7 @@ pub use reads::PathReads;
 pub use rewrite::{Chain, Rewrite, RewriteBackend, Rewritten};
 pub use sim_store::SimStoreBackend;
 pub use path::{Namespace, validate_fatx_name, validate_fatx_path, wildcard_matches};
-pub use state::{MAX_CARRIED_BYTES, SavedFile, StateError, VfsState};
+pub use state::{MAX_CARRIED_BYTES, SavedFile, SavedView, StateError, VfsState};
 pub use status::{Error, Result};
 pub use stream::{ReadAt, StreamFile, StreamReader};
 pub use store_map::StoreMapBackend;
@@ -129,6 +131,17 @@ pub struct Config {
     /// ([`Vfs::format_cache_device`], docs/runtime/cache-slots-host-copy.md, "N: kept
     /// across launches"). Off formats N: as retail does.
     pub keep_cache_slots: bool,
+    /// Slot files whose row capacity is past what their host files hold
+    /// ([`RaisedSlot`], docs/runtime/cache-slots.md, "Rows past the host
+    /// files"). Empty raises none.
+    pub raised_slots: Vec<RaisedSlot>,
+    /// The slot files the copy machine may bind as views of their sources
+    /// (`cacheNNN.map`), each with its slot table row's capacity: a binding
+    /// an earlier process persisted ([`SLOT_VIEWS`]) is restored only for a
+    /// file here at the same capacity, and only with
+    /// [`Config::keep_cache_slots`] (docs/runtime/cache-slots-host-copy.md,
+    /// "Bound slots across launches"). Empty restores none.
+    pub bindable_slots: Vec<(String, u64)>,
 }
 
 /// The environment variable `h2 sim batch` names its runs' N: seed
@@ -139,6 +152,16 @@ pub const CACHE_SEED_ENV: &str = "H2_SIM_CACHE_SEED";
 /// Under `<data>/metadata`: one record per slot file of the source it was
 /// last filled from ([`Vfs::note_slot_source`]).
 pub const SLOT_SOURCES: &str = "slot-sources";
+
+/// Under `<data>/metadata`, beside [`SLOT_SOURCES`]: one record per slot
+/// file bound as a view of its source ([`Vfs::bind_slot_view`]), laid out as
+/// the slot-sources records are (`<volume>/<file>`), with the header overlay
+/// beside it (`<file>.header`, [`SLOT_HEADER_LEN`] bytes).
+pub const SLOT_VIEWS: &str = "slot-views";
+
+/// Under `<data>/metadata`: whole-payload checksums of slot sources by
+/// their identity and range ([`Vfs::slot_checksum`]).
+pub const SLOT_CHECKSUMS: &str = "slot-checksums";
 
 /// The version of the slot payload's recorded form, mixed into each
 /// record's identity: a record made under another version is never kept, so
@@ -164,6 +187,37 @@ pub fn is_slot_file(name: &str) -> bool {
         && n[8..].eq_ignore_ascii_case(b".map")
 }
 
+/// The slot number of slot file `name` (`cache004.map` is `4`), or the name.
+fn slot_number(name: &str) -> String {
+    let n = name.to_ascii_lowercase();
+    let n = n.trim_start_matches("cache").trim_end_matches(".map");
+    n.parse::<u32>().map_or(name.to_owned(), |n| n.to_string())
+}
+
+/// A slot's binding as its record ([`SLOT_VIEWS`]) holds it, checked.
+struct ViewRecord {
+    /// The source's mount and path.
+    source: usize,
+    path: String,
+    /// The source's identity as bound, without `v<SLOT_FORMAT>`.
+    identity: String,
+    capacity: u64,
+    header: Box<[u8; SLOT_HEADER_LEN]>,
+}
+
+/// The header overlay beside the binding record `record`.
+fn view_header_path(record: &std::path::Path) -> PathBuf {
+    let mut path = record.as_os_str().to_owned();
+    path.push(".header");
+    PathBuf::from(path)
+}
+
+/// Removes the binding record `record` and its header overlay.
+fn remove_view_record(record: &std::path::Path) {
+    let _ = std::fs::remove_file(record);
+    let _ = std::fs::remove_file(view_header_path(record));
+}
+
 impl Config {
     pub fn new(data_root: impl Into<PathBuf>, title_id: u32) -> Self {
         Self {
@@ -182,6 +236,8 @@ impl Config {
             store_levels: None,
             cache_seed: Vec::new(),
             keep_cache_slots: false,
+            raised_slots: Vec::new(),
+            bindable_slots: Vec::new(),
         }
     }
     /// Host directory behind `T:`: `<data_root>/disk/Partition1/TDATA/<TITLE>`.
@@ -277,6 +333,20 @@ pub struct Vfs {
     /// Large files open for writing that snapshots carry by reference
     /// (docs/runtime/snapshot/snapshots.md, "vfs and storage").
     journals: journal::Journals,
+    /// Slot files served as views of their sources, by (mount, key)
+    /// ([`Vfs::bind_slot_view`]).
+    slot_views: BTreeMap<(usize, String), slot_view::BoundSlot>,
+    /// [`Config::raised_slots`], by lowercased file name.
+    raised_slots: BTreeMap<String, RaisedSlot>,
+    /// [`Config::bindable_slots`], by lowercased file name.
+    bindable_slots: BTreeMap<String, u64>,
+}
+
+/// A slot view's refusal, as the guest is given it: named on stderr, then
+/// its NTSTATUS.
+fn view_refused(e: SlotViewError) -> Error {
+    eprintln!("vfs: {e}");
+    e.status()
 }
 impl Vfs {
     /// Additional logical bytes across the three host-backed cache partitions.
@@ -353,6 +423,8 @@ impl Vfs {
         vfs.cache_seed = config.cache_seed.clone();
         vfs.slot_sources = Some(config.data_root.join("metadata").join(SLOT_SOURCES));
         vfs.keep_cache_slots = config.keep_cache_slots;
+        vfs.set_raised_slots(config.raised_slots.clone());
+        vfs.set_bindable_slots(config.bindable_slots.clone());
         for partition in 1..=5 {
             let name = format!("Partition{partition}");
             let mut backend = HostBackend::new(
@@ -517,9 +589,13 @@ impl Vfs {
         {
             return Err(Error::SharingViolation);
         }
+        self.slot_views.retain(|(m, _), _| *m != index);
         self.journals.forget_mount(index);
         self.mounts[index].backend.format()?;
         self.forget_slot_sources(index, &[]);
+        if let Some(dir) = self.view_record_path(index, "x").and_then(|p| p.parent().map(PathBuf::from)) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         Ok(())
     }
     /// Guards every mounted volume's writes: each writable volume reads and
@@ -556,7 +632,7 @@ impl Vfs {
         self.identity_at(mount, &path)
     }
     fn identity_at(&mut self, mount: usize, path: &str) -> Option<String> {
-        if self.overlaid(mount, path).is_some() {
+        if self.overlaid(mount, path).is_some() || self.view_at(mount, path).is_some() {
             return None;
         }
         self.mounts[mount].backend.identity(path)
@@ -661,7 +737,10 @@ impl Vfs {
     /// The root files of `mount` whose recorded source has the identity
     /// it was copied with and whose bytes still match it
     /// ([`Vfs::slot_stale`]); each other record's slot is named on a line.
-    fn unchanged_slots(&mut self, mount: usize) -> Vec<String> {
+    /// The slots in `bound` are bound as views ([`Vfs::restorable_views`]):
+    /// judged by their binding record and source, not by their host files
+    /// (which hold a zeroed header), they are neither kept here nor named.
+    fn unchanged_slots(&mut self, mount: usize, bound: &[String]) -> Vec<String> {
         let Some(dir) = self.slot_source_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else {
             return Vec::new();
         };
@@ -669,16 +748,14 @@ impl Vfs {
         let mut keep = Vec::new();
         for entry in entries.flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-            if name.contains('_') {
+            if name.contains('_') || bound.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
             match self.slot_stale(mount, &name, &text) {
                 None => keep.push(name),
                 Some(why) => {
-                    let slot = name.trim_start_matches("cache").trim_end_matches(".map");
-                    let slot = slot.parse::<u32>().map_or(name.clone(), |n| n.to_string());
-                    eprintln!("vfs: N: slot {slot} re-copied: {why}");
+                    eprintln!("vfs: N: slot {} re-copied: {why}", slot_number(&name));
                 }
             }
         }
@@ -690,9 +767,13 @@ impl Vfs {
     /// ([`Vfs::note_slot_source`]) still has the same identity stay, with
     /// their records; everything else goes, as the format would make it.
     /// The game then reads their headers at boot as it reads Z:'s, and a
-    /// map it copied last time is not copied again. Returns the files kept.
-    /// Without the switch, or on failure, nothing is kept and the records
-    /// go with the files.
+    /// map it copied last time is not copied again. A slot bound as a view
+    /// of its source ([`SLOT_VIEWS`]) is judged by its binding record and
+    /// its source's identity ([`Vfs::restorable_views`]), not by its host
+    /// file: it stays, with its records, and is bound again when the title
+    /// opens it. Returns the files kept, bound ones too. Without the
+    /// switch, or on failure, nothing is kept and the records go with the
+    /// files.
     ///
     /// The game's boot pass (`0x213970`) deletes every slot above the first
     /// slot file whose size is not its slot's capacity, and a slot file the
@@ -712,7 +793,13 @@ impl Vfs {
         {
             return Err(Error::SharingViolation);
         }
-        let keep = if self.keep_cache_slots { self.unchanged_slots(index) } else { Vec::new() };
+        self.slot_views.retain(|(m, _), _| *m != index);
+        // Bound slots stay with their host files and come back as views
+        // when the title opens them (`restore_view`).
+        let bound = self.restorable_views(index);
+        let mut keep = if self.keep_cache_slots { self.unchanged_slots(index, &bound) } else { Vec::new() };
+        keep.extend(bound.iter().cloned());
+        keep.sort();
         let blank = self.blank_slots(index, &keep);
         self.journals.forget_mount(index);
         let both: Vec<String> = keep.iter().chain(&blank).cloned().collect();
@@ -775,6 +862,202 @@ impl Vfs {
         let source = text.lines().nth(1).unwrap_or("?");
         eprintln!("vfs: the title deleted {}\\{path}, a cache slot copied from {source}", self.mounts[mount].device);
     }
+    /// Sets [`Config::bindable_slots`] (for a VFS built without
+    /// [`Vfs::with_storage`]). Replaces any given before.
+    pub fn set_bindable_slots(&mut self, slots: Vec<(String, u64)>) {
+        self.bindable_slots = slots.into_iter().map(|(n, c)| (n.to_ascii_lowercase(), c)).collect();
+    }
+    /// The binding record of slot file `path` on `mount` ([`SLOT_VIEWS`]).
+    fn view_record_path(&self, mount: usize, path: &str) -> Option<PathBuf> {
+        let volume = self.mounts[mount].device.rsplit('\\').next()?.to_ascii_lowercase();
+        let root = self.slot_sources.as_ref()?.parent()?.join(SLOT_VIEWS);
+        Some(root.join(volume).join(path.to_ascii_lowercase().replace('\\', "_")))
+    }
+    /// Writes the binding record of the bound slot at `key` on `mount`: its
+    /// source's volume, path and identity (with [`SLOT_FORMAT`]), its
+    /// capacity, and its header overlay. With [`Config::keep_cache_slots`]
+    /// off, or a source with no identity, the slot keeps no record.
+    fn persist_view(&self, mount: usize, key: &str) {
+        let Some(record) = self.view_record_path(mount, key) else { return };
+        let Some(bound) = self.slot_views.get(&(mount, key.to_owned())) else { return };
+        let Some(id) = bound.view.identity().filter(|_| self.keep_cache_slots) else {
+            remove_view_record(&record);
+            return;
+        };
+        let (from, from_path) = &bound.source;
+        let text = format!(
+            "{}\n{from_path}\nv{SLOT_FORMAT} {id}\n{}\n",
+            self.mounts[*from].device,
+            bound.view.capacity()
+        );
+        let done = record
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| content::store::write_atomic(&view_header_path(&record), &bound.view.header()[..]))
+            .and_then(|()| content::store::write_atomic(&record, text.as_bytes()));
+        if let Err(e) = done {
+            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                eprintln!("vfs: the binding of {key} is not recorded ({e}); it is copied again next launch");
+            }
+            remove_view_record(&record);
+        }
+    }
+    /// Removes the binding record of slot file `path` on `mount`, if any.
+    fn forget_view_record(&self, mount: usize, path: &str) {
+        if is_slot_file(path)
+            && let Some(record) = self.view_record_path(mount, path)
+        {
+            remove_view_record(&record);
+        }
+    }
+    /// The binding record of slot file `name` on `mount` as it stands now:
+    /// `None` without one, else the record or why it no longer holds (the
+    /// row's capacity, the source's volume or identity, the header).
+    fn view_record(&mut self, mount: usize, name: &str) -> Option<std::result::Result<ViewRecord, String>> {
+        let record = self.view_record_path(mount, name)?;
+        let text = std::fs::read_to_string(&record).ok()?;
+        let mut lines = text.lines();
+        let (Some(device), Some(path), Some(id), Some(capacity)) = (lines.next(), lines.next(), lines.next(), lines.next())
+        else {
+            return Some(Err("its binding record is not in this version's form".into()));
+        };
+        let Ok(capacity) = capacity.parse::<u64>() else {
+            return Some(Err("its binding record is malformed".into()));
+        };
+        let row = self.bindable_slots.get(&name.to_ascii_lowercase()).copied();
+        if row != Some(capacity) {
+            return Some(Err(match row {
+                None => "slot views are off for it".into(),
+                Some(row) => format!("its row is {row:#x} bytes now, not the {capacity:#x} it was bound at"),
+            }));
+        }
+        let Some(source) = self.mounts.iter().position(|m| m.device.eq_ignore_ascii_case(device)) else {
+            return Some(Err(format!("its source volume {device} is not mounted")));
+        };
+        let prefix = format!("v{SLOT_FORMAT} ");
+        let Some(identity) = id.strip_prefix(&prefix) else {
+            return Some(Err("it was bound under another slot format".into()));
+        };
+        if self.identity_at(source, path).as_deref() != Some(identity) {
+            return Some(Err(format!("{path} changed or is gone")));
+        }
+        let header = std::fs::read(view_header_path(&record)).ok().and_then(|b| <[u8; SLOT_HEADER_LEN]>::try_from(b).ok());
+        let Some(header) = header else {
+            return Some(Err("its header overlay is missing".into()));
+        };
+        Some(Ok(ViewRecord {
+            source,
+            path: path.to_owned(),
+            identity: identity.to_owned(),
+            capacity,
+            header: Box::new(header),
+        }))
+    }
+    /// Binds the root slot file `path` on `mount` again from its record
+    /// ([`SLOT_VIEWS`]), as the copy machine left it in an earlier process:
+    /// the same source, capacity and header overlay, nothing copied. A
+    /// record that no longer holds is removed and named once; the slot then
+    /// reads as its host file does (a zeroed header: the game copies it).
+    /// Nothing happens for a slot already bound or with no record, or with
+    /// [`Config::keep_cache_slots`] off.
+    fn restore_view(&mut self, mount: usize, path: &str) {
+        if !self.keep_cache_slots || !is_slot_file(path) || self.view_at(mount, path).is_some() {
+            return;
+        }
+        let Some(found) = self.view_record(mount, path) else { return };
+        let slot_name = format!("{}\\{path}", self.mounts[mount].device);
+        let bound = found.and_then(|r| {
+            let map_name = format!("{}\\{}", self.mounts[r.source].device, r.path);
+            let backing = self.mounts[r.source].backend.file_source(&r.path).ok_or("its source gives no file to read")?;
+            let opened = slot_view::open_source(backing).map_err(|e| format!("{map_name} does not open: {e}"))?;
+            if self.identity_at(r.source, &r.path).as_deref() != Some(r.identity.as_str()) {
+                return Err(format!("{map_name} changed while it was opened"));
+            }
+            let mut view = SlotView::new(slot_name.clone(), map_name, Some(r.identity), opened, r.capacity)
+                .map_err(|e| e.to_string())?;
+            view.set_header(&r.header);
+            Ok(slot_view::BoundSlot { view, source: (r.source, r.path) })
+        });
+        let slot = slot_number(path);
+        match bound {
+            Ok(bound) => {
+                eprintln!("vfs: slot {slot}: bound ({slot_name} is a view of {}, nothing copied)", bound.view.map());
+                self.slot_views.insert((mount, path.to_ascii_lowercase()), bound);
+            }
+            Err(why) => {
+                eprintln!("vfs: slot {slot}: not bound again, it is copied: {why}");
+                self.forget_view_record(mount, path);
+            }
+        }
+    }
+    /// The root slot files of `mount` whose binding record holds now
+    /// ([`Vfs::view_record`]), sorted; every other record is removed and
+    /// named. None, and every record removed, with
+    /// [`Config::keep_cache_slots`] off.
+    fn restorable_views(&mut self, mount: usize) -> Vec<String> {
+        let Some(dir) = self.view_record_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        let names: Vec<String> = entries
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+            .filter(|n| is_slot_file(n))
+            .collect();
+        if !self.keep_cache_slots {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Vec::new();
+        }
+        let mut keep = Vec::new();
+        for name in names {
+            match self.view_record(mount, &name) {
+                Some(Ok(_)) => keep.push(name),
+                Some(Err(why)) => {
+                    eprintln!("vfs: slot {}: not bound again, it is copied: {why}", slot_number(&name));
+                    self.forget_view_record(mount, &name);
+                }
+                None => self.forget_view_record(mount, &name),
+            }
+        }
+        keep.sort();
+        keep
+    }
+    /// Where the checksum stored under `key` lives ([`SLOT_CHECKSUMS`]).
+    fn checksum_path(&self, key: &str) -> Option<PathBuf> {
+        let mut hasher = content_hash::Hasher::default();
+        hasher.update(key.as_bytes());
+        Some(self.slot_sources.as_ref()?.parent()?.join(SLOT_CHECKSUMS).join(hasher.finish().to_string()))
+    }
+    /// A slot source's whole-payload checksum stored under `key` (the
+    /// source's identity, with [`SLOT_FORMAT`], and the payload's range) by
+    /// this process or an earlier one ([`Vfs::set_slot_checksum`]).
+    pub fn slot_checksum(&self, key: &str) -> Option<u64> {
+        let text = std::fs::read_to_string(self.checksum_path(key)?).ok()?;
+        let (stored, xor) = text.trim_end().rsplit_once('\n')?;
+        (stored == key).then(|| u64::from_str_radix(xor, 16).ok()).flatten()
+    }
+    /// Stores `xor` as the checksum under `key`, or with `None` forgets it.
+    /// Without storage nothing is kept; a failed store is named once.
+    pub fn set_slot_checksum(&self, key: &str, xor: Option<u64>) {
+        let Some(path) = self.checksum_path(key) else { return };
+        let done = match xor {
+            Some(xor) => path
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| content::store::write_atomic(&path, format!("{key}\n{xor:016x}\n").as_bytes())),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        };
+        if let Err(e) = done {
+            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                eprintln!("vfs: a slot checksum is not stored ({e}); the next process reads its source again");
+            }
+        }
+    }
     /// Removes `mount`'s slot records but those of `kept`.
     fn forget_slot_sources(&self, mount: usize, kept: &[String]) {
         let Some(dir) = self.slot_source_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else { return };
@@ -783,6 +1066,144 @@ impl Vfs {
             if !entry.file_name().to_str().is_some_and(|n| kept.iter().any(|k| k == n)) {
                 let _ = std::fs::remove_file(entry.path());
             }
+        }
+    }
+    /// Serves the slot file open as `slot` as a view of the file open as
+    /// `source` ([`SlotView`], docs/runtime/cache-slots.md, "Slot views"):
+    /// `capacity` bytes long, its header a 0x800-byte overlay (zeros now),
+    /// every byte past it the source's. Nothing is copied and the slot's
+    /// host file is not touched while bound. The binding is by path, so it
+    /// outlives `slot`'s handle; it ends with [`Vfs::unbind_slot_view`],
+    /// an overwrite or deletion of the slot file, or a format of its
+    /// volume. Binding again replaces it.
+    ///
+    /// The source is opened once, now, and held; its identity
+    /// ([`Backend::identity`]) is recorded for [`Vfs::check_slot_views`].
+    /// Fails, binding nothing, when either handle is a directory or the
+    /// same file, the slot's volume is read-only, the raw overlay edits the
+    /// source, the source's backend gives no [`FileSource`], the source
+    /// changed while it was opened, or it (or the header) is longer than
+    /// `capacity`.
+    pub fn bind_slot_view(&mut self, slot: Handle, source: Handle, capacity: u64) -> Result<()> {
+        let f = self.object(slot)?;
+        let s = self.object(source)?;
+        if f.directory || s.directory {
+            return Err(Error::FileIsADirectory);
+        }
+        if (f.mount, &f.key) == (s.mount, &s.key) {
+            return Err(Error::InvalidParameter);
+        }
+        let (mount, path, key) = (f.mount, f.path.clone(), f.key.clone());
+        let (from, from_path) = (s.mount, s.path.clone());
+        if self.mounts[mount].backend.read_only() {
+            return Err(Error::MediaWriteProtected);
+        }
+        if self.overlaid(from, &from_path).is_some() {
+            return Err(Error::NotSupported);
+        }
+        let name = |vfs: &Self, m: usize, p: &str| format!("{}\\{p}", vfs.mounts[m].device);
+        let (slot_name, map_name) = (name(self, mount, &path), name(self, from, &from_path));
+        let identity = self.identity_at(from, &from_path);
+        let backing = self.mounts[from].backend.file_source(&from_path).ok_or(Error::NotSupported)?;
+        let opened = slot_view::open_source(backing)?;
+        if self.identity_at(from, &from_path) != identity {
+            eprintln!("vfs: {slot_name} not bound: {map_name} changed while it was opened");
+            return Err(Error::SharingViolation);
+        }
+        let view = SlotView::new(slot_name, map_name, identity, opened, capacity).map_err(view_refused)?;
+        self.slot_views.insert((mount, key.clone()), slot_view::BoundSlot { view, source: (from, from_path) });
+        self.persist_view(mount, &key);
+        Ok(())
+    }
+    /// Ends the binding of the slot file open as `slot`
+    /// ([`Vfs::bind_slot_view`]) and returns its view (its header with it).
+    /// The slot's host file is served again as it is. `None` when it was
+    /// not bound.
+    pub fn unbind_slot_view(&mut self, slot: Handle) -> Option<SlotView> {
+        let f = self.object(slot).ok()?;
+        let (mount, path, key) = (f.mount, f.path.clone(), f.key.clone());
+        let view = self.slot_views.remove(&(mount, key)).map(|b| b.view);
+        self.forget_view_record(mount, &path);
+        view
+    }
+    /// The view the slot file open as `slot` is served as, if bound.
+    pub fn slot_view(&self, slot: Handle) -> Option<&SlotView> {
+        let f = self.object(slot).ok()?;
+        self.slot_views.get(&(f.mount, f.key.clone())).map(|b| &b.view)
+    }
+    /// Names every bound slot's source again ([`Backend::identity`]) and
+    /// returns a [`SlotViewError::SourceChanged`] for each whose identity
+    /// differs from the one bound ([`SlotView::check_identity`]). A changed
+    /// view keeps serving its held source; the caller binds it again (or
+    /// unbinds it). Empty when nothing changed.
+    pub fn check_slot_views(&mut self) -> Vec<SlotViewError> {
+        let keys: Vec<(usize, String)> = self.slot_views.keys().cloned().collect();
+        let mut changed = Vec::new();
+        for key in keys {
+            let (from, from_path) = self.slot_views[&key].source.clone();
+            let now = self.identity_at(from, &from_path);
+            if let Some(bound) = self.slot_views.get_mut(&key)
+                && let Err(e) = bound.view.check_identity(now)
+            {
+                changed.push(e);
+            }
+        }
+        changed
+    }
+    /// The bound slot at `path` on `mount`, if any.
+    fn view_at(&self, mount: usize, path: &str) -> Option<&SlotView> {
+        if self.slot_views.is_empty() {
+            return None;
+        }
+        self.slot_views.get(&(mount, path.to_ascii_lowercase())).map(|b| &b.view)
+    }
+    /// Sets the slot files whose row capacity is past what their host files
+    /// hold ([`Config::raised_slots`], for a VFS built without
+    /// [`Vfs::with_storage`]). Replaces any given before.
+    pub fn set_raised_slots(&mut self, slots: Vec<RaisedSlot>) {
+        self.raised_slots = slots.into_iter().map(|s| (s.file.to_ascii_lowercase(), s)).collect();
+    }
+    /// The raised slot `path` on `mount` is, when it is one and not bound:
+    /// a root slot file of a writable volume ([`RaisedSlot`]).
+    fn raised_at(&self, mount: usize, path: &str) -> Option<&RaisedSlot> {
+        if self.raised_slots.is_empty() || path.contains('\\') || self.view_at(mount, path).is_some() {
+            return None;
+        }
+        if self.mounts[mount].backend.read_only() {
+            return None;
+        }
+        self.raised_slots.get(&path.to_ascii_lowercase())
+    }
+    /// `metadata` of `path` on `mount` as a bound slot's view answers it
+    /// (the capacity as its length), or a raised slot's
+    /// ([`RaisedSlot::guest_len`]).
+    fn view_metadata(&self, mount: usize, path: &str, metadata: &mut Metadata) {
+        let len = match (self.view_at(mount, path), self.raised_at(mount, path)) {
+            (Some(view), _) => view.capacity(),
+            (None, Some(raised)) if !metadata.is_directory() && raised.guest_len(metadata.end_of_file) != metadata.end_of_file => {
+                raised.capacity
+            }
+            _ => return,
+        };
+        metadata.end_of_file = len;
+        metadata.allocation_size = len.div_ceil(FATX_CLUSTER_SIZE) * FATX_CLUSTER_SIZE;
+    }
+    /// The backend's metadata for `path` on `mount`, a bound slot's length
+    /// its capacity.
+    fn stat_at(&mut self, mount: usize, path: &str) -> Result<Metadata> {
+        let mut metadata = self.mounts[mount].backend.stat(path)?;
+        self.view_metadata(mount, path, &mut metadata);
+        Ok(metadata)
+    }
+    /// `entries` of the directory `dir` on `mount`, bound and raised slots'
+    /// lengths as [`Vfs::view_metadata`] answers them.
+    fn view_entries(&self, mount: usize, dir: &str, entries: &mut [DirectoryEntry]) {
+        if self.slot_views.is_empty() && self.raised_slots.is_empty() {
+            return;
+        }
+        for e in entries {
+            let path = if dir.is_empty() { e.name.clone() } else { format!("{dir}\\{}", e.name) };
+            self.view_metadata(mount, &path, &mut e.metadata);
         }
     }
     /// Replaces the seed directories [`Config::cache_seed`] gave (for a VFS
@@ -891,11 +1312,17 @@ impl Vfs {
     /// region or does not exist.
     pub fn host_file(&mut self, name: &str) -> Option<HostFile> {
         let (mount, path) = self.resolve(name).ok()?;
+        if self.view_at(mount, &path).is_some() {
+            return None;
+        }
         self.mounts[mount].backend.host_file(&path)
     }
     /// The backing for `name` as mounted, when it can be read outside the VFS.
     pub fn file_source(&mut self, name: &str) -> Option<FileSource> {
         let (mount, path) = self.resolve(name).ok()?;
+        if self.view_at(mount, &path).is_some() {
+            return None;
+        }
         self.mounts[mount].backend.file_source(&path)
     }
     /// The entries of the directory `name` (any object name or link), as
@@ -903,7 +1330,9 @@ impl Vfs {
     /// by its contents (a map by its header's name), not for the guest.
     pub fn list_directory(&mut self, name: &str) -> Result<Vec<DirectoryEntry>> {
         let (mount, path) = self.resolve(name)?;
-        self.mounts[mount].backend.read_directory(&path)
+        let mut entries = self.mounts[mount].backend.read_directory(&path)?;
+        self.view_entries(mount, &path, &mut entries);
+        Ok(entries)
     }
     /// Which map exactly `name` serves, when it isn't the retail disc map:
     /// a map package's `MapId`, or a whole-file override's. `None` means
@@ -981,6 +1410,17 @@ impl Vfs {
         };
         self.mounts[mount].backend.resolves_on_use(&path)
     }
+    /// Ask for `name`, which [`Vfs::resolves_on_use`] says a first look
+    /// would wait for, to be made ready off this `Vfs`'s lock: true when
+    /// that is under way (see [`Backend::prepare`]).
+    pub fn prepare(&mut self, name: &str) -> bool {
+        let Ok((mount, path)) = self.resolve(name) else {
+            return false;
+        };
+        self.mounts[mount].backend.prepare(&path)
+    }
+
+
     /// NtCreateFile's initial allocation hint, applied only on create/overwrite.
     /// It reserves logical volume capacity without changing the initial EOF.
     pub fn open_allocated(
@@ -1034,6 +1474,11 @@ impl Vfs {
         mut options: OpenOptions,
         allocation: u64,
     ) -> Result<OpenResult> {
+        // A raised slot's host file reserves no more than it holds.
+        let allocation = match self.raised_at(mount, &path) {
+            Some(raised) => allocation.min(raised.held),
+            None => allocation,
+        };
         options.access = Access::from_nt(options.access.0)?;
         if options.share.0 & !7 != 0 || options.attributes & !(FATX_ATTRIBUTES | ATTR_NORMAL) != 0 {
             return Err(Error::InvalidParameter);
@@ -1196,12 +1641,26 @@ impl Vfs {
                 return Err(error);
             }
         };
+        // An overwritten slot file is its own again, empty.
+        if matches!(information, CreateInformation::Superseded | CreateInformation::Overwritten) {
+            self.slot_views.remove(&(mount, key.clone()));
+        }
         self.handles.insert(handle, handle);
         let directory = existing
             .as_ref()
             .map_or(options.directory == Some(true), Metadata::is_directory);
         if !directory {
             self.mounts[mount].backend.opened(&path);
+        }
+        // A slot file bound in an earlier process is bound again as it is
+        // opened (the boot's slot pass, `0x213970`); one made or emptied
+        // here is its own file, and its binding record goes.
+        if !directory && is_slot_file(&path) {
+            if information == CreateInformation::Opened {
+                self.restore_view(mount, &path);
+            } else if !self.slot_views.contains_key(&(mount, key.clone())) {
+                self.forget_view_record(mount, &path);
+            }
         }
         if !directory && let Some(observe) = self.observer.as_mut() {
             let m = &mut self.mounts[mount];
@@ -1283,6 +1742,8 @@ impl Vfs {
             self.pending.remove(&key);
             self.cleanup_pending.remove(&key);
             result?;
+            self.slot_views.remove(&key);
+            self.forget_view_record(object.mount, &object.path);
             self.slot_removed(object.mount, &object.path);
             self.report_change(object.mount, &object.path, ChangeKind::Removed);
             return Ok(());
@@ -1302,7 +1763,7 @@ impl Vfs {
             self.pending.contains(&(file.mount, file.key.clone())),
         );
         Ok(FileInformation {
-            metadata: self.mounts[mount].backend.stat(&path)?,
+            metadata: self.stat_at(mount, &path)?,
             position,
             access,
             delete_pending: pending,
@@ -1315,7 +1776,7 @@ impl Vfs {
     }
     pub fn query_path(&mut self, path: &str) -> Result<Metadata> {
         let (mount, path) = self.resolve(path)?;
-        self.mounts[mount].backend.stat(&path)
+        self.stat_at(mount, &path)
     }
     /// For recording a sparse sim store: the exact ranges it can serve.
     pub fn map_ranges(&mut self, name: &str) -> Result<Option<Vec<(u64, u64)>>> {
@@ -1375,6 +1836,8 @@ impl Vfs {
             Err("writable handle")
         } else if self.overlaid(mount, &path).is_some() {
             Err("raw overlay")
+        } else if self.view_at(mount, &path).is_some() {
+            Err("slot view")
         } else if length < 16 * 4096 {
             Err("short read")
         } else if let Ok(Some(source)) = self.mounts[mount].backend.film_source(&path) {
@@ -1420,8 +1883,20 @@ impl Vfs {
         if at > i64::MAX as u64 {
             return Err(Error::InvalidParameter);
         }
-        let (mount, path) = (file.mount, file.path.clone());
-        let mut len = self.mounts[mount].backend.read_at(&path, at, buffer)?;
+        let (mount, path, key) = (file.mount, file.path.clone(), file.key.clone());
+        let mut len = match self.slot_views.get_mut(&(mount, key)) {
+            Some(bound) => bound.view.read_at(at, buffer).map_err(view_refused)?,
+            None => self.mounts[mount].backend.read_at(&path, at, buffer)?,
+        };
+        // A raised slot reads zeros past its host file, up to its capacity.
+        if len < buffer.len()
+            && let Some(raised) = self.raised_at(mount, &path).cloned()
+        {
+            let host_len = self.mounts[mount].backend.stat(&path)?.end_of_file;
+            let n = raised.read_len(at, buffer.len(), len, host_len);
+            buffer[len..n].fill(0);
+            len = n;
+        }
         if let Some(map) = self.overlaid(mount, &path) {
             len = self.raw_overlay().apply(&map, at, buffer, len);
         }
@@ -1448,7 +1923,7 @@ impl Vfs {
         );
         let append_only = !file.options.access.contains(Access::WRITE);
         let at = if append_only || offset == Offset::EndOfFile {
-            self.mounts[mount].backend.stat(&path)?.end_of_file
+            self.stat_at(mount, &path)?.end_of_file
         } else {
             match offset {
                 Offset::Current => position,
@@ -1458,6 +1933,18 @@ impl Vfs {
         };
         if at > i64::MAX as u64 {
             return Err(Error::InvalidParameter);
+        }
+        // A bound slot's view takes the write; its host file is untouched.
+        if let Some(bound) = self.slot_views.get_mut(&(mount, key.clone())) {
+            let len = bound.view.write_at(at, buffer).map_err(view_refused)?;
+            // The header overlay changed: its record follows it.
+            if at < SLOT_HEADER_LEN as u64 && len > 0 {
+                self.persist_view(mount, &key);
+            }
+            let object = self.object_mut(handle)?;
+            object.position = at + len as u64;
+            object.changed |= len > 0;
+            return Ok(len);
         }
         self.journals.before(
             self.mounts[mount].backend.as_mut(),
@@ -1480,6 +1967,14 @@ impl Vfs {
             return Err(Error::AccessDenied);
         }
         let (mount, path, key) = (file.mount, file.path.clone(), file.key.clone());
+        if let Some(bound) = self.slot_views.get_mut(&(mount, key.clone())) {
+            return bound.view.set_len(size).map_err(view_refused);
+        }
+        // A raised slot's capacity is its held length on the host.
+        let size = match self.raised_at(mount, &path).cloned() {
+            Some(raised) => raised.host_len(size, self.mounts[mount].backend.stat(&path)?.end_of_file),
+            None => size,
+        };
         self.journals.before(
             self.mounts[mount].backend.as_mut(),
             mount,
@@ -1535,6 +2030,9 @@ impl Vfs {
     pub fn flush(&mut self, handle: Handle) -> Result<()> {
         let file = self.object(handle)?;
         let (mount, path) = (file.mount, file.path.clone());
+        if self.view_at(mount, &path).is_some() {
+            return Ok(());
+        }
         self.mounts[mount].backend.flush(&path)
     }
     /// Returns one entry, so kernel buffer overflow never consumes additional entries.
@@ -1577,6 +2075,7 @@ impl Vfs {
             }
             let (mount, path, expression) = (file.mount, file.path.clone(), expression.to_owned());
             let mut entries = self.mounts[mount].backend.read_directory(&path)?;
+            self.view_entries(mount, &path, &mut entries);
             entries.retain(|e| wildcard_matches(&expression, &e.name));
             entries.sort_by_key(|e| e.name.to_ascii_lowercase());
             self.object_mut(handle)?.enumeration = Some(Enumeration {

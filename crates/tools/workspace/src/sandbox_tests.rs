@@ -15,6 +15,11 @@ const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
 const H3: &str = include_str!("../../../../content/halo3/sandboxes/halo3.sandbox.yaml");
 
+/// The registered game a sandbox word names (`crate::register_games`).
+fn game(word: &str) -> Game {
+    Game::named(word).unwrap()
+}
+
 fn k(group: &str, path: &str) -> TagKey {
     TagKey::new(group.parse::<FourCC>().unwrap(), path)
 }
@@ -1054,9 +1059,20 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                         if p.key.group != FourCC(*b"weap") || d.key.group != FourCC(*b"weap") {
                             continue;
                         }
+                        // A row naming its HUD panel (`hud_role`: a local port's alias, Halo 2's
+                        // `weapon.smg`) takes that role's weapon where the HUD sandbox has one,
+                        // for the row's own weapon (`facets::climb`); a precision variant takes the role's.
+                        let exact = p
+                            .hud_role
+                            .as_deref()
+                            .and_then(|a| match h.role_row(a) {
+                                Some(crate::sandbox::Row::Tag(e)) if e.key.group == FourCC(*b"weap") => Some(e.key.clone()),
+                                _ => None,
+                            });
                         for x in std::iter::once(&p.key).chain(&p.precision) {
-                            if *x != d.key && crate::facets::owner(&r, x, &h).id != h.id {
-                                weapons_map.entry(x.clone()).or_insert_with(|| d.key.clone());
+                            let donor = if *x == p.key { exact.as_ref().unwrap_or(&d.key) } else { &d.key };
+                            if x != donor && crate::facets::owner(&r, x, &h).id != h.id {
+                                weapons_map.entry(x.clone()).or_insert_with(|| donor.clone());
                             }
                         }
                     }
@@ -1255,7 +1271,10 @@ fn sandbox_mix_of_halo3_weapons_on_halo2_gameplay_reads_halo3_tags() {
     let weapons = r.compose(&mix("halo2", "halo3", "halo2", "halo2")).unwrap();
     assert_eq!(weapons.materials, None, "the materials row follows the gameplay axis");
     assert!(r.takes_halo3_tags(&weapons));
-    assert!(!r.takes_halo3_tags(&r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap()));
+    // Halo 1's weapons port Halo 3's spiker and gravity hammer (`weapon_ports`), so they read Halo 3 tags too.
+    assert!(r.takes_halo3_tags(&r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap()));
+    assert!(!r.takes_halo3_tags(&r.compose(&mix("halo2", "halo2", "halo1", "halo1")).unwrap()));
+    assert!(!r.takes_halo3_tags(r.get("halo1").unwrap()));
     assert!(r.takes_halo3_tags(r.get("halo3").unwrap()));
     assert!(!r.takes_halo3_tags(r.get("halo2").unwrap()));
 }
@@ -1283,10 +1302,10 @@ fn sandbox_movement_field_parses_and_defaults_to_halo_2() {
         )
     };
     let movement = |extra: &str| Sandbox::parse("x.sandbox.yaml", &file(extra)).map(|s| s.movement);
-    assert_eq!(movement("").unwrap(), Game::Halo2);
-    assert_eq!(movement("movement: halo1\n").unwrap(), Game::Halo1);
-    assert_eq!(movement("movement: halo2\n").unwrap(), Game::Halo2);
-    assert_eq!(movement("movement: halo3\n").unwrap(), Game::Halo3);
+    assert_eq!(movement("").unwrap(), game("halo2"));
+    assert_eq!(movement("movement: halo1\n").unwrap(), game("halo1"));
+    assert_eq!(movement("movement: halo2\n").unwrap(), game("halo2"));
+    assert_eq!(movement("movement: halo3\n").unwrap(), game("halo3"));
     assert!(movement("movement: halo4\n").is_err());
 }
 
@@ -1295,16 +1314,16 @@ fn sandbox_movement_field_parses_and_defaults_to_halo_2() {
 fn shipped_sandboxes_carry_their_movement() {
     for s in shipped() {
         let want = match s.id.as_str() {
-            "halo1" => Game::Halo1,
-            "halo3" => Game::Halo3,
-            _ => Game::Halo2,
+            "halo1" => game("halo1"),
+            "halo3" => game("halo3"),
+            _ => game("halo2"),
         };
         assert_eq!(s.movement, want, "{}", s.id);
     }
     // A mix takes the gameplay axis's (the bipeds', see `mix`).
     let r = resolve(shipped(), &full_store()).unwrap();
-    assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, Game::Halo1);
-    assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
+    assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, game("halo1"));
+    assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, game("halo2"));
 }
 
 #[test]
@@ -1370,7 +1389,7 @@ fn other_mode_can_supply_the_hud_and_other_axes_but_not_the_player() {
         let target = view.get(&id).unwrap();
         assert_eq!(target.player_campaign, h2.player_campaign);
         assert_eq!(target.player_multiplayer, h2.player_multiplayer);
-        assert_eq!(target.hud, Game::Halo3);
+        assert_eq!(target.hud, game("halo3"));
         let report = crate::facets::explain(&view, &id, mode == Multiplayer).unwrap();
         let hud = report.steps.iter().find(|s| s.facet == "unit.hud" && s.object == *player).unwrap();
         assert_eq!(hud.donor.as_ref(), Some(donor));
@@ -1386,7 +1405,7 @@ fn other_mode_can_supply_the_hud_and_other_axes_but_not_the_player() {
         axes.bipeds = "halo2".into();
         let parts = view.compose(&axes).unwrap();
         assert_eq!(&parts.player_arms, hands);
-        assert_eq!(parts.movement, Game::Halo3);
+        assert_eq!(parts.movement, game("halo3"));
         assert_eq!(parts.characters, h3.characters);
         assert_eq!(parts.starting, h3.starting);
 

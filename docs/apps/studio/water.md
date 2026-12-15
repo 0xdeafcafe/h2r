@@ -4,7 +4,7 @@ Status: Built (the tool, the package item, the loader and the agent methods); th
 Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles, the look dialog), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
 Switch: none.
 
-Content > Water puts a World tool in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. The author drags a rectangle on the ground, drags its height by a handle, picks a look, and the water is in the game's picture at once. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
+**Place water**, in the Environment tool's **World** section, puts a World tool in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. The author drags a rectangle on the ground, drags its height by a handle, picks a look, and the water is in the game's picture at once. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
 
 ```mermaid
 flowchart LR
@@ -21,7 +21,7 @@ flowchart LR
 
 | Gesture | Result |
 |---|---|
-| Content > Water | the World (the game's picture) comes forward and the tool is in hand; a palette named Water shows Look and Delete, and the water panel lists the level's surfaces |
+| Environment > World > **Place water** | the World (the game's picture) comes forward and the tool is in hand; a palette named Water shows Look and Delete, and the water panel lists the level's surfaces |
 | `water.tool {on: true}` | the tool is in hand (the World is not moved; `shell.panel {id: "viewport"}` does that) |
 | a row of the water panel, `water.tool {select}` | picks that surface |
 | Height in the water panel, `water.set {id, height}` | the picked surface's height, written when the entry is left or Enter is pressed |
@@ -46,7 +46,7 @@ The row is off with a reason when no level is open (`Open a level first: water i
 
 ## Styles
 
-To use Halo 3 water on a Halo 1 or Halo 2 map, open **Content > Water** and choose **Halo 3** for the desired scope. The preset generates its own wave, foam and reflection maps. It needs no donor map.
+To use Halo 3 water on a Halo 1 or Halo 2 map, press **Place water** in the Environment tool's **World** section and choose **Halo 3** for the desired scope. The preset generates its own wave, foam and reflection maps. It needs no donor map.
 
 | Scope | Control | Studio API |
 |---|---|---|

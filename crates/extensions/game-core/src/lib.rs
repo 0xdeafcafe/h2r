@@ -9,6 +9,18 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+#[cfg(test)]
+mod test_games;
+
+/// The games whose models, store places and campaign levels a sandbox word
+/// or a map name finds (`game_registry`), as boot registers them: stand-ins
+/// with the same answers ([`test_games`]). Idempotent; every test that
+/// resolves a model word or a game of a map calls it first.
+#[cfg(test)]
+pub(crate) fn register_games() {
+    test_games::register();
+}
+
 // Build and load: `crate::fallback`, `crate::tier`, `stamp_path` and the
 // rest are `recomp`'s.
 pub use recomp::*;
@@ -50,6 +62,7 @@ pub mod agent_glue;
 pub mod markers_world;
 pub mod feature_ids;
 pub mod forge_view;
+pub mod ai_pools;
 pub mod aim_assist;
 pub mod attract;
 pub mod audio_loop_agent;
@@ -136,6 +149,8 @@ pub mod host_mem;
 pub mod host_perf;
 pub mod hot_glue;
 pub mod hud;
+#[cfg(feature = "desktop-runtime")]
+pub mod hud_damage;
 pub mod hud_inputs_set;
 pub mod hud_kit;
 pub mod hud_kit_world;
@@ -148,6 +163,8 @@ pub mod keyboard_glue;
 pub mod lab_takeover;
 pub mod layout_glue;
 pub mod level_boot;
+pub mod level_imports;
+pub mod incursion_menu;
 pub mod lobby_mode;
 pub mod lobby_start;
 pub mod lobby_tabs;
@@ -183,6 +200,8 @@ pub mod movies_glue;
 pub mod native_map;
 #[cfg(feature = "gpu")]
 pub mod world_read;
+#[cfg(feature = "gpu")]
+pub mod wide_collision;
 #[cfg(feature = "gpu")]
 pub mod preview_targets;
 pub mod new_maps;
@@ -245,6 +264,7 @@ pub mod superbounce_font;
 pub mod superbounce_options;
 pub mod theater_api;
 pub mod touch_glue;
+pub mod mouse_look;
 pub mod trace;
 pub mod tweakers;
 pub mod ui;

@@ -4,6 +4,32 @@ Status: part of [bots-perception-navigation.md](bots-perception-navigation.md); 
 
 ## 3.2 Navigation
 
+### Orders on live ground
+
+On Incursion, the published terrain and buildings can extend well beyond
+the starting pad. A Phantom Clanker following a `GoUntilCleared` or `Hold`
+order uses those surfaces when either end of the walk lies on a live
+patch. [The planner](../../../../crates/live/bots/src/mind/live.rs) reads
+the same solid terrain grids and convex hulls as collision.
+
+A destination is a world position at foot height. The encounter can check it first with
+`bots::mind::live::route`, which returns the walking points after the start.
+
+The planner checks a direct walk first. A detour uses half-unit spacing
+and keeps separate heights at the same XY so a tunnel and a deck can both
+carry traffic. Each step needs support and standing clearance. A change
+to the destination or published collision triggers a fresh plan.
+
+A failed plan stops the bot. The search covers local orders up to 256 world units
+apart and visits at most 4,096 nodes. Longer journeys use intermediate
+destinations. The Clanker still moves through ordinary controller input.
+
+Live ridges and solid buildings also occlude sight. When the cached map
+is unavailable, the host checks sight only between points covered by
+published ground. The ordinary visual range and field of view still apply.
+
+### The cached map
+
 Every map gets a nav mesh, built offline from the BSP collision by our own
 tool and cached by map fingerprint. `bots::autonav::build_map` reads the
 scenario and builds one `<map>.<bsp>.bots` per BSP. `bots::cache::build`
@@ -270,8 +296,13 @@ the public variant setting refine that estimate. These values describe the
 bot's expectation.
 
 The cache stores common lanes, sightlines, vantage positions, player starts
-and power pads alongside the mesh and BSP walls. Up to sixteen sample
-origins estimate which sectors lie on many shortest paths. A vantage scores
+and power pads alongside the mesh and BSP walls. `autonav` reads the scenario's
+starts and netgame equipment through `traversals::rows`, like flags and lifts.
+The map builder can place these blocks outside the scenario tag's own payload.
+Each complete block must fit in the map's ordinary metadata.
+
+Up to sixteen sample origins estimate which sectors lie on many shortest
+paths. A vantage scores
 sightlines to those lanes, elevation over them, nearby solid cover and
 distinct exits.
 
@@ -324,7 +355,7 @@ since the start of a window. A window of 20 ticks (2/3 s) with less than
 | sidestep | backs off and strafes to one side while facing the intended route. If the step is blocked, it tries the other side, then resumes the route. |
 | jump | walks on and presses jump (A) for 3 ticks |
 | crouch-jump | jumps, then holds crouch from the third tick (the jump's higher clearance) |
-| repath | the waypoint it was walking to is blacklisted; the path and (for roaming) the goal are dropped; it plans again |
+| repath | the waypoint it was walking to and the point 0.5 ahead of it (where it could not pass) are blacklisted; the path and (for roaming) the goal are dropped; it plans again. The penned-in check keeps running across this repath, so a new way that fails in the same place gives the goal up |
 
 Gaining 0.25 at any step is recovery: back to walking. Stuck again within
 3 s carries on from the step that freed it, not from the sidestep. Two

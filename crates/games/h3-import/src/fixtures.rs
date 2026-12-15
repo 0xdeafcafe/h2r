@@ -63,13 +63,19 @@ pub const RETAIL_MULTIPLAYER: [&str; 11] = [
     "zanzibar",
 ];
 
+/// The nine campaign missions with player insertions, in story order.
+pub const RETAIL_MISSIONS: [&str; 9] = [
+    "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi",
+    "070_waste", "100_citadel", "110_hc", "120_halo",
+];
+
 /// The retail disc's `maps/` as its headers type it: campaign levels (0),
 /// the multiplayer maps (1), `mainmenu` (2), `shared` (3), `campaign` (4);
 /// and two files that are no map.
 pub fn retail_listing() -> Vec<(String, Vec<u8>)> {
     let mut files: Vec<(String, Vec<u8>)> = [
-        ("010_jungle.map", h3_header(0)),
-        ("100_citadel.map", h3_header(0)),
+        ("005_intro.map", h3_header(0)),
+        ("130_epilogue.map", h3_header(0)),
         ("campaign.map", h3_header(4)),
         ("mainmenu.map", h3_header(2)),
         ("shared.map", h3_header(3)),
@@ -80,6 +86,7 @@ pub fn retail_listing() -> Vec<(String, Vec<u8>)> {
     .into_iter()
     .map(|(n, b)| (n.to_owned(), b))
     .collect();
+    files.extend(RETAIL_MISSIONS.iter().rev().map(|m| (format!("{m}.map"), h3_header(0))));
     files.extend(
         RETAIL_MULTIPLAYER
             .iter()

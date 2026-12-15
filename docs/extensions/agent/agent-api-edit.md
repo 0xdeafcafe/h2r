@@ -16,9 +16,10 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `edit.tags` | read | `{group?, name?, limit?}` | the loaded map's tags: `tag`, `group`, `name`, `address`, `size`, `defined` |
 | `edit.get` | read | `{tag, group?, path?, epoch?}` | a field by path (`postprocess[0].colors[1].color`), or an element's fields; `tag` is a datum or a name |
 | `edit.read` | read | `{epoch,at,len}` | Reads `len` bytes (1–524288) at numeric address `at` inside one loaded tag. Returns `{at,holds_bytes}` with lowercase hex bytes. |
-| `edit.batch` | act | `{writes,label?,epoch?,confirm_peers?}` | `{id,applied,changes}` at one boundary. Each batch has one journal entry with its ID, optional label and changed `fields`. |
+| `edit.batch` | act | `{writes,label?,epoch?,confirm_peers?}` | `{id,applied,changes,unbacked?}` at one boundary. Each batch has one journal entry with its ID, optional label and changed `fields`. `unbacked` (a reason) when the loaded map has no bytes the VFS serves: the guest took the writes, the native world will not show tag or shader edits ([realtime-edits.md](../../apps/studio/realtime-edits.md), "The native refresh"). |
 | `edit.set` | act | `{tag, group?, path, value, epoch?, confirm_peers?}` | writes the field now, journalled; returns the change |
 | `edit.changes` | read | none | the current epoch’s journal, including original `was_bytes`, `new_bytes` and current `holds` as hex |
+| `edit.paths` | read | none | `{in_place, refresh, reload, skipped}`: how the native copies took live edits since the game started, by path ([realtime-edits.md](../../apps/studio/realtime-edits.md), "Applied paths"). Each is logged at debug under `live_edits`. |
 | `edit.revert` | act | `{id?,epoch?,confirm_peers?}` | restores a change or batch, or the whole journal in reverse order. `reverted[]` gives `id,at,tag,path,value,holds_bytes` for each restored field. `dropped[]` gives `id,at,tag,path,why,holds_bytes` for each field left alone. Addresses are numeric. Observed bytes are hex, or null when the field belongs to another map. |
 | `render.settled` | read | `{since_tick}` | `{settled, tick, scene_tick, pending}`: whether an edit taken at `since_tick` (the `at.tick` of `edit.batch`'s answer) shows ([Settled](#settled)) |
 | `render.overrides` | read | none | the override directory, what is loaded and how each fared |
@@ -38,6 +39,11 @@ A BSP switch revalidates the journal against surviving tag allocations.
 A map load or state restore clears it. During reverse revert, a field changed
 by the game protects its whole byte range. Older overlapping fields stay as
 the game holds them and appear in `dropped`.
+
+The edit queue compares the session's map name with the name telemetry
+derives from the active slot and cache header. Before applying an edit
+it rechecks both the qualified name and the original header bytes,
+along with the checksum, scenario, simulation and squad.
 
 `edit.map.file` and the telemetry map identity follow the **source path
 recorded by the active cache slot**. The host resolves a direct `T:` or
@@ -370,24 +376,38 @@ the methods, tested there).
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides}` |
-| `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides}` |
-| `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides}` |
-| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides}` |
+| `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies}` |
+| `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
+| `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
+| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes, lit}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
 
 `id` is 1 to 64 printable ASCII characters; the same id replaces. `light`
 is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
 has 1 to 64 faces, each a `ring` of 3 to 32 `[x, y, z]` corners wound
 counter-clockwise seen from outside, in world units, and a `material` (a
-starter material `starter/<name>`, `dev`, or a shader's tag path); its
+starter material `starter/<name>`, `dev`, or `shad:<tag path>` for a shader of
+the running map); its
 `planes` (up to 64 `[nx, ny, nz, d]`, unit normal, outward, `n . p = d`)
 are its collision. An instance has up to 16 hulls and the set up to 1024
 instances. A bad request names the field (`instances[3].hulls[0].faces[2].ring[1]`)
 and sets nothing. The set belongs to the map it was made on: a map change
 drops it. Sessions are those of the other edit writes.
 
-`drawn` and `collides` say whether the renderer and the collision world
-read the set. They are the truth, not a promise: an editor that sees
+Waking. A sleeping Havok island skips collide, so a body resting on a hull
+that went away would float and one resting under a hull that came would
+ignore it. After each `world.instance.set`, `.remove` and `.clear`
+publishes, the agent queues `Call::WakeNear` for the next tick
+(`sim/calls/wake.rs`) with the boxes of the hulls the call changed, as they
+were before and as they are after (`clear`: every hull before). It wakes
+each live object whose bounding sphere, one world unit larger, touches a
+box: `OBJECT_WAKE` on the object, and `HAVOK_COMPONENT_WAKE` on its
+physics component when it has one. A call that changed no colliding hull
+queues nothing, and a game without the agent's guest calls wakes nothing.
+See [havok-structure.md](../../engine/sim-havok/havok-structure.md),
+"Waking".
+
+`drawn`, `collides` and `bodies` say whether the renderer, the collision
+world and the level's Havok shape read the set. They are the truth, not a promise: an editor that sees
 `false` has not shown the player anything and builds and reloads
 instead.
 
@@ -395,6 +415,12 @@ instead.
 |---|---|---|
 | The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../engine/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
 | The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../engine/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
+| The level's Havok shape | the faces `sim_collision::live_faces` holds for the hulls (keys of type 6 in the level's collection), so a body meets a live face as a contact with the level ([collision-queries.md](../../engine/sim-collision/collision-queries.md), "Extra hulls") | `bodies: true` once `sim_native::install_collision` calls `live_faces::register_bodies`; false on a game with no native collision install |
+
+`world.instances` also gives `body`, from `live_faces::stats`: `faces` held,
+`queries` (level box queries answered), `keys` handed out, `children`
+(polygons built), `stale` (stale keys answered with the empty shape) and
+`dropped` (faces past 65,536).
 
 An instance is drawn with a small polygon offset toward the camera, so a
 face coplanar with structure wins its depth test, and with its material's
@@ -407,6 +433,198 @@ stays `false`.
 h2 agent world.instances
 h2 agent world.instance.set '{"instances":[{"id":"blockout:ramp","hulls":[{"faces":[{"ring":[[0,0,0],[1,0,0],[1,1,0]],"material":"dev"}],"planes":[[0,0,-1,0]]}]}]}'
 ```
+
+### Live terrain patches
+
+Ground set, changed and removed in a running match without a build or a
+load. A patch is one 32 wu lattice cell of 65 x 65 height samples, 0.5 wu
+apart, with a hole bit a grid cell, up to four material names and an
+optional weight a material a cell. The design is in the terrain patch
+spec's stages 2 and 3; the grid, its queries and the keys are
+`crates/engine/sim-collision/src/patches.rs`. Code:
+`crates/extensions/agent/src/hot/patches.rs` (the set, its checks, strokes
+and the methods, tested there). The methods follow
+[Live instances](#live-instances): the same sessions, epoch and wake.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `world.patch.set` | act | `{patches: [..1 to 16..], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies, seams: [{a, b, samples, max}]}` |
+| `world.patch.stroke` | act | `{tool: "raise" \| "flatten" \| "hole", at: [x, y], radius, amount?, z?, open?, epoch?, confirm_peers?}` | `{patches: [ids], samples, min, max, drawn, collides, bodies}` |
+| `world.patch.state` | act | `{ids, solid?, reveal?, epoch?, confirm_peers?}` | `{changed, live, drawn, collides, bodies}` |
+| `world.patch.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
+| `world.patch.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
+| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot, light}], drawn, collides, bodies, body}` |
+| `world.patch.at` | read | `{at: [x, y]}` | `{id, cell: [c, r], z, normal, hole, solid}`, or `{id: null}` |
+| `world.ground` | read | `{at: [x, y], step, size: [nx, ny], top?, depth?, live?}` | `{at, step, size, z, material, hits, live}` |
+
+One patch of a `set`:
+
+| Field | Form | Default |
+|---|---|---|
+| `id` | 1 to 64 printable ASCII characters; the same id replaces | required |
+| `at` | `[i, j]` integers, each within 3,125; the patch covers world x `32i` to `32i + 32` and y `32j` to `32j + 32`; a cell another id holds is refused | required |
+| `z0` | world units, rounded to 1/512 | 0 |
+| `heights` or `flat` | `heights`: base64 of 4,225 little-endian `u16`, index `r * 65 + c` (`c` along +x, `r` along +y), each 1/512 wu above `z0`. `flat`: one number of world units above `z0` (0 to 127.998) for every sample. Exactly one | required |
+| `holes` | base64 of 512 bytes; bit `r * 64 + c`, bit 0 of byte 0 first; 1 is no ground in that cell | none |
+| `materials` | 1 to 4 names: `starter/<name>`, `dev` or `shad:<tag path>` (a shader of the running map), 128 characters each | `["dev"]` |
+| `weights` | base64 of 16,384 bytes, byte `(r * 64 + c) * 4 + k` for grid cell `(c, r)` and material `k`; weight on a material the patch does not name is refused | all on material 0 |
+| `solid` | bool: published to collision and Havok | `true` |
+| `reveal` | 0 to 1; below 1 with `solid` true is refused | 1 |
+
+A patch is about 12 KiB on the wire without `weights` and 34 KiB with.
+
+| Limit | Value |
+|---|---|
+| Patches live | 256 |
+| Patches in one `set` | 16 |
+| Stroke radius | above 0, up to 64 wu |
+| A sample | 0 to 65,535 above its `z0` |
+
+A bad request names its field (`patches[3].heights`, `radius`) and sets
+nothing, answering `INVALID_PARAMS`: a wrong length, a cell out of range, a
+list over its limit, both `heights` and `flat`, `reveal` under 1 with
+`solid`, an id twice in one call, a lattice cell two patches would hold, or
+more than 256 patches live. A call may move an id off a cell and another
+onto it. The set belongs to the map it was made on: a map change drops it.
+Sessions are those of the other edit writes.
+
+Strokes. A stroke writes every sample within `radius` of `at` in every patch
+it touches, from the sample's world position, so a shared edge gets the same
+value on both sides (heights compare in absolute units, `z0` included). The
+weight is `(1 + cos(pi * d / radius)) / 2` for distance `d`.
+
+| Tool | Does |
+|---|---|
+| `raise` | adds `amount` world units (signed) times the weight; `amount` is required |
+| `flatten` | moves each sample toward world `z` by the weight; `z` is required, `amount` is ignored |
+| `hole` | sets the hole bit of every grid cell whose centre is within `radius`; `open: true` clears it instead |
+
+`samples` counts the samples written (the cells, for `hole`); `min` and
+`max` are the lowest and highest height written in world units, `null` for
+`hole`. A stroke that would take a sample outside 0 to 65,535 above its
+patch's `z0` is refused, naming the patch, and changes nothing: raise or
+lower `z0` with a `set`. A stroke over no patch answers `patches: []`.
+`seams` lists neighbours (to +x or +y, edge to edge) whose shared samples
+differ, among the patches of the call and their neighbours: `a` is the
+patch at the lower lattice cell, `samples` the number that differ, `max` the
+largest difference in world units. It reports and refuses nothing.
+
+`state` sets `solid` and `reveal` on the ids that are live and skips the
+rest; `changed` counts the patches whose value moved. It refuses a patch
+that would be solid and not fully revealed. `world.patches` with an `id`
+lists that patch alone, and with `data: true` adds `heights`, `holes` (the
+512 bytes, replacing the count) and `weights` (or `null`) in base64. `rev`
+counts every change. `slot` is the patch's collision slot, `null` while it
+is not solid. `world.patch.at` reads the patch's own grid, solid or not:
+`z` and `normal` are those of the triangle under the point, and the point on
+a patch's far edge belongs to the next patch. `body` is as in
+`world.instances`, with `patch_keys` (the keys of patch triangles among
+`keys`) and `clipped` (patch keys a query left out at its cap).
+
+`light` is the light the renderer draws the patch with
+([terrain-patches.md](../../engine/sim-collision/terrain-patches.md),
+"Draw"), `null` until the patch has been drawn. Built ground is lit by the
+sun and the sky, each vertex at its baked share of them; `world.instances`
+gives the same object as `lit` for each `quick` instance (its light
+model's instances are baked as one), `null` for `draft`.
+
+| Field | Holds |
+|---|---|
+| `source` | `rebake`: the shares are baked against the ground as it stands. `pending`: the first bake has not come back and the patch draws open to the whole sky and sun |
+| `sun` | the unit vector towards the sun (the light that casts) the shares were baked for |
+| `sun_colour` | the sun's colour times power, `[r, g, b]` in the lightmap page's units (0.5 draws the picture whole), before the live sun's tint and strength |
+| `sky` | the open sky's upper colour, the same units |
+| `vertices` | the vertices lit: 4,225 for a patch |
+| `sky_seen`, `sun_seen` | the mean share of the sky and of the sun the vertices see, 0 to 1: 1 and 1 on open flat ground |
+| `ms` | how long the last bake took, on its background thread |
+| `relit` | how many patches and instance groups the change that last relit it relit |
+| `live` | `true` under Lighting Dynamic while the sun's maps are drawn: the patch casts into them and reads them, so moving things shadow it |
+
+The colours are in the units of an object's lighting record, so they
+compare with `render.object`'s `lighting` stage
+([agent-api-render-checks.md](agent-api-render-checks.md)) for an object
+standing on the patch in the open: its `primary_colour` is `sun_colour`
+and its `primary_direction` the negative of `sun`.
+
+`world.ground` samples the level's ground on a grid, for a builder that
+blends a patch into it. Sample `(c, r)` is at `(x + c * step, y + r * step)`;
+a ray runs straight down from `top` (default 100) over `depth` (default 200)
+with the ground flags of `collision.trace` `flags: 1`. `z` and `material`
+are row-major (`r * nx + c`): the hit's height and material index, or `null`
+where nothing was hit; `hits` counts the hits. `nx * ny` is 1 to 4,225,
+`step` 0.25 to 16, `depth` above 0 and at most 2e5, and every coordinate, `top` and `top - depth` stay within
+1e5 world units; anything else is refused with `INVALID_PARAMS` and the
+reason. With `live: false` (the default) the rays meet the level's own
+structure only, so the ground under a patch already placed reads as the level
+has it; `live: true` also meets the live hulls (`world.instance.*`) and the
+solid terrain patches, as `collision.trace` does, and its hits carry the
+default material. It runs at a tick boundary, like `collision.trace`, and
+answers `UNAVAILABLE` where the native query declines.
+
+Waking works as for instances. After each change publishes, the agent
+queues `Call::WakeNear` with the boxes of the solid patches the call changed,
+before and after (a stroke clips them to its square), so a body resting on
+ground that rose or went wakes. A change that touched no solid patch queues
+nothing.
+
+| Consumer | Reads | Says so |
+|---|---|---|
+| The renderer | `patches::latest() -> (mesh_rev, state_rev, Vec<Patch>)` once a frame | `Consumers::set_drawn` |
+| The collision world | the grids of the solid patches, published after every change (`sim_collision::patches::publish`) | `collides: true` once the native collision query registers |
+| The level's Havok shape | the same set, as computed live keys | `bodies`, as for instances |
+
+`mesh_rev` moves when a patch is added, replaced, stroked or removed, so a
+mesh is built again; `state_rev` moves for every change, `solid` and
+`reveal` ones too. `Patch::cell_material(c, r)` is the material a grid cell
+draws (the top weight, the lowest index on a tie), `Patch::weight(c, r, k)`
+the weight, and `patch.grid` the heights and holes.
+
+```sh
+h2 agent world.patch.set '{"patches":[{"id":"hill","at":[2,-4],"z0":0.5,"flat":0,"materials":["starter/covenant_rock"]}]}'
+h2 agent world.patch.stroke '{"tool":"raise","at":[76,-116],"radius":10,"amount":3}'
+h2 agent world.patch.at '{"at":[76,-116]}'
+h2 agent world.ground '{"at":[70,-120],"step":1,"size":[9,9]}'
+h2 agent world.patch.remove '{"ids":["hill"]}'
+```
+
+### Incursion regions
+
+`world.region.set` (act) changes [terrain](#live-terrain-patches) and
+[instances](#live-instances) at one tick boundary. It requires the current
+`edit.map` epoch and a writable local `incursion` game. The host must
+be the only human. Phantom peers may join for [Incursion encounters](agent-api-sim.md#incursion-encounters).
+
+`edit.map.incursion_local` reports this check. External Live sessions,
+unclassified remote peers and requests during loading are refused.
+
+| Params | Meaning |
+|---|---|
+| `{epoch, patches?, instances?, remove_patches?, remove_instances?, walk?}` | Inline region |
+| `{epoch, stage}` | Staged region on the same connection |
+
+Each omitted array is empty. The two removal arrays take IDs. Missing IDs
+do nothing. Removals run before replacements, which take the same entries
+as `world.patch.set` and `world.instance.set`.
+
+Each patch array and the resulting set may hold up to 256 entries.
+The limit for instances is 1,024. Duplicate replacement IDs, two patches in one cell, a cell
+held by an unrelated patch or any invalid entry leave both sets unchanged.
+
+For a region over the 1 MiB request limit, send the arrays and optional `walk` together
+as a UTF-8 JSON object without `epoch`. Split the bytes into 512 KiB
+chunks, base64 each chunk and append them with [`edit.stage.put`](#raw-edits).
+Pass the returned stage ID alongside `epoch`. A successful call consumes
+the stage, publishes collision for both sets and queues a wake around the
+old and new solids that changed.
+
+For [native encounters](agent-api-sim.md#incursion-encounters), supply
+`walk: {index, y}` to bind the [front ramp](../../engine/sim-ai/actors-on-live-ground.md#binding-a-published-flight).
+The result includes `commit` and, on a new binding, a `walk` receipt with
+measured `crew` and `defender` posts.
+
+The result gives counts in `patches`, `instances`, `removed_patches`,
+`removed_instances`, `live_patches` and `live_instances`. The implementation
+is in `crates/extensions/agent/src/hot/region.rs`.
 
 ### Collision edits
 

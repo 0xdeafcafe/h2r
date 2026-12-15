@@ -1,0 +1,209 @@
+//! `structure.import`, `.get` and `.export` (docs/apps/studio/structure-import.md): the
+//! methods listed and the refusals that need no Halo 2 base map. The import's
+//! build is `starter-map`'s and `structure-import`'s tests; reading a level
+//! from a disc is a game's (not run here).
+
+use super::*;
+
+#[test]
+fn the_structure_methods_are_listed() {
+    let t = Temp::new("structure-list");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let list = call(&mut api, &mut app, m::METHODS, Value::Null);
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v["name"].as_str())
+        .collect();
+    for name in [m::STRUCTURE_IMPORT, m::STRUCTURE_GET, m::STRUCTURE_EXPORT] {
+        assert!(names.contains(&name), "{name} is in session.methods");
+    }
+}
+
+#[test]
+fn an_import_names_what_is_wrong_with_its_params() {
+    let t = Temp::new("structure-import");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let file = t.path("level.txt").display().to_string();
+    for (params, want) in [
+        (json!({}), code::INVALID_PARAMS),
+        // The extension is not one a reader takes.
+        (json!({"file": file}), code::INVALID_PARAMS),
+        (json!({"file": t.path("missing.glb").display().to_string()}), code::INVALID_PARAMS),
+        (json!({"file": file, "up": "w"}), code::INVALID_PARAMS),
+        (json!({"file": file, "scale": 0}), code::INVALID_PARAMS),
+        (json!({"file": file, "max_picture": 100}), code::INVALID_PARAMS),
+        (json!({"file": file, "template": "palace"}), code::INVALID_PARAMS),
+        (json!({"file": file, "base_environment": "yes"}), code::INVALID_PARAMS),
+        (json!({"file": file, "map": "yard", "base_environment": true}), code::INVALID_PARAMS),
+        // A package with no report.json was not made by map.new.
+        (json!({"file": file, "map": "yard"}), code::REFUSED),
+        (json!({"file": file, "map": "../yard"}), code::INVALID_PARAMS),
+        // Placements are a choice only when a package is rebuilt.
+        (json!({"file": file, "placements": "keep"}), code::INVALID_PARAMS),
+        (json!({"file": file, "map": "yard", "placements": "sideways"}), code::INVALID_PARAMS),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_IMPORT, params.clone())), want, "{params}");
+    }
+    assert!(app.new_map_running().is_none());
+}
+
+#[test]
+fn a_package_with_no_structure_has_no_document() {
+    let t = Temp::new("structure-get");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    // No package is open.
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_GET, json!({}))), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_GET, json!({"map": "yard"}))), code::NO_DOCUMENT);
+    assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_GET, json!({"map": "../yard"}))), code::INVALID_PARAMS);
+
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(dir.join("sources").join("yard")).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"imported":{"problems":[]}}"#).unwrap();
+    std::fs::write(dir.join("sources").join("yard").join("structure.yaml"), "origin: level.glb\n").unwrap();
+    let r = call(&mut api, &mut app, m::STRUCTURE_GET, json!({"map": "yard"}));
+    assert_eq!(r["map"], "yard");
+    assert_eq!(r["document"]["origin"], "level.glb");
+    assert_eq!(r["imported"]["problems"], json!([]));
+}
+
+#[test]
+fn an_export_needs_an_open_map_and_a_glb_path() {
+    let t = Temp::new("structure-export");
+    let mut api = Api::new();
+    let mut none = App::new();
+    none.set_data_root(t.path("data"));
+    let glb = t.path("level.glb").display().to_string();
+    assert_eq!(code_of(api.call(&mut none, m::STRUCTURE_EXPORT, json!({"file": glb}))), code::NO_DOCUMENT);
+
+    let mut app = app(&t);
+    for params in [
+        json!({}),
+        json!({"file": t.path("level.obj").display().to_string()}),
+        json!({"file": t.path("nowhere").join("level.glb").display().to_string()}),
+        json!({"file": glb, "collision": "no"}),
+        json!({"file": glb, "portals": 1}),
+    ] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::STRUCTURE_EXPORT, params.clone())),
+            code::INVALID_PARAMS,
+            "{params}"
+        );
+    }
+}
+
+#[test]
+fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
+    let t = Temp::new("structure-menu");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
+    let file = file["items"].as_array().unwrap();
+    for (id, label) in [
+        ("import-mesh", "New scenario from mesh..."),
+        ("replace-structure", "Replace structure from mesh..."),
+        ("export-structure", "Export structure as GLB..."),
+    ] {
+        let row = file.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id} is in the File menu"));
+        assert_eq!(row["label"], label);
+        assert_eq!(row["enabled"], false, "{id}");
+    }
+    // No window, so no file dialog: each is off whatever the app says. With
+    // the fixture map open a new map can be made; it is no New map package,
+    // so its structure cannot be replaced.
+    assert_eq!(app.import_mesh_off(), None);
+    assert!(app.replace_structure_off().is_some());
+}
+
+#[test]
+fn an_answer_carries_its_seconds_and_a_row_a_stage() {
+    use content_kit::stage::timing::{self, Timing};
+    let mut rows = vec![
+        Timing { stage: "gather", seconds: 0.25, count: 1 },
+        Timing { stage: "compile", seconds: 0.5, count: 3 },
+        Timing { stage: "total", seconds: 1.0, count: 1 },
+    ];
+    timing::with_read(&mut rows, 0.5);
+    let a = super::structure::timed(json!({"map": "yard"}), &rows);
+    assert_eq!(a["map"], "yard");
+    assert_eq!(a["seconds"], 1.5);
+    let stages: Vec<&str> = a["timings"].as_array().unwrap().iter().map(|r| r["stage"].as_str().unwrap()).collect();
+    assert_eq!(stages, ["read", "gather", "compile", "total"]);
+    let compile = &a["timings"][2];
+    assert_eq!((compile["seconds"].as_f64(), compile["count"].as_u64()), (Some(0.5), Some(3)));
+}
+
+#[test]
+fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
+    let t = Temp::new("structure-bake");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    // A package with no Studio manifest: the gate refuses its map.
+    let dir = ::content::store::maps_dir(&t.path("data")).join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    let w = crate::app::new_map::Written {
+        name: "yard".into(),
+        kind: starter_map::Kind::Multiplayer,
+        dir,
+        map_id: "yard".into(),
+        scenario: r"levels\yard\yard".into(),
+        timings: Vec::new(),
+    };
+    let not_asked = crate::api::structure::import_bake(&mut app, &w, false);
+    assert_eq!(not_asked, json!({"skipped": "not asked (bake: false)"}));
+    let refused = crate::api::structure::import_bake(&mut app, &w, true);
+    let why = refused["skipped"].as_str().unwrap_or_else(|| panic!("{refused}"));
+    assert!(why.contains("not a custom map"), "{why}");
+    assert!(refused.get("job").is_none());
+    // Neither started a bake.
+    assert!(app.light_bake.last().is_none());
+}
+
+#[test]
+fn a_dropped_mesh_is_checked_by_what_is_open() {
+    use crate::app::interact::{Payload, Target};
+    let t = Temp::new("structure-drop");
+    let window = Target::Window { package: None };
+    let drop = |name: &str| Payload::Files(vec![t.path(name)]);
+
+    // Nothing open: the reason File > New map from mesh gives.
+    let mut bare = App::new();
+    bare.set_data_root(t.path("data"));
+    assert_eq!(bare.drop_check(&drop("Yard.GLB"), &window), Err("Open your Halo 2 disc first".into()));
+    // Any other file is what it was.
+    assert!(bare.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+
+    // A disc source open and no New map package: a new map.
+    let mut app = app(&t);
+    for name in ["yard.glb", "yard.gltf", "YARD.OBJ"] {
+        let does = app.drop_check(&drop(name), &window).unwrap();
+        assert_eq!(does, format!("start a new map from {name}"));
+    }
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+    assert_eq!(
+        app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("b.obj")]), &window),
+        Err("a mesh is dropped on its own, one at a time".into())
+    );
+    assert!(app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("boing.wav")]), &window).unwrap_err().contains("on its own"));
+    assert!(app.mesh_ask.is_none());
+
+    // A New map package open: a question, with the overwrite sentence.
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"imported":{"problems":[]}}"#).unwrap();
+    app.open_package_for_test("yard");
+    assert_eq!(app.structure_package().as_deref(), Some("yard"));
+    let does = app.drop_check(&drop("yard2.glb"), &window).unwrap();
+    assert!(does.starts_with("ask: a new map from yard2.glb, or replace the structure of yard."), "{does}");
+    assert!(does.contains("every edit made to it in ick is lost"), "{does}");
+    // Applying it asks; nothing is built.
+    app.mesh_drop(t.path("yard2.glb"));
+    assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));
+    assert!(app.new_map_running().is_none());
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+}

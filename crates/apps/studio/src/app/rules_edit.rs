@@ -123,6 +123,82 @@ pub struct Analysis {
     pub check: Option<Check>,
     /// The names the script declares, for the symbol list and the path.
     pub outline: Vec<outline::Item>,
+    /// Parameter names at call arguments and settings values read out
+    /// (`ide::inlay_hints`), over the whole script.
+    pub hints: Vec<ide::InlayHint>,
+    /// Check and Run in game on the header, each handler's worst-case ops
+    /// (`ide::code_lenses`).
+    pub lenses: Vec<ide::CodeLens>,
+}
+
+/// Every line: the range `ide::inlay_hints` reads.
+const WHOLE: Range = Range {
+    start: Position { line: 0, character: 0 },
+    end: Position { line: u32::MAX, character: 0 },
+};
+
+/// What a lens link does when clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LensAction {
+    /// Show the Check pane.
+    Check,
+    /// Compile the script and reload it into the game.
+    Run,
+}
+
+/// What the editor draws, faint, after a line's text
+/// (docs/apps/studio/guide/editor-guide-variants.md, "5. Game type scripts"): the line's
+/// parameter names in brackets, its settings values read out and its
+/// facts (a handler's worst-case ops), then its lens links.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineNote {
+    /// 0-based.
+    pub line: usize,
+    /// Empty when the line has links only.
+    pub text: String,
+    pub links: Vec<(String, LensAction)>,
+}
+
+/// The analysis's hints and lenses as one note a line, in line order.
+pub fn line_notes(hints: &[ide::InlayHint], lenses: &[ide::CodeLens]) -> Vec<LineNote> {
+    use std::collections::BTreeMap;
+    #[derive(Default)]
+    struct Parts {
+        params: Vec<String>,
+        facts: Vec<String>,
+        links: Vec<(String, LensAction)>,
+    }
+    let mut lines: BTreeMap<usize, Parts> = BTreeMap::new();
+    let mut ordered: Vec<&ide::InlayHint> = hints.iter().collect();
+    ordered.sort_by_key(|h| h.position);
+    for h in ordered {
+        let at = lines.entry(h.position.line as usize).or_default();
+        if h.kind == Some(ide::PARAMETER_HINT) {
+            at.params.push(h.label.trim_end_matches(':').to_string());
+        } else {
+            at.facts.push(h.label.clone());
+        }
+    }
+    for l in lenses {
+        let at = lines.entry(l.range.start.line as usize).or_default();
+        let title = l.command.title.clone();
+        match l.command.command {
+            ide::lens_command::CHECK => at.links.push((title, LensAction::Check)),
+            ide::lens_command::RUN => at.links.push((title, LensAction::Run)),
+            _ => at.facts.push(title),
+        }
+    }
+    lines
+        .into_iter()
+        .map(|(line, p)| {
+            let mut pieces = Vec::new();
+            if !p.params.is_empty() {
+                pieces.push(format!("({})", p.params.join(", ")));
+            }
+            pieces.extend(p.facts);
+            LineNote { line, text: pieces.join("  \u{b7}  "), links: p.links }
+        })
+        .collect()
 }
 
 /// Where the last reload into the game stands.
@@ -213,6 +289,10 @@ pub struct RulesEditor {
     pub pane: Pane,
     /// Scroll to the cursor's line when the text is next drawn (a jump).
     pub reveal: bool,
+    /// What New, Open or a starter pick would put in place of a script
+    /// with unsaved edits, waiting on Save, Discard or Cancel
+    /// ([`App::rules_replace`]).
+    pub replacing: Option<Replacement>,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
 }
@@ -259,6 +339,7 @@ impl Default for RulesEditor {
             pane: Pane::Problems,
             reveal: false,
             jumps: Vec::new(),
+            replacing: None,
         }
     }
 }
@@ -315,6 +396,21 @@ fn known() -> &'static [Known] {
 /// `rules.open {starter}` take.
 pub fn starter_of(prefix: [u8; 8]) -> Option<String> {
     known().iter().find(|k| k.ir.id().0[..8] == prefix).map(|k| k.label.clone())
+}
+
+/// The [`script_prefix`] of the starter labelled `label`, `None` when it
+/// does not build (every built-in does; an example may not). Game
+/// content's checks and usage read it (`app::game_setup::game_content`).
+pub fn starter_prefix(label: &str) -> Option<[u8; 8]> {
+    known().iter().find(|k| k.label == label).map(|k| script_prefix(&k.ir))
+}
+
+/// The first 8 bytes of a script's hash, the part a variant's script
+/// reference names.
+pub fn script_prefix(ir: &rules::Ir) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&ir.id().0[..8]);
+    out
 }
 
 /// The first 8 bytes of a script's hash as lowercase hex.
@@ -394,9 +490,115 @@ pub fn game_variant_of(ir: &rules::Ir, source: Option<&str>) -> Result<(String, 
     Ok((variants::portable::file_name(&bundle.name), text + "\n"))
 }
 
+/// What New, Open or a starter pick puts in the editor's place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    Blank,
+    /// A starter by its label or name ([`find_starter`]).
+    Starter(String),
+    /// A `.rules` file.
+    Path(PathBuf),
+}
+
+impl Replacement {
+    /// What it opens, in words.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Blank => "a blank script".to_owned(),
+            Self::Starter(name) => name.clone(),
+            Self::Path(path) => path.display().to_string(),
+        }
+    }
+}
+
+/// The answer to a replacement waiting on a script with unsaved edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolve {
+    /// Save the script to the edit target, then open the replacement. A
+    /// failed save keeps both the script and the question.
+    Save,
+    /// Drop the edits and open the replacement.
+    Discard,
+    /// Keep the script; forget the replacement.
+    Cancel,
+}
+
+impl crate::app::App {
+    /// New, Open and a starter pick: the editor's one dirty check. With
+    /// unsaved edits (or a disk conflict) the replacement waits on
+    /// [`Self::rules_resolve`] and this answers `false`; otherwise it opens
+    /// now. A file that does not read leaves the script as it was.
+    pub fn rules_replace(&mut self, next: Replacement) -> Result<bool, String> {
+        if self.rules.busy() {
+            self.rules.replacing = Some(next);
+            // The question is the script's: its tab comes forward to ask,
+            // reopened when it was closed with its edits kept.
+            if (!self.rules.opened || self.front_doc() != Some(crate::app::Doc::Rules))
+                && let Err(why) = self.open_page("rules")
+            {
+                self.error(why);
+            }
+            return Ok(false);
+        }
+        self.rules.replace_with(&next)?;
+        Ok(true)
+    }
+
+    /// Answers the waiting replacement ([`Resolve`]), and the game type
+    /// request held on it ([`crate::app::App::game_type_settle`]): opened
+    /// when the replacement went through, put back on Cancel or a
+    /// replacement that failed. A save that fails keeps both waiting.
+    pub fn rules_resolve(&mut self, choice: Resolve) -> Result<(), String> {
+        let Some(next) = self.rules.replacing.take() else { return Ok(()) };
+        let done = self.rules_replace_now(choice, next);
+        if self.rules.replacing.is_none() {
+            let opened = choice != Resolve::Cancel && done.is_ok();
+            self.game_type_settle(opened)?;
+        }
+        done
+    }
+
+    fn rules_replace_now(&mut self, choice: Resolve, next: Replacement) -> Result<(), String> {
+        match choice {
+            Resolve::Cancel => Ok(()),
+            Resolve::Discard => self.rules.replace_with(&next),
+            Resolve::Save => {
+                let saved = match self.edit_target() {
+                    Some(target) => self.save_rules_item(&target).map(|_| ()).map_err(|e| e.to_string()),
+                    None => Err(crate::app::edit_target::NO_TARGET.to_owned()),
+                };
+                if let Err(why) = saved {
+                    self.rules.replacing = Some(next);
+                    return Err(format!("Not saved, so nothing was replaced: {why}"));
+                }
+                self.rules.replace_with(&next)
+            }
+        }
+    }
+}
+
 impl RulesEditor {
     pub fn dirty(&self) -> bool {
         self.text != self.saved
+    }
+
+    /// Unsaved edits, or a disk change waiting on a choice: a replacement
+    /// must ask first ([`crate::app::App::rules_replace`]).
+    pub fn busy(&self) -> bool {
+        self.dirty() || self.conflict.is_some()
+    }
+
+    /// Puts `next` in the editor's place now, whatever is unsaved. A file
+    /// that does not read changes nothing.
+    pub fn replace_with(&mut self, next: &Replacement) -> Result<(), String> {
+        match next {
+            Replacement::Blank => {
+                self.new_blank();
+                Ok(())
+            }
+            Replacement::Starter(name) => self.open_starter(name),
+            Replacement::Path(path) => self.open_path(path),
+        }
     }
 
     fn replace(&mut self, text: String, path: Option<PathBuf>, title: String) {
@@ -449,22 +651,33 @@ impl RulesEditor {
         }
     }
 
+    /// Drop the unsaved edits: the text as last opened or saved (a closed
+    /// tab's Discard, `app::pending_edits`).
+    pub fn revert(&mut self) {
+        self.set_text(self.saved.clone());
+    }
+
     /// A blank script.
     pub fn new_blank(&mut self) {
         self.replace(BLANK.to_string(), None, "Untitled".into());
     }
 
     /// A built-in or example by its [`starters`] label or its name, any
-    /// case. Unsaved: it has no path.
+    /// case. Clean until it is edited: it has no path, and Save writes a
+    /// copy into the package ([`Self::is_starter`]).
     pub fn open_starter(&mut self, name: &str) -> Result<(), String> {
         let Some((label, src)) = find_starter(name) else {
             let names: Vec<String> = starters().into_iter().map(|(l, _)| l).collect();
             return Err(format!("no built-in or example script named {name} (there are: {})", names.join(", ")));
         };
         self.replace(src.to_string(), None, label);
-        // Not saved anywhere yet.
-        self.saved.clear();
         Ok(())
+    }
+
+    /// A built-in or example script, opened and not yet saved anywhere:
+    /// its Save writes a copy (`ui/game_script.rs`, **Save a copy**).
+    pub fn is_starter(&self) -> bool {
+        self.path.is_none() && find_starter(&self.title).is_some()
     }
 
     /// Opens a `.rules` file.
@@ -531,6 +744,8 @@ impl RulesEditor {
                 diagnostics: ide::diagnostics(&self.text),
                 check: Some(workbench::check(&self.text)),
                 outline: outline::items(&self.text),
+                hints: ide::inlay_hints(&self.text, WHOLE),
+                lenses: ide::code_lenses(&self.text),
             };
             self.analysed = Some(self.text.clone());
             self.hover = None;

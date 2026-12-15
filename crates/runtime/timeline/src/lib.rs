@@ -27,11 +27,15 @@ pub mod host_clock;
 // Hook, loop-item and thread-slice time for the sim frame ledger.
 pub mod frame_rows;
 pub mod sim_loop;
+// Nested timing by call target inside a tick row (H2_SIM_NEST, nest.rs).
+pub mod nest;
 pub mod phase;
 pub mod native;
 pub mod setup;
 // Steps from the process start to the first game tick (launch.rs).
 pub mod launch;
+// Per-thread heap allocation counts, bumped by the global allocator (allocs.rs).
+pub mod allocs;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -835,6 +839,16 @@ impl Trace {
     }
 }
 
+/// A number that differs between processes, for temporary file names:
+/// `std::process::id()` natively. The browser has one process, and
+/// `std::process::id()` panics on `wasm32-unknown-unknown`.
+pub fn process_id() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return std::process::id();
+    #[cfg(target_arch = "wasm32")]
+    return 0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1099,14 +1113,4 @@ mod tests {
         println!("Instant::elapsed: {:.2} ns/read", time(&|| e.elapsed().as_nanos() as u64));
         println!("now_ns:           {:.2} ns/read", time(&now_ns));
     }
-}
-
-/// A number that differs between processes, for temporary file names:
-/// `std::process::id()` natively. The browser has one process, and
-/// `std::process::id()` panics on `wasm32-unknown-unknown`.
-pub fn process_id() -> u32 {
-    #[cfg(not(target_arch = "wasm32"))]
-    return std::process::id();
-    #[cfg(target_arch = "wasm32")]
-    return 0;
 }

@@ -257,3 +257,54 @@ fn bodies_in_the_way_are_walked_around() {
         assert_eq!(around_bodies(at, EAST, &[b]), EAST, "{b:?}");
     }
 }
+
+#[test]
+fn a_window_repath_blacklists_where_it_could_not_pass() {
+    let mut s = Stuck::new();
+    stay(&mut s, [0.0; 3], 0, 4 * WINDOW);
+    let u = s.step(4 * WINDOW, [0.0; 3], Some(EAST), Some(WALL), Some(GOAL));
+    assert!(u.repath);
+    let t = 4 * WINDOW;
+    assert!(s.blocked([BLOCK_AHEAD, 0.0, 0.0], t), "just ahead of it");
+    assert!(s.blocked(WALL, t), "the waypoint");
+    assert!(!s.blocked(GOAL, t), "not the goal");
+    assert!(!s.blocked([-1.0, 0.0, 0.0], t), "not behind it");
+}
+
+#[test]
+fn a_new_way_that_fails_the_same_gives_the_goal_up() {
+    // Pinned in one spot (the 2026-12-15 sweep: 45% of escalations
+    // started 81 ticks after the last, in the same place): the first window repath keeps the goal, then the pen gives
+    // it up at PEN_TICKS instead of a second full escalation keeping it.
+    let mut s = Stuck::new();
+    let at = [0.0; 3];
+    let us = stay(&mut s, at, 0, PEN_TICKS + 1);
+    let repaths: Vec<u32> = us
+        .iter()
+        .filter(|(_, u)| u.repath)
+        .map(|(t, _)| *t)
+        .collect();
+    assert_eq!(repaths, vec![4 * WINDOW, PEN_TICKS], "{repaths:?}");
+    assert!(
+        !us.iter().any(|(t, u)| *t > 4 * WINDOW && u.jump),
+        "no second jump"
+    );
+    assert!(s.blocked(GOAL, PEN_TICKS), "the goal is given up");
+    assert_eq!(s.repaths, 2);
+}
+
+#[test]
+fn a_new_way_that_frees_it_keeps_the_goal() {
+    let mut s = Stuck::new();
+    stay(&mut s, [0.0; 3], 0, 4 * WINDOW + 1);
+    assert_eq!(s.repaths, 1);
+    // The new way goes north, and it walks off out of the pen.
+    let north = [0.0, 1.0];
+    for k in 1..=200u32 {
+        let at = [0.0, 0.05 * k as f32, 0.0];
+        let u = s.step(4 * WINDOW + k, at, Some(north), None, Some(GOAL));
+        assert!(!u.repath, "tick {}", 4 * WINDOW + k);
+    }
+    assert!(!s.blocked(GOAL, 4 * WINDOW + 200));
+    assert_eq!(s.level, Level::Moving);
+}

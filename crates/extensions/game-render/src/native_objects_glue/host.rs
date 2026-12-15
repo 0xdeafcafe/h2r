@@ -88,7 +88,7 @@ impl HostSky {
             gaps.push("sky model: its Halo 3 parts (the family's sky stage) are not drawn with no game".to_owned());
         }
         let mut models = Models::default();
-        models.lit = Mutex::new(lit);
+        models.lit = Arc::new(Mutex::new(lit));
         let models = Arc::new(models);
         Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps })
     }
@@ -599,14 +599,14 @@ impl HostObjects {
         }
         // Flush queued texture writes before the models draw.
         queue.submit([]);
-        let Loaded { coverage, lit, h1, h3, mut casters } = loaded;
+        let Loaded { coverage, lit, h1, h3, mut casters, .. } = loaded;
         let kept = casters.rest.take().unwrap_or_default();
         let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
         let mut models = Models::default();
-        models.lit = Mutex::new(lit);
-        models.h1 = Arc::new(Mutex::new(h1));
-        models.h3 = Arc::new(Mutex::new(h3));
-        models.coverage = RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect());
+        models.lit = lit;
+        models.h1 = h1;
+        models.h3 = h3;
+        models.coverage = coverage;
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = o.decoder.used().clone();
         models.sun_models = Some(Arc::new(casters.finish()));

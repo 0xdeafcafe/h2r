@@ -187,8 +187,15 @@ fn activation_ends() {
     crate::load_progress::activation_ends();
 }
 
-/// `[0x4e033c]`: the active BSP's index in the map.
-const BSP_INDEX: u32 = 0x004e_033c;
+/// The active structure BSP's index in the scenario's BSP block: the
+/// game globals' (`guest_layout::points::GAME_GLOBALS`) `i16` at `+2`, as
+/// `0x0011c1b0` and `0x00137d40` index the block with it
+/// (`live_telemetry::layout::GLOBALS_ACTIVE_BSP`). `None` when negative
+/// or unread.
+pub fn active_bsp_index(mem: &dyn GuestMemory) -> Option<u16> {
+    let globals = mem.u32(points::GAME_GLOBALS.base).ok().filter(|&g| g != 0)?;
+    u16::try_from(mem.u16(globals.checked_add(2)?).ok()? as i16).ok()
+}
 
 /// The BSP a load was started for: the map load (its generation), the BSP
 /// tag data's address and its index. A revert into the same BSP matches it.
@@ -204,7 +211,7 @@ static LOADING_BSP: Mutex<Option<BspId>> = Mutex::new(None);
 /// The active BSP as the guest holds it now.
 pub(crate) fn active_bsp(mem: &dyn GuestMemory) -> Option<BspId> {
     let address = mem.u32(crate::native_world::ACTIVE_BSP).ok().filter(|a| *a != 0)?;
-    let index = mem.u16(BSP_INDEX).ok()?;
+    let index = active_bsp_index(mem)?;
     Some(BspId { map: generation(), address, index })
 }
 
@@ -242,8 +249,13 @@ pub fn bsp_load_pending() -> bool {
 
 /// Reloads the active BSP's native stages from the map file, as a BSP
 /// switch does: the loaded copy stops drawing at once (its key is no
-/// longer current) and the reload publishes when ready. A live edit the
-/// native copy cannot take in place asks for it
+/// longer current) and the reload publishes when ready. A BSP switch or a
+/// revert asks for it, on the guest thread. Another thread uses
+/// [`reload_bsp_swap`]: between this one's generation bump and its
+/// request, a frame drawn on the guest thread finds the world stale with
+/// no load in flight or asked for, and stops
+/// (`native_world_glue::ready_or_pending`). A live edit the native copy
+/// cannot take in place, applied on a worker, swaps
 /// (docs/apps/studio/realtime-edits.md, "The native refresh").
 pub fn reload_bsp() {
     BSP_GENERATION.fetch_add(1, Ordering::Release);
@@ -357,6 +369,35 @@ mod tests {
         assert!(!bsp_changed(Some(A)), "and again on the next revert");
         assert_eq!(bsp_generation(), before);
         assert!(!bsp_load_pending());
+    }
+
+    #[test]
+    fn switching_slots_at_the_same_address_loads_the_new_world() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mem = guest_layout::memory::FlatMemory::new(0x0040_0000, 0x0020_0000);
+        let globals = 0x0050_0000;
+        mem.set_u32(points::GAME_GLOBALS.base, globals).unwrap();
+        mem.set_u32(crate::native_world::ACTIVE_BSP, 0x8008_6010).unwrap();
+        // Collision data at +0x18 of the structure publishes this pointer.
+        // Its low word can stay unchanged across a campaign BSP switch.
+        mem.set_u32(0x004e_033c, 0x8009_6010).unwrap();
+        mem.set_u16(globals + 2, 0).unwrap();
+        let first = active_bsp(&mem).unwrap();
+        assert_eq!(first.index, 0);
+        activation_ends();
+        bsp_load_started(Some(first));
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        mem.set_u16(globals + 2, 1).unwrap();
+        let next = active_bsp(&mem).unwrap();
+        assert_eq!(next, BspId { index: 1, ..first });
+        assert!(bsp_changed(Some(next)));
+        assert!(bsp_load_pending());
+        bsp_load_started(Some(next));
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        assert!(!bsp_changed(active_bsp(&mem)), "same-slot revert reuses the world");
+        mem.set_u16(globals + 2, u16::MAX).unwrap();
+        assert_eq!(active_bsp(&mem), None);
+        bsp_load_started(None);
     }
 
     #[test]

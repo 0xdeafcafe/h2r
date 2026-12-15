@@ -1,3 +1,5 @@
+| a Halo 3 level's import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`) its last complete import did not write, and the pack folders and import bundles of a map with no level entry | after each Halo 3 import (same section) | `h3_import::h3_store_bsp_dirs` |
+| a level image (`<data>/store/images/<id>.{img,extents,entry}`) built by another builder version, from a store revision no longer current, or older than another image of its level, sandbox and revisions | after each Halo 1 and Halo 3 import and `h2 tags extract` ([asset-store.md](../../games/h1/asset-store.md), "Build on load") | `workspace::level_sandbox::sweep_data` |
 # Xbox storage boundary
 
 Status: Built.
@@ -63,7 +65,7 @@ A UWP host has none of these: it passes its package's LocalFolder to
 The game, Studio and the lab host keep what they leave in these
 directories to a bound (`host_dirs::tidy`,
 `crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
-and `complete`) and `h2-editor` call `tidy::run_due` at start; the lab host
+and `complete`) and `h2studio` call `tidy::run_due` at start; the lab host
 calls it before each job, with its `--data` root. It sweeps on a
 background thread, at most every six hours (the stamp `.tidy-stamp` in the
 cache dir), and skips anything it cannot remove. **Code**
@@ -76,13 +78,48 @@ cache dir), and skips anything it cannot remove. **Code**
 | Cache: a `*.sock` nobody listens on | 10 minutes old |
 | Each data root (`data/`, `data-vr/`, `H2_DATA`): `films/auto-*` | beyond the newest 20 |
 | `lightmaps/<bsp>/<state hash>.*` | beyond the newest 2 states and 7 days old |
-| `packages/cache/` | not used for 14 days (a hit refreshes the entry) |
+| `lightmaps/**/*.h2gi` (light transport and receiver caches) | not written for 14 days |
+| `lightmaps/<map>.<pid>.level.map` (a bake's served map, `lightmap_bake::served_map_file`) | at once when process `<pid>` is gone; else 14 days old |
+| `packages/cache/` | not used for 14 days (a hit refreshes the entry); every entry of a base map but the one used last; an entry whose base no map names, unused for a day; the least recently used beyond 4 GiB; a `base-ids/` file whose host file changed ("The packages cache") |
+| `cache/` | an older layout's caches: everything but what a current writer names goes at once. `forge-looks.json` stays, of `forge-looks-<key>.json` and `forge-blockout/` the newest file, and `forge-play/` copies not written for 14 days go |
 | `logs/` | 14 days old |
 | `*.tmp` outside `tags/` | 1 day old |
 
-Saves, settings, screenshots, named films, the asset store and converted
-maps are never swept. Each rule has a test (`host_dirs` tests,
-`tidy::tests`). **Test**
+Saves, settings, screenshots, named films and the asset store's tags are
+never swept. Each rule has a test (`host_dirs` tests, `tidy::tests`,
+`tidy::packages::tests`). **Test**
+
+Other waste goes where it is made, not in the sweep:
+
+| What | Goes | Code |
+| --- | --- | --- |
+| a raw resource of the asset store (`<data>/tags/raw/`) no tag, manifest, extent table or level image names | at the end of an extraction that emptied the tree, once an hour old ([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources") | `tags::repo::prune`, `tag_repo_build::extract::update` |
+| the `.tmp` of a texture pack, water pack or lightmap bundle whose write or rename failed | at once | `level_packs::write_whole` |
+| a Halo 3 level's `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders its last complete import did not write | after that import ([import.md](../../games/h3/import.md), "Stale BSP folders") | `h3_import::h3_store_bsp_dirs` |
+| the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` | after a Halo 1 store import, for each campaign level the store holds ([asset-store.md](../../games/h1/asset-store.md), "Import CLI") | `cmd_h1::h1_store_import::drop_converted_maps` |
+| a Halo 1 or Halo 3 tag variant (`<key>~<hash>`) no level entry and no current index line names, and a `<name>.tmp<n>` a stopped store write left under `<data>/tags/tags/<game>/` or `<data>/tags/<game>/` | after each import's last commit, once an hour old ([asset-store.md](../../games/h1/asset-store.md), "Sweeping old variants") | `h1_store::Store::sweep` |
+
+#### The packages cache
+
+`<data>/packages/cache/` keeps the maps the package rewrite built
+(`workspace::rewrite`): `<base>-<key>.splice` and `.json`, by the first 16
+hex digits of the base map's SHA-256 and of the key over the packages
+applied, and `base-ids/`, each base's SHA-256 by its host file's identity.
+`host_dirs::tidy::packages` knows a base as live when one of these names
+it:
+
+| Source | Which maps |
+| --- | --- |
+| `<data>/tags/stamps.txt`, column 6 | the disc's maps, and the store's levels reassembled from them |
+| `file` of `<data>/tags/maps/*.extents` and `*.converted` | the store's levels and converted levels |
+| `file` of `<data>/store/images/*.extents` | level images: Halo 1 and Halo 3 levels and store levels with packages, as served |
+| `<data>/maps/cache/*.map` names | materialised map packages |
+| a `base-ids/` file whose host file is unchanged | any map served from a host file: Studio's built packages, whole `.map` layers, the map pack |
+| the `map` of a live entry's receipt | a map built whole from a live base: mainmenu with its level pictures, the base of the set's rebuild over it |
+
+Without `stamps.txt` no base is taken for an orphan. A base served with
+no host file (a package served as an overlay) is in none of these: its
+entry is renewed on each use and goes only after a day unused.
 
 ## Namespace and default drives
 
@@ -261,9 +298,14 @@ lost under them.
 `LevelMapBackend` (`crates/runtime/vfs/src/level_map.rs`) serves a store
 level as `maps\<stem>.map` over the disc's `maps\` and, through
 `LevelPaths`, at the data partition content paths `new_maps` registers. It
-builds the image for (level, sandbox in force) when the file opens and
-reports a level whose key moved through `Backend::map_changed`
-([asset-store.md](../../games/h1/asset-store.md), "Build on load").
+serves the image for (level, sandbox in force), built and opened off the
+caller's thread (ahead for the table's levels and for those a background
+reader asks for, `Backend::prepare`), never waits on a background reader
+(`level_map::background_reader`), and reports a level whose key moved
+through `Backend::map_changed`
+
+([asset-store.md](../../games/h1/asset-store.md), "Build on load",
+"Resolved ahead").
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For
@@ -323,6 +365,14 @@ layer when `H2_MAP_DIR` names a directory. A writable full host can also
 attach an editor override to its mounted DVD on the first file reload.
 Both use the existing drive links and open-file table.
 See `crates/extensions/game-core/src/map_override.rs`.
+
+The Incursion starter occupies the DVD's `coagulation.map` slot with an
+`incursion` header. At startup telemetry verifies the active slot against
+that header. A bound editor reload retains its own source.
+
+When the path is missing, native readers and telemetry check the starter's
+known DVD slot for a matching header before listing the directory. This
+avoids preparing unrelated sandbox images during directory enumeration.
 
 - Only names exactly one level under `maps` ending in `.map` are
   overridden, and only ones the disc has: a new name stays missing,

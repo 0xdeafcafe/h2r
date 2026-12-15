@@ -14,6 +14,7 @@ use hooks::{BuildError, Builder, Flow, Manifest};
 use map::writer::{
     NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT,
     NATIVE_STORE_CAMPAIGN_FILE_LIMIT, NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
+    store_campaign_file_limit,
 };
 use runtime::guest::{Guest, PAGE_SIZE, Permissions};
 
@@ -107,11 +108,35 @@ fn campaign_slots(installed: &[String], overrides: Option<&Path>) -> (u32, Campa
         if file.len > u64::from(NATIVE_CAMPAIGN_FILE_LIMIT) {
             large.retain(|n| !n.eq_ignore_ascii_case(&name));
         }
-        if is_h1_level(name.as_bytes()) {
+        if is_campaign_level(name.as_bytes()) {
             size = size.max(capacity(file.len));
         }
     }
-    (size, CampaignLimit { installed: installed.to_vec(), large })
+    (size, CampaignLimit { installed: installed.to_vec(), large, ceiling: NATIVE_STORE_CAMPAIGN_FILE_LIMIT })
+}
+
+/// The campaign row's capacity for slots whose files hold `size`: with
+/// slot views on and a store campaign installed, the view's
+/// ([`store_campaign_file_limit`]), which no host file holds
+/// ([`raised_slots`]); else `size`.
+fn campaign_row(size: u32, store: bool, slot_views: bool) -> u32 {
+    if slot_views && store { size.max(store_campaign_file_limit(true)) } else { size }
+}
+
+/// The slot files of `row` whose capacity `capacity` is past the `held`
+/// bytes their host files are preallocated to (docs/runtime/cache-slots.md,
+/// "Rows past the host files"); none when it is not.
+fn raised_slots(row: Row, held: u32, capacity: u32) -> Vec<vfs::RaisedSlot> {
+    if capacity <= held {
+        return Vec::new();
+    }
+    (row.first..=row.last)
+        .map(|slot| vfs::RaisedSlot {
+            file: format!("cache{slot:03}.map"),
+            held: held.into(),
+            capacity: capacity.into(),
+        })
+        .collect()
 }
 
 fn capacity(bytes: u64) -> u32 {
@@ -120,50 +145,77 @@ fn capacity(bytes: u64) -> u32 {
         .next_multiple_of(1 << 20) as u32
 }
 
-fn is_h1_level(name: &[u8]) -> bool {
-    crate::health::HALO1_LEVELS
-        .iter()
-        .any(|n| n.as_bytes().eq_ignore_ascii_case(name))
+/// Whether the header name `name` is a registered game's converted campaign
+/// level (`game_registry::Game::campaign_levels`).
+fn is_campaign_level(name: &[u8]) -> bool {
+    std::str::from_utf8(name).is_ok_and(|n| game_registry::of_campaign_level(n).is_some())
 }
 
 // The header holds the unqualified stem, even when the opened file was
 // game-qualified. Loose converted disc levels can also exist without a store.
 fn converted_name(name: &[u8], installed: &[String]) -> bool {
-    is_h1_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
+    is_campaign_level(name) || installed.iter().any(|n| name.eq_ignore_ascii_case(n.as_bytes()))
 }
 
 struct CampaignLimit {
     installed: Vec<String>,
     large: Vec<String>,
+    /// The largest store campaign the validator hook accepts:
+    /// [`store_campaign_file_limit`] for the boot's slot views.
+    ceiling: u32,
 }
 
 // At 0x12289b the validator rejects lengths above 520 MiB before its
 // per-type call. ESI still names the original header at return. Recheck
 // every remaining predicate for this one interval. An unreadable or
-// malformed header must keep its original rejection.
-fn store_header_result(memory: &Guest, header: u32, eax: u32, large: &[String]) -> u32 {
+// malformed header must keep its original rejection. A registered store
+// campaign over the slots' capacity or `ceiling` keeps it too, logged once.
+fn store_header_result(memory: &Guest, header: u32, eax: u32, large: &[String], ceiling: u32) -> u32 {
     if eax as u8 != 0 || large.is_empty() {
         return eax;
     }
     let Ok(h) = memory.read::<0x800>(header) else { return eax };
     let size = u32::from_le_bytes(h[8..12].try_into().unwrap());
     if size <= NATIVE_CAMPAIGN_FILE_LIMIT
-        || size > NATIVE_STORE_CAMPAIGN_FILE_LIMIT
         || h[..4] != *b"daeh"
         || h[0x7fc..] != *b"toof"
         || h[4..8] != 8u32.to_le_bytes()
         || h[0x140..0x142] != 0u16.to_le_bytes()
-        || !memory.u32(CAMPAIGN_ROW + 8).is_ok_and(|capacity| size <= capacity)
     {
         return eax;
     }
     let name = &h[0x198..0x1b8];
     let Some(end) = name.iter().position(|&b| b == 0) else { return eax };
-    if end == 0 || !large.iter().any(|n| n.as_bytes().eq_ignore_ascii_case(&name[..end])) {
+    let name = &name[..end];
+    if end == 0 || !large.iter().any(|n| n.as_bytes().eq_ignore_ascii_case(name)) {
+        return eax;
+    }
+    // An unreadable row holds nothing.
+    let limit = memory.u32(CAMPAIGN_ROW + 8).map_or(0, |capacity| capacity.min(ceiling));
+    if size > limit {
+        refused_once(name, size, limit);
         return eax;
     }
     // AL was zero. Keep the guest's remaining register bits intact.
     eax | 1
+}
+
+/// Logs, once a level, that the validator keeps its rejection of the
+/// registered store campaign `name` of `size` bytes, over `limit`.
+fn refused_once(name: &[u8], size: u32, limit: u32) {
+    static REFUSED: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+    let name = name.to_ascii_lowercase();
+    let mut refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    if refused.contains(&name) {
+        return;
+    }
+    logging::warn!(
+        target: "map_copy",
+        "store campaign {}: {size:#x} bytes is over the campaign slots' limit of {limit:#x}; the game refuses to load it (with map-copy.alias the limit is {:#x})",
+        String::from_utf8_lossy(&name),
+        store_campaign_file_limit(true),
+    );
+    refused.push(name);
 }
 
 /// Every multiplayer map: slot 3 at [`NATIVE_MULTIPLAYER_FILE_LIMIT`]
@@ -207,12 +259,13 @@ impl hooks::Feature for CampaignLimit {
 
     fn build(&self, b: &mut Builder) -> std::result::Result<(), BuildError> {
         if !self.large.is_empty() {
-            let large = self.large.clone();
+            let (large, ceiling) = (self.large.clone(), self.ceiling);
             b.raw().after(
                 &guest_layout::points::CACHE_VALIDATE_HEADER,
                 "validate registered store campaign header",
                 move |c| {
-                    c.cpu.eax = store_header_result(&c.ctx.runtime().memory(), c.cpu.esi, c.cpu.eax, &large);
+                    c.cpu.eax =
+                        store_header_result(&c.ctx.runtime().memory(), c.cpu.esi, c.cpu.eax, &large, ceiling);
                     Ok(())
                 },
             );
@@ -334,6 +387,13 @@ fn multiplayer_slot(store_multiplayer: bool) -> u32 {
     }
 }
 
+/// Sizes the slot rows and N:'s partitions. `slot_views` says the copy
+/// machine binds slots as views of their sources and `cfg`'s VFS answers
+/// [`vfs::Config::raised_slots`] (`map_copy_direct::alias_enabled`; the
+/// boot's VFS does): a store campaign's row is then
+/// [`store_campaign_file_limit`]`(true)` while slots 4 and 5 keep their host
+/// files at the size they have without it (docs/runtime/cache-slots.md,
+/// "Rows past the host files").
 pub fn configure(
     features: &mut hooks::Registry,
     rt: &runtime::Runtime,
@@ -341,6 +401,7 @@ pub fn configure(
     store_campaign: &[String],
     store_multiplayer: bool,
     overrides: Option<&Path>,
+    slot_views: bool,
 ) -> Result<()> {
     let (mut multiplayer, mut menu) = (MULTIPLAYER.retail, MAIN_MENU.retail);
     if features.add(&MultiplayerLimit).map_err(anyhow::Error::msg)? {
@@ -350,18 +411,46 @@ pub fn configure(
         menu = NATIVE_MAINMENU_FILE_LIMIT;
     }
     let mut campaign = RETAIL;
-    let (size, limits) = campaign_slots(store_campaign, overrides);
-    if size > RETAIL && features.add(&limits).map_err(anyhow::Error::msg)? {
-        resize_slots(&mut rt.memory(), size)?;
+    let (size, mut limits) = campaign_slots(store_campaign, overrides);
+    let row = campaign_row(size, !store_campaign.is_empty(), slot_views);
+    limits.ceiling = store_campaign_file_limit(slot_views);
+    cfg.raised_slots.clear();
+    if row > RETAIL && features.add(&limits).map_err(anyhow::Error::msg)? {
+        resize_slots(&mut rt.memory(), row)?;
+        // The host files hold `size`; a view answers the rest.
         campaign = size;
+        cfg.raised_slots = raised_slots(CAMPAIGN, size, row);
     }
     // XAPI may choose any utility partition for N:.
     cfg.extra_cache_bytes = extra_cache_bytes(campaign, multiplayer, menu);
+    // A slot bound in an earlier process comes back only at its row's
+    // capacity now (docs/runtime/cache-slots-host-copy.md, "Bound slots
+    // across launches").
+    cfg.bindable_slots = if slot_views { bindable_slots(&rt.memory()) } else { Vec::new() };
     Ok(())
 }
 
+/// Every slot of the slot table's rows (`0x448f98`, {first, last,
+/// capacity}) as its file name and the row's capacity, as the boot left
+/// them: the capacities `map_copy_direct::slot_capacity` binds views at.
+fn bindable_slots(memory: &Guest) -> Vec<(String, u64)> {
+    let mut slots = Vec::new();
+    for row in 0..5 {
+        let at = MAIN_MENU_ROW + 12 * row;
+        let (Ok(first), Ok(last), Ok(capacity)) = (memory.u32(at), memory.u32(at + 4), memory.u32(at + 8)) else {
+            continue;
+        };
+        for slot in first..=last.min(5) {
+            slots.push((format!("cache{slot:03}.map"), u64::from(capacity)));
+        }
+    }
+    slots.sort();
+    slots
+}
+
 /// What each utility partition gains for N:'s slots past retail's: slot 2's
-/// and slot 3's growth and both campaign slots'.
+/// and slot 3's growth and both campaign slots', each at what its host file
+/// holds (a raised row's capacity past that takes no partition space).
 fn extra_cache_bytes(campaign: u32, multiplayer: u32, menu: u32) -> u32 {
     2 * (campaign - CAMPAIGN.retail) + (multiplayer - MULTIPLAYER.retail) + (menu - MAIN_MENU.retail)
 }
@@ -373,12 +462,13 @@ mod tests {
 
     #[test]
     fn converted_cache_capacity_matches_whole_mib_within_native_bounds() {
+        crate::register_games();
         assert_eq!(capacity(0), RETAIL);
         assert_eq!(capacity(u64::from(RETAIL) + 1), RETAIL + (1 << 20));
         assert_eq!(capacity(u64::MAX), NATIVE_CAMPAIGN_FILE_LIMIT);
-        assert!(is_h1_level(b"A30"));
-        assert!(!is_h1_level(b"a30_extra"));
-        assert!(!is_h1_level(b"05a_deltaapproach"));
+        assert!(is_campaign_level(b"A30"));
+        assert!(!is_campaign_level(b"a30_extra"));
+        assert!(!is_campaign_level(b"05a_deltaapproach"));
     }
 
     #[test]
@@ -414,6 +504,7 @@ mod tests {
 
     #[test]
     fn size_covers_store_levels_and_the_internal_name_of_a_loose_map() {
+        crate::register_games();
         use std::io::{Seek, SeekFrom, Write};
         struct Temp(PathBuf);
         impl Drop for Temp {
@@ -452,6 +543,7 @@ mod tests {
 
     #[test]
     fn reload_uses_the_active_slot_and_its_installed_header_validator() {
+        crate::register_games();
         let mut m = Guest::new();
         for at in [crate::map_slots::CURRENT, CAMPAIGN_ROW] {
             m.map_zeroed(at & !(PAGE_SIZE - 1), PAGE_SIZE, Permissions::RW).unwrap();
@@ -495,6 +587,7 @@ mod tests {
 
     #[test]
     fn only_a_registered_store_campaign_can_exceed_the_retail_header_ceiling() {
+        crate::register_games();
         const HEADER: u32 = 0x1000;
         const REJECTED: u32 = 0xfeed_ab00;
         const OK: u32 = REJECTED | 1;
@@ -508,13 +601,13 @@ mod tests {
         m.set_u32(HEADER + 4, 8).unwrap();
         m.set_u32(HEADER + 8, limit).unwrap();
         m.write(HEADER + 0x198, *b"050_FLOODVOI\0").unwrap();
-        let result = |m: &Guest| store_header_result(m, HEADER, REJECTED, &installed);
+        let result = |m: &Guest| store_header_result(m, HEADER, REJECTED, &installed, limit);
         assert_eq!(result(&m), REJECTED, "unresized slot");
         resize_slots(&mut m, limit).unwrap();
         assert_eq!(result(&m), OK);
-        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[]), REJECTED);
-        assert_eq!(store_header_result(&m, 0, REJECTED, &installed), REJECTED);
-        assert_eq!(store_header_result(&m, HEADER, 0x1234_5678, &installed), 0x1234_5678);
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[], limit), REJECTED);
+        assert_eq!(store_header_result(&m, 0, REJECTED, &installed, limit), REJECTED);
+        assert_eq!(store_header_result(&m, HEADER, 0x1234_5678, &installed, limit), 0x1234_5678);
         for (size, expected) in [
             (0, REJECTED), (old, REJECTED), (old + 1, OK), (limit, OK),
             (limit + 1, REJECTED), (1 << 30, REJECTED), (u32::MAX, REJECTED),
@@ -540,15 +633,16 @@ mod tests {
         assert_eq!(result(&m), REJECTED, "loose campaign");
         m.write(HEADER + 0x198, [b'x'; 32]).unwrap();
         let name = ["x".repeat(32)];
-        assert_eq!(store_header_result(&m, HEADER, REJECTED, &name), REJECTED);
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &name, limit), REJECTED);
         m.set_u8(HEADER + 0x198 + 31, 0).unwrap();
-        assert_eq!(store_header_result(&m, HEADER, REJECTED, &["x".repeat(31)]), OK);
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &["x".repeat(31)], limit), OK);
         m.set_u8(HEADER + 0x198, 0).unwrap();
-        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[String::new()]), REJECTED);
+        assert_eq!(store_header_result(&m, HEADER, REJECTED, &[String::new()], limit), REJECTED);
     }
 
     #[test]
     fn both_slots_get_the_new_capacity_and_the_table_stays_read_only() {
+        crate::register_games();
         let mut m = Guest::new();
         let page = CAMPAIGN_ROW & !(PAGE_SIZE - 1);
         m.map_zeroed(page, PAGE_SIZE, Permissions::RW).unwrap();
@@ -666,6 +760,77 @@ mod tests {
             }
         }
         assert_eq!(extra_cache_bytes(RETAIL, NATIVE_MULTIPLAYER_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT), 240 << 20);
+    }
+
+    /// With slot views a store campaign's row is the view's 700 MiB, the
+    /// validator answers and accepts up to it, and slots 4 and 5 keep their
+    /// host files at 640 MiB: N: grows by nothing for the raise.
+    #[test]
+    fn slot_views_raise_the_campaign_row_past_the_host_files() {
+        let view = map::writer::VIEW_STORE_CAMPAIGN_FILE_LIMIT;
+        let held = NATIVE_STORE_CAMPAIGN_FILE_LIMIT;
+        // The row: raised only for a store campaign with views on.
+        assert_eq!(campaign_row(held, true, true), view);
+        assert_eq!(campaign_row(held, true, false), held);
+        assert_eq!(campaign_row(RETAIL, false, true), RETAIL);
+        assert_eq!(campaign_row(RETAIL + (3 << 20), false, true), RETAIL + (3 << 20));
+        // The raised files: both campaign slots, held at the size they
+        // have without the raise; none when the row is not past it.
+        let raised = raised_slots(CAMPAIGN, held, view);
+        assert_eq!(
+            raised.iter().map(|r| (r.file.as_str(), r.held, r.capacity)).collect::<Vec<_>>(),
+            [("cache004.map", u64::from(held), u64::from(view)), ("cache005.map", u64::from(held), u64::from(view))]
+        );
+        assert!(raised_slots(CAMPAIGN, held, held).is_empty());
+        // N:'s growth is the host files', not the row's.
+        let r = RETAIL_MULTIPLAYER_FILE_LIMIT;
+        assert_eq!(extra_cache_bytes(held, r, r), 2 * (held - RETAIL));
+
+        // The campaign row at `row` and a registered store campaign's
+        // header of `size` bytes.
+        const HEADER: u32 = 0x1000;
+        const REJECTED: u32 = 0xfeed_ab00;
+        let installed = ["050_floodvoi".to_owned()];
+        let guest = |row: u32, size: u32| {
+            let mut m = retail_table();
+            resize_slots(&mut m, row).unwrap();
+            m.map_zeroed(HEADER, PAGE_SIZE, Permissions::RW).unwrap();
+            m.write(HEADER, *b"daeh").unwrap();
+            m.write(HEADER + 0x7fc, *b"toof").unwrap();
+            m.set_u32(HEADER + 4, 8).unwrap();
+            m.set_u32(HEADER + 8, size).unwrap();
+            m.write(HEADER + 0x198, *b"050_floodvoi\0").unwrap();
+            m
+        };
+        let result = |row: u32, size: u32, ceiling: u32| {
+            store_header_result(&guest(row, size), HEADER, REJECTED, &installed, ceiling)
+        };
+        // The row raised; the validator's type 0 answer is the row's word.
+        let m = guest(view, view);
+        assert_eq!(m.u32(CAMPAIGN_ROW + 8).unwrap(), view);
+        assert_eq!(converted_limit(&m, 0, HEADER, &installed).unwrap(), Some(view));
+        // A 700 MiB store level passes with views, one byte more does not;
+        // without views (a 640 MiB ceiling) it is refused.
+        let views = store_campaign_file_limit(true);
+        assert_eq!(result(view, view, views), REJECTED | 1);
+        assert_eq!(result(view, held + 1, views), REJECTED | 1);
+        assert_eq!(result(view, view + 1, views), REJECTED);
+        assert_eq!(result(view, view, store_campaign_file_limit(false)), REJECTED);
+        // A row left at 640 MiB refuses it whatever the ceiling.
+        assert_eq!(result(held, view, views), REJECTED);
+        assert_eq!(result(held, held, views), REJECTED | 1);
+
+        // The slots a persisted binding may come back to, at their rows'
+        // capacities as the boot left them.
+        let mut m = retail_table();
+        resize_slots(&mut m, view).unwrap();
+        let slots = bindable_slots(&m);
+        let capacity = |name: &str| slots.iter().find(|(n, _)| n == name).map(|(_, c)| *c);
+        assert_eq!(slots.len(), 6);
+        assert_eq!(capacity("cache004.map"), Some(u64::from(view)));
+        assert_eq!(capacity("cache005.map"), Some(u64::from(view)));
+        assert_eq!(capacity("cache003.map"), Some(u64::from(RETAIL_MULTIPLAYER_FILE_LIMIT)));
+        assert_eq!(capacity("cache000.map"), Some(0x0b40_0000));
     }
 
     #[test]

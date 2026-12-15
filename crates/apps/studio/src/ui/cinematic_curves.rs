@@ -22,6 +22,7 @@ use crate::app::{Action, App};
 use crate::theme;
 
 use super::cinematics::clock;
+use super::cinematic_lanes as lanes_ui;
 use super::controls;
 
 /// A channel lane's height.
@@ -208,14 +209,17 @@ pub fn toggle(ui: &Ui, dl: &DrawListMut<'_>, app: &App, t: &Track, at: [f32; 2],
         return;
     }
     let open = app.cinematics.curves.open.contains(&t.name.to_ascii_lowercase());
-    let (x, y) = (at[0] + head - 34.0, at[1] + (h - 14.0) * 0.5);
+    let (x, y) = (at[0] + head - super::cinematic_timeline::ARROW_FROM_RIGHT, at[1] + (h - 14.0) * 0.5);
     ui.set_cursor_screen_pos([x, y]);
     ui.invisible_button(format!("##cv-toggle-{}", t.name), [14.0, 14.0]);
     let hot = ui.is_item_hovered();
+    // Shown while open or while the header is under the pointer: a quiet
+    // row stays quiet.
+    let row_hot = ui.is_mouse_hovering_rect(at, [at[0] + head, at[1] + h]);
     let c = if hot { theme::TEXT } else { theme::DIM };
     if open {
         dl.add_triangle([x + 3.0, y + 4.0], [x + 11.0, y + 4.0], [x + 7.0, y + 11.0], c).filled(true).build();
-    } else {
+    } else if hot || row_hot {
         dl.add_triangle([x + 4.0, y + 3.0], [x + 4.0, y + 11.0], [x + 11.0, y + 7.0], c).filled(true).build();
     }
     if hot {
@@ -341,7 +345,7 @@ fn lane(
 ) {
     let ticks = e.shown.ticks;
     let is_flag = kind(&c.name) == Some(Kind::Flag);
-    let head_bg = if selected { theme::faded(theme::ACCENT, 0.25) } else { theme::PANEL };
+    let head_bg = if selected { theme::faded(theme::ACCENT, 0.25) } else { theme::CANVAS };
     dl.add_rect([g.origin_x, ly], [g.x0, ly + LANE], head_bg).filled(true).build();
     let label = controls::fit_text(ui, &hs::recording_curves::label(&c.name), g.head - 26.0);
     dl.add_text([g.origin_x + 20.0, ly + (LANE - ui.text_line_height()) * 0.5], theme::DIM, &label);
@@ -376,9 +380,14 @@ fn lane(
     if pts.len() > 1 {
         dl.add_polyline(pts, colour).thickness(1.5).build();
     }
+    // Each key by how it leaves (a square holds, a diamond is linear, a
+    // circle eases), grown under the pointer.
+    let mouse = ui.io().mouse_pos();
     for k in &c.keys {
         let (x, y) = (g.at(k.tick as f32), value_y(&c.name, &c.keys, k.value, ly + 2.0, LANE - 4.0));
-        dl.add_rect([x - 2.0, y - 2.0], [x + 2.0, y + 2.0], colour).filled(true).build();
+        let hot = (mouse[0] - x).abs() <= GRAB && (mouse[1] - y).abs() <= GRAB;
+        let ink = if hot { theme::TEXT } else { colour };
+        lanes_ui::key_glyph(dl, [x, y], lanes_ui::ease_of(k.interp), if hot { 4.0 } else { 2.5 }, ink);
     }
 }
 
@@ -536,11 +545,11 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     }
     ui.same_line();
     if controls::ghost(ui, "Undo", "cv-undo") {
-        actions.push(Action::Cinematic(CinematicAction::CurveStep { redo: false }));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
     }
     ui.same_line();
     if controls::ghost(ui, "Redo", "cv-redo") {
-        actions.push(Action::Cinematic(CinematicAction::CurveStep { redo: true }));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: true }));
     }
     ui.same_line();
     if controls::ghost(ui, "Close", "cv-close") {
@@ -567,7 +576,7 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
         }
         let (a, z) = (g.at(0.0).max(x0), g.at(ticks as f32).min(x0 + w));
         if z > a {
-            dl.add_rect([a, top], [z, top + EDITOR], theme::faded(theme::PANEL, 0.4)).filled(true).build();
+            dl.add_rect([a, top], [z, top + EDITOR], theme::faded(theme::CANVAS, 0.4)).filled(true).build();
         }
         let pts: Vec<[f32; 2]> = polyline(now, g, ticks, top, EDITOR);
         if pts.len() > 1 {
@@ -680,11 +689,16 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
                 None => on(if same { was.keys[i].tick } else { k.tick }),
             };
             let c = if picked { theme::TEXT } else { theme::ACCENT };
-            dl.add_rect([x - 4.0, y - 4.0], [x + 4.0, y + 4.0], c).filled(true).build();
-            dl.add_rect([x - 4.0, y - 4.0], [x + 4.0, y + 4.0], theme::INPUT).build();
-            if k.interp == Interp::Smooth {
-                dl.add_circle([x, y], 6.0, theme::faded(c, 0.5)).build();
+            // Under the pointer a key grows and an eased one shows its
+            // handles, flat across it as smoothstep leaves and lands.
+            let hot = (mouse[0] - x).abs() <= GRAB && (mouse[1] - y).abs() <= GRAB;
+            if hot && k.interp == Interp::Smooth {
+                for dx in [-14.0, 14.0] {
+                    dl.add_line([x, y], [x + dx, y], theme::faded(c, 0.7)).thickness(1.0).build();
+                    dl.add_circle([x + dx, y], 2.5, c).filled(true).build();
+                }
             }
+            lanes_ui::key_glyph(&dl, [x, y], lanes_ui::ease_of(k.interp), if hot { 6.0 } else { 4.0 }, c);
         }
         let px = g.at(app.cinematics.playhead as f32 - e.start as f32);
         if px >= x0 && px <= x0 + w {
@@ -742,7 +756,7 @@ mod tests {
     /// 310 is, and its marks are the scene's from its start on.
     #[test]
     fn a_clip_draws_where_its_cue_starts() {
-        let view = View { zoom: 2.0, pan: 100.0, snap: true };
+        let view = View { zoom: 2.0, pan: 100.0, ..View::default() };
         let clip = local_view(view, 300);
         assert_eq!(clip.x(10.0), view.x(310.0));
         assert_eq!(clip.tick(view.x(310.0)), 10.0);

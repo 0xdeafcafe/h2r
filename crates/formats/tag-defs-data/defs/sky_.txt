@@ -48,11 +48,10 @@ group 736b7920 0xac align 4
     0x24 u8[8] opposite_fog reserved=1
     0x2c block parameters 0x28 align 4 -- V one element per retail light
       0x0 u32 flags -- V 15 on 49 of 71 lights, 12, 13 and 0 also seen
-      0x4 f32 color_alpha -- V alpha precedes the light RGB triplet
-      0x8 f32[3] color view=rgb -- V RGB components in [0,1] on Xbox
-      0x14 f32 power -- V
-      0x18 f32 falloff_distance -- V 50.0 and 80.0 seen
-      0x1c pad 0x8 -- V zero on Xbox
+      0x4 f32[3] color view=rgb -- E 0x000d1a30 blends the RGB at +4
+      0x10 f32 power -- E 0x000d1a30 weights the light by +0x10
+      0x14 f32 falloff_distance -- V 50.0 and 80.0 seen
+      0x18 pad 0xc -- V zero on Xbox
       0x24 f32 cutoff_angle -- V radians, 0.035 to 0.35
   0x80 f32 rotation -- E 0x0003ebd0 and 0x0003eec0 take its sine and cosine
   0x84 u8[8] shader_functions reserved=1

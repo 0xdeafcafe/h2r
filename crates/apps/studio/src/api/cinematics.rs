@@ -22,13 +22,13 @@ const LIST: MethodDef = def(
     m::CINEMATIC_LIST,
     "The open map's cutscenes (the scripts whose own source takes the camera or frames a cinematic), each with its length in ticks, how many waits and branches could not be timed, and the camera points, titles and cutscene flags it names; and the map's camera points (as edited), cutscene flags and titles. Without the scripts (no executable) the cutscenes are absent and unavailable says why; the points still read",
     "{}",
-    r#"{"cinematics":"[{name,kind,ticks,open,events,camera_points,titles,flags}]","unavailable?":"string","unread?":"[{name,why}]","camera_points":"[{index,name,position,orientation:[yaw,pitch,roll],edited}]","flags":"[{index,name,position,facing}]","titles":"[{index,name_id,ticks}]","selected":"string|null","point":"integer|null","playhead":"integer","look_through":"boolean","note?":"string"}"#,
+    r#"{"cinematics":"[{name,kind,ticks,open,events,camera_points,titles,flags}]","unavailable?":"string","unread?":"[{name,why}]","camera_points":"[{index,name,position,orientation:[yaw,pitch,roll],edited}]","flags":"[{index,name,position,facing}]","titles":"[{index,name_id,ticks}]","selected":"string|null","point":"integer|null","playhead":"integer","look_through":"boolean","note?":"string","authored":"[{name,title,ticks,saved}] (package cinematics, listed with the cutscenes too)","authored_issue?":"string"}"#,
     "{}",
 );
 
 const READ: MethodDef = def(
     m::CINEMATIC_READ,
-    "One cutscene's timeline: each camera, title, fade, recording, control, script and wait call with the tick its literal sleeps place it at (30 a second), the ticks its effect takes when an argument says, and its byte span in the script's source (script.source). after_open marks a call an untimed wait or a branch precedes: its tick is a lower bound",
+    "One cutscene's timeline: each camera, title, fade, recording, control, script and wait call with the tick its sleeps place it at (30 a second), the ticks its effect takes when an argument or the map says (a camera animation's frame count), and its byte span in the script's source (script.source). A sleep is counted when it is a number, a global no script sets, or (camera_time) (what is left of the camera's last move) and sums of those. after_open marks a call an untimed wait or a branch precedes: its tick is a lower bound",
     r#"{"name":"string (case-insensitive)"}"#,
     r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","events":"[{tick,track:control|camera|title|fade|recording|script|wait,call,args,ticks?,span:[start,end],after_open}]"}"#,
     r#"{"name":"intro"}"#,
@@ -52,23 +52,23 @@ const STOP: MethodDef = def(
 
 const SCRUB: MethodDef = def(
     m::CINEMATIC_SCRUB,
-    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, Studio's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. Without in_game the game is not seeked. With in_game true the cutscene is also scrubbed in Studio's own held game, which runs it unpaced and holds at the tick (the first seek takes a snapshot of the game as it is, and Stop puts it back): exactly one of tick (seek: forward goes on, back loads the nearest checkpoint before it, and a run past 150 ticks leaves checkpoints), pause (true holds, false runs in real time), step (ticks, 1 to 600, a held game runs and holds) or restore (the game back as before the first seek). REFUSED without Studio's own game, while it plays (Stop it), while it is paused, or in a co-op session",
-    r#"{"name?":"string (default the shown one)","tick?":"integer","look_through?":"boolean","in_game?":"boolean","pause?":"boolean","step?":"integer","restore?":"boolean"}"#,
-    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean","game?":"{name,tick,held,loaded?,ran,saved,checkpoints,restored}"}"#,
+    "Put the playhead at a tick of a cutscene (held to its length) and read the camera its timeline has there: at the last camera_set's point, or on the straight line to it from the one before while its ticks run. With look_through, ick's own game draws from that camera through the Game panel's free view (no roll); look_through false gives the view back to the player. Without in_game the game is not seeked. With in_game true the cutscene is also scrubbed in ick's own held game, which runs it unpaced and holds at the tick (the first seek takes a snapshot of the game as it is, and Stop puts it back): exactly one of tick (seek: forward goes on, back loads the nearest checkpoint before it, and a run past 150 ticks leaves checkpoints), pause (true holds, false runs in real time), step (ticks, 1 to 600, a held game runs and holds) or restore (the game back as before the first seek). With a tick, game_camera true also reads the camera the game then draws (render.view.current: eye, yaw, pitch, fov) and how far it is off the timeline's camera at the playhead (off: distance in world units, yaw and pitch in degrees; null where the timeline has no camera there), or error. REFUSED without ick's own game, while it plays (Stop it), while it is paused, or in a co-op session",
+    r#"{"name?":"string (default the shown one)","tick?":"integer","look_through?":"boolean","in_game?":"boolean","pause?":"boolean","step?":"integer","restore?":"boolean","game_camera?":"boolean (with in_game and tick)"}"#,
+    r#"{"name":"string","tick":"integer","ticks":"integer","camera":"{position,orientation}|null","look_through":"boolean","game?":"{name,tick,held,loaded?,ran,saved,skipped,checkpoints,restored,ended}","game_camera?":"{eye,yaw,pitch,fov,off:{distance,yaw,pitch}|null}|{error}"}"#,
     r#"{"name":"intro","tick":15}"#,
 );
 
 const POINT_SET: MethodDef = def(
     m::CINEMATIC_POINT_SET,
-    "Move or turn a camera point, as one undo step. The edit is the map's unsaved change (24 bytes of the point's element), and is written into the paired game's scenario when one is paired (live says how that went), so a cutscene played next uses it. A camera point has no field of view: that is the script's camera_set_field_of_view call",
-    r#"{"index?":"integer","name?":"string (case-insensitive; one of index or name)","position?":"[x,y,z]","orientation?":"[yaw,pitch,roll] radians"}"#,
+    "Move or turn a camera point, as one undo step. The edit is the map's unsaved change (24 bytes of the point's element), and is written into the paired game's scenario when one is paired (live says how that went), so a cutscene played next uses it. A camera point has no field of view: that is the script's camera_set_field_of_view call. With cinematic, or while a package cinematic is shown, it moves that cinematic's own point instead (one undo step of its document, answered as cinematic.point.add is)",
+    r#"{"index?":"integer","name?":"string (case-insensitive; one of index or name)","position?":"[x,y,z]","orientation?":"[yaw,pitch,roll] radians","cinematic?":"string (a package cinematic)"}"#,
     r#"{"index":"integer","name":"string","position":"[x,y,z]","orientation":"[yaw,pitch,roll]","edited":"boolean","live":"{ok,message}|null"}"#,
     r#"{"name":"cam_a","position":[1.0,2.0,3.5]}"#,
 );
 
 const UNDO: MethodDef = def(
     m::CINEMATIC_UNDO,
-    "Undo the last camera point edit, or with redo, redo the last undone one",
+    "Undo the last camera point edit, or with redo, redo the last undone one. While a package cinematic is shown, its document's last edit",
     r#"{"redo?":"boolean"}"#,
     r#"{"changed":"boolean (false: nothing to undo or redo)"}"#,
     "{}",
@@ -76,17 +76,17 @@ const UNDO: MethodDef = def(
 
 const CINE_READ: MethodDef = def(
     m::CINE_READ,
-    "One cutscene as a set piece, read from its source as it is now (a pending edit's, else the map's): its shots (each camera_set or camera animation to the next, with the camera points, travel ticks, the literal sleep that sets its length, and open when an untimed wait or a branch makes a tick a lower bound), its actors (the objects, units and squads its recording, animation, teleport, create and ai_place calls name, each cue with its tick and what it plays, a recording's own length, and where it stands at `tick`: pose is always schematic, at its last teleport's cutscene flag or its placement, since a recording holds control input and not positions), its lines (sounds, dialogue lines and titles) and every call with its tick and track. Each shot has its cut style (cut: no travel; ease: the travel ends inside the shot; travel: still moving when the next starts; other). tracks is the timeline the panel draws: Camera, one track an actor, Dialogue, Sound, Points (camera points, cutscene flags) and Calls, each item with its ticks, label, the call as written, whether a drag moves it, and what a pick focuses. studio is the panel's state: the actor possessed in the paired game, the take recording, whether Studio's own play runs, follow, the pinned props and the view. pending is a shot edit the map's scripts did not compile, with why",
+    "One cutscene as a set piece, read from its source as it is now (a pending edit's, else the map's): its shots (each camera_set or camera animation to the next, or to the animation's end, with the camera points, travel ticks, the literal sleep that sets its length, and open when an untimed wait or a branch makes a tick a lower bound), its actors (the objects, units and squads its recording, animation, teleport, create and ai_place calls name, each cue with its tick and what it plays, an animation's frame count or a recording's own length, and where it stands at `tick`: pose is always schematic, at its last teleport's cutscene flag or its placement, since a recording holds control input and not positions), its lines (sounds, dialogue lines and titles) and every call with its tick, track and length (ticks; a counted sleep of an expression is on track sleep). Each shot has its cut style (cut: no travel; ease: the travel ends inside the shot; travel: still moving when the next starts; other). tracks is the timeline the panel draws: Camera, one track an actor, Dialogue, Sound, Points (camera points, cutscene flags) and Calls, each item with its ticks, label, the call as written, whether a drag moves it, and what a pick focuses. studio is the panel's state: the actor possessed in the paired game, the take recording, whether ick's own play runs, follow, the pinned props and the view. pending is a shot edit the map's scripts did not compile, with why. authored is a package cinematic's document (cine.new makes one): its title, source path, package, whether it is saved, its points, flags, titles and shots",
     r#"{"name?":"string (default the shown one)","tick?":"integer (default the playhead)"}"#,
-    r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","tick":"integer","shots":"[{index,call,start,ticks,points,travel?,span,open,sleep?:{tick,ticks,span}}]","actors":"[{name,kind,named,start,end,cues:[{tick,call,source?,ticks?,after_open}],pose:schematic,at:flag|placement|null,position:[x,y,z]|null,recording?:{name,ticks,channels:[{name,kind:curve|flag|slot,keys:[{tick,value,interp}]}]}|{name,problem}}]","lines":"[{tick,call,sound?,text?,span,after_open}]","calls":"[{tick,track,call,args,span,after_open,top}]","tracks":"[{kind,name,actor?:{kind,possessable},items:[{start,end,label,detail,what,open,span?,movable,target}]}]","studio":"{possessed,take,playing,follow,props,view}","pending?":"{why,source}"}"#,
+    r#"{"name":"string","kind":"string","ticks":"integer","open":"integer","tick":"integer","shots":"[{index,call,start,ticks,points,travel?,span,open,sleep?:{tick,ticks,span}}]","actors":"[{name,kind,named,start,end,cues:[{tick,call,source?,ticks?,after_open}],pose:schematic,at:flag|placement|null,position:[x,y,z]|null,recording?:{name,ticks,channels:[{name,kind:curve|flag|slot,keys:[{tick,value,interp}]}]}|{name,problem}}]","lines":"[{tick,call,sound?,text?,span,after_open}]","calls":"[{tick,track,call,args,ticks?,span,after_open,top}]","tracks":"[{kind,name,actor?:{kind,possessable},items:[{start,end,label,detail,what,open,span?,movable,target}]}]","studio":"{possessed,take,playing,follow,props,view}","pending?":"{why,source}","authored?":"{name,title,map,source,package,saved,ticks,points,flags,titles,shots}"}"#,
     r#"{"name":"intro"}"#,
 );
 
 const CINE_SET: MethodDef = def(
     m::CINE_SET,
-    "Edit a cutscene's set piece, one undo step each. shot with ticks retimes a shot by rewriting the literal (sleep N) that sets its length (INVALID_PARAMS for a shot no sleep on the script's own sequence times). add_shot inserts (camera_set point travel)(sleep ticks) after shot `after`; the point must be one the map has (a new camera point grows the block, which Studio does not write). Both are source edits compiled into the map's scripts as script.compile does (landed compiled, unsaved); where the scripts do not compile here the edit is held as the cutscene's pending source (landed pending, with why) and the timeline shows it. point moves or turns a camera key as cinematic.point.set does. undo takes back the last shot edit. travel gives a shot's camera_set its travel ticks; style rewrites it to a cut style (cut 0, ease half the shot or less, travel the shot or more); move puts the call at span (a statement on the script's own sequence) at another tick, splitting or merging the sleeps around it so every other tick stays: all three are source edits as shot is. possess has the paired game's player drive the named actor's unit (the game's unit.possess); release gives the player back; record start captures the possessed unit's control from the playhead and record stop saves it as a recording (the actor's retaken one, or one no script plays, renamed <actor>_take) and cues (recording_play actor take) at its tick. preview plays the shown cutscene in Studio (true) or stops it; follow has the Scene viewport look through the playhead's camera. menu opens mainmenu.map and shows its flythrough (REFUSED where the map list has no mainmenu). prop pins a placement (block, index) as a track, or with on false unpins it. recording replaces one channel's keys of a recording of the map (name, channel, keys [{tick, value, interp?: step|linear|smooth}]; channels are throttle_x, throttle_y, facing/aiming/looking _yaw and _pitch in degrees, flag_0 to flag_31 as 0 or 1, weapon, second_weapon): the stream is encoded again from every channel and written as a take is, one undo step of the Recordings tool (REFUSED where the block would grow and growth is off; an event the encoder does not write, such as the animation state, is not kept); it needs no cutscene and answers with the recording's channels. One edit a call. Answers with the set piece as cine.read reads it",
+    "Edit a cutscene's set piece, one undo step each. shot with ticks retimes a shot by rewriting the literal (sleep N) that sets its length (INVALID_PARAMS for a shot no sleep on the script's own sequence times). add_shot inserts (camera_set point travel)(sleep ticks) after shot `after`; the point must be one the map has (a new camera point grows the block, which ick does not write). Both are source edits compiled into the map's scripts as script.compile does (landed compiled, unsaved); where the scripts do not compile here the edit is held as the cutscene's pending source (landed pending, with why) and the timeline shows it. point moves or turns a camera key as cinematic.point.set does. undo takes back the last shot edit. travel gives a shot's camera_set its travel ticks; style rewrites it to a cut style (cut 0, ease half the shot or less, travel the shot or more); move puts the call at span (a statement on the script's own sequence) at another tick, splitting or merging the sleeps around it so every other tick stays: all three are source edits as shot is. possess has the paired game's player drive the named actor's unit (the game's unit.possess); release gives the player back; record start captures the possessed unit's control from the playhead and record stop saves it as a recording (the actor's retaken one, or one no script plays, renamed <actor>_take) and cues (recording_play actor take) at its tick. preview plays the shown cutscene in ick (true) or stops it; follow has the Scene viewport look through the playhead's camera. menu opens mainmenu.map and shows its flythrough (REFUSED where the map list has no mainmenu). prop pins a placement (block, index) as a track, or with on false unpins it. recording replaces one channel's keys of a recording of the map (name, channel, keys [{tick, value, interp?: step|linear|smooth}]; channels are throttle_x, throttle_y, facing/aiming/looking _yaw and _pitch in degrees, flag_0 to flag_31 as 0 or 1, weapon, second_weapon): the stream is encoded again from every channel and written as a take is, one undo step of the Recordings tool (REFUSED where the block would grow and growth is off; an event the encoder does not write, such as the animation state, is not kept); it needs no cutscene and answers with the recording's channels. One edit a call. On a package cinematic, shot, add_shot, travel and style edit its document (landed document, one undo step of it) and move is REFUSED. Answers with the set piece as cine.read reads it",
     r#"{"name?":"string (default the shown one)","shot?":"integer","ticks?":"integer","add_shot?":"{after,point,ticks,travel?}","point?":"{name,position?,orientation?}","undo?":"boolean","travel?":"{shot,ticks}","style?":"{shot,style:cut|ease|travel}","move?":"{span:[start,end],tick}","possess?":"string (an actor's name)","release?":"boolean","record?":"start|stop","preview?":"boolean","follow?":"boolean","menu?":"boolean","prop?":"{block,index,on?}","recording?":"{name,channel,keys}"}"#,
-    r#"{"landed":"compiled|pending|point|undo|possess|release|record|preview|follow|menu|prop|recording","recording?":"{name,ticks,index,channels}","why?":"string","changed?":"boolean","game?":"the game's answer","take?":"{actor,recording,index,ticks,tick,samples,reused?,stopped?,cue}","piece?":"cine.read's answer (not for recording)"}"#,
+    r#"{"landed":"compiled|pending|document|point|undo|possess|release|record|preview|follow|menu|prop|recording","recording?":"{name,ticks,index,channels}","why?":"string","changed?":"boolean","game?":"the game's answer","take?":"{actor,recording,index,ticks,tick,samples,reused?,stopped?,cue}","piece?":"cine.read's answer (not for recording)"}"#,
     r#"{"name":"intro","shot":0,"ticks":45}"#,
 );
 
@@ -95,7 +95,10 @@ pub struct Cinematics;
 
 impl Provider for Cinematics {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, PLAY, STOP, SCRUB, POINT_SET, UNDO, CINE_READ, CINE_SET]
+        let mut all = vec![LIST, READ, PLAY, STOP, SCRUB, POINT_SET, UNDO, CINE_READ, CINE_SET];
+        all.extend(super::cinematic_authored::METHODS);
+        all.extend(super::cinematic_marks::METHODS);
+        all
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -109,7 +112,7 @@ impl Provider for Cinematics {
             m::CINEMATIC_UNDO => Some(undo(app, &P(params))),
             m::CINE_READ => Some(cine_read(app, &P(params))),
             m::CINE_SET => Some(cine_set(app, &P(params))),
-            _ => None,
+            _ => super::cinematic_marks::call(app, method, params).or_else(|| super::cinematic_authored::call(app, method, params)),
         }
     }
 }
@@ -205,6 +208,18 @@ fn list(app: &mut App) -> Reply {
         }
         Some(Err(why)) => out["unavailable"] = json!(why),
         None => {}
+    }
+    if let Some(why) = &tool.scripts_why {
+        out["unavailable"] = json!(why);
+    }
+    out["authored"] = tool
+        .authored
+        .docs
+        .iter()
+        .map(|d| json!({"name": d.script, "title": d.title, "ticks": d.ticks(), "saved": !tool.authored.unsaved(d)}))
+        .collect();
+    if let Some(why) = &tool.authored.issue {
+        out["authored_issue"] = json!(why);
     }
     if !tool.unread.is_empty() {
         out["unread"] = tool
@@ -404,9 +419,13 @@ fn scrub_in_game(app: &mut App, p: &P) -> Reply {
         .transpose()?;
     let step = p.opt_u64("step")?;
     let restore = p.bool("restore")?;
+    let camera = p.bool("game_camera")?;
     let given = [tick.is_some(), pause.is_some(), step.is_some(), restore];
     if given.iter().filter(|g| **g).count() != 1 {
         return Err(err(code::INVALID_PARAMS, "in_game takes one of tick, pause, step or restore"));
+    }
+    if camera && tick.is_none() {
+        return Err(err(code::INVALID_PARAMS, "game_camera is read after a seek: give a tick"));
     }
     // Nothing moves before the game can follow.
     app.cinematic_seek_gate().map_err(|why| err(code::REFUSED, why))?;
@@ -449,7 +468,50 @@ fn scrub_in_game(app: &mut App, p: &P) -> Reply {
         "look_through": tool.look_through,
     });
     out["game"] = seek_json(&report);
+    if camera {
+        out["game_camera"] = game_camera(app, app.cinematics.camera());
+    }
     Ok(out)
+}
+
+/// The camera the paired game draws (`render.view.current`) beside the
+/// timeline's at the playhead, for `cinematic.scrub {game_camera}`. A
+/// game that does not answer gives `{error}`.
+fn game_camera(app: &App, at: Option<Placed>) -> Value {
+    let view = super::preview::paired(app).and_then(|(endpoint, _)| {
+        call_at_boundary(&endpoint, agent_proto_render::method::RENDER_VIEW_CURRENT, json!({}))
+    });
+    match view {
+        Ok(view) => camera_off(view, at),
+        Err(e) => json!({"error": e.message}),
+    }
+}
+
+/// `view` (`render.view.current`'s answer) with `off`: how far it is from
+/// `at`, the distance in world units and the yaw (the short way round) and
+/// pitch in degrees; null without a camera at the playhead or a pose in
+/// the answer.
+pub(crate) fn camera_off(mut view: Value, at: Option<Placed>) -> Value {
+    let eye = view["eye"].as_array().and_then(|e| {
+        let v: Vec<f32> = e.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect();
+        <[f32; 3]>::try_from(v).ok()
+    });
+    let (yaw, pitch) = (view["yaw"].as_f64(), view["pitch"].as_f64());
+    view["off"] = match (at, eye, yaw, pitch) {
+        (Some(at), Some(eye), Some(yaw), Some(pitch)) => {
+            let distance = (0..3).map(|k| (eye[k] - at.position[k]).powi(2)).sum::<f32>().sqrt();
+            let tau = std::f64::consts::TAU;
+            let turn = (yaw - f64::from(at.orientation[0])).rem_euclid(tau);
+            let turn = if turn > tau / 2.0 { turn - tau } else { turn };
+            json!({
+                "distance": distance,
+                "yaw": turn.to_degrees(),
+                "pitch": (pitch - f64::from(at.pose().pitch)).to_degrees(),
+            })
+        }
+        _ => Value::Null,
+    };
+    view
 }
 
 fn scrub(app: &mut App, p: &P) -> Reply {
@@ -487,6 +549,10 @@ fn scrub(app: &mut App, p: &P) -> Reply {
 }
 
 fn point_set(app: &mut App, p: &P) -> Reply {
+    open(app)?;
+    if let Some(r) = super::cinematic_authored::point_set(app, p) {
+        return r;
+    }
     let (index, name) = (p.opt_usize("index")?, p.opt_str("name")?);
     let (position, orientation) = (p.opt_vec3("position")?, p.opt_vec3("orientation")?);
     open(app)?;
@@ -545,6 +611,9 @@ fn point_set(app: &mut App, p: &P) -> Reply {
 fn undo(app: &mut App, p: &P) -> Reply {
     let redo = p.bool("redo")?;
     open(app)?;
+    if let Some(r) = super::cinematic_authored::undo(app, redo) {
+        return r;
+    }
     let changed = app.cinematic_step(redo).map_err(refusal)?;
     Ok(json!({"changed": changed}))
 }
@@ -656,10 +725,14 @@ pub(crate) fn piece_json(app: &App, piece: &SetPiece, tick: u32) -> Value {
         .calls
         .iter()
         .map(|c| {
-            json!({
+            let mut v = json!({
                 "tick": c.tick, "track": c.track, "call": c.call, "args": c.args,
                 "span": [c.span.0, c.span.1], "after_open": c.after_open, "top": c.top,
-            })
+            });
+            if let Some(t) = c.ticks {
+                v["ticks"] = json!(t);
+            }
+            v
         })
         .collect();
     let mut out = json!({
@@ -738,13 +811,19 @@ fn cine_read(app: &mut App, p: &P) -> Reply {
     let name = cine_name(app, p)?;
     let piece = app.cinematic_piece(&name).map_err(refusal)?;
     let tick = tick.map_or(app.cinematics.playhead, |t| u32::try_from(t).unwrap_or(u32::MAX));
-    Ok(piece_json(app, &piece, tick))
+    let mut out = piece_json(app, &piece, tick);
+    let a = &app.cinematics.authored;
+    if let Some(doc) = a.doc(&name) {
+        out["authored"] = crate::app::cinematics::authored::doc_json(a, doc);
+    }
+    Ok(out)
 }
 
 fn landed(l: Landed) -> Value {
     match l {
         Landed::Compiled => json!({"landed": "compiled"}),
         Landed::Pending(why) => json!({"landed": "pending", "why": why}),
+        Landed::Document => json!({"landed": "document"}),
     }
 }
 
@@ -916,4 +995,27 @@ fn cine_set_timeline(app: &mut App, p: &P, op: &str) -> Reply {
     let piece = app.cinematic_piece(&name).map_err(refusal)?;
     out["piece"] = piece_json(app, &piece, app.cinematics.playhead);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cinematic.scrub {game_camera}`: the game's drawn pose beside the
+    /// timeline's, off by its distance and its turn the short way round.
+    #[test]
+    fn the_games_camera_is_measured_against_the_playheads() {
+        let at = Placed { position: [1.0, 2.0, 3.0], orientation: [0.1, 0.2, 0.0] };
+        let tau = std::f64::consts::TAU;
+        let view = json!({"eye": [1.0, 2.0, 5.0], "yaw": 0.1 + tau - 0.05, "pitch": 0.2, "fov": 70.0});
+        let v = camera_off(view, Some(at));
+        assert_eq!(v["fov"], 70.0);
+        let off = &v["off"];
+        assert!((off["distance"].as_f64().unwrap() - 2.0).abs() < 1e-5, "{off}");
+        assert!((off["yaw"].as_f64().unwrap() + 0.05f64.to_degrees()).abs() < 1e-3, "{off}");
+        assert!(off["pitch"].as_f64().unwrap().abs() < 1e-3, "{off}");
+        // No camera at the playhead (a camera animation's shot), or no pose.
+        assert_eq!(camera_off(json!({"eye": [0.0, 0.0, 0.0], "yaw": 0.0, "pitch": 0.0}), None)["off"], Value::Null);
+        assert_eq!(camera_off(json!({"error": "x"}), Some(at))["off"], Value::Null);
+    }
 }

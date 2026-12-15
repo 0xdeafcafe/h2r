@@ -15,7 +15,7 @@ write on a Rust struct, and a software mixer renders the result.
 | `adpcm` | Xbox ADPCM decoder and encoder (`encode`, for Studio's `import.sound`), pure functions. |
 | `format` | `WaveFormat`/`Codec`; decodes PCM8, PCM16, Xbox ADPCM to interleaved `f32`. |
 | `resample` | Linear resampling (whole clip, streaming) and `resample_sinc`, a band-limited whole-clip path for clips converted once. |
-| `dsound` | `SoundBuffer` (Lock/Unlock, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
+| `dsound` | `SoundBuffer` (`Lock`/`Unlock`, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
 | `route` | Xbox mix bins folded to stereo (`dest`, `channel_of`); the table is below. |
 | `mixer` | `Mixer::render(&mut [f32])`: stereo f32 at the host rate; `render_wide` adds the object slots. No device knowledge. |
 | `objects` | Positioned mix-ins as spatial objects: the slot assignment, the wide frame, its stereo fold ([spatial-output.md](spatial-output.md)). |
@@ -227,7 +227,20 @@ own, so only the voices given that bin reach it. On the Xbox every submix
 had the same bin 31 in its voices' lists, meaning each voice's own output
 buffer. `render` mixes buses in
 dependency order; a mix-in sending to one already mixed this period (a cycle)
-is dropped, in id order, rather than delayed.
+is dropped, in id order, rather than delayed. The order (`send_order` in
+`crates/platform/audio/src/mixer.rs`) builds the send graph once a render
+and keeps each bus's count of unmixed senders, so it costs O(n²) in the
+playing mix-ins: each step takes the lowest id nothing unmixed sends to, or
+the lowest id left inside a cycle.
+
+The per-sample routing loops (`add`, `add_pair`, `add_send`) take their
+channels as const parameters, one loop instance per channel pair, so they
+compile to plain vectorised loops over whole frames. Each sample sees the
+same float operations in the same order as a loop with run-time channels,
+so the output is bit-identical (`mixer::loop_tests` checks them against
+that arithmetic on signed zeros, subnormals, infinities and NaN). A gain of
+exactly zero skips its loop; silent sources are still mixed, since adding
+`+0.0` turns a `-0.0` sample into `+0.0`.
 
 Channels: a mono voice puts its one channel on every pair; a stereo voice
 puts left on even pairs and right on odd ones (`{0, 1}`, `{0, 1, 4, 5}`).
@@ -486,6 +499,16 @@ The build renders two synthetic voice clips from
 `content/announcer/firefight.wav` or `content/announcer/siege.wav` replaces its
 corresponding generated clip. Studio's Sound tool can measure the
 embedded clips as `announcer/firefight` and `announcer/siege`.
+
+Incursion calls `attack` when the roster activates with a living player.
+Sweep uses `wave-complete`, delivery and extraction use `round-complete`,
+and the final objective uses `set-complete`. A Recover pickup has a HUD
+prompt only.
+
+Traversal and the bot pilot use `site-captured`. The last
+capture waits for the overshield grant. Status reads and failed placements
+produce no cue
+(`crates/extensions/game/src/agent_methods/incursion/announcer.rs`).
 
 - **Taking turns with the game.** Our clips have no sound tag, so they
   cannot be lines in the game's queue. A clip of ours starts only when the

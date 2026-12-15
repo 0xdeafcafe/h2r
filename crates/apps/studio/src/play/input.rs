@@ -44,7 +44,7 @@ pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / 30);
 
 /// Why a capture was refused with no game to play.
 pub const NO_GAME: &str =
-    "no game of its own to play: start one with F5 (an attached game takes no input from Studio)";
+    "no game of its own to play: start one with F5 (an attached game takes no input from ick)";
 
 /// What the panel asked for since the last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -341,12 +341,16 @@ fn merge(mut step: PadStep, pad: &PadSample) -> PadStep {
 }
 
 /// The real game's link: the call goes to the link's thread and its answer
-/// is not held up for.
+/// is not held up for. A pad is the whole state, so the newest replaces one
+/// still waiting (`Link::call_latest`): a busy game is never sent a backlog
+/// of held keys after the keys were let go.
 struct Queued<'a>(&'a Play);
 
 impl Link for Queued<'_> {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.0.call(method, params, Purpose::Control("input"));
+        if let Some(l) = &self.0.link {
+            l.call_latest(method, params, Purpose::Control("input"));
+        }
         Ok(Value::Null)
     }
 }

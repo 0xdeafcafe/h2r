@@ -49,7 +49,10 @@ menu ([settings-menu.md](../../formats/settings/settings-menu.md#game-setup-from
 [forge-firefight-ui.md](../forge/forge-firefight-ui.md#the-lobbies)): Multiplayer,
 Forge and Firefight lobbies, and a Custom Games lobby on a Firefight or
 Siege variant, all open the categories above. There is no Firefight
-category and no separate list of Firefight maps.
+category and no separate list of Firefight maps. Incursion generates its
+own level. Game Setup omits Change Map and Map Variant for that script.
+`lobby_mode::map_locked` also blocks a pick if the host selects Incursion
+while the map list is open.
 
 ## One list, with the modes each map supports
 
@@ -82,7 +85,45 @@ The support comes from data, one function a mode
 | Mode | A map supports it when | A variant supports it when |
 |---|---|---|
 | Firefight | it is a kit package (`Firefight · <map>`), an installed kit package names it, or the game builds a kit for it (`lobby_start::BUILTIN_KIT_MAPS`); with a wave set made for one map, only that map (`map_modes::firefight_support`) | its document has AI ground (`forge::files::variants::Listed::ground`) and the wave set takes the map |
-| Siege | its census has a `siege_site`, a territory, a `siege_goal` or the defending team's flag stand (`rules::gate::siege_objectives`, through `rules::gate::siege_supports` over the map file) | the census of the map with the variant's edits has one (`rules::gate::siege_supports_variant`) |
+| Siege | its census has a `siege_site`, a territory, a `siege_goal` or the defending team's flag stand (`rules::gate::siege_objectives`, through `rules_gate::siege_supports` over the map file, [told off the game thread](#siege-told-off-the-game-thread)) | the census of the map with the variant's edits has one (`rules::gate::siege_supports_variant`) |
+
+### Siege, told off the game thread
+
+A Siege answer needs a census: the map file read through the VFS and
+parsed (`rules_gate::Sources::census`). Select Map's constructor
+(`Selection::begin_picker`) runs on the game thread, so it reads only
+answers told before and never runs a census
+(`crates/extensions/game-core/src/rules_gate/siege.rs`):
+
+| Step | Where |
+|---|---|
+| the picker asks about each map and variant (`siege_supports`, `siege_supports_variant`) | game thread: a lookup; a map not told yet is queued and is not Siege for this open |
+| the census of each queued map, once its map reads without waiting (`Sources::ready`) | the `siege-census` thread, at background QoS, a VFS background reader |
+| the listed maps are queued when the catalogue is read (`prepare_sources`, `Selection::set`) and when the gate's sources are installed (`rules_gate::install`) | the caller: queueing only |
+
+Every multiplayer Select Map entry point builds its list there, the
+Xbox Live menu's Custom Game press included (it runs the retail press,
+whose lobby opens the same list). No census runs until its map is
+ready: `Sources::ready` asks the VFS without waiting (a `try_lock`;
+held by another thread is "not now") whether the map reads without a
+level resolve (`Vfs::resolves_on_use` as a background reader), and if
+not asks for it (`Vfs::prepare`): the VFS level worker builds, opens and
+checks it ([asset-store.md](../../games/h1/asset-store.md#resolved-ahead))
+while the map stays at the head of the queue, looked at every 250 ms
+(`NOT_READY`; after 20 s, `HEAD`, the next map is asked for). A census
+never waits on a level resolve, on any thread
+(`vfs::level_map::as_background_reader`): a level that went out of ready
+between the look and the read is queued again, not answered.
+
+
+An answer, a census that could not tell included, is kept by list id,
+path and saved variant (file and document id), under the sandbox in
+force and the tag store's revisions (`siege::Stamp`, `Sources::store_stamp`).
+The worker reads that stamp every second: when it moves, every kept
+answer is told again, and until then those maps read as not Siege. A new
+catalogue drops the answers of the maps it no longer lists and keeps the
+rest. Tests: `begin_picker_never_runs_a_census_on_the_calling_thread`,
+`a_census_runs_only_once_its_map_is_ready`.
 
 **A row supports the union** of what the map does and what its variants
 do (`View::support`; `View::own` is the map's alone). The filter, the
@@ -240,7 +281,7 @@ for a converted `h1_` map.
 
 | Who writes the package | `tool` | Category |
 |---|---|---|
-| File > New map and block-out builds (`starter_map::write`) | `studio` | Custom Maps |
+| File > New scenario and block-out builds (`starter_map::write`) | `studio` | Custom Maps |
 | An opened map package saved again in Studio (`Session::rewrite_package`) | kept from the package | as before |
 | A Live download (`live_hle::maps`) | dropped | Mods |
 | `h2 live maps import`, mod packs, content-package `map` items, test maps | none | Mods |

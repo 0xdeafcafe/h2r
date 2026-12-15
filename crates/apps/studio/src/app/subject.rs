@@ -176,7 +176,7 @@ pub fn place(rule: Subject, scene: &Scene) -> Place {
             });
         }
         (_, Scene::Nowhere) => {
-            place.note = note("no game of Studio's own is on a level or the stage");
+            place.note = note("no game of ick's own is on a level or the stage");
         }
         (Show::Object, Scene::Level { focus }) => place.at = Some(*focus),
         (Show::Swatch | Show::Loop, Scene::Level { .. }) => {

@@ -4,7 +4,7 @@
 //! before the connection switches to binary frames, as `live.subscribe`'s.
 
 use super::*;
-use agent_proto::picture::{self as wire, CloseParams, OpenParams, Transport};
+use agent_proto::picture::{self as wire, CloseParams, OpenParams, RecordParams, Transport};
 use serde_json::json;
 
 use crate::picture::{EventSink, STREAM_QUEUE};
@@ -30,6 +30,17 @@ impl State {
             ),
             wire::OPEN => self.open_picture(conn, request).err().map(Err),
             wire::STATUS => Some(Ok(self.pictures.status())),
+            wire::RECORD_START => Some(
+                params(request.params)
+                    .and_then(|p: RecordParams| self.pictures.record_start(&p))
+                    .map(|started| to_value(&started)),
+            ),
+            wire::RECORD_STATUS => Some(Ok(to_value(self.pictures.record_status()))),
+            wire::RECORD_STOP => Some(
+                self.pictures
+                    .record_stop()
+                    .map(|status| to_value(&status)),
+            ),
             _ => unreachable!(),
         }
     }
@@ -145,6 +156,7 @@ mod tests {
                 size: (8, 8),
                 rgba: vec![seq as u8; 8 * 8 * 4],
                 camera: None,
+                read_us: [0; 3],
             }))
         }
     }

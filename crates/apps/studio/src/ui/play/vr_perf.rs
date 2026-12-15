@@ -4,11 +4,10 @@
 //! stage, the headset's link, the process at the foot and Record / Copy
 //! summary (docs/apps/studio/game-view.md, "Enable VR"; data in
 //! `play::vr_perf`).
-use std::ffi::CString;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use agent_proto_vr::{VrStageMs, VrStreamStatus, bottleneck};
-use dear_imgui_rs::{Ui, sys};
+use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::play::vr_perf::{LatencySource, Metric, WINDOW_MS, WireCounts, latency};
@@ -161,7 +160,7 @@ impl super::PlayUi {
                 self.play.vr.perf.say(why, true);
             }
         }
-        ui.set_item_tooltip("Save each sample as a line of JSON under Studio's data folder, until stopped");
+        ui.set_item_tooltip("Save each sample as a line of JSON under ick's data folder, until stopped");
         ui.same_line();
         if controls::ghost(ui, "Copy summary", "vr-perf-copy") {
             set_clipboard(ui, &self.play.vr.perf.summary());
@@ -255,7 +254,6 @@ fn stage_row(ui: &Ui, name: &str, colour: Option<[f32; 4]>, m: VrStageMs, scale:
     };
     let nw = ui.calc_text_size(&num)[0];
     paint.add_text([rx + width - nw, ry], theme::TEXT, &num);
-    drop(paint);
     ui.dummy([width, h]);
 }
 
@@ -351,8 +349,5 @@ fn pct(v: Option<f32>) -> String {
 }
 
 fn set_clipboard(ui: &Ui, text: &str) {
-    if let Ok(text) = CString::new(text) {
-        // SAFETY: the owned C string outlives the synchronous clipboard call.
-        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-    }
+    crate::ui::console::copy_text(ui, text);
 }

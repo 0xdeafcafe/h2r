@@ -148,16 +148,61 @@ fn the_background_launch_holds_until_an_explicit_play_releases_it() {
 }
 
 #[test]
+fn play_during_the_opening_journal_read_waits_and_rechecks_access() {
+    for clean in [true, false] {
+        let (_t, game, mut app, mut play) = playing(if clean { "opening-clean" } else { "opening-edited" });
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+        app.pairing.held = true;
+        app.pairing.play_state = PlayState::Warm;
+        app.pairing.shown = None;
+        play.status.as_mut().unwrap().at.map_ticks = 0;
+        play.edits.own_start = true;
+        play.edits.journal_requested = true;
+        play.edits.journal_ready = false;
+        play.live_edits = false;
+        let epoch = play.edits.epoch.unwrap();
+        let pos = [3., 4., 5.];
+        play.walk_here(&mut app, Some(pos));
+        assert_eq!(play.edits.opening_walk, Some(pos));
+        assert!(app.pairing.held && game.calls(SIM_MOUNT).is_empty());
+        // A busy load can outlast the link timeout. Play must keep the
+        // user's request while the same epoch's journal is fetched again.
+        let mut timeout = agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, "busy");
+        timeout.data = Some(json!({"timeout": true}));
+        play.edit_journal(&mut app, epoch, Err(timeout));
+        assert!(play.edits.journal_requested);
+        assert_eq!(play.edits.opening_walk, Some(pos));
+        assert!(app.pairing.held && game.calls(SIM_MOUNT).is_empty());
+        let changes = if clean { json!([]) } else { json!([{"stale":false}]) };
+        play.edit_journal(&mut app, epoch, Ok(json!({"changes": changes})));
+        play.take_requests(&mut app, Instant::now());
+        assert_eq!(play.edits.opening_walk, None);
+        assert_eq!(play.pending_spawn.is_some(), clean);
+        assert_eq!(app.pairing.held, !clean);
+        if !clean {
+            assert!(!play.live_edits);
+            assert!(game.calls(SIM_MOUNT).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_tick_zero_walk_waits_for_the_first_local_player_after_mounting() {
-    let (_t, game, mut app, mut play) = playing("tick-zero-walk");
-    play.live_edits = true;
-    app.pairing.held = true;
+    let (_t, game, mut app, mut play, views) = at_rest_with_views("tick-zero-walk");
+    app.pairing.play_state = PlayState::Warm;
+    moves_the_game(&mut play, &mut app, &views, [1., 2., 3.]);
     app.pairing.shown = None;
     play.status.as_mut().unwrap().at.map_ticks = 0;
     play.walk_here(&mut app, Some([3., 4., 5.]));
     assert!(play.pending_spawn.is_some());
     assert!(!app.pairing.held);
-    until(&mut play, &mut app, "the first unit placed", |_, _| !game.calls("sim.state.set").is_empty());
+    play.drive_camera(&mut app);
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    until(&mut play, &mut app, "camera handed to the placed player", |p, _| {
+        let reset = views.lock().unwrap().iter().any(|v| v["reset"] == true);
+        assert!(!reset || p.pending_spawn.is_none(), "the editor eye stays until placement");
+        reset
+    });
     assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted":true})]);
     let moves = game.calls("sim.state.set");
     assert_eq!(moves[0]["pos"], json!([3.0, 4.0, 5.0]));
@@ -304,7 +349,7 @@ fn an_exit_at_rest_keeps_the_draft_restarts_once_then_stops() {
     exit_at(&mut play, &mut app, now);
     assert_eq!(app.frame.world.asked, Source::Game, "the game is still asked for");
     let shown = app.world_shown();
-    assert_eq!(shown.source, Source::Draft, "Studio's frame stays");
+    assert_eq!(shown.source, Source::Draft, "ick's frame stays");
     assert!(shown.why.as_deref().is_some_and(|w| w.contains("signal 11") && w.contains("panicked")), "{shown:?}");
     assert!(app.log().iter().any(|l| l.status.is_error() && l.status.text().contains("SIGSEGV")));
     assert!(app.log().iter().any(|l| l.status.text().contains("loading example")), "the log's tail");
@@ -350,6 +395,58 @@ fn an_exit_while_playing_is_not_restarted() {
     assert_eq!(app.pairing.exited.as_ref().and_then(|e| e.code), Some(101));
 }
 
+/// A level that fell back to the game's menu leaves the game alive and
+/// paired: the World says the level didn't load (not "Exited") with Stop
+/// on, and Reload level ends that game and its link, so the open level
+/// starts again instead of the same failure coming back. The reason stays
+/// until the new start spawns a game.
+#[test]
+fn a_failed_level_load_is_reloaded_and_keeps_its_reason_until_the_new_start() {
+    use super::recovery::Phase;
+    let (_t, _game, mut app, mut play) = playing("load-failed");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Idle;
+    app.pairing.live_world = true;
+    let why = "example did not open in the live view.";
+    app.pairing.start_failure = Some(why.into());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.phase, Phase::LoadFailed);
+    assert_eq!(app.pairing.recovery.name(), "load_failed");
+
+    play.reload_world(&mut app, Instant::now());
+    assert!(play.child.is_none(), "the game on its menu is ended");
+    assert!(!play.is_paired() && !play.link_open(), "and its link");
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "retrying");
+    assert_eq!(app.pairing.recovery.reason().as_deref(), Some(why), "the reason stays");
+    assert_eq!(app.pairing.phase, Phase::Starting);
+    app.pairing.requests.clear();
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "the level starts again");
+
+    // A new failure replaces the kept reason.
+    app.pairing.start_failure = Some("h2 not found".into());
+    play.drive_rest(&mut app, Instant::now());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "failed");
+    assert!(play.retrying.is_none());
+}
+
+/// Stop is on for a level that fell back to the menu and ends the game.
+#[test]
+fn stop_ends_a_game_whose_level_failed_to_load() {
+    use super::recovery::Phase;
+    let (_t, _game, mut app, mut play) = playing("load-failed-stop");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.start_failure = Some("menu".into());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.phase, Phase::LoadFailed);
+    play.stop_world(&mut app);
+    play.publish(&mut app);
+    assert!(play.child.is_none());
+    assert_eq!(app.pairing.phase, Phase::Stopped);
+}
+
 type Views = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// Studio's own game at rest that records every `render.view`.
@@ -370,6 +467,21 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
     app.pairing.held = true;
     app.pairing.live_world = true;
     (t, game, app, play, views)
+}
+
+#[test]
+fn a_held_camera_waits_for_activation_even_when_the_map_is_named() {
+    let (_t, _game, mut app, mut play, views) = at_rest_with_views("held-eye");
+    let at = play.status.as_ref().unwrap().at.clone();
+    assert!(world_cut::in_level(&at));
+    assert!(play.map().is_some() && play.game_load().is_none());
+    play.world_cut.reset();
+    app.pairing.view.choose(camera::Mode::Editor, None);
+    play.drive_camera(&mut app);
+    assert!(app.pairing.view.drawn().is_none());
+    play.world_cut.observe(&at, false);
+    moves_the_game(&mut play, &mut app, &views, [3., 2., 1.]);
+    assert_eq!(views.lock().unwrap().len(), 1);
 }
 
 /// Moves the viewport's camera to `to` and waits for the game to be sent
@@ -609,6 +721,33 @@ fn stop_leaves_a_posed_figure() {
     assert!(app.pairing.figure.is_none());
 }
 
+/// Play pressed in the same frame as Stop, before Stop's read of the
+/// Spartan is answered: the walk mounts the game, and the read's late
+/// answer keeps no figure and sends no unmount under the new player.
+#[test]
+fn play_right_after_stop_is_not_unmounted_by_the_stops_late_read() {
+    let (_t, game, mut app, mut play) = playing("stop-then-play");
+    // Walk here needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    // A player move is refused in View mode.
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(game.calls(figure::OBJECTS).len(), 1, "Stop asked for the Spartan");
+    // The link serves requests in order. Wait for a round trip queued
+    // after the move so any stale unmount would have reached the game.
+    play.call(figure::OBJECTS, json!({"kinds":["bipd"]}), Purpose::Control("barrier"));
+    until(&mut play, &mut app, "the read after the move", |_, _| game.calls(figure::OBJECTS).len() >= 2);
+    assert!(play.figure_wait.is_none());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": true})], "mounted once, never unmounted after");
+    assert!(!game.agent.is_unmounted(), "the player plays");
+    assert!(!app.pairing.held);
+    assert!(app.pairing.figure.is_none(), "Play replaced the Spartan");
+    assert_eq!(app.pairing.play_state, PlayState::Playing);
+}
+
 /// A paused game stopped keeps the figure Pause read, with no second read.
 #[test]
 fn stop_after_pause_keeps_the_paused_figure() {
@@ -735,7 +874,7 @@ fn the_switch_rule_covers_every_state() {
 }
 
 /// Play with no Spartan yet is Walk here: the game at rest mounts in place
-/// and he stands at the camera's ground point.
+/// and he stands at the camera's position.
 #[test]
 fn play_with_no_spartan_walks_here() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("mode-walk");

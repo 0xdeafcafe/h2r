@@ -38,7 +38,7 @@ impl Backend {
         let mut term = Term::new(cols.into(), rows.into(), 2000, images);
         let foreground = theme_rgb(theme::TEXT);
         term.state
-            .set_default_colors([foreground, theme_rgb(theme::PANEL), foreground]);
+            .set_default_colors([foreground, theme_rgb(theme::CANVAS), foreground]);
         Self {
             term,
             replies,

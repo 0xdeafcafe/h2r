@@ -2,7 +2,8 @@
 //! the UI never waits on the game.
 //!
 //! The thread connects (retrying while a launched game starts), then runs
-//! the calls it is sent in order and, when idle, polls `session.status`.
+//! the calls it is sent in order and polls `session.status` every
+//! [`POLL`], between calls when they queue.
 //! The binary mirror has its own connection. Control replies come back as
 //! [`Event`]s that the UI drains once a frame ([`Link::drain`]).
 
@@ -18,6 +19,21 @@ use super::{presence::PlayerMove, stream::Stream};
 
 #[cfg(unix)]
 mod lab;
+
+/// The relay child a lab connection (`lab://HOST/ID`) runs through. Dropping
+/// it ends the connection.
+#[cfg(unix)]
+pub(crate) struct LabHold(#[allow(dead_code)] lab::Relay);
+
+/// Connects to a lab endpoint through the `h2-lab studio` relay, for a reader
+/// outside the link (the Director's own connection).
+#[cfg(unix)]
+pub(crate) fn lab_client(
+    ep: &Endpoint,
+    timeout: Duration,
+) -> Result<(agent_proto::Client, LabHold), String> {
+    lab::connect(ep, timeout).map(|(client, relay)| (client, LabHold(relay)))
+}
 mod object;
 pub(super) use object::ObjectDispatch;
 
@@ -55,7 +71,7 @@ pub enum Purpose {
     Subject(u64),
     Control(&'static str),
     /// The Spartan read before an unmount (`play::figure`).
-    Figure(super::figure::Then),
+    Figure(u64),
     /// The script editor's `rules.reload`.
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
@@ -64,6 +80,8 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    /// The rendered BSP's `sim.bsp.switch` to this index (`play::rendered_bsp`).
+    RenderBsp(u16),
     WaterPick(u64, u64, Option<f32>),
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
@@ -90,6 +108,8 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
+    WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
     /// The film player's `theater.*` calls (`play::film`); the method's
@@ -215,7 +235,7 @@ impl Link {
         let latest = Latest::default();
         let slots = Arc::clone(&latest);
         let _ = thread::Builder::new()
-            .name("h2-editor-agent".into())
+            .name("h2studio-agent".into())
             .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots));
         Link {
             endpoint,
@@ -383,10 +403,18 @@ fn run(
     let _ = c.set_timeout(Some(options.call_timeout));
     let _ = events.send(Event::Connected);
     let mut next_poll = Instant::now();
+    let mut just_polled = false;
     loop {
         let wait = next_poll.saturating_duration_since(Instant::now());
-        match next_work(&stop, || calls.recv_timeout(wait)) {
+        // A due poll goes before the queued calls: a stream of them (the
+        // fill, edit reads, camera moves) must not hold back the status
+        // that makes the World's cut to the level (`world_cut`).
+        // Even a status request slower than POLL must leave a turn for
+        // an already queued command, especially Play.
+        let due = wait.is_zero() && !just_polled;
+        match next_work(&stop, || if due { Err(RecvTimeoutError::Timeout) } else { calls.recv_timeout(wait) }) {
             Work::Call(queued) => {
+                just_polled = false;
                 let checked = queued.check_player();
                 // Reading the exact sample can overlap an unpair. Give its
                 // close request priority again before entering the socket.
@@ -459,6 +487,7 @@ fn run(
                 return;
             }
             Work::Poll => {
+                just_polled = true;
                 next_poll = Instant::now() + options.poll;
                 match c.call(method::STATUS, Value::Null) {
                     Ok(status) => {

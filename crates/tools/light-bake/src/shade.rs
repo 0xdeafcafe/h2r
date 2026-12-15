@@ -1313,6 +1313,8 @@ fn sun_strip(
             let (y0, y1) = ((cy - reach).max(0), (cy + reach).min(h as i64 - 1));
             // No edge point under the window (most texels, far from any
             // edge): no search.
+            // An empty RangeInclusive, so both arms are the one type.
+            #[allow(clippy::reversed_empty_ranges)]
             let rows_to_search = if buckets.any(x0, x1, y0 as usize, y1 as usize) { y0..=y1 } else { 1..=0 };
             for by in rows_to_search {
                 // The row's buckets `x0..=x1` in one run of items.

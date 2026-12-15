@@ -31,48 +31,69 @@ pub struct AiCx<'a> {
 }
 
 impl AiCx<'_> {
-    /// The live object in the slot `raw` names, as retail indexes the object
+    /// The object in the slot `raw` names, as retail indexes the object
     /// headers by the handle's low word without comparing the salt. A free
-    /// slot is where retail reads whatever the pool holds: a named crash.
+    /// slot is a gap at the caller and the header and body the guest still
+    /// holds there (`ObjectTable::stale_at`, [`crate::slots`]).
+    #[track_caller]
     pub fn obj(&self, raw: u32) -> &sim_objects::ObjectRecord {
         match self.objects.at_slot_of(raw) {
             Some((_, r)) => r,
-            None => panic!("sim-ai: object slot {:#x} is free", raw & 0xffff),
+            None => {
+                crate::slots::free_read("object");
+                let objects = &*self.objects;
+                crate::slots::stale(&self.ai.stale.objects, raw as u16, || {
+                    objects.stale_at(&crate::guest::ReaderMem::current(), raw)
+                })
+            }
         }
     }
 
-    /// As [`AiCx::obj`], writable.
+    /// As [`AiCx::obj`], writable: a free slot's writes stay in the crossing's copy.
+    #[track_caller]
     pub fn obj_mut(&mut self, raw: u32) -> &mut sim_objects::ObjectRecord {
-        let Some(h) = self.objects.handle_at(raw as u16) else {
-            panic!("sim-ai: object slot {:#x} is free", raw & 0xffff);
-        };
-        self.objects.get_mut(h).expect("a handle just read is live")
+        match self.objects.handle_at(raw as u16) {
+            Some(h) => self.objects.get_mut(h).expect("a handle just read is live"),
+            None => {
+                crate::slots::free_read("object");
+                let objects = &*self.objects;
+                crate::slots::stale_mut(&mut self.ai.stale.objects, raw as u16, || {
+                    objects.stale_at(&crate::guest::ReaderMem::current(), raw)
+                })
+            }
+        }
     }
 
-    /// The player in the slot `raw` names (the low word, no salt compare).
+    /// The player in the slot `raw` names (the low word, no salt compare). A
+    /// free slot is a gap at the caller and the player the guest still holds
+    /// there (`PlayersState::stale_at`, [`crate::slots`]).
+    #[track_caller]
     pub fn player(&self, raw: u32) -> &sim_players::Player {
         let slot = raw as u16;
         match self.players.players.handle_at(slot).and_then(|h| self.players.players.get(h)) {
             Some(p) => p,
-            None => panic!("sim-ai: player slot {slot:#x} is free"),
+            None => {
+                crate::slots::free_read("player");
+                let players = self.players;
+                crate::slots::stale(&self.ai.stale.players, slot, || {
+                    players.stale_at(&crate::guest::ReaderMem::current(), raw)
+                })
+            }
         }
     }
 
     /// The actor in the slot `h` names (the low word, no salt compare, as retail
-    /// indexes the array).
+    /// indexes the array). A free slot is a gap at the caller and the guest's stale
+    /// element ([`crate::slots`]).
+    #[track_caller]
     pub fn actor(&self, h: sim_world::Handle) -> &crate::records::Actor {
-        match self.ai.actors.handle_at(h.index()).and_then(|a| self.ai.actors.get(a)) {
-            Some(a) => a,
-            None => panic!("sim-ai: actor slot {:#x} is free", h.index()),
-        }
+        crate::slot!(self.ai, actors, h.raw())
     }
 
     /// As [`AiCx::actor`], writable.
+    #[track_caller]
     pub fn actor_mut(&mut self, h: sim_world::Handle) -> &mut crate::records::Actor {
-        let Some(a) = self.ai.actors.handle_at(h.index()) else {
-            panic!("sim-ai: actor slot {:#x} is free", h.index());
-        };
-        self.ai.actors.get_mut(a).expect("a handle just read is live")
+        crate::slot_mut!(self.ai, actors, h.raw())
     }
 
     /// Reads the block at the guest pointer `addr` (a pointer argument), through the host.

@@ -32,6 +32,20 @@ fn ready(t: &Temp) -> (App, Api) {
 }
 
 #[test]
+fn imports_lists_and_selects_registered_evolved_store() {
+    let t = Temp::new("imports-evolved");
+    let (mut app, mut api) = ready(&t);
+    let levels = ::content::store::tags_root(&t.path("data")).join("campaign-evolved/levels");
+    std::fs::create_dir_all(&levels).unwrap();
+    std::fs::write(levels.join("e10.toml"), "stem = \"e10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:campaign-evolved\\\\levels\\\\e10\"\n").unwrap();
+    let list = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game":"campaign-evolved", "refresh":true}));
+    assert_eq!(list["games"][0]["maps"][0]["map"], "e10");
+    assert_eq!(list["games"][0]["maps"][0]["state"], "converted");
+    let view = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"campaign-evolved", "open":true}));
+    assert_eq!(view["game"], "campaign-evolved");
+}
+
+#[test]
 fn imports_list_states_each_map_and_its_gaps() {
     let t = Temp::new("imports-list");
     let (mut app, mut api) = ready(&t);
@@ -61,7 +75,7 @@ fn imports_list_states_each_map_and_its_gaps() {
     assert_eq!(g["sources"][0]["install"], "probe_failed");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
-    assert_eq!(both["games"].as_array().unwrap().len(), 2);
+    assert_eq!(both["games"].as_array().unwrap().len(), h1_store::key::Game::all().len());
     assert_eq!(both["games"][1]["maps"], json!([]));
     // A state and a search narrow the list.
     let failed = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game": "halo1", "state": "failed"}));
@@ -106,21 +120,51 @@ fn imports_actions_refuse_what_they_cannot_do() {
 }
 
 #[test]
-fn imports_view_opens_the_drawer_tab() {
+fn imports_view_opens_the_page_tab() {
+    use crate::app::shell::{LinkPage, Page};
     let t = Temp::new("imports-view");
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
     assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null}));
     assert!(app.imports_visible());
-    assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Imports));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    assert_eq!(app.frame.drawer, None, "Imports is a page, not a drawer tab");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!(tabs["frame"]["front"], "imports", "{tabs}");
+    assert_eq!(tabs["frame"]["body"], "page:imports", "{tabs}");
+    // A second open focuses the one tab.
+    call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true}));
+    let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
+    assert_eq!(strip.as_array().unwrap().iter().filter(|p| p["key"] == "imports").count(), 1, "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": "alpha", "open": false}));
     assert_eq!((v["open"].clone(), v["map"].clone()), (json!(false), json!("alpha")));
-    assert_eq!(app.frame.drawer, None, "closing puts the drawer away");
+    assert_ne!(app.front_page(), Page::Link(LinkPage::Imports), "closing takes the page out of the strip");
+    let strip = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["strip"].clone();
+    assert!(strip.as_array().unwrap().iter().all(|p| p["key"] != "imports"), "{strip}");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
     assert_eq!(v["map"], Value::Null);
     assert!(app.imports_visible());
     assert!(app.imports.log.as_ref().unwrap().path.is_none());
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
+}
+
+/// The Content menu's Imports..., `shell.panel` and `shell.open` all
+/// bring the one Imports page to the front.
+#[test]
+fn imports_menu_panel_and_page_key_open_the_page() {
+    use crate::app::shell::{LinkPage, Page};
+    let t = Temp::new("imports-open-ways");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert!(!app.imports_visible());
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "imports"}));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
+    assert_eq!(app.frame.drawer, None);
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "imports"}));
+    assert_eq!(opened["frame"]["front"], "imports", "{opened}");
 }
 
 /// `lighting.lightmaps` reads each BSP's bundle off the disk and the
@@ -155,45 +199,40 @@ fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     assert_eq!(r["view"]["shading"], "lightmap_density");
 }
 
-/// `lighting.view` opens and closes the Lightmaps window, asks and drops
-/// its Bake confirm, sets the shading, and says what the game was told
-/// (nothing with no game).
+/// `lighting.view` shows the World's Environment tool on its Bake section
+/// (the lightmaps' home, with no window of their own), sets the shading,
+/// and says what the game was told (nothing with no game). The Bake
+/// confirm is lighting.bake's.
 #[test]
-fn lighting_view_drives_the_lightmaps_window() {
-    let t = Temp::new("lightmaps-window");
+fn lighting_view_shows_the_bake_section_in_the_world() {
+    let t = Temp::new("lightmaps-section");
     let mut app = app(&t);
     let mut api = Api::new();
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({}));
-    assert_eq!((v["open"].clone(), v["confirm"].clone(), v["shading"].clone()), (json!(false), json!(false), json!("game")));
+    assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(false), json!("game")));
+    assert!(v.get("confirm").is_none());
     assert_eq!(v["game"], json!({"told": null, "mode": null}));
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
+    for bad in [json!({"confirm": true}), json!({"open": false}), json!({"shading": "nope"})] {
+        assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    // The side panel the session kept hidden shows the section.
+    let index = app.dock_index();
+    app.frame.docks[index].side_hidden = true;
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
     assert_eq!(app.lighting.id(), "lightmap");
-    // The open map ships its own lighting: no Bake to confirm.
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
-    // Made a custom map (as File > New map writes one), it bakes.
-    let map = app.light_bake_map(None).unwrap_or_else(|| {
-        // No level named: the paired game's map is the window's.
-        app.pairing.engine.cloud_layer = Some(json!({"map": "courtyard"}));
-        "courtyard".to_owned()
-    });
-    crate::app::light_bake::gate::studio_map(&t.path("data"), &map);
-    app.package_sets.changed();
-    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"confirm": true}));
-    assert_eq!(v["confirm"], true);
-    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
-    assert_eq!((v["open"].clone(), v["confirm"].clone()), (json!(false), json!(false)));
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"shading": "nope"}))), code::INVALID_PARAMS);
-    // Content > Lightmaps is the same open, and brings the World forward.
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.env_tab.now, app.lightmaps_section());
+    assert!(app.frame.docks[app.dock_index()].side_open());
+    // Content > Lightmaps is the same, and brings the World forward.
+    app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
     app.frame.home = true;
     app.dispatch(crate::app::Action::OpenLightmaps);
-    assert!(app.lightmaps_view.open);
+    assert!(app.lightmaps_shown());
     assert!(!app.frame.home, "the World is in front of Home");
-    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
-    app.frame.home = true;
-    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true}));
-    assert!(!app.frame.home, "lighting.view opens it the same way");
+    // With no level, there is nothing to show.
+    let mut blank = App::new();
+    assert_eq!(code_of(api.call(&mut blank, m::LIGHTING_VIEW, json!({"open": true}))), code::REFUSED);
 }
 
 /// The Bake button asks first: `ask` does what the click does and starts
@@ -218,4 +257,17 @@ fn lighting_bake_asks_before_it_starts() {
     assert_eq!(v["dropped"], true);
     assert!(app.light_bake.confirm.is_none());
     assert!(app.light_bake.last().is_none());
+}
+
+#[test]
+fn imports_view_evolved_tab_has_no_conversion_log() {
+    let t = Temp::new("imports-view-evolved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"campaign-evolved"}));
+    assert_eq!(v["game"], "campaign-evolved");
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"log":true}))), code::REFUSED);
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map":"e10"}));
+    assert_eq!(v["game"], "campaign-evolved");
+    assert_eq!(v["map"], "e10");
 }

@@ -19,6 +19,7 @@
 //! `comiss`. No pool at `[0x479898]` is level 0.
 
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_havok::mem::ClassPages;
 
 type R<T> = Result<T, MemFault>;
 
@@ -57,8 +58,14 @@ fn f(bits: u32) -> f32 {
 }
 
 /// `0x22cb90(heap)`: the sum over 16 slots of `(used - freed) * size`, as `i32`
-/// then `f32`, times `[0x45dc24]`.
-fn usage(m: &dyn GuestMemory, heap: u32) -> R<f32> {
+/// then `f32`, times `[0x45dc24]` (scaled for `pages`, [`scale`]).
+fn usage(m: &dyn GuestMemory, heap: u32, pages: ClassPages) -> R<f32> {
+    Ok(bytes_used(m, heap)? as f32 * scale(m.u32(USAGE_SCALE)?, pages))
+}
+
+/// `0x22cb90`'s sum before its scale: the bytes the heap at `heap` has
+/// handed out and not taken back, over its 16 size classes.
+pub fn bytes_used(m: &dyn GuestMemory, heap: u32) -> R<i32> {
     let mut at = heap.wrapping_add(0xf0384);
     let mut sum = 0u32;
     for _ in 0..16 {
@@ -67,7 +74,82 @@ fn usage(m: &dyn GuestMemory, heap: u32) -> R<f32> {
         sum = sum.wrapping_add(used.wrapping_mul(size));
         at = at.wrapping_sub(4);
     }
-    Ok(sum as i32 as f32 * f(m.u32(USAGE_SCALE)?))
+    Ok(sum as i32)
+}
+
+/// The thresholds [`level`] compares against, as the guest holds them:
+/// the page count's scale `[0x45dc34]` and limit `[0x44ae88]`, the usage's
+/// scale `[0x45dc24]` and its limits for levels 1, 2 and 3
+/// (`[0x45dc28]`, `[0x45dc2c]`, `[0x45dc30]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thresholds {
+    pub pages_scale: f32,
+    pub pages_limit: f32,
+    pub usage_scale: f32,
+    pub usage_limits: [f32; 3],
+}
+
+/// Reads [`Thresholds`].
+pub fn thresholds(m: &dyn GuestMemory) -> R<Thresholds> {
+    let r = |at| m.u32(at).map(f);
+    Ok(Thresholds {
+        pages_scale: r(BYTES_SCALE)?,
+        pages_limit: r(BYTES_LIMIT)?,
+        usage_scale: r(USAGE_SCALE)?,
+        usage_limits: [r(USAGE_LIMITS[2])?, r(USAGE_LIMITS[1])?, r(USAGE_LIMITS[0])?],
+    })
+}
+
+/// What [`Check`] did since the last map load: the checks run, those that
+/// found the level at 2 or more, the evictions tried and those that freed
+/// something, and the teardowns. Plain counters for the agent API's
+/// `sim.pools` (docs/extensions/agent/agent-api-world.md, "`sim.pools`");
+/// the map-load observer in `sim_bridge::sim_objects` calls
+/// [`reset`](counts::reset). Only the Rust check counts: the guest's
+/// `0x146bf0`, where it still runs, is not seen.
+pub mod counts {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    pub static CHECKS: AtomicU64 = AtomicU64::new(0);
+    pub static PRESSED: AtomicU64 = AtomicU64::new(0);
+    pub static EVICT_TRIES: AtomicU64 = AtomicU64::new(0);
+    pub static EVICTIONS: AtomicU64 = AtomicU64::new(0);
+    pub static TEARDOWNS: AtomicU64 = AtomicU64::new(0);
+
+    const ALL: [&AtomicU64; 5] = [&CHECKS, &PRESSED, &EVICT_TRIES, &EVICTIONS, &TEARDOWNS];
+
+    /// The counts at one read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Counts {
+        pub checks: u64,
+        pub pressed: u64,
+        pub evict_tries: u64,
+        pub evictions: u64,
+        pub teardowns: u64,
+    }
+
+    pub(super) fn note(c: &AtomicU64) {
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Every count.
+    pub fn read() -> Counts {
+        let r = |c: &AtomicU64| c.load(Ordering::Relaxed);
+        Counts {
+            checks: r(&CHECKS),
+            pressed: r(&PRESSED),
+            evict_tries: r(&EVICT_TRIES),
+            evictions: r(&EVICTIONS),
+            teardowns: r(&TEARDOWNS),
+        }
+    }
+
+    /// Every count back to 0: a map load.
+    pub fn reset() {
+        for c in ALL {
+            c.store(0, Ordering::Relaxed);
+        }
+    }
 }
 
 /// A pool with entries is level 3, no pool is 0.
@@ -76,19 +158,68 @@ fn pool_level(m: &dyn GuestMemory, at: u32) -> R<i32> {
     Ok(if pool != 0 && (m.u32(pool.wrapping_add(COUNT))? as i32) > 0 { 3 } else { 0 })
 }
 
-/// `0x146fd0`: the pressure level, 0 to 3.
+/// The class pool's page limit the game runs with
+/// (`sim_objects::limits::PHYSICS_LIMITS`, retail's `0x76`).
+pub fn pages() -> ClassPages {
+    ClassPages::new(sim_objects::limits::PHYSICS_LIMITS.heap_pages)
+}
+
+/// A scale read from the guest, for a heap of `pages`: as read for
+/// retail's limit, else times `0x76 / pages.max`. Both of retail's scales
+/// are a share of retail's heap (`[0x45dc34]` = 1/118 of its pages,
+/// `[0x45dc24]` = 1/(118 * 0x2000) of its bytes), so the levels fire at
+/// the same share of a larger heap.
+pub fn scale(bits: u32, pages: ClassPages) -> f32 {
+    if pages.is_retail() {
+        f(bits)
+    } else {
+        f(bits) * (sim_havok::layout::CLASS_PAGE_MAX as f32 / pages.max as f32)
+    }
+}
+
+/// The page limit of the heap in guest memory: the one its usable size
+/// (the word `0x146b30` stores 8 below the base) names, so a raised
+/// reservation the guest refused reads as retail's. With no heap, or no
+/// readable base, the game's ([`pages`]). A size no limit gives is a gap,
+/// logged once, and retail's.
+pub fn heap_pages(m: &dyn GuestMemory) -> ClassPages {
+    let base = m.u32(sim_havok::heap::BASE_GLOBAL).unwrap_or(0);
+    if base == 0 {
+        return pages();
+    }
+    let size = m.u32(base.wrapping_sub(sim_havok::heap::HEADER)).ok();
+    match size.and_then(ClassPages::of_heap) {
+        Some(p) => p,
+        None => {
+            logging::warn_once!(
+                target: "gap",
+                "havok pressure: the heap at {base:#x} names no page limit ({size:x?}); its levels use retail's"
+            );
+            ClassPages::RETAIL
+        }
+    }
+}
+
+/// `0x146fd0`: the pressure level, 0 to 3, at the limit the heap was made
+/// at ([`heap_pages`]).
 pub fn level(m: &dyn GuestMemory) -> R<i32> {
+    level_at(m, heap_pages(m))
+}
+
+/// [`level`] for a heap of `pages`: retail's comparisons, the two scales
+/// as [`scale`] gives them.
+pub fn level_at(m: &dyn GuestMemory, pages: ClassPages) -> R<i32> {
     let (a, b) = (pool_level(m, POOL_A)?, pool_level(m, POOL_B)?);
     let heap = m.u32(HEAP)?;
     let own = if heap == 0 {
         0
     } else {
         // `comiss limit, value; jbe`: not below, or unordered, is the next level up.
-        let bytes = m.u32(heap.wrapping_add(HEAP_BYTES))? as i32 as f32 * f(m.u32(BYTES_SCALE)?);
+        let bytes = m.u32(heap.wrapping_add(HEAP_BYTES))? as i32 as f32 * scale(m.u32(BYTES_SCALE)?, pages);
         if !(f(m.u32(BYTES_LIMIT)?) > bytes) {
             3
         } else {
-            let used = usage(m, heap)?;
+            let used = usage(m, heap, pages)?;
             let mut level = 3;
             for (limit, next) in USAGE_LIMITS.into_iter().zip([3, 2, 1]) {
                 level = next;
@@ -236,6 +367,10 @@ impl Check {
                         return Ok(Step::Done);
                     }
                     self.level = level(m)?;
+                    counts::note(&counts::CHECKS);
+                    if self.level >= 2 {
+                        counts::note(&counts::PRESSED);
+                    }
                     m.set_u8(ACTIVE, 1)?;
                     self.stage = Stage::Round;
                 }
@@ -263,6 +398,7 @@ impl Check {
                     self.stage = Stage::Try;
                 }
                 Stage::Try => {
+                    counts::note(&counts::EVICT_TRIES);
                     let last = m.u32(LAST)?;
                     self.recent = false;
                     if last != u32::MAX {
@@ -291,6 +427,7 @@ impl Check {
                 Stage::Evicted => {
                     let eax = self.evicted_al.take().unwrap_or(eax);
                     if eax & 0xff != 0 {
+                        counts::note(&counts::EVICTIONS);
                         self.level = level(m)?;
                         if self.level < 2 {
                             self.stage = Stage::NextTier;
@@ -316,6 +453,7 @@ impl Check {
                     }
                 }
                 Stage::TornDown => {
+                    counts::note(&counts::TEARDOWNS);
                     m.set_u8(REBUILDING, 1)?;
                     self.stage = Stage::Rebuilt;
                     return Ok(Step::Call(Out::Rebuild));
@@ -478,6 +616,46 @@ mod tests {
         assert_eq!(calls.iter().filter(|c| matches!(c, Out::Evict { .. })).count(), 3 * 3 * 51);
         assert_eq!(calls.iter().filter(|c| **c == Out::Teardown).count(), 3 * 19);
         assert_eq!(g.u8(ACTIVE).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_check_counts_its_pressure_evictions_and_teardowns() {
+        // Other tests run checks at once: the counts only rise.
+        let mut g = guest();
+        let pool = HEAP_AT + 0xf1000;
+        g.put_u32(POOL_A, pool).put_u32(pool + COUNT, 1);
+        let before = counts::read();
+        drive(&mut g, |out, _| u32::from(matches!(out, Out::Evict { .. })));
+        let after = counts::read();
+        assert!(after.checks > before.checks && after.pressed > before.pressed);
+        assert!(after.evict_tries >= before.evict_tries + 3 * 3 * 51);
+        assert!(after.evictions >= before.evictions + 3 * 3 * 51);
+        assert!(after.teardowns >= before.teardowns + 3 * 19);
+    }
+
+    /// A heap of twice retail's pages: both scales halve, so the same
+    /// page count and usage sit two levels lower; retail's limit is
+    /// the one the game runs with.
+    #[test]
+    fn a_raised_page_limit_scales_both_thresholds() {
+        let mut g = guest();
+        heap(&mut g, 150, 500);
+        assert_eq!(level_at(&g, ClassPages::RETAIL).unwrap(), 3);
+        assert_eq!(level_at(&g, ClassPages::new(0xec)).unwrap(), 1);
+        assert_eq!(level(&g).unwrap(), 3);
+        assert_eq!(pages(), ClassPages::RETAIL);
+    }
+
+    #[test]
+    fn bytes_used_is_the_usage_before_its_scale_and_the_thresholds_read_back() {
+        let mut g = guest();
+        heap(&mut g, 50, 350);
+        g.put_f32(USAGE_SCALE, 2.0);
+        assert_eq!(bytes_used(&g, HEAP_AT).unwrap(), 350);
+        assert_eq!(usage(&g, HEAP_AT, ClassPages::RETAIL).unwrap(), 700.0);
+        let t = thresholds(&g).unwrap();
+        assert_eq!((t.pages_scale, t.pages_limit, t.usage_scale), (1.0, 100.0, 2.0));
+        assert_eq!(t.usage_limits, [200.0, 300.0, 400.0]);
     }
 
     #[test]

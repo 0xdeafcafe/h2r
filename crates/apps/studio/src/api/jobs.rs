@@ -14,16 +14,23 @@ impl Provider for JobApi {
         vec![
             def(
                 m::DEVICE_BUILD,
-                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","id?":"integer, required to cancel"}"#,
-                r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
+                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data stages Apple discs and maps for an external (ISO in Files, Separate ISO) build, or copies the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require ick's H2_XBOX.",
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","installed?":"bundled|external: how the app on the device was built, for an Apple data start when this ick did not install it (an install from here is known); data to a bundled or unknown app is REFUSED: it ignores transferred files","id?":"integer, required to cancel"}"#,
+                r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines","outcome?":"staged (a finished Apple data job: the files are in the app's Incoming folder, accepted only when the app next opens)"}"#,
                 r#"{"op":"status"}"#,
             ),
             def(
+                m::DEVICES_LIST,
+                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps (`<data>/maps`) and content packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3, custom); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); a custom map goes by its package name (device.build `custom`), and `custom` lists what goes with it (its manifest, the files that names and the newest lightmap bundle of each BSP) and the bytes; a map that cannot go (stale, missing a file, no manifest) and a content package have `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
+                r#"{"refresh?":"boolean","wait?":"boolean"}"#,
+                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels,custom}] (origin: disc|store|map|package; custom: {name,map,files:[{file,bytes}],lightmaps:[{file,bytes}],bytes}|null)","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
+                r#"{}"#,
+            ),
+            def(
                 m::JOB_LIST,
-                "The Run job forms and the jobs in this Studio session, oldest first",
+                "The Run job forms, the jobs in this ick session (oldest first), and everything running now as the footer's activity element and the Jobs drawer show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
                 "{}",
-                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)"}"#,
+                r#"{"catalog":"[{key,label,params}]","jobs":"[{id,key,label,state,started_at,log_path,last_seq,reason?}] (reason: why a failed job failed, one line)","activity":"[{key,name,step,share,done,total,text,job}] (share 0..1 or null: no fraction, an indeterminate bar; done/total for counted or stepped work; text the footer's 42% or 3 of 41 maps; job the jobs id or null)"}"#,
                 "{}",
             ),
             def(
@@ -53,7 +60,7 @@ impl Provider for JobApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::DEVICE_BUILD | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
+            m::DEVICE_BUILD | m::DEVICES_LIST | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
         ) {
             return None;
         }
@@ -67,7 +74,8 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     }
     match method {
         m::DEVICE_BUILD => device(app, p),
-        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list()})),
+        m::DEVICES_LIST => devices(app, p),
+        m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list(), "activity": app.activity_json()})),
         m::JOB_START => {
             let key = p.str("key")?;
             let empty = json!({});
@@ -96,8 +104,30 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     }
 }
 
+fn devices(app: &mut App, p: &P<'_>) -> Reply {
+    use std::time::Duration;
+    let refresh = p.bool("refresh")?;
+    let wait = p.bool("wait")?;
+    let scan = &mut app.device_build.scan;
+    scan.poll();
+    if refresh || (scan.found.is_none() && !scan.scanning()) {
+        crate::device_discovery::refresh(app);
+    }
+    if wait {
+        app.device_build.scan.wait(Duration::from_secs(25));
+    }
+    let scan = &app.device_build.scan;
+    let mut reply = scan
+        .found
+        .as_ref()
+        .map_or_else(|| json!({"devices": [], "content": [], "apple_listed": false, "notes": []}), |f| f.json());
+    reply["scanning"] = json!(scan.scanning());
+    Ok(reply)
+}
+
 fn device(app: &mut App, p: &P<'_>) -> Reply {
-    use crate::device_build::{Action, Options, Target, checkout};
+    use crate::device_build::{Action, ContentMode, Options, State, Target, checkout, data_refusal};
+    use crate::device_discovery::{Destination, custom_picks, destination};
     let invalid = |why| err(code::INVALID_PARAMS, why);
     let refused = |why| err(code::REFUSED, why);
     let job = &mut app.device_build;
@@ -105,7 +135,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     let allowed: &[&str] = match op {
         "preview" | "start" => &[
             "op", "target", "action", "device", "iso", "mappack", "halo1", "halo3", "team",
-            "external", "screen",
+            "external", "screen", "carry", "custom", "installed",
         ],
         "open" => &["op", "target"],
         "cancel" => &["op", "id"],
@@ -175,19 +205,67 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     "Use Apple data transfer for extra discs with an external build.",
                 ));
             }
-            let opts = Options {
+            let installed = match p.opt_str("installed")? {
+                None => None,
+                Some("bundled") => Some(ContentMode::Bundled),
+                Some("external") => Some(ContentMode::External),
+                Some(_) => return Err(invalid("installed must be bundled or external")),
+            };
+            if installed.is_some() && !(target.apple() && action == Action::Data) {
+                return Err(invalid("Only Apple data takes installed."));
+            }
+            let custom: Vec<String> = match p.get("custom") {
+                None => Vec::new(),
+                Some(v) => v
+                    .as_array()
+                    .and_then(|a| a.iter().map(|s| s.as_str().map(str::to_owned)).collect())
+                    .ok_or_else(|| invalid("custom must be a list of custom map names"))?,
+            };
+            if !custom.is_empty() && !target.takes_iso(action) {
+                return Err(invalid("This recipe does not take custom maps."));
+            }
+            if !custom.is_empty() && external {
+                return Err(invalid(
+                    "A Separate ISO build carries no custom maps. Use Bundled, or Data after installing.",
+                ));
+            }
+            let mut opts = Options {
                 target,
                 device: p.opt_str("device")?.unwrap_or_default().into(),
                 iso: p.opt_str("iso")?.unwrap_or_default().into(),
                 mappack: p.opt_str("mappack")?.unwrap_or_default().into(),
                 halo1: p.opt_str("halo1")?.unwrap_or_default().into(),
                 halo3: p.opt_str("halo3")?.unwrap_or_default().into(),
+                custom: Vec::new(),
+                custom_data: String::new(),
                 team: p.opt_str("team")?.unwrap_or_default().into(),
                 // Only a local user can choose where private keys are created.
                 signing_dir: String::new(),
                 external,
                 screen: p.opt_str("screen")?.unwrap_or_default().into(),
             };
+            // The last devices.list look: a blank Apple destination takes the one
+            // available device by UDID, and a stale pick is refused with why.
+            let found = job.scan.found.as_ref();
+            if !matches!(action, Action::Build | Action::Setup)
+                && let Destination::Device(id) =
+                    destination(found, target, &opts.device).map_err(refused)?
+            {
+                opts.device = id;
+            }
+            // Custom maps go by name, each checked against the last look: one
+            // it no longer lists is missing, a stale one is refused with why.
+            if let Some(data) = custom_picks(found, &custom).map_err(refused)? {
+                opts.custom = custom;
+                opts.custom_data = data.display().to_string();
+            }
+            if p.bool("carry")? {
+                let found = found.ok_or_else(|| {
+                    err(code::REFUSED, "Call devices.list first to find imported levels.")
+                })?;
+                opts.carry(action, &found.carries())
+                    .map_err(|e| err(code::INVALID_PARAMS, e))?;
+            }
             let command = opts
                 .preview(action)
                 .map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -208,8 +286,17 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
             {
                 return Err(err(
                     code::REFUSED,
-                    "Use the Xbox address configured by H2_XBOX when starting Studio.",
+                    "Use the Xbox address configured by H2_XBOX when starting ick.",
                 ));
+            }
+            // Data stages files only an external build reads: the mode is
+            // what this Studio installed on the device, else the caller's
+            // `installed`, and a Bundled or unknown app is refused.
+            if target.apple() && action == Action::Data {
+                let mode = job.installed_mode(target, &opts.device).or(installed);
+                if let Some(why) = data_refusal(target, mode) {
+                    return Err(refused(why));
+                }
             }
             if action == Action::Reload {
                 check_reload(&checkout().map_err(refused)?, opts.screen.trim()).map_err(refused)?;
@@ -229,6 +316,10 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
         "command": job.command, "id": job.id, "state": job.state.name(),
         "action": job.action.map(Action::name), "target": job.action.map(|_| job.target.name()),
         "elapsed_s": job.elapsed_s(), "log": job.log,
+        // A finished Apple data job staged files in the app's Incoming
+        // folder; the app accepts them when it next opens.
+        "outcome": (job.state == State::Succeeded && job.action == Some(Action::Data) && job.target.apple())
+            .then_some("staged"),
     }))
 }
 

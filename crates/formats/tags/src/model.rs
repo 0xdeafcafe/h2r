@@ -60,7 +60,59 @@ pub struct RenderModelGeometry {
     pub blend_groups: Vec<Vec<BlendRow>>,
     /// The blend group each detail level (0 lowest to 5) uses (`+0x3c`).
     pub lod_groups: [u8; 6],
+    /// The PRT stream of the model's PRT block (`+0x74`/`+0x78`), `None`
+    /// for a model without one, the cause when its raw block does not read
+    /// ([`PrtGeometry`]).
+    pub prt: Option<std::result::Result<PrtGeometry, String>>,
     pub validation: Validation,
+}
+
+/// A render model's PRT stream: the vertex stream layer 5's draw adds for
+/// a shader without flag bit 0 (`scene_extract::layout::prt`). The PRT
+/// block (`+0x78`, elements of `0x58`) keeps its geometry block info at
+/// `+0x34`; its raw block holds one vertex-buffer descriptor (byte 0 the
+/// stream type, byte 1 the stride, `+8` the byte offset), the header the
+/// guest binds at `[prt +0x30]`, and one vertex-buffer resource for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrtGeometry {
+    /// The stream type (the stream format table's record).
+    pub kind: u8,
+    /// Bytes per vertex.
+    pub stride: u8,
+    /// The stream's bytes from the descriptor's offset on: the level
+    /// pairs' offsets (`/ 5`, in vertices) count from here.
+    pub vertices: Vec<u8>,
+}
+
+/// The model's PRT block (`+0x74`/`+0x78`) and its stream, as
+/// [`PrtGeometry`] reads it.
+const PRT_BLOCK: usize = 0x74;
+const PRT_ELEMENT: usize = 0x58;
+const PRT_GEOMETRY: usize = 0x34;
+
+fn read_prt(view: &TagView<'_>, header: &[u8], raw: &mut dyn RawSource) -> Option<std::result::Result<PrtGeometry, String>> {
+    use crate::geometry::ResourceKind;
+    let elements = match view.block(header, PRT_BLOCK, PRT_ELEMENT) {
+        Ok(elements) => elements,
+        Err(e) => return Some(Err(format!("the PRT block does not read: {e}"))),
+    };
+    let element = elements.first()?;
+    let mut read = || -> std::result::Result<PrtGeometry, String> {
+        let info = GeometryBlockInfo::decode(view, element, PRT_GEOMETRY).map_err(|e| e.to_string())?;
+        let block = load_block(&info, raw).map_err(|e| e.to_string())?.ok_or("the PRT block names no raw block")?;
+        let descriptor = block.section().get(..12).ok_or("the PRT vertex descriptor is truncated")?;
+        let [kind, stride] = [descriptor[0], descriptor[1]];
+        let offset = u32_at(descriptor, 8) as usize;
+        let resource = block
+            .resources()
+            .iter()
+            .find(|r| r.kind == ResourceKind::VertexBuffer && r.field_offset == 0)
+            .and_then(|r| block.resource(r))
+            .ok_or("the PRT block has no vertex buffer resource")?;
+        let vertices = resource.get(offset..).ok_or("the PRT descriptor's offset is past its buffer")?;
+        Ok(PrtGeometry { kind, stride, vertices: vertices.to_vec() })
+    };
+    Some(read())
 }
 /// One blend row: a weighted sum of the rows before it (node rows, then the
 /// blend rows of its group). Retail walks `indices` until `0xff`, scaling
@@ -315,6 +367,7 @@ impl RenderModelGeometry {
                 })?;
             sections.push(section);
         }
+        let prt = bytes.get(root..).and_then(|header| read_prt(&view, header, raw));
         Ok(Self {
             id,
             name,
@@ -326,6 +379,7 @@ impl RenderModelGeometry {
             sections,
             blend_groups,
             lod_groups,
+            prt,
             validation: v,
         })
     }

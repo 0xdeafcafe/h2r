@@ -3,7 +3,7 @@ title: "Forerunner vegetation and terrain"
 faction: forerunner
 kind: aesthetic
 summary: "The landscapes of the rings and the Ark: tended wilderness cut through by stone."
-see_also: [halo-array, delta-halo, the-ark, forerunner-scale, forerunner-materials]
+see_also: [halo-array, delta-halo, the-ark, forerunner-scale, forerunner-materials, valley-landmarks, forerunner-buried-works]
 cards: []
 sources:
   - {title: "Halo: Combat Evolved (Xbox)", author: "Bungie", date: "2001-11-15", url: ""}

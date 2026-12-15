@@ -29,7 +29,7 @@ The level is a tour of human military industry: a Marine barracks, a mess area, 
 
 ## Why it matters
 
-Cairo is the baseline for human indoor space in Halo 2 and a contrast to the [[covenant-overview|Covenant]] ships that attack it. Where the Covenant come in as shapes with curves and glowing seams, Cairo is straight lines and flat colour. See [[unsc-architecture]], [[unsc-materials]] and [[unsc-ships]] for the matching rules.
+Cairo shows what a permanent orbital crew can install. A dock needs clearance overhead to handle loads. A mess can sit under low service runs. Compare [[unsc-ships|shipboard watches]] and the kit a [[human-expeditions|ring expedition]] can carry. See [[unsc-architecture]] and [[unsc-materials]] for how the setting changes the build.
 
 ## For artists
 
@@ -38,4 +38,9 @@ Cairo is the baseline for human indoor space in Halo 2 and a contrast to the [[c
 - Wear: scuffs on floor edges, scorch marks near weapons racks, wiring left visible in service bays.
 - Avoid: sleek white sci-fi interiors, floating displays, curved panels.
 
-All colour values are **original suggestions** sampled from the game's mood, not official palette entries.
+These colour values are original suggestions.
+
+## Look
+
+- On an orbital station, raise the dock roof for overhead handling. Let service runs lower the mess ceiling.
+- Mark the cargo edge in paint. Keep a crew passage clear beside a parked load.

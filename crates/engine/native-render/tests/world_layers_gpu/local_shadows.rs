@@ -68,7 +68,7 @@ fn render(ctx: &GfxContext, sources: &[Source], light: u32, world: &Geometry, ca
     let ground = Geometry::ground();
     let plan = local_shadows::plan(sources, local_shadows::max_layers(&ctx.device));
     let mut maps = LocalShadowMaps::new(&ctx.device);
-    prepare(&ctx, &mut maps, &plan);
+    prepare(ctx, &mut maps, &plan);
     let depth = SunDepth::new(&ctx.device);
     let geometry: SunGeometry = world.world(ctx);
 

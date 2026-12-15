@@ -1,19 +1,16 @@
-//! The Cinematics panel in the bottom dock (docs/apps/studio/cinematics.md,
-//! slices 1 and 2): the open map's cutscenes, the shown one's timeline
-//! with a playhead, play and stop in the paired game, and the camera
-//! points' fields. [`bars`] and [`tick_at`] place the timeline from the
-//! document alone, so tests read them without a window.
+//! The Cinematics page (docs/apps/studio/cinematics.md, "The document"):
+//! the open map's cutscenes in the outline, the game view, the inspector,
+//! the transport and a full-width timeline. [`document`] is the only UI
+//! the panel has: the dock's Cinematics tool and a `cine:` address on the
+//! bench open this page. [`regions`] lays it out of one rectangle, so
+//! tests read the layout without a window.
 //!
 //! When the shown cutscene reads as a set piece, the timeline is
-//! [`super::cinematic_timeline`]'s tracks; else the plain one here. Under
-//! it, the set piece's verbs (docs/apps/studio/cinematics.md, "Set
+//! [`super::cinematic_timeline`]'s tracks; else the plain strip here,
+//! placed by [`bars`] and [`tick_at`] from the document alone. In the
+//! inspector, the set piece's verbs (docs/apps/studio/cinematics.md, "Set
 //! pieces"): **Add shot**, undo, and its actors and lines in words.
 //! [`drag_ticks`] is the plain strip's shot-edge drag.
-//!
-//! [`document`] is the same cutscene as a full page (docs/apps/studio/cinematics.md,
-//! "The document"): [`regions`] lays the outline, the game view, the
-//! inspector, the transport and a full-width timeline out of one
-//! rectangle, so tests read the layout without a window.
 use dear_imgui_rs::{ChildFlags, Condition, Key, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags};
 use hs::cinematic::{TICKS_PER_SECOND, Timeline, Track};
 use hs::recording_curves::{Interp, Key as CKey};
@@ -23,12 +20,20 @@ use crate::app::cinematics::set_piece::SetPiece;
 use crate::app::cinematics::set_piece::Shot;
 use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::timeline::{self as tl, Item, Kind as LaneKind, Target, Track as Lane};
+use crate::app::cinematics::words;
 use crate::app::cinematics::{CinematicAction, CinematicsTool, NONE, Row};
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
+use super::cinematic_timeline as tracks_ui;
+use super::controls::{Mark, ToolItem};
 use super::{cinematic_curves as curves_ui, controls};
+use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, icon};
+
+/// A package cinematic's form, lists and World menu.
+#[path = "cinematic_authored.rs"]
+pub mod authored;
 
 /// One call drawn on the timeline: its track's row, where it starts and
 /// ends as fractions of the cutscene's length, and what it says.
@@ -112,170 +117,42 @@ fn colour(track: Track) -> [f32; 4] {
 const LABELS: f32 = 84.0;
 const ROW: f32 = 20.0;
 
-pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest> {
-    let tool = &app.cinematics;
-    if !states::panel(ui, app, Panel::Cinematics) {
-        return None;
-    }
-    let rows = tool.rows.as_ref()?;
-    let request = transport(ui, app, tool, actions);
-    ui.separator();
-    theme::panel_body(ui, "##cinematics-body", || {
-        theme::section(ui, "Cutscenes");
-        match rows {
-            // The panel's banner says why.
-            Err(_) => {}
-            Ok(rows) if rows.is_empty() => states::empty(ui, NONE),
-            Ok(rows) => {
-                for r in rows {
-                    let on = tool.selected.as_deref() == Some(r.name.as_str());
-                    let label = format!("{}  {}##cine-{}", r.name, clock(r.timeline.ticks), r.name);
-                    if ui.selectable_config(label).selected(on).build() && !on {
-                        actions.push(Action::Cinematic(CinematicAction::Select(r.name.clone())));
-                    }
-                }
-            }
-        }
-        for (name, why) in &tool.unread {
-            ui.text_colored(theme::WARN, format!("{name}: {why}"));
-        }
-        if let Some(row) = tool.row() {
-            theme::section(ui, "Timeline");
-            if !super::cinematic_timeline::draw(ui, app, actions) {
-                timeline(ui, tool, row, actions);
-            }
-            set_piece(ui, tool, actions);
-            events(ui, tool, row, actions);
-        }
-        theme::section(ui, "Camera points");
-        camera_points(ui, tool, actions);
-        point(ui, tool, actions);
-    });
-    request
+/// Whether `name` matches the outline's search (`filter` in lower case;
+/// empty matches everything).
+pub fn matches(name: &str, filter: &str) -> bool {
+    filter.is_empty() || name.to_ascii_lowercase().contains(filter)
 }
 
-fn camera_points(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+/// The outline's camera points matching `filter`; a click picks one for
+/// the inspector and the viewport's gizmo, a second click lets it go.
+fn camera_points(ui: &Ui, tool: &CinematicsTool, filter: &str, actions: &mut Vec<Action>) {
     match tool.level.as_ref() {
-        Some(Ok(level)) if level.points.is_empty() => {
-            states::empty(ui, "This scenario has no camera points")
-        }
         Some(Ok(level)) => {
-            for (i, p) in level.points.iter().enumerate() {
+            let shown: Vec<(usize, &str)> = level
+                .points
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| matches(&p.name, filter))
+                .map(|(i, p)| (i, p.name.as_str()))
+                .collect();
+            if shown.is_empty() {
+                return;
+            }
+            // Open while a search narrows it, else as the author left it.
+            if !theme::fold_count(ui, "Camera points##cine-points", shown.len(), !filter.is_empty()) {
+                return;
+            }
+            for (i, name) in shown {
                 let on = tool.point == Some(i);
-                let mark = if level.edited(i) { " *" } else { "" };
-                let label = format!("{}{mark}##cine-point-{i}", p.name);
-                if controls::list_row(ui, &label, on) {
-                    actions.push(Action::Cinematic(CinematicAction::SelectPoint(
-                        (!on).then_some(i),
-                    )));
+                let note = if level.edited(i) { "edited" } else { "" };
+                if line(ui, &format!("##cine-point-{i}"), name, note, on, false, 0.0, "") {
+                    actions.push(Action::Cinematic(CinematicAction::SelectPoint((!on).then_some(i))));
                 }
             }
         }
         Some(Err(why)) => states::failed(ui, "The camera points could not be read", why),
         None => {}
     }
-}
-
-/// Play, stop, the playhead, look-through and undo.
-fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action>) -> Option<GameRequest> {
-    let paired = app
-        .pairing
-        .published
-        .as_ref()
-        .is_some_and(|s| s["state"] == "connected");
-    let row = tool.row();
-    let narrow = ui.content_region_avail()[0] < 580.0;
-    let play_off = if row.is_none() {
-        Some("Select a cutscene to play")
-    } else {
-        (!paired).then_some("Start a game to play the cutscene")
-    };
-    if super::controls::action_off(ui, "Play in game", "cine-play", play_off)
-        && let Some(r) = row
-    {
-        actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
-    }
-    let mut request = None;
-    if !paired {
-        controls::same_line_if_fits(ui, "Start game");
-        if super::controls::action(ui, "Start game", "cine-start") {
-            request = Some(GameRequest::Start);
-        }
-    }
-    controls::same_line_if_fits(ui, "Stop scene");
-    if super::controls::action_off(ui, "Stop scene", "cine-stop", (!paired).then_some("No game is connected")) {
-        actions.push(Action::Cinematic(CinematicAction::Stop));
-    }
-    if !narrow { ui.same_line(); }
-    let mut look = tool.look_through;
-    let disabled = ui.begin_disabled_with_cond(!app.cinematic_can_look() && !look);
-    if theme::checkbox(ui, &format!("{} Look through##cine-look", icon::EYE), &mut look) {
-        actions.push(Action::Cinematic(CinematicAction::LookThrough(look)));
-    }
-    ui.set_item_tooltip(
-        "Studio's own game draws from the playhead's camera, or the picked camera point",
-    );
-    disabled.end();
-    ui.same_line();
-    let level = tool.level();
-    let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_undo()));
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##cine-undo", icon::UNDO)) {
-        actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
-    }
-    ui.set_item_tooltip("Undo the last camera point edit");
-    disabled.end();
-    ui.same_line();
-    let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_redo()));
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##cine-redo", icon::REDO)) {
-        actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
-    }
-    ui.set_item_tooltip("Redo");
-    disabled.end();
-    ui.same_line();
-    let mut shown = !tool.hide_points;
-    if theme::checkbox(ui, "In viewport##cine-points", &mut shown) {
-        actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
-    }
-    ui.set_item_tooltip(
-        "Draw the camera points and the shown cutscene's camera path in the viewport",
-    );
-    if let Some(outcome) = &tool.game {
-        match outcome {
-            Ok(line) => ui.text_colored(theme::OK, line),
-            Err(line) => crate::ui::message::line(ui, "cinematics-1", &line, theme::ERROR),
-        }
-    }
-    if let Some(r) = row {
-        let mut tick = tool.playhead as i32;
-        let end = r.timeline.ticks.min(i32::MAX as u32) as i32;
-        ui.set_next_item_width(-170.0);
-        if ui.slider_i32("##cine-playhead", &mut tick, 0, end.max(1)) {
-            actions.push(Action::Cinematic(
-                CinematicAction::Scrub(tick.max(0) as u32),
-            ));
-        }
-        if ui.is_item_deactivated_after_edit() {
-            actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
-        }
-        ui.same_line();
-        ui.text(format!(
-            "{} / {}",
-            clock(tool.playhead),
-            clock(r.timeline.ticks)
-        ));
-        if r.timeline.open > 0 {
-            ui.text_colored(
-                theme::WARN,
-                format!(
-                    "Approximate timeline: {} wait{} or branch{} cannot be timed; later ticks are lower bounds. Playback follows the script.",
-                    r.timeline.open,
-                    if r.timeline.open == 1 { "" } else { "s" },
-                    if r.timeline.open == 1 { "" } else { "es" },
-                ),
-            );
-        }
-    }
-    request
 }
 
 /// The tracks, their bars and the playhead; a click or a drag scrubs.
@@ -349,17 +226,18 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
     let piece: &SetPiece = match piece {
         Ok(p) => p,
         Err(why) => {
-            ui.text_colored(theme::WARN, format!("The set piece does not read: {why}"));
+            controls::note(ui, &format!("The set piece does not read: {why}"), Some(theme::WARN));
             return;
         }
     };
     if let Some(p) = tool.pending_of(&piece.name) {
-        ui.text_colored(
-            theme::WARN,
-            format!(
-                "Pending: the map's scripts do not compile the edit here ({}). The timeline shows it; the map keeps its own source.",
+        controls::note(
+            ui,
+            &format!(
+                "Draft: the recompile failed ({}). The timeline shows the draft; the map keeps its own source until it compiles, and leaving the map lists the draft as unsaved.",
                 p.why
             ),
+            Some(theme::WARN),
         );
     }
     let after = piece
@@ -398,13 +276,15 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
         super::controls::action_off(ui, "Add shot", "cine-add-shot-off", add_off);
     }
     ui.same_line();
+    // The cinematic's one Undo: the newest edit, a point, a shot or a
+    // curve's keys, as Cmd-Z takes it.
     if super::controls::action_off(
         ui,
-        "Undo shot edit",
-        "cine-shot-undo",
-        tool.shot_undo.is_empty().then_some("No shot edit to undo"),
+        "Undo",
+        "cine-undo",
+        (!tool.history.can().0).then_some("No edit of this cinematic to undo"),
     ) {
-        actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+        actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
     }
 
     // What the rows say, in words.
@@ -415,47 +295,106 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
             .filter_map(|c| c.source.as_deref())
             .collect::<Vec<_>>()
             .join(", ");
-        ui.text_disabled(format!(
-            "{} ({}, schematic{}){}",
-            a.name,
-            a.kind.name(),
-            if a.placed.is_some() { ", placed" } else { "" },
-            if what.is_empty() { String::new() } else { format!(": {what}") },
-        ));
+        controls::note(
+            ui,
+            &format!(
+                "{} ({}, schematic{}){}",
+                a.name,
+                a.kind.name(),
+                if a.placed.is_some() { ", placed" } else { "" },
+                if what.is_empty() { String::new() } else { format!(": {what}") },
+            ),
+            None,
+        );
     }
     for l in &piece.lines {
-        let what = l.text.as_deref().or(l.sound.as_deref()).unwrap_or("");
-        ui.text_disabled(format!(
-            "{}{}  {} {what}",
-            if l.after_open { ">= " } else { "" },
-            clock(l.tick),
-            l.call
-        ));
+        // The call in words, from its arguments when the set piece has them.
+        let said = match piece.calls.iter().find(|c| c.span == l.span) {
+            Some(c) => words::call_words(&c.call, &c.args, c.ticks),
+            None => format!("{} {}", l.call, l.text.as_deref().or(l.sound.as_deref()).unwrap_or("")),
+        };
+        let when = format!("{}{}", if l.after_open { "\u{2265}" } else { "" }, tl::timecode(l.tick));
+        controls::note(ui, &format!("{when}  {said}"), None);
     }
 }
 
-/// Each call in order; a click puts the playhead on it.
+/// The time column of the script events.
+const TIME_W: f32 = 64.0;
+
+/// Each call in order, as a row in words: its time (`≥` and amber when it
+/// is a lower bound) and what it does (`words::call_words`), the raw call
+/// its tooltip. A click puts the playhead on it.
 fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
-    theme::section(ui, format!("{} ({})", row.name, row.kind));
+    let w = ui.content_region_avail()[0].max(60.0);
     for (i, e) in row.timeline.events.iter().enumerate() {
-        let on = e.tick == tool.playhead;
-        let took = e
-            .ticks
-            .map_or(String::new(), |t| format!("  over {}", clock(t)));
-        let label = format!(
-            "{}{}  {:<9} ({} {}){took}##cine-event-{i}",
-            if e.after_open { ">= " } else { "" },
-            clock(e.tick),
-            e.track.name(),
-            e.call,
-            e.args.join(" "),
-        );
-        if controls::option_row(ui, label, on) {
+        let at = ui.cursor_screen_pos();
+        ui.invisible_button(format!("##cine-event-{i}"), [w, DENSE]);
+        let hot = ui.is_item_hovered();
+        if ui.is_item_clicked() {
             actions.push(Action::Cinematic(CinematicAction::Scrub(e.tick)));
+            actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
         }
+        let said = words::call_words(&e.call, &e.args, e.ticks);
+        if hot {
+            let raw = format!("({} {})", e.call, e.args.join(" "));
+            let when = if e.after_open { "at least at " } else { "at " };
+            ui.set_item_tooltip(tracks_ui::tip(&format!("{raw} \u{b7} {when}{}", clock(e.tick))));
+        }
+        let dl = ui.get_window_draw_list();
+        if e.tick == tool.playhead {
+            dl.add_rect(at, [at[0] + w, at[1] + DENSE], theme::faded(theme::ACCENT, 0.25)).filled(true).build();
+        } else if hot {
+            dl.add_rect(at, [at[0] + w, at[1] + DENSE], theme::RAISED).filled(true).build();
+        }
+        let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
+        let time = format!("{}{}", if e.after_open { "\u{2265}" } else { "" }, tl::timecode(e.tick));
+        let tc = if e.after_open { theme::WARN } else { theme::FAINT };
+        dl.add_text([at[0] + 4.0, ty], tc, &time);
+        let shown = controls::fit_text(ui, &said, (w - TIME_W - 8.0).max(10.0));
+        dl.add_text([at[0] + TIME_W, ty], theme::TEXT, &shown);
     }
     if !row.flags.is_empty() {
-        ui.text_disabled(format!("Cutscene flags: {}", row.flags.join(", ")));
+        controls::note(ui, &format!("Cutscene flags: {}", row.flags.join(", ")), None);
+    }
+}
+
+/// What the game said last: a line in green, or a failure as a band that
+/// wraps, says what went wrong and offers the next step
+/// (`words::game_problem`).
+fn game_said(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+    match &tool.game {
+        Some(Ok(text)) => controls::note(ui, &words::sentence(text), Some(theme::OK)),
+        Some(Err(text)) => {
+            let (title, step) = words::game_problem(text);
+            let [x, y] = ui.cursor_screen_pos();
+            ui.indent_by(10.0);
+            let pressed = ui.group(|| {
+                controls::note(ui, title, Some(theme::ERROR));
+                controls::note(ui, &words::sentence(text), None);
+                let next = controls::action(ui, step.label(), "cine-game-next");
+                let dismiss = step != words::NextStep::Dismiss && {
+                    ui.same_line();
+                    controls::ghost(ui, "Dismiss", "cine-game-dismiss")
+                };
+                (next, dismiss)
+            });
+            ui.unindent_by(10.0);
+            let bottom = ui.item_rect_max()[1];
+            ui.get_window_draw_list().add_rect([x, y], [x + 3.0, bottom], theme::ERROR).filled(true).build();
+            match pressed {
+                (true, _) => match step {
+                    words::NextStep::SeekAgain => {
+                        actions.push(Action::Cinematic(CinematicAction::Scrub(tool.playhead)));
+                        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
+                    }
+                    words::NextStep::StopAgain => actions.push(Action::Cinematic(CinematicAction::Stop)),
+                    words::NextStep::Dismiss => actions.push(Action::Cinematic(CinematicAction::Dismiss)),
+                },
+                (_, true) => actions.push(Action::Cinematic(CinematicAction::Dismiss)),
+                _ => {}
+            }
+        }
+        None => {}
     }
 }
 
@@ -511,11 +450,11 @@ const GAP: f32 = 4.0;
 /// A dense row of the outline and the inspector.
 const DENSE: f32 = 22.0;
 /// The transport strip's height.
-const BAR_H: f32 = 34.0;
+const BAR_H: f32 = 36.0;
 /// The inspector's label column.
 const LABEL_W: f32 = 96.0;
-/// The timeline canvas's track headers and its right margin.
-const CANVAS_MARGIN: f32 = 136.0;
+/// The timeline canvas's track headers (the canvas is flush right).
+const CANVAS_MARGIN: f32 = tracks_ui::HEAD;
 /// The document's widths under which the inspector, then the outline, are
 /// not drawn.
 const INSPECTOR_MIN_W: f32 = 760.0;
@@ -804,16 +743,25 @@ pub fn document(
         .size([rect[2], rect[3]], Condition::Always)
         .build(|| {
             paint(ui, &r);
-            keys(ui, app, actions);
+            // The tracks as the document groups them, for the keys, the
+            // outline, the inspector, the transport and the timeline.
+            let lanes = app.cinematic_tracks().map(document_tracks);
+            keys(ui, app, lanes.as_deref(), actions);
             if has_room(r.stage) {
                 stage(ui, app, r.stage);
             }
-            let lanes = app.cinematic_tracks().map(document_tracks);
+            // New cinematic's form covers the game view while it is open.
+            if app.cinematics.authored.form.is_some() && has_room(r.centre) {
+                authored::form(ui, app, r.centre, actions);
+            }
             let pane = |id: &str, at: [f32; 4], flags: WindowFlags, body: &mut dyn FnMut()| {
                 if !has_room(at) {
                     return;
                 }
-                let pad = if id == "##cine-transport" { [0.0; 2] } else { theme::space().window_padding };
+                // The transport and the timeline are flush: their own parts
+                // inset themselves.
+                let flush = id == "##cine-transport" || id == "##cine-timeline";
+                let pad = if flush { [0.0; 2] } else { theme::space().window_padding };
                 let _inset = ui.push_style_var(StyleVar::WindowPadding(pad));
                 theme::placed_pane(ui, id, [at[0], at[1]], [at[2], at[3]], flags,
                     ChildFlags::ALWAYS_USE_WINDOW_PADDING, body);
@@ -821,22 +769,22 @@ pub fn document(
             let plain = WindowFlags::empty();
             let fixed = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
             pane("##cine-outline", r.outline, plain, &mut || {
+                authored::new_button(ui, app, "cine-new-outline", actions);
                 if theme::fold(ui, "Drafts", app.cinematic_drafts.active.is_some()) {
                     super::cinematic_drafts::draw(ui, app, actions);
                 }
-                outline(ui, app, actions);
-                if theme::fold(ui, "Camera points", false) {
-                    camera_points(ui, &app.cinematics, actions);
-                }
+                outline(ui, app, lanes.as_deref().unwrap_or(&[]), actions);
             });
             pane("##cine-inspector", r.inspector, plain, &mut || {
+                authored::inspector(ui, app, actions);
                 inspector(ui, app, lanes.as_deref().unwrap_or(&[]), actions)
             });
             pane("##cine-transport", r.transport, fixed, &mut || {
-                request = transport_bar(ui, app, (r.timeline[2] - CANVAS_MARGIN).max(120.0), actions);
+                request = transport_bar(ui, app, lanes.as_deref(), (r.timeline[2] - CANVAS_MARGIN).max(120.0), actions);
             });
-            pane("##cine-timeline", r.timeline, plain, &mut || {
-                timeline_pane(ui, app, lanes.as_deref(), actions)
+            // The tracks scroll in a pane of their own under the pinned ruler.
+            pane("##cine-timeline", r.timeline, fixed, &mut || {
+                timeline_pane(ui, app, lanes.as_deref(), has_room(r.outline), actions)
             });
         });
     request
@@ -846,23 +794,26 @@ pub fn document(
 fn paint(ui: &Ui, r: &Regions) {
     let dl = ui.get_window_draw_list();
     for (rect, c) in [
-        (r.outline, theme::PANEL),
+        (r.outline, theme::CANVAS),
         (r.centre, theme::INPUT),
-        (r.inspector, theme::PANEL),
+        (r.inspector, theme::CANVAS),
         (r.transport, theme::RAISED),
-        (r.timeline, theme::PANEL),
+        (r.timeline, theme::CANVAS),
     ] {
         dl.add_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], c).filled(true).build();
     }
 }
 
 /// Space plays and pauses, `,` and `.` step a tick, J K L shuttle (J
-/// back half a second, K pauses, L plays). Only when the pointer is over
-/// the document and no text field, popup, game capture, drag or modifier
-/// has the keyboard ([`curves_ui::keyboard_is_ours`]); a toggle fires on a
-/// press, not a repeat. Delete is the curve editor's, which deletes once
-/// and only on a visible selection.
-fn keys(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+/// back half a second, K pauses, L plays), Home and End go to the ends,
+/// Up and Down to the previous and next key, I and O set the in and out
+/// range at the playhead and X clears it, F fits the cutscene. Only when
+/// the pointer is over the document and no text field, popup, game
+/// capture, drag or modifier has the keyboard
+/// ([`curves_ui::keyboard_is_ours`]); a toggle fires on a press, not a
+/// repeat. Delete is the curve editor's, which deletes once and only on a
+/// visible selection.
+fn keys(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
     let io = ui.io();
     if !curves_ui::keyboard_is_ours(
         io.want_text_input(),
@@ -899,6 +850,44 @@ fn keys(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     if once(Key::L) && !playing {
         actions.push(Action::Cinematic(CinematicAction::Preview(true)));
     }
+    if once(Key::Home) {
+        step_to(actions, playing, 0, ticks);
+    }
+    if once(Key::End) {
+        step_to(actions, playing, ticks, ticks);
+    }
+    let marks = lanes.map(|l| tracks_ui::transport_marks(tool, l)).unwrap_or_default();
+    if ui.is_key_pressed(Key::UpArrow) {
+        step_to(actions, playing, tl::prev_mark(&marks, at).unwrap_or(0), ticks);
+    }
+    if ui.is_key_pressed(Key::DownArrow) {
+        step_to(actions, playing, tl::next_mark(&marks, at).unwrap_or(ticks), ticks);
+    }
+    if once(Key::M) {
+        actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
+    }
+    let span = tracks_ui::length(tool);
+    let view = tool.view;
+    let (a, z) = view.range.unwrap_or((0, span));
+    let set = |range| Action::Cinematic(CinematicAction::View(tl::View { range, ..view }));
+    if once(Key::I) && at < z {
+        actions.push(set(tl::clamp_range((at, z), span)));
+    }
+    if once(Key::O) && at > a {
+        actions.push(set(tl::clamp_range((a, at), span)));
+    }
+    if once(Key::X) && view.range.is_some() {
+        actions.push(set(None));
+    }
+    if once(Key::F) {
+        actions.push(set_fit(view));
+    }
+}
+
+/// The whole cutscene across the timeline (the view fits it again on its
+/// next frame).
+fn set_fit(view: tl::View) -> Action {
+    Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..view }))
 }
 
 /// Pause, put the playhead at `to` (not past `ticks`) and land the game.
@@ -913,7 +902,7 @@ fn step_to(actions: &mut Vec<Action>, playing: bool, to: u32, ticks: u32) {
 /// One dense row: `DENSE` tall across the pane, a name on the left and a
 /// note on the right; whether it was clicked.
 #[allow(clippy::too_many_arguments)]
-fn line(ui: &Ui, id: &str, label: &str, note: &str, on: bool, dim: bool, indent: f32, tip: &str) -> bool {
+pub(super) fn line(ui: &Ui, id: &str, label: &str, note: &str, on: bool, dim: bool, indent: f32, tip: &str) -> bool {
     let w = ui.content_region_avail()[0].max(40.0);
     let at = ui.cursor_screen_pos();
     ui.invisible_button(id, [w, DENSE]);
@@ -942,9 +931,15 @@ fn short(row: &Row) -> String {
     format!("{}{s:.1}s", if row.timeline.open > 0 { "~" } else { "" })
 }
 
-/// The outline: the scenes, the shown scene's shots under it, then the
-/// helper scripts.
-fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+thread_local! {
+    /// The outline's search, as typed.
+    static SEARCH: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The outline: a search, then Scenes (the shown scene's shots under it),
+/// Helpers, Camera points and Actors, each a section that folds and
+/// that the search narrows. A level with no cutscene says so once.
+fn outline(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     if !states::panel(ui, app, Panel::Cinematics) {
         return;
@@ -952,38 +947,48 @@ fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let rows = match tool.rows.as_ref() {
         None | Some(Err(_)) => return,
         Some(Ok(rows)) if rows.is_empty() => {
-            states::empty(ui, NONE);
+            // The page's one explanation of an empty level, and the way to
+            // another: the timeline and the inspector ask for nothing.
+            if states::empty_action(ui, NONE, "Open another level\u{2026}") {
+                actions.push(Action::ShowHome);
+            }
             return;
         }
         Some(Ok(rows)) => rows,
     };
-    let (helpers, scenes): (Vec<&Row>, Vec<&Row>) = rows.iter().partition(|r| is_helper(r));
-    theme::section(ui, format!("Scenes ({})", scenes.len()));
-    for r in scenes {
-        let on = tool.selected.as_deref() == Some(r.name.as_str());
-        let mark = if tool.pending_of(&r.name).is_some() { " *" } else { "" };
-        let tip = format!("{} script, {}", r.kind, clock(r.timeline.ticks));
-        let id = format!("##doc-scene-{}", r.name);
-        if line(ui, &id, &format!("{}{mark}", r.name), &short(r), on, false, 0.0, &tip) && !on {
-            actions.push(Action::Cinematic(CinematicAction::Select(r.name.clone())));
-        }
-        if on && let Some(piece) = tool.piece() {
-            for s in &piece.shots {
-                let point = s.points.first().cloned();
-                let target = Target::Shot(s.index, point.clone());
-                let label = format!("Shot {}  {}", s.index, point.as_deref().unwrap_or(s.call.as_str()));
-                let note = format!("{}{}", if s.open { "~" } else { "" }, tl::ruler_label(s.start));
-                let tip = if s.open { "Its start is inferred: an untimed wait comes before it" } else { "" };
-                let picked = tool.picked.as_ref() == Some(&target);
-                let id = format!("##doc-shot-{}-{}", r.name, s.index);
-                if line(ui, &id, &label, &note, picked, false, 14.0, tip) {
-                    actions.push(Action::Cinematic(CinematicAction::Pick(Some(target))));
+    let filter = SEARCH.with(|s| {
+        let mut text = s.borrow_mut();
+        theme::search(ui, "cine-search", "Search scenes, points, actors", &mut text, ui.content_region_avail()[0]);
+        text.trim().to_ascii_lowercase()
+    });
+    let (helpers, scenes): (Vec<&Row>, Vec<&Row>) =
+        rows.iter().filter(|r| matches(&r.name, &filter)).partition(|r| is_helper(r));
+    if !scenes.is_empty() && theme::fold_count(ui, "Scenes##cine-scenes", scenes.len(), true) {
+        for r in scenes {
+            let on = tool.selected.as_deref() == Some(r.name.as_str());
+            let mark = if tool.pending_of(&r.name).is_some() { " *" } else { "" };
+            let tip = format!("{} script, {}", r.kind, clock(r.timeline.ticks));
+            let id = format!("##doc-scene-{}", r.name);
+            if line(ui, &id, &format!("{}{mark}", r.name), &short(r), on, false, 0.0, &tip) && !on {
+                actions.push(Action::Cinematic(CinematicAction::Select(r.name.clone())));
+            }
+            if on && let Some(piece) = tool.piece() {
+                for s in &piece.shots {
+                    let point = s.points.first().cloned();
+                    let target = Target::Shot(s.index, point.clone());
+                    let label = format!("Shot {}  {}", s.index, point.as_deref().unwrap_or(s.call.as_str()));
+                    let note = format!("{}{}", if s.open { "~" } else { "" }, tl::seconds(s.start));
+                    let tip = if s.open { "Its start is approximate: an untimed wait comes before it" } else { "" };
+                    let picked = tool.picked.as_ref() == Some(&target);
+                    let id = format!("##doc-shot-{}-{}", r.name, s.index);
+                    if line(ui, &id, &label, &note, picked, false, 14.0, tip) {
+                        actions.push(Action::Cinematic(CinematicAction::Pick(Some(target))));
+                    }
                 }
             }
         }
     }
-    if !helpers.is_empty() {
-        theme::section(ui, format!("Helpers ({})", helpers.len()));
+    if !helpers.is_empty() && theme::fold_count(ui, "Helpers##cine-helpers", helpers.len(), true) {
         for r in helpers {
             let on = tool.selected.as_deref() == Some(r.name.as_str());
             let tip = format!("{} script: not a scene, it takes no camera", r.kind);
@@ -993,92 +998,169 @@ fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
             }
         }
     }
+    camera_points(ui, tool, &filter, actions);
+    tracks_ui::actors(ui, app, lanes, &filter, actions);
     for (name, why) in &tool.unread {
-        ui.text_colored(theme::WARN, format!("{name}: {why}"));
+        controls::note(ui, &format!("{name} does not read: {why}"), Some(theme::WARN));
     }
 }
 
-/// Play, step, loop, snap, fit and zoom, the readout, and the game's
-/// verbs. `canvas` is the timeline's width, for the zoom. What does not fit
-/// the strip ([`transport_tier`]) is in the View menu, with the camera
-/// point and shot edit undo.
-fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> Option<GameRequest> {
-    ui.set_cursor_pos([6.0, (BAR_H - theme::CONTROL_H) * 0.5]);
+/// The transport, grouped as an editor's: the keys (to the start, to the
+/// previous key, play or pause, to the next key, to the end) and Loop as
+/// icons; the timecode (`mm:ss.ff`) and the in and out range; then at the
+/// right Snap, the zoom slider and Fit, the game's verbs (**Play in game**,
+/// **Stop scene**) and the **View** menu. `canvas` is the timeline's
+/// width, for the zoom; `lanes` the tracks, for the key steps. What does
+/// not fit the strip ([`transport_tier`]) is in the View menu.
+fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, actions: &mut Vec<Action>) -> Option<GameRequest> {
     let tool = &app.cinematics;
-    let tier = transport_tier(ui.content_region_avail()[0]);
+    let full = ui.content_region_avail()[0];
+    let tier = transport_tier(full);
+    let h = theme::control_h();
+    ui.set_cursor_pos([8.0, ((BAR_H - h) * 0.5).round()]);
     let row = tool.row();
     let off = row.is_none().then_some("Pick a scene");
     let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
+    let span = tracks_ui::length(tool);
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
+    // The stage shows a start that failed or a game that stopped, with its
+    // one way out (Restart game, Locate h2): no second Start game here.
+    let stage_offers = !matches!(app.pairing.recovery, crate::play::recovery::Recovery::None)
+        || app.pairing.start_failure.is_some();
+    let marks = lanes.map(|l| tracks_ui::transport_marks(tool, l)).unwrap_or_default();
+    let prev = tl::prev_mark(&marks, at).unwrap_or(0);
+    let next = tl::next_mark(&marks, at).unwrap_or(ticks).min(ticks);
     let mut request = None;
-    if controls::action_off(ui, "Start", "doc-start", off) {
-        step_to(actions, playing, 0, ticks);
-    }
-    ui.same_line();
+
+    // The keys and Loop.
+    let play = if playing {
+        ToolItem::new(Mark::Drawn(ToolGlyph::Pause), "doc-play", "Pause (Space)").on(true)
+    } else {
+        ToolItem::new(Mark::Font(icon::PLAY), "doc-play", "Play in ick from the playhead (Space)")
+    };
+    let mut keys = vec![ToolItem::new(Mark::Drawn(ToolGlyph::ToStart), "doc-start", "Go to the start (Home)").off(off)];
     if tier <= 2 {
-        if controls::action_off(ui, "Step -", "doc-back", off) {
-            step_to(actions, playing, at.saturating_sub(1), ticks);
-        }
-        ui.same_line();
+        keys.push(ToolItem::new(Mark::Drawn(ToolGlyph::PrevKey), "doc-prev-key", "Previous key (Up)").off(off));
     }
-    if controls::action_off(ui, if playing { "Pause" } else { "Preview" }, "doc-play", off) {
-        actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
-    }
+    keys.push(play.off(off));
     if tier <= 2 {
-        ui.same_line();
-        if controls::action_off(ui, "Step +", "doc-fwd", off) {
-            step_to(actions, playing, at.saturating_add(1), ticks);
-        }
-        ui.same_line();
-        if controls::action_off(ui, "End", "doc-end", off) {
-            step_to(actions, playing, ticks, ticks);
-        }
-        ui.same_line();
-        let mut looped = tool.loop_play;
-        if theme::checkbox(ui, "Loop##doc-loop", &mut looped) {
-            actions.push(Action::Cinematic(CinematicAction::Loop(looped)));
+        keys.push(ToolItem::new(Mark::Drawn(ToolGlyph::NextKey), "doc-next-key", "Next key (Down)").off(off));
+        keys.push(ToolItem::new(Mark::Drawn(ToolGlyph::ToEnd), "doc-end", "Go to the end (End)").off(off));
+    }
+    let looping = [ToolItem::new(Mark::Drawn(ToolGlyph::Loop), "doc-loop", "Loop ick's play (in the in and out range when it has one)")
+        .on(tool.loop_play)];
+    let groups: Vec<&[ToolItem]> = if tier <= 2 { vec![keys.as_slice(), looping.as_slice()] } else { vec![keys.as_slice()] };
+    if let Some((g, i)) = controls::icon_toolbar(ui, &groups) {
+        match groups[g][i].id.as_str() {
+            "doc-start" => step_to(actions, playing, 0, ticks),
+            "doc-prev-key" => step_to(actions, playing, prev, ticks),
+            "doc-play" => actions.push(Action::Cinematic(CinematicAction::Preview(!playing))),
+            "doc-next-key" => step_to(actions, playing, next, ticks),
+            "doc-end" => step_to(actions, playing, ticks, ticks),
+            "doc-loop" => actions.push(Action::Cinematic(CinematicAction::Loop(!tool.loop_play))),
+            _ => {}
         }
     }
+    // The timecode, and the range when the ruler has one.
+    if tier <= 1 && row.is_some() {
+        ui.same_line_with_spacing(0.0, 14.0);
+        ui.align_text_to_frame_padding();
+        let d = tool.view.time;
+        let shown = tool.skim.filter(|&s| s != at);
+        // While the pointer skims, the time is the skim's, in the accent.
+        match shown {
+            Some(s) => ui.text_colored(theme::ACCENT, tl::time_in(s, d)),
+            None => ui.text(tl::time_in(at, d)),
+        }
+        let hint = match d {
+            tl::TimeDisplay::Timecode => "The playhead and the cutscene's length: minutes:seconds.frames, 30 frames a second. Click for frames",
+            tl::TimeDisplay::Frames => "The playhead and the cutscene's length in frames (ticks), 30 a second. Click for seconds",
+            tl::TimeDisplay::Seconds => "The playhead and the cutscene's length in seconds. Click for the timecode",
+        };
+        ui.set_item_tooltip(hint);
+        if ui.is_item_clicked() {
+            actions.push(Action::Cinematic(CinematicAction::View(tl::View { time: d.next(), ..tool.view })));
+        }
+        ui.same_line_with_spacing(0.0, 6.0);
+        ui.text_colored(theme::FAINT, format!("/ {}", tl::time_in(ticks, d)));
+        ui.set_item_tooltip(hint);
+        if let Some((a, z)) = tool.view.range {
+            ui.same_line_with_spacing(0.0, 14.0);
+            ui.text_colored(theme::ACCENT, format!("In {} \u{2013} Out {}", tl::time_in(a, d), tl::time_in(z, d)));
+            ui.set_item_tooltip("ick's play keeps to the in and out range (I and O set it at the playhead)");
+            ui.same_line_with_spacing(0.0, 2.0);
+            let clear = ToolItem::new(Mark::Font(icon::CLOSE), "doc-range-clear", "Clear in and out (X)");
+            if controls::icon_tool(ui, &clear) {
+                actions.push(Action::Cinematic(CinematicAction::View(tl::View { range: None, ..tool.view })));
+            }
+        }
+    }
+
+    // The right end: Snap, zoom and Fit; the game's verbs; View.
+    let gap = theme::space().item_spacing[0];
+    let zoom_w = 132.0;
+    let game_label = if !paired && !stage_offers { "Start game" } else { "Play in game" };
+    let mut right = controls::menu_width(ui, "View") + 8.0;
     if tier == 0 {
-        ui.same_line();
+        right += h + gap + h + gap + zoom_w + gap + h + 13.0;
+    }
+    if tier <= 1 {
+        right += controls::button_width(ui, game_label) + gap + controls::button_width(ui, "Stop scene") + 13.0;
+    }
+    let from = (full - right).max(ui.item_rect_max()[0] - ui.window_pos()[0] + 14.0);
+    ui.same_line_with_pos(from);
+    if tier == 0 {
         let mut snap = tool.view.snap;
-        if theme::checkbox(ui, "Snap##doc-snap", &mut snap) {
+        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Snap), "doc-snap", "Snap drags to other items' edges and the ruler", &mut snap) {
             actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
         }
         ui.same_line();
-        if controls::ghost(ui, "Fit", "doc-fit") {
-            actions.push(Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..tool.view })));
+        let mut out = tool.step_out;
+        let tip = "Step out: the stage shows a free camera over every camera setup, not the shot camera";
+        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::StepOut), "doc-step-out-t", tip, &mut out) {
+            actions.push(Action::Cinematic(CinematicAction::StepOut(out)));
         }
-        for (text, id, factor) in [("-", "doc-zoom-out", 0.8_f32), ("+", "doc-zoom-in", 1.25)] {
-            ui.same_line();
-            if controls::ghost(ui, text, id) && tool.view.ready() {
-                actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, ticks))));
-            }
+        ui.same_line();
+        let mut share = tl::zoom_share(tool.view.zoom, span, canvas);
+        let shown = tl::seconds((canvas / tool.view.zoom.max(1e-3)) as u32);
+        let bar = theme::ValueBar { label: "Zoom", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+        if controls::value_bar_shown(ui, "doc-zoom", &mut share, zoom_w, bar, &shown) && tool.view.ready() {
+            let mut v = tool.view;
+            v.zoom_to(tl::zoom_of_share(share, span, canvas), canvas * 0.5, span, canvas);
+            actions.push(Action::Cinematic(CinematicAction::View(v)));
         }
+        ui.set_item_tooltip("Zoom the timeline: drag; the number is how long the timeline shows. Ctrl or Cmd and the wheel zoom about the pointer");
+        ui.same_line();
+        let fit = ToolItem::new(Mark::Font(icon::MAXIMIZE), "doc-fit", "Fit the whole cutscene (F)");
+        if controls::icon_tool(ui, &fit) {
+            actions.push(set_fit(tool.view));
+        }
+        controls::strip_rule(ui);
     }
     if tier <= 1 {
-        ui.same_line();
-        ui.text(format!("{} / {}", clock(at), clock(ticks)));
-    }
-    // The game's verbs, and the view's.
-    if tier <= 1 {
-        ui.same_line();
-        if !paired {
+        if game_label == "Start game" {
             if controls::action(ui, "Start game", "doc-game-start") {
                 request = Some(GameRequest::Start);
             }
-        } else if let Some(r) = row
-            && controls::action(ui, "Play in game", "doc-game-play")
-        {
-            actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
+            ui.set_item_tooltip("Start the game, to play and seek the scene in it");
+        } else if let Some(r) = row {
+            if controls::action(ui, "Play in game", "doc-game-play") {
+                actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
+            }
+            ui.set_item_tooltip("Play this scene in the running game, from its start");
+        } else {
+            controls::action_off(ui, "Play in game", "doc-game-play", Some("Pick a scene"));
         }
         ui.same_line();
         if controls::action_off(ui, "Stop scene", "doc-game-stop", (!paired).then_some("No game is connected")) {
             actions.push(Action::Cinematic(CinematicAction::Stop));
         }
+        if paired {
+            ui.set_item_tooltip("Stop the scene in the game and put the game back as it was");
+        }
+        controls::strip_rule(ui);
     }
-    ui.same_line();
-    if let Some(_menu) = controls::menu(ui, "View", "doc-view", "What the game view and the viewport look through, and what the strip has no room for") {
+    if let Some(_menu) = controls::menu(ui, "View", "doc-view", "What the views look through, the range, and what the strip has no room for") {
         // What the strip had no room for.
         if tier >= 1 {
             let mut snap = tool.view.snap;
@@ -1086,18 +1168,18 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
                 snap = !snap;
                 actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Fit##doc-fit-m", false, true) {
-                actions.push(Action::Cinematic(CinematicAction::View(tl::View { zoom: 0.0, pan: 0.0, ..tool.view })));
+            if ui.menu_item_enabled_selected_no_shortcut("Fit (F)##doc-fit-m", false, true) {
+                actions.push(set_fit(tool.view));
             }
             for (text, factor) in [("Zoom out##doc-zoom-out-m", 0.8_f32), ("Zoom in##doc-zoom-in-m", 1.25)] {
                 if ui.menu_item_enabled_selected_no_shortcut(text, false, tool.view.ready()) {
-                    actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, ticks))));
+                    actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, span))));
                 }
             }
         }
         if tier >= 2 {
-            ui.text_disabled(format!("{} / {}", clock(at), clock(ticks)));
-            if !paired {
+            ui.text_disabled(format!("{} / {}", tl::timecode(at), tl::timecode(ticks)));
+            if !paired && !stage_offers {
                 if ui.menu_item_enabled_selected_no_shortcut("Start game##doc-game-start-m", false, true) {
                     request = Some(GameRequest::Start);
                 }
@@ -1112,9 +1194,9 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
         }
         if tier >= 3 {
             for (text, to) in [
-                ("Step back##doc-back-m", at.saturating_sub(1)),
-                ("Step forward##doc-fwd-m", at.saturating_add(1)),
-                ("End##doc-end-m", ticks),
+                ("Previous key (Up)##doc-prev-key-m", prev),
+                ("Next key (Down)##doc-next-key-m", next),
+                ("Go to the end (End)##doc-end-m", ticks),
             ] {
                 if ui.menu_item_enabled_selected_no_shortcut(text, false, row.is_some()) {
                     step_to(actions, playing, to, ticks);
@@ -1124,16 +1206,19 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
                 actions.push(Action::Cinematic(CinematicAction::Loop(!tool.loop_play)));
             }
         }
-        // The camera point and shot edit undo of the compact panel.
-        let level = tool.level();
-        if ui.menu_item_enabled_selected_no_shortcut("Undo camera point edit##doc-point-undo", false, level.is_some_and(|l| l.can_undo())) {
-            actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
+        if row.is_some() {
+            ui.separator();
+            tracks_ui::range_items(ui, tool, span, actions);
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Redo camera point edit##doc-point-redo", false, level.is_some_and(|l| l.can_redo())) {
-            actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
+        ui.separator();
+        // The cinematic's one history: points, shots and curves in the
+        // order they were edited, the call Cmd-Z makes on this page.
+        let (undo, redo) = app.cinematic_can();
+        if ui.menu_item_enabled_selected_no_shortcut("Undo##doc-undo", false, undo) {
+            actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Undo shot edit##doc-shot-undo", false, !tool.shot_undo.is_empty()) {
-            actions.push(Action::Cinematic(CinematicAction::ShotUndo));
+        if ui.menu_item_enabled_selected_no_shortcut("Redo##doc-redo", false, redo) {
+            actions.push(Action::Cinematic(CinematicAction::Undo { redo: true }));
         }
         ui.separator();
         let look = tool.look_through;
@@ -1146,6 +1231,32 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
         if ui.menu_item_enabled_selected_no_shortcut("Camera points in viewport##doc-points", !tool.hide_points, true) {
             actions.push(Action::Cinematic(CinematicAction::ShowPoints(tool.hide_points)));
         }
+        if ui.menu_item_enabled_selected_no_shortcut("Step out of the shot camera##doc-step-out", tool.step_out, row.is_some()) {
+            actions.push(Action::Cinematic(CinematicAction::StepOut(!tool.step_out)));
+        }
+        if ui.menu_item_enabled_selected_no_shortcut("Skim the game##doc-skim-game", tool.skim_game, true) {
+            actions.push(Action::Cinematic(CinematicAction::SkimGame(!tool.skim_game)));
+        }
+        if ui.is_item_hovered() {
+            ui.set_tooltip("Hovering the timeline seeks Studio's own game too, not only the World and the stage");
+        }
+        ui.separator();
+        if ui.menu_item_enabled_selected_no_shortcut("Add a marker at the playhead (M)##doc-marker", false, row.is_some()) {
+            actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
+        }
+        ui.text_disabled("Times as");
+        for d in [tl::TimeDisplay::Timecode, tl::TimeDisplay::Frames, tl::TimeDisplay::Seconds] {
+            let label = match d {
+                tl::TimeDisplay::Timecode => "Timecode (00:01.15)##doc-time-timecode",
+                tl::TimeDisplay::Frames => "Frames (45f)##doc-time-frames",
+                tl::TimeDisplay::Seconds => "Seconds (1.50s)##doc-time-seconds",
+            };
+            if ui.menu_item_enabled_selected_no_shortcut(label, tool.view.time == d, true) {
+                actions.push(Action::Cinematic(CinematicAction::View(tl::View { time: d, ..tool.view })));
+            }
+        }
+        ui.separator();
+        tracks_ui::menu_items(ui, app, actions);
     }
     request
 }
@@ -1157,28 +1268,36 @@ fn zoomed(view: tl::View, factor: f32, canvas: f32, ticks: u32) -> tl::View {
     v
 }
 
-/// The legend, then the tracks (the document's regrouping of them), or
-/// the plain strip when the script does not read as a set piece.
-fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
+/// The open level has no cutscene: the outline says so, once.
+fn no_scenes(tool: &CinematicsTool) -> bool {
+    matches!(&tool.rows, Some(Ok(rows)) if rows.is_empty())
+}
+
+/// The tracks (the document's regrouping of them) under their ruler,
+/// filling the pane; or the plain strip when the script does not read as
+/// a set piece. What the marks mean is the ruler's corner legend.
+fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, outline: bool, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     let Some(row) = tool.row() else {
-        states::empty(ui, "Pick a scene in the outline");
+        // New cinematic is the outline's, at its top: the timeline offers
+        // it only while the outline has no room to show.
+        let pad = theme::space().window_padding;
+        ui.set_cursor_pos(pad);
+        if !no_scenes(tool) {
+            states::empty(ui, "Pick a scene in the outline");
+        }
+        if !outline {
+            authored::new_button(ui, app, "cine-new-timeline", actions);
+        }
         return;
     };
     super::cinematic_timeline::pump(ui, tool, actions);
-    if row.timeline.open > 0 {
-        ui.text_colored(theme::WARN, "Hatched timings are approximate");
-        ui.set_item_tooltip("An earlier wait or branch can make the script take longer");
-    } else {
-        ui.text_disabled("Scripted timing");
-    }
-    if ui.content_region_avail()[0] > 460.0 {
-        ui.same_line();
-        ui.text_colored(theme::TIMELINE_TEAL, "Teal underline · editable recording");
-    }
     match lanes {
         Some(t) => super::cinematic_timeline::canvas(ui, app, t, actions),
-        None => timeline(ui, tool, row, actions),
+        None => {
+            ui.set_cursor_pos(theme::space().window_padding);
+            timeline(ui, tool, row, actions)
+        }
     }
 }
 
@@ -1204,14 +1323,17 @@ fn facts_table(ui: &Ui, f: &Facts) {
     }
 }
 
-/// The picked key, item or shot: its properties, and its verbs.
+/// What the game said last (a failure first, with its next step), then
+/// the picked key, item or shot: its properties, and its verbs; then the
+/// scene's shots and lines, and its script events in words.
 fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
+    game_said(ui, tool, actions);
     let item = selected(app, lanes);
     let key = curves_ui::selection_visible(app, lanes).then(|| curves_ui::picked_key(app)).flatten();
-    if item.is_none() && key.is_none() {
+    if item.is_none() && key.is_none() && !no_scenes(tool) {
         theme::section(ui, "Selected");
-        ui.text_wrapped("Pick a shot, a call or a key on the timeline.");
+        controls::note(ui, "Pick a shot, a call or a key on the timeline.", None);
     }
     if let Some(f) = &item {
         facts_table(ui, f);
@@ -1228,14 +1350,9 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
         if theme::fold(ui, "Shots and dialogue", false) {
             set_piece(ui, tool, actions);
         }
-        if theme::fold(ui, "Script events", false) {
+        if theme::fold_count(ui, "Script events##cine-events", row.timeline.events.len(), false) {
             events(ui, tool, row, actions);
         }
-    }
-    match &tool.game {
-        Some(Ok(text)) => ui.text_colored(theme::OK, text),
-        Some(Err(text)) => ui.text_colored(theme::ERROR, text),
-        None => {}
     }
 }
 

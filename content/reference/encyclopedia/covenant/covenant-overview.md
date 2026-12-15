@@ -2,51 +2,55 @@
 title: "The Covenant: an overview"
 faction: covenant
 kind: culture
-summary: "A theocratic alliance of seven peoples, led by the San'Shyuum Prophets, that hunts humanity because of a faith built on Forerunner relics."
-see_also: [covenant-history, covenant-religion, prophets, sangheili, unggoy, kig-yar, jiralhanae, mgalekgolo, yanmee, great-schism, forerunner-overview, human-history, unsc-overview]
+summary: "Read a Covenant presence by what it serves, from a ship's landing zone to a place of worship or a checkpoint on a human road."
+see_also: [covenant-architecture, covenant-religion, high-charity, great-schism, holy-sites, forerunner-architecture, flood-infestation]
 cards: []
 sources:
-  - {title: "Halo 2 (campaign, cutscenes and manual)", author: "Bungie", date: "2004-11-09", url: "https://www.halopedia.org/Halo_2"}
-  - {title: "Halo: Contact Harvest", author: "Joseph Staten (Bungie)", date: "2007-10-30", url: "https://www.halopedia.org/Halo:_Contact_Harvest"}
-  - {title: "The Art of Halo: Creating a Virtual World", author: "Eric S. Trautmann (Bungie, Del Rey)", date: "2004-11-09", url: "https://www.goodreads.com/book/show/136183.The_Art_of_Halo"}
+  - {title: "Halo: Combat Evolved (Xbox) — The Truth and Reconciliation (a50), canyon and gravity lift", author: "Bungie", date: "2001-11-15", url: ""}
+  - {title: "Halo 2 (Xbox) — Regret (05b_deltatowers), lakeside ruins, and Gravemind (07a_highcharity), Council Chamber and Mausoleum approach", author: "Bungie", date: "2004-11-09", url: ""}
+  - {title: "Halo 3 (Xbox 360) — Tsavo Highway (030_outskirts), tunnel barrier, and Floodgate (050_floodvoi), Voi", author: "Bungie", date: "2007-09-25", url: ""}
+  - {title: "The Art of Halo: Creating a Virtual World — Council Chamber and early city views, mobile images 85–86 (printed 70–71)", author: "Eric S. Trautmann and Bungie", date: "2004", url: "https://online.anyflip.com/fdzxs/esbz/files/mobile/85.webp"}
+  - {title: "Halo 2 — High Charity plan and vista, H2 sheet 17", author: "Bungie", date: "undated", url: "https://www.halopedia.org/File:H2_HighCharity_DesignDoc.jpg"}
 ---
 
 # The Covenant: an overview
 
-The Covenant is the great enemy of the [[unsc-overview|UNSC]] in the Bungie-era games. It is not a nation but a religious coalition: a priesthood of frail, long-lived San'Shyuum ([[prophets]]) rules a set of client species who serve them, each in a role it was given long ago. Their shared belief is that the [[forerunner-overview|Forerunners]] ascended to godhood and left behind relics, and that following those relics leads to the same transformation, the Great Journey. See [[covenant-religion]].
+The Covenant is an alliance held together by [[covenant-religion|a shared faith]] in the Great Journey. Forerunner works are sacred to it. This gives a location two histories. The people who laid out a crossing may have built it for access to machinery. The people occupying it may care most about the view of a relic across the water.
 
-## The peoples
+## Evidence from the original campaigns
 
-| Species | Common name | Role |
-|---|---|---|
-| [[sangheili]] | Elites | Warriors, commanders, ship crews. The military backbone until the [[great-schism]]. |
-| [[unggoy]] | Grunts | Massed infantry and labour. Small, many, expendable. |
-| [[kig-yar]] | Jackals | Marksmen, scouts, raiders. |
-| [[jiralhanae]] | Brutes | Shock troops, later the Prophets' guard. |
-| [[mgalekgolo]] | Hunters | Armoured colonies of worms; heavy assault. |
-| [[yanmee]] | Drones | Winged workers and light infantry. |
-| San'Shyuum | Prophets | Rulers, priests, political class. |
+### Halo CE — a place to arrive
 
-A seventh service is the Huragok, the Engineers: floating, gas-filled maintenance creatures who repair and tune Covenant machines. See [[covenant-engineers]].
+In *The Truth and Reconciliation* a ship hangs above a canyon. The gravity lift holds a column of light between its belly and the ground. Follow that column down and the importance of an otherwise ordinary clearing becomes obvious. The valley walls still determine how to approach. The ship has given the ground a new use without building a settlement.
 
-## What the Covenant looks like
+### Halo 2 — a place to assemble
 
-Seen from outside, Covenant design is one language across every species: smooth, curving, lacquered forms in purple, silver and violet, lit by blue, magenta and green plasma. Ships are sculpted shells, not boxes. Weapons and vehicles share the same sweeping silhouette, which is why a Banshee, a Wraith and a plasma rifle read as one family. Even the Brute kit, which is rougher, remains inside the family. See [[covenant-architecture]], [[covenant-materials]], [[covenant-lighting]] and [[covenant-plasma-and-energy]].
+In *Regret* a sermon is projected inside the ruins on [[delta-halo|Delta Halo]]. The projection commands attention while the massive openings, terraces and lake crossings retain their [[forerunner-architecture|Forerunner construction]]. Remove the projection and the ancient site still makes sense.
 
-The look is a deliberate counterpoint to the UNSC, whose kit is boxy, riveted and olive or grey (see [[human-history]]), and to the Forerunners, whose work is vast, geometric, cool-toned and ancient (see [[forerunner-architecture]]). The Covenant reuses Forerunner pieces but builds its own on top; the join between the two is part of the look.
+In *Gravemind* the Covenant can direct attention with the whole city. The Council Chamber seats its audience around a common focus. A long bridge gives the approach to the Mausoleum its own duration. Even as the [[great-schism|alliance fractures]], those public spaces still express a shared order.
 
-## Structure of the alliance
+**Planning evidence.** Mobile image 85 sets a small illuminated dais inside a much darker chamber. Image 86 places a pale disc above a violet-edged platform. H2 sheet 17 pairs a route diagram with a framed view of a tall central form. These studies show how light, empty space and the approach can all privilege the same point.
 
-Power rests on the three Hierarchs, who sit above the Prophet council and the species' own leaders. Below them: Shipmasters and Fleetmasters, Zealots and Ministers, and the many ranks marked in armour colour (see [[covenant-castes-and-ranks]]). Politics matters more than force: much of the story of Halo 2 is the alliance cracking along its seams, culminating in Elites and Brutes turning on each other.
+### Halo 3 — a place to control
 
-## Conflict with humanity
+On *Tsavo Highway* a luminous barrier spans a human tunnel entrance. The road surface tells the eye where traffic should flow. The barrier is conspicuous because it runs across that expectation. In *Floodgate*, familiar curved craft bring help to Voi. After the split, a familiar finish alone is a poor guide to allegiance.
 
-The Covenant treats humans as an affront because the Forerunner relics say humanity has a claim on their legacy. The war, begun when a Covenant ship found the colony Harvest, lasts about twenty-seven years and takes most human colonies (see [[covenant-history]]). The war reaches [[new-mombasa]] and ends in the discovery of the [[delta-halo]] and the [[flood]]. [[high-charity]], the mobile capital, is overrun by the Flood under the control of [[gravemind]].
+## Incursion decisions
+
+**Agent scenario — two uses for a canyon causeway.** Keep the same weathered piers and worn deck in both readings.
+
+- **Transit stop.** Place a low curved shelter on the broad turnout. Face its open side towards the unloading edge and group the temporary fittings within reach. Leave the through route visible so the reason for pulling aside is clear.
+- **Observance.** Set the gathering place back from the parapet. Leave the middle empty where the far relic first clears the stonework. Turn the flanking fittings towards that view. See [[holy-sites]].
+
+**Eye-level check.** Round the bend. The old span should register first. At the turnout the angle of the fittings should tell you where to stand. Turn around there and identify how people and supplies reached the spot.
+
+**Failure and correction.** Violet seams along every pier give the occupants credit for the bridge. Return the piers to weathered stone and keep the sheen on pieces with visible bases. Hide those pieces and check that the original crossing still works.
+
+**Exception.** In [[high-charity|High Charity]] the city itself organises the procession. Use [[covenant-architecture]] when the Covenant built the room.
 
 ## Look
 
-- Silhouette first: long, sweeping, asymmetrical curves with a tapered, fin-like finish; no right-angle boxes unless a Forerunner piece is being reused.
-- Palette: deep violet #3b2a56, mid violet #6b4fa0, pale silver #c9ccd6, white-hot #f2f6ff; accents plasma blue #4fb7ff and magenta #d04cff.
-- Glow lives in seams, grips, vents and energy channels, never as full-surface light.
-- Surfaces: lacquered, clean, finely scored with long parallel grooves; no rivets, no painted stencils.
-- Avoid: human-style panel lines with fasteners, olive drab, warning stripes, matte rust, gothic spikes everywhere.
+- Preserve the host site's silhouette and wear.
+- Group pearly violet fittings by task.
+- Face a landing towards its supply route.
+- Keep the relic in view from the gathering place.

@@ -589,7 +589,7 @@ pub fn install(
     let added = registry
         .add(&look)
         .map_err(|e| anyhow::anyhow!("co-op look prediction: {e}"))?;
-    Ok(added.then(|| LookReader(look)))
+    Ok(added.then_some(LookReader(look)))
 }
 
 #[cfg(test)]

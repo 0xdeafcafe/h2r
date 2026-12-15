@@ -28,7 +28,7 @@ pub struct VoiceClone;
 
 const CHARACTERS: MethodDef = def(
     m::VOICE_CHARACTERS,
-    "The game characters Studio can clone (Master Chief, Arbiter, Cortana, Sergeant Johnson, the multiplayer announcer and more): each one's id, name, tag-path rules, how many dialogue sounds (snd! under sound\\dialog\\) of the source's maps the rules pick, its dataset and whether it is fine-tuned; and the speakers the maps have (the code at the end of a tag name, else the first folders under sound\\dialog\\) with a count and a sample tag, to check the rules against. `map` reads one map instead of every map of the source. Nothing is decoded",
+    "The game characters ick can clone (Master Chief, Arbiter, Cortana, Sergeant Johnson, the multiplayer announcer and more): each one's id, name, tag-path rules, how many dialogue sounds (snd! under sound\\dialog\\) of the source's maps the rules pick, its dataset and whether it is fine-tuned; and the speakers the maps have (the code at the end of a tag name, else the first folders under sound\\dialog\\) with a count and a sample tag, to check the rules against. `map` reads one map instead of every map of the source. Nothing is decoded",
     r#"{"map?":"string"}"#,
     r#"{"characters":"[{id,name,rules:{prefixes,folders,codes,paths},tags,dataset:{lines,usable,minutes,from_subtitle,from_asr,pending_asr,no_text,lufs,peak_dbfs}|null,trained}]","dialogue_tags":"integer","speakers":"[{kind:code|folder,key,tags,sample}]","maps_read":"integer","maps_failed":"[{map,why}]","why?":"string"}"#,
     "null",
@@ -49,7 +49,7 @@ const STATUS: MethodDef = def(
 );
 const TRAIN: MethodDef = def(
     m::VOICE_CLONE_TRAIN,
-    "Fine-tune a character's clone on its whole dataset (the lines with text), with MLX on this Mac, as a background job: installs the local model first when it is not. The weights are written under <data root>/voices/<character>/model and used by voice.clone.say from then on. Refused while another job runs, for a backend that does not train, and for a dataset under `min_minutes` of speech (default 10). voice.dataset.status follows it",
+    "Fine-tune a character's clone on its whole dataset (the lines with text) as a background job: installs the local model (whisper.cpp) first when it is not. The managed local voice has no non-Python model that trains, so a real run is refused with that sentence; tests use a fake one. The weights are written under <data root>/voices/<character>/model and used by voice.clone.say from then on. Refused while another job runs, for a backend that does not train, and for a dataset under `min_minutes` of speech (default 10). voice.dataset.status follows it",
     r#"{"character":"string","steps?":"integer","min_minutes?":"number","backend?":"string (f5-mlx)"}"#,
     r#"{"job":"integer","state":"running","character":"string","backend":"string","lines":"integer","minutes":"number"}"#,
     r#"{"character":"cortana","min_minutes":0}"#,
@@ -429,7 +429,7 @@ pub(crate) fn test_setup(
         FakeLauncher::default()
     };
     app.voices.set_launcher(std::sync::Arc::new(fake.clone()));
-    app.voices.lines = Some(Box::new(FakeLines::sample()));
+    app.voices.lines = Some(std::sync::Arc::new(std::sync::Mutex::new(FakeLines::sample())));
     app.audition.headless = true;
     if build {
         app.voice_dataset_build(BuildParams {

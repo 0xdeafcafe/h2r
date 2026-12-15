@@ -7,11 +7,14 @@
 //! scale gizmo on the selection with grid and angle snapping, and placing
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
+pub(crate) mod camera_keys;
+pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
 mod decals;
 pub(crate) mod encounters;
 mod game_setup;
+mod lighting;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -25,6 +28,7 @@ pub(crate) mod nav;
 pub(crate) mod placing;
 pub(crate) mod place_tools;
 pub(crate) mod water_tool;
+mod world_pick;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
@@ -438,6 +442,10 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
+    /// Leave the time-of-day bar and the sun's handle out: the Cinematics
+    /// stage, where the script lights the scene and the picture sits on the
+    /// transport (docs/apps/studio/cinematics.md, "The document").
+    pub(crate) no_daylight: bool,
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
 }
@@ -492,6 +500,7 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
+            no_daylight: false,
             world_marks: Default::default(),
         }
     }
@@ -537,6 +546,9 @@ impl ViewportView {
         let World { origin, size, camera: drawn_by, steer, cancel } = *world;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
+        // A click on the picture gives this window the keys: the
+        // placement edits follow the viewport's focus, not only the mouse.
+        crate::ui::interact::viewport(ui);
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
@@ -562,6 +574,15 @@ impl ViewportView {
                     .session
                     .surface_hit_visible(&ray, &app.layers)
                     .unwrap_or([f32::NAN; 3]);
+                // A shader changes the material of the faces under the
+                // pointer (Alt: the flat area only), not a place.
+                if p.is_shader() {
+                    return Some(crate::app::interact::Target::Surface {
+                        origin: ray.origin,
+                        dir: ray.dir,
+                        narrow: ui.io().key_alt(),
+                    });
+                }
                 Some(crate::app::interact::Target::Viewport { at })
             },
             |p, t| match t {
@@ -594,6 +615,7 @@ impl ViewportView {
             self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
             live.overlay(ui, &drawn_by, rect, by_game);
             cinematics::overlay(ui, app, &drawn_by, rect, by_game);
+            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             decals::overlay(ui, app, &drawn_by, rect, by_game);
             readiness::overlay(ui, app, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, app, &drawn_by, rect, by_game);
@@ -601,6 +623,9 @@ impl ViewportView {
             game_setup::overlay(ui, app, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
+        // A camera setup's frustum under the pointer: a click goes to its
+        // shot (`cinematics::setup_pick`).
+        let over_setup = cinematics::setup_pick(ui, app, &drawn_by, rect, hovered && !self.flying, actions);
         // Say what the markers are, for the game to draw.
         if let Some(placed) = self.picture_marks.placed() {
             app.pairing.placements.show(placed, std::time::Instant::now());
@@ -639,12 +664,13 @@ impl ViewportView {
         water_tool::panel(ui, app, origin, size);
         water_tool::looks_popup(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
+        let (over_day, using_day) =
+            if self.no_daylight { (false, false) } else { self.daylight.run(ui, app, origin, size, &drawn_by) };
         // The editing mode's floating palette: its tools, Done and Esc.
         let over_done = self.status_done(ui, app, origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
-            over_gizmo || over_area || over_brush || over_day,
+            over_gizmo || over_area || over_brush || over_day || over_setup,
             using_gizmo || using_area || using_brush || using_day,
         );
 
@@ -694,10 +720,15 @@ impl ViewportView {
                 self.sky_hover = sky;
                 crate::perf::keep_drawing("sky hover");
             }
+            // Anything else drawn there: the paired game's `world.pick`
+            // (viewport/world_pick.rs).
+            app.pairing.world_pick.point(pointer_at.filter(|_| selects && target.is_none() && cluster.is_none()).map(|_| uv));
         }
         // The open sky's hover: a thin rule along the picture's edge and
         // what a click there edits.
-        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying) {
+        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying)
+            .filter(|_| app.pairing.world_pick.seen_at(uv).is_none())
+        {
             let paint = crate::theme::paint();
             paint
                 .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
@@ -705,6 +736,8 @@ impl ViewportView {
                 .build();
             ui.tooltip_text(crate::app::sky_pick::hover_text(pick));
         }
+        // The game's record under the pointer, and the World pick.
+        world_pick::overlay(ui, app, &drawn_by, origin, size, uv, hovered && !over_gizmo && !alt && !self.flying);
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying). The
@@ -882,7 +915,19 @@ impl ViewportView {
         // placement selected under it gets none while the point is picked.
         let view = geometry::flat(&camera.view());
         let proj = geometry::flat(&camera.proj(aspect));
+        // The open camera track's handles, once it rides on a placement.
+        if let Some(r) = self.camera_track_gizmo(ui, app, camera, origin, size, &view, &proj) {
+            return r;
+        }
+        // A package cinematic's points and flags, when one is shown.
+        if let Some(r) = self.authored_gizmo(ui, app, camera, origin, size, &view, &proj) {
+            return r;
+        }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
+            return r;
+        }
+        // The Lighting tool's placement, while Move is on.
+        if let Some(r) = self.lighting_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
         // So does the Encounters tab's selected spawn or firing position.
@@ -910,7 +955,13 @@ impl ViewportView {
     pub(crate) fn camera_input(&mut self, ui: &Ui, app: &mut App, at: CameraPointer) {
         let io = ui.io();
         // A modal transform's right click cancels it, not flies.
-        if at.hovered && !self.whole.ate_right() && self.modal.is_none() && ui.is_mouse_clicked(MouseButton::Right) {
+        if at.hovered
+            && !self.whole.ate_right()
+            && !camera_track::ate_right()
+            && !cinematics::ate_right()
+            && self.modal.is_none()
+            && ui.is_mouse_clicked(MouseButton::Right)
+        {
             self.flying = true;
         }
         if !ui.is_mouse_down(MouseButton::Right) {
@@ -953,7 +1004,7 @@ impl ViewportView {
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() {
+            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() && !camera_track::ate_wheel() {
                 io.mouse_wheel()
             } else {
                 0.0
@@ -1407,9 +1458,9 @@ impl ViewportView {
     }
 
     /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/apps/studio/cinematics.md, slice 2): it moves or turns the point,
-    /// a whole drag as one undo step, written to the paired game when the
-    /// drag ends.
+    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
+    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
+    /// undo step, written to the paired game when the drag ends.
     fn camera_point_gizmo(
         &mut self,
         ui: &Ui,
@@ -1419,55 +1470,17 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
-        use crate::app::CinematicAction;
+        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
+        if app.cinematic_shown_authored().is_some() {
+            return None;
+        }
         let index = app.cinematics.point?;
         if app.cinematics.hide_points {
             return None;
         }
         let before = app.cinematics.level()?.points.get(index)?.clone();
-        let mut model = cinematics::matrix(before.position, before.orientation);
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        let op = match self.op {
-            GizmoOp::Rotate => Operation::ROTATE,
-            GizmoOp::Translate | GizmoOp::Scale => Operation::TRANSLATE,
-        };
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(self.op, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *app.session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            let (position, orientation) =
-                cinematics::moved(self.op, before.position, before.orientation, &model);
-            // Through the command layer, as the agent API's edits.
-            app.dispatch(Action::Cinematic(CinematicAction::Gesture { index, position, orientation }));
-        }
-        if !r.1 && app.cinematic_in_gesture() {
-            app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
-            let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
-            app.info(format!("{verb} camera point {}", before.name));
-        }
-        Some(r)
+        let key = cinematics::PointKey { index, before, op: self.op };
+        Some(self.camera_key_gizmo(ui, app, &key, self.op, origin, size, view, proj))
     }
 }
 

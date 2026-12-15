@@ -11,10 +11,12 @@ pub struct NativePhysics;
 /// replay the retail frame at their resume sites,
 /// and the kernels they absorb answer every call they cover
 /// (`engine::sim_physics::parity`): the broadphase batch update, the
-/// island integrate, the deactivation test, the
-/// structure polygon builder, the convex agent's process call, the
-/// closest-feature query, the add-point call and the contact commit. A
-/// call a kernel cannot take is counted by reason. The two
+/// island integrate, the deactivation test, the convex agent's process
+/// call, the closest-feature query, the add-point call and the contact
+/// commit. A call a kernel cannot take is counted by reason. The structure
+/// polygon builder is Rust whole (`engine::sim_physics::structure_polygon`),
+/// and so is the weld pass with its leaves (`engine::sim_physics::weld`,
+/// `weld_leaves`). The two
 /// unconstrained-motion methods and the integer MOPP box query are
 /// compared with the guest at every call. The label names the hooks.
 pub const PHYSICS: &str = "sim.native.physics";
@@ -32,11 +34,12 @@ impl Feature for NativePhysics {
         }
         b.calls_guest_slice(engine::sim_anim::palette::GUEST_CALLS);
         for port in PORTS {
-            // A subsystem body owns this entry and its return sites where
-            // there is one; the independent port remains a differential
-            // oracle there, and is the implementation everywhere else.
+            // An animation body or a typed entry owns this entry and its
+            // return sites where there is one; the independent port remains
+            // a differential oracle there, and is the implementation
+            // everywhere else.
             let installed = !crate::sim_native::owns_anim(port.point.base)
-                && !crate::sim_objects::owns(port.point.base);
+                && crate::sim_objects::typed(port.point.base).is_none();
             if installed {
                 b.raw()
                     .implement(port.point, port.name, move |cpu, ctx, pc| {
@@ -50,6 +53,7 @@ impl Feature for NativePhysics {
         install_physics(b);
         install_contact_filters(b);
         install_bracket(b);
+        install_level_agents(b);
         crate::lifecycle::install(b);
         Ok(())
     }
@@ -134,6 +138,89 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32, resume: bool) -> Resul
     Ok(handler.invoke(cpu, ctx, selector))
 }
 
+/// The contact commit's arm from `next`: a guest call (a listener, a
+/// removal, or a call out inside a Rust listener or removal) is made with the
+/// arm's esp, registers and arguments already set, its return token where retail
+/// has its return site, and the kernel resumes when it returns; a return
+/// goes to the commit's caller.
+fn commit_step(
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    mut drive: engine::sim_physics::parity::CommitDrive,
+    next: engine::sim_physics::parity::CommitNext,
+) -> Result<TransferAbi, GuestFault> {
+    use engine::sim_physics::parity::{self, CommitNext};
+    match next {
+        CommitNext::Return { target } => Ok(TransferAbi::ret(target)),
+        CommitNext::Call { target } => {
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), target, "physics.contact.commit", move |cpu, ctx| {
+                let next = {
+                    let mut mem = ctx.memory();
+                    parity::commit_resume(&mut drive, cpu, &mut mem)
+                };
+                commit_step(cpu, ctx, drive, next)
+            })
+        }
+    }
+}
+
+/// A weld leaf from `leaf`: a guest call is made with the leaf's esp, ecx
+/// and arguments already set, its return token where retail has its return
+/// address, and the leaf resumes when it returns; a return goes to the
+/// leaf's caller.
+fn leaf_step(cpu: &mut CpuAbi, ctx: &mut ExecCtx, leaf: engine::sim_physics::weld_leaves::Leaf) -> Result<TransferAbi, GuestFault> {
+    use engine::sim_physics::weld_leaves::{self, Leaf};
+    match leaf {
+        Leaf::Done { target } => Ok(TransferAbi::ret(target)),
+        Leaf::Call { target, then } => {
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), target, "physics.weld.leaf", move |cpu, ctx| {
+                let leaf = {
+                    let mut mem = ctx.memory();
+                    weld_leaves::resume(then, cpu, &mut mem)?
+                };
+                leaf_step(cpu, ctx, leaf)
+            })
+        }
+    }
+}
+
+/// The counter value for the weld's monitor record, read outside the
+/// memory lock (the counter's clock takes the kernel lock, which comes
+/// first), and only while the stream is on.
+fn weld_tsc(ctx: &mut ExecCtx) -> u64 {
+    let on = engine::sim_physics::weld::monitor_on(&ctx.memory());
+    if on { ctx.runtime().read_tsc() } else { 0 }
+}
+
+/// The weld pass from `next`: a guest call is made with the pass's esp,
+/// ecx and arguments already set, its return token where retail has its
+/// return address, and the pass resumes when it returns; a return goes to
+/// the caller.
+fn weld_step(
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    mut state: engine::sim_physics::weld::Weld,
+    next: engine::sim_physics::weld::Next,
+) -> Result<TransferAbi, GuestFault> {
+    use engine::sim_physics::weld::Next;
+    match next {
+        Next::Done { target } => Ok(TransferAbi::ret(target)),
+        Next::Call { target } => {
+            let rt = ctx.runtime().clone();
+            ctx.call_guest_named(cpu, &mut rt.memory(), target, "physics.weld", move |cpu, ctx| {
+                let tsc = weld_tsc(ctx);
+                let next = {
+                    let mut mem = ctx.memory();
+                    state.resume(cpu, &mut mem, tsc)?
+                };
+                weld_step(cpu, ctx, state, next)
+            })
+        }
+    }
+}
+
 /// A world entry's frame replay when its model takes the state, else the
 /// original.
 fn replay(port: &'static engine::sim_physics::Port, cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
@@ -171,6 +258,26 @@ fn install_bracket(b: &mut Builder) {
         .replaces_guest();
 }
 
+/// The level-mesh agents (`engine::havok_level_agents`, docs/engine/sim-havok/havok-level-agents.md):
+/// typed entries that answer every call by address, the pair pass's
+/// inline arms aside.
+fn install_level_agents(b: &mut Builder) {
+    use engine::havok_level_agents::{self as agents, reversed};
+    for calls in agents::GUEST_CALLS {
+        b.calls_guest_slice(calls);
+    }
+    for (point, entry) in [
+        (&points::HAVOK_TREE_REVERSED, reversed::tree_entry as fn(guest_layout::entry::Cx) -> guest_layout::entry::EntryFuture),
+        (&points::HAVOK_WELD_REVERSED, reversed::weld_entry),
+        (&points::HAVOK_SPHERE_WELD_REVERSED, reversed::sphere_weld_entry),
+        (&points::HAVOK_TREE_CHILDREN, agents::children::entry),
+        (&points::HAVOK_TREE_PROCESS, agents::tree::entry),
+        (&points::HAVOK_SPHERE_WELD_PROCESS, agents::sphere_weld::entry),
+    ] {
+        b.raw().implement_async(point, PHYSICS, entry).replaces_guest();
+    }
+}
+
 fn install_physics(b: &mut Builder) {
     use engine::sim_physics::parity::{self, Step};
     for port in engine::sim_physics::PHYSICS_PORTS {
@@ -201,26 +308,54 @@ fn install_physics(b: &mut Builder) {
         .resumes(integrate.resumes)
         .context_only()
         .after_feature("sim-submix");
-    // The structure polygon builder: a declined call runs the lifted
-    // original. Ordered as the other world entries.
-    let polygon = &points::HAVOK_STRUCTURE_POLYGON;
+    // The structure polygon builder, whole: every call is answered in Rust
+    // (one retail has no defined answer for gets the empty shape and a
+    // gap), so its lifted body leaves the lift
+    // (docs/engine/sim-havok/havok-structure.md, "The builder's entry").
     b.raw()
-        .implement(polygon, PHYSICS, move |cpu, ctx, pc| {
-            if pc == polygon.base {
-                let step = {
-                    let mut mem = ctx.memory();
-                    parity::polygon_enter(cpu, &mut mem)
-                };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
-                }
-            }
-            original(cpu, ctx, pc, false)
+        .implement(&points::HAVOK_STRUCTURE_POLYGON, PHYSICS, |cpu, ctx, _| {
+            let mut mem = ctx.memory();
+            engine::sim_physics::structure_polygon::entry(cpu, &mut mem)
         })
         .context_only()
+        .replaces_guest()
         .after_feature("sim-submix");
-    // The convex agent's process call, as the polygon builder: a declined
-    // call runs the lifted original. Ordered as the other world entries.
+    // The weld pass's leaves, whole: Rust kernels whose only guest calls
+    // are the memory system's virtuals and the array growth, each made at
+    // retail's esp with the leaf resumed on its return (`leaf_step`), so
+    // their lifted bodies leave the lift
+    // (docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    for &point in engine::sim_physics::weld_leaves::POINTS {
+        b.raw()
+            .implement(point, PHYSICS, |cpu, ctx, pc| {
+                let leaf = {
+                    let mut mem = ctx.memory();
+                    engine::sim_physics::weld_leaves::enter(pc, cpu, &mut mem)?
+                };
+                leaf_step(cpu, ctx, leaf)
+            })
+            .context_only()
+            .replaces_guest()
+            .after_feature("sim-submix");
+    }
+    // The welding agents' process call, a structural port: Rust between
+    // its guest calls (`weld_step`), so its lifted body leaves the lift
+    // (docs/engine/sim-havok/havok-collide.md, "The weld pass").
+    b.raw()
+        .implement(&points::HAVOK_WELD_CONTACTS, PHYSICS, |cpu, ctx, _| {
+            use engine::sim_physics::weld;
+            let tsc = weld_tsc(ctx);
+            let (state, next) = {
+                let mut mem = ctx.memory();
+                weld::Weld::begin(cpu, &mut mem, tsc)?
+            };
+            weld_step(cpu, ctx, state, next)
+        })
+        .context_only()
+        .replaces_guest()
+        .after_feature("sim-submix");
+    // The convex agent's process call: a declined call runs the lifted
+    // original. Ordered as the other world entries.
     let convex = &points::HAVOK_CONVEX_PROCESS;
     b.raw()
         .implement(convex, PHYSICS, move |cpu, ctx, pc| {
@@ -275,18 +410,21 @@ fn install_physics(b: &mut Builder) {
         })
         .context_only()
         .after_feature("sim-submix");
-    // The contact commit, as the process call: Halo's contact callback and
-    // the manager's removal run in Rust. `ret 0x10`.
+    // The contact commit: the `Commit` kernel driven step by step, Halo's
+    // contact callback and the manager's removal in Rust, each other
+    // listener or removal and each call out inside Halo's listener or the
+    // removal a guest call at retail's esp whose return resumes the kernel (`commit_step`). Only a decline before any store runs the
+    // lifted original. `ret 0x10`.
     let commit = &points::HAVOK_CONTACT_COMMIT;
     b.raw()
         .implement(commit, PHYSICS, move |cpu, ctx, pc| {
             if pc == commit.base {
-                let step = {
+                let begun = {
                     let mut mem = ctx.memory();
-                    parity::commit_call_enter(cpu, &mut mem)
+                    parity::commit_begin(cpu, &mut mem)
                 };
-                if let Step::Answered { target } = step {
-                    return Ok(TransferAbi::ret(target));
+                if let Some((drive, next)) = begun {
+                    return commit_step(cpu, ctx, drive, next);
                 }
             }
             original(cpu, ctx, pc, false)
@@ -435,14 +573,32 @@ mod tests {
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
         let rebuild = plan.chains[&points::HAVOK_ISLAND_REBUILD.base].implement.as_ref().unwrap();
         assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
+        // The level-mesh agents are typed entries with no lifted body to
+        // fall back to.
+        for point in [&points::HAVOK_TREE_REVERSED, &points::HAVOK_WELD_REVERSED, &points::HAVOK_SPHERE_WELD_REVERSED, &points::HAVOK_TREE_CHILDREN, &points::HAVOK_TREE_PROCESS, &points::HAVOK_SPHERE_WELD_PROCESS] {
+            let hook = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(hook.label, PHYSICS, "{:?}", point.name);
+            assert!(hook.replaces_guest() && hook.continuation_sites().0.is_empty(), "{:?}", point.name);
+        }
         for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30, 0x0031_88c0, 0x0031_87a0] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }
         // The deactivation test is an implementation with no resume sites.
-        for point in [&points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
+        for point in [&points::HAVOK_DEACTIVATION_TEST, &points::HAVOK_WELD_CONTACTS, &points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CONVEX_PROCESS, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_ADD_POINT, &points::HAVOK_CONTACT_COMMIT] {
             let hook = plan.chains[&point.base].implement.as_ref().unwrap();
             assert_eq!(hook.label, PHYSICS);
             assert!(hook.continuation_sites().0.is_empty(), "{:?}", point.name);
+        }
+        // The polygon builder, the closest-feature query and the weld pass
+        // have no lifted body to fall back to.
+        for point in [&points::HAVOK_STRUCTURE_POLYGON, &points::HAVOK_CLOSEST_QUERY, &points::HAVOK_WELD_CONTACTS] {
+            assert!(plan.chains[&point.base].implement.as_ref().unwrap().replaces_guest(), "{:?}", point.name);
+        }
+        // The weld leaves are Rust whole: no resume sites, no lifted body.
+        for point in engine::sim_physics::weld_leaves::POINTS {
+            let hook = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(hook.label, PHYSICS);
+            assert!(hook.replaces_guest() && hook.continuation_sites().0.is_empty(), "{:?}", point.name);
         }
         // The broadphase batch is one implementation; both motion methods
         // and the MOPP box query keep their observer pairs.
@@ -468,9 +624,15 @@ mod tests {
         assert!(chain.implement.is_none() && chain.before.len() == 1);
         assert_eq!(
             plan.chains.len(),
-            // 14 physics arms, the contact listener and the four lifecycle
-            // drivers.
-            PHYSICS_PORTS.len() + 14 + 1 + 4,
+            // The world passes; 14 more: the first-person pose, eight
+            // implementations (integrate, polygon, convex, query, add
+            // point, commit, deactivation, broadphase), three observed
+            // chains (two motion methods, MOPP box), the checkpoint
+            // bracket and the island rebuild; the weld pass and its
+            // leaves; the six level-mesh agents; the contact listener;
+            // the four lifecycle drivers. The five `replaces_guest_at`
+            // bodies add no chain.
+            PHYSICS_PORTS.len() + 1 + 8 + 3 + 2 + 1 + engine::sim_physics::weld_leaves::POINTS.len() + 6 + 1 + 4,
             "unexpected extra chains"
         );
     }

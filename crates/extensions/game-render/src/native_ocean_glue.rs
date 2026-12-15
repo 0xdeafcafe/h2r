@@ -310,9 +310,9 @@ impl native_render::Stage for OceanPass {
         let (color, depth, formats) = (t.color.clone(), t.depth.clone(), (t.color_format, t.depth_format));
         let (guest_size, size, z_scale, constants) = (view.guest_size, view.size, view.z_scale, view.constants);
         let (sampled, target_sizes) = (t.sampled.clone(), self.target_sizes.clone());
-        // Reflections Full weighs the mirror by the angle it is seen at.
-        let fresnel = t.full_reflections;
-        let planar = native_render::options::reflections() == native_render::options::Reflections::Planar;
+        // Reflections Planar and Full read the view's own mirror, under
+        // the retail combiner weights.
+        let mirror = t.full_reflections || native_render::options::reflections() == native_render::options::Reflections::Planar;
         crate::native_targets_glue::encoded(move |encoder| {
             let mut gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
             if gpu.as_ref().is_none_or(|(d, set)| *d != device || !set.holds(&program)) {
@@ -337,8 +337,7 @@ impl native_render::Stage for OceanPass {
                 time,
                 grid: &grid,
                 target_sizes: &target_sizes,
-                fresnel,
-                planar,
+                mirror,
             };
             let mut target = OceanTarget {
                 device: &device,
@@ -356,8 +355,8 @@ impl native_render::Stage for OceanPass {
                 sampled: &sampled,
             };
             // `drawn.oceans` counts the frames the pass records, and
-            // `drawn.oceans_fresnel` (or `oceans_retail`,
-            // `oceans_fresnel_no_mirror`) the program it drew with; a refusal
+            // `drawn.oceans_mirror` (or `oceans_retail`,
+            // `oceans_mirror_no_stage`) the program it drew with; a refusal
             // is counted by its cause's first word and logged once in full.
             match set.record(&mut target, &draw) {
                 Ok(choice) => {

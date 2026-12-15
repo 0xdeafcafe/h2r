@@ -8,7 +8,7 @@ pub fn sample_tape() -> Tape {
             args: vec![0x100, 0x8000, 64, 0, 0x9000, 0x9010],
             answer: Answer::Return(Returned { value: 3, writes: vec![(0x8000, b"one".to_vec())], ..Returned::default() }),
         }],
-        pads: vec![PadRead { handle: 4, status: 0, packet: [9; film::tape::PACKET] }],
+        pads: vec![PadRead { handle: 4, status: 0, packet: [9; film::tape::PACKET], look: [0x3a83_126f, 0] }],
     }
 }
 

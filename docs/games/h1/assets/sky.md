@@ -63,7 +63,7 @@ Root `0xac` bytes; read by `map::sky`. 91 identities on 28 maps, 71 lights, 13 w
 | model | `+00` | `model_from_map`'s output, installed in the same set; null stays null |
 | first ambient colour (`+48`) | `+34` | copied |
 | light yaw/pitch (`+68/+6c`) | light `+0c/+10` | copied (the pairing is **Design**) |
-| light colour, power, falloff, cutoff | params `+08/+14/+18/+24` | copied |
+| light colour, power, falloff, cutoff | params `+04/+10/+14/+24` | copied |
 | - | params flags `+00` | **Design:** `15`; Halo 1's flags (1/3) mean something unknown |
 | - | model scale `+14` | **Design:** "The model scale" |
 | - | camera translation scale `+18` | **Design:** `1.0`, the sky box stays centred on the camera |
@@ -131,9 +131,10 @@ in force and where it came from.
 
 The layer is Halo 1's painted layer with depth
 ([clouds.md](../../../engine/native-render/post/clouds.md#the-halo-1-sheet)):
-one thin, flat sheet of small separate puffs at the scale of the cloud
-picture's tile, see-through between them, coloured by the sun's and the
-sky's light (`sky_clouds::sheet`).
+one thin, flat, soft veil at the scale of the cloud picture's mottling,
+half see-through at its fullest so the sky and its stars show through, no
+crisp rims or strands, coloured by the sun's and the sky's light
+(`sky_clouds::sheet`).
 
 ```text
  sky 0 ─ model shaders ─ schi: mask (1x1, A8) + tile (NxN, slide) ─┐
@@ -149,11 +150,11 @@ sky's light (`sky_clouds::sheet`).
 | `stretch` | the tile's u and v scale | the larger over the smaller |
 | `sun_azimuth_deg`, `sun_elevation_deg`, `sun_tint` | the sky's first light | yaw and pitch in degrees; the colour over its largest channel |
 | `altitude` | every BSP's world bounds | the base `max(250, level reach)` over the level's top (`CLEARANCE`, **Design**) |
-| `thickness` | the base's height over the ground | 0.12 of it (`SHEET_DEPTH`, **Design**): a sheet, not a body |
-| `shape_size`, `detail_size` | the base's height over the ground | the shape's tile 0.6 of it (`SHEET_TILE`, **Design**: a puff about 9° overhead, as the puffs of a picture tiled six times across the dome), the detail a sixth of that |
+| `thickness` | the base's height over the ground | 0.2 of it (`SHEET_DEPTH`, **Design**): a sheet, not a body |
+| `shape_size`, `detail_size` | the base's height over the ground | the shape's tile as wide as it (`SHEET_TILE` 1, **Design**: a soft patch about 14° overhead, the picture's broad mottling), the detail a sixth of that |
 | `sun_strength` | the tile's mean colour | `sheet_sun`: a puff's lit rim at the tile's own brightness, held to 0.2 to 1.2 |
 | `weather_size`, `max_distance` | the defaults | scaled by `(altitude - ground) / 600` |
-| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column 0.9 opaque, rims over 0.6 of a puff, the sun modelling each puff (`multi` 0.55, `silver` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
+| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `edge`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column half opaque (`opacity` 0.5), a soft shell (`softness` 0.9, `thin` 0.6), few strands (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), a glow towards the sun (`silver` 0.65, `shafts` 0.6, `multi` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
 
 Of several cloud shaders on one sky, the one covering most of the sky is
 drawn. Everything else keeps `SkyClouds::default`. The file's header names

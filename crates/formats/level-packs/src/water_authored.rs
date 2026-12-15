@@ -441,9 +441,9 @@ mod tests {
         .unwrap();
         let doc = Doc::default().add(None, [0.0, 0.0, 1.0, 1.0], 1.0, PLAIN).unwrap().0;
         std::fs::write(dir.join("water/coagulation.water.yaml"), doc.to_yaml().unwrap()).unwrap();
-        let got = resolve(&[dir.clone()], "maps\\Coagulation.map");
+        let got = resolve(std::slice::from_ref(&dir), "maps\\Coagulation.map");
         assert_eq!((got.doc.clone(), got.from.clone(), got.problems.clone()), (doc, vec!["pond:water/coagulation.water.yaml".to_owned()], Vec::new()));
-        assert_eq!(resolve(&[dir.clone()], "lockout").doc, Doc::default(), "another map takes none");
+        assert_eq!(resolve(std::slice::from_ref(&dir), "lockout").doc, Doc::default(), "another map takes none");
         assert_eq!(file_for("maps\\Coagulation.map"), "water/coagulation.water.yaml");
         let _ = std::fs::remove_dir_all(&dir);
     }

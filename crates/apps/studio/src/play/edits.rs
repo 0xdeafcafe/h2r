@@ -98,9 +98,15 @@ pub(super) struct Edits {
     pub peers: Option<u32>,
     pub(super) confirmed: Option<u32>,
     pub(super) journal_ready: bool,
-    journal_requested: bool,
+    pub(super) journal_requested: bool,
+    /// Walk here pressed while this held launch is checking its first
+    /// journal. Discarded with the map, session, or a superseding command.
+    pub(super) opening_walk: Option<super::Vec3>,
     reverting: bool,
     pub(super) restore_after_batch: bool,
+    /// The epoch whose unbacked map (`edit.batch`'s `unbacked`) was said
+    /// in the log: the viewport says it at each batch, the log once.
+    unbacked_said: Option<u64>,
     taking: Option<u64>,
     tags: TagBaseline,
     /// The game's loaded BSP and the BSP regions it refused.
@@ -144,6 +150,7 @@ impl Edits {
     pub(super) fn transport_lost(&mut self) {
         self.map_requested = false;
         self.journal_requested = false;
+        self.opening_walk = None;
         self.reverting = false;
         self.taking = None;
         self.sent = None;
@@ -334,6 +341,7 @@ impl Play {
             self.edits.bsp.refused.clear();
             self.edits.confirmed = None;
             self.edits.journal_ready = false;
+            self.edits.opening_walk = None;
             self.edits.reverting = false;
             app.pairing.journal.clear();
             self.reset_baseline(app);
@@ -354,6 +362,10 @@ impl Play {
         if self.map_refusal(app).is_none() {
             app.tags.live_datums = self.edits.loaded.clone();
         }
+        self.settle_edit_access(app);
+    }
+
+    fn settle_edit_access(&mut self, app: &App) {
         if self.map_refusal(app).is_some() || self.edits.session_reason.is_some() {
             self.enter_view();
         } else if self.edits.own_start && self.edits.journal_ready {
@@ -486,12 +498,20 @@ impl Play {
                     self.enter_view();
                     self.edits.own_start = false;
                 }
+                // The map may already have answered. Do not wait for the
+                // next map poll to finish the same ownership check.
+                self.settle_edit_access(app);
             }
             Ok(_) => {
+                self.edits.opening_walk = None;
                 self.waiting = Waiting::Idle;
                 app.error("game returned an unreadable edit journal");
             }
+            // A game still standing its level's objects answers late: the
+            // journal is asked again, not left unread with the error shown.
+            Err(e) if super::link::timed_out(&e) => self.request_journal(epoch),
             Err(e) => {
+                self.edits.opening_walk = None;
                 self.waiting = Waiting::Idle;
                 app.error(format!("edit.changes: {e}"));
             }
@@ -714,6 +734,9 @@ impl Play {
                     && v["moves"].as_array().map_or(0, Vec::len) == batch.moves.len()
                     && v["raw"].as_array().map_or(0, Vec::len) == runs =>
             {
+                if let Some(why) = v["unbacked"].as_str() {
+                    self.unbacked(app, why);
+                }
                 self.edits.tags.moved(&batch.moves, &v);
                 for w in batch.tags {
                     self.edits.tags.wrote(w.at, &w.value);
@@ -816,6 +839,20 @@ impl Play {
             && let Err(why) = self.apply_edits(app, Apply::Restore)
         {
             app.error(why);
+        }
+    }
+
+    /// The game took a batch on a map whose file holds no metadata edits
+    /// (`edit.batch`'s `unbacked`): its world does not redraw shader or
+    /// field edits. Said in the viewport at each batch, in the log once a
+    /// map load (docs/apps/studio/realtime-edits.md, "The edit overlay").
+    fn unbacked(&mut self, app: &mut App, why: &str) {
+        let text = unbacked_text(why);
+        if self.edits.unbacked_said.is_some() && self.edits.unbacked_said == self.edits.epoch {
+            self.feedback.toast(text, true, std::time::Instant::now());
+        } else {
+            self.edits.unbacked_said = self.edits.epoch;
+            self.feedback.problem(app, text);
         }
     }
 
@@ -1345,3 +1382,9 @@ fn observed_bytes(row: &Value) -> Result<Vec<u8>, String> {
 
 #[cfg(all(test, unix))]
 mod activation_tests;
+
+/// What Studio says of a batch the game took on a map whose file holds no
+/// metadata edits (`edit.batch`'s `unbacked`, the game's reason).
+pub(super) fn unbacked_text(why: &str) -> String {
+    format!("The game took the edit, but its world will not show shader or field edits on this map: {why}")
+}

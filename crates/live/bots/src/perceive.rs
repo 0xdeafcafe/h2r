@@ -20,7 +20,9 @@ fn sight_line(me: Me, at: Vec3, height: f32) -> Option<(Vec3, Vec3)> {
 }
 
 pub(crate) fn in_view(me: Me, at: Vec3, height: f32, map: Option<&MapData>) -> bool {
-    map.is_some_and(|m| sight_line(me, at, height).is_some_and(|(a, b)| m.walls.clear(a, b)))
+    sight_line(me, at, height).is_some_and(|(a, b)| {
+        map.is_none_or(|m| m.walls.clear(a, b)) && crate::mind::live::clear(a, b, map.is_none())
+    })
 }
 
 // ---- visual range (docs/live/bots/bots.md section 3.1, "Visual range") ----
@@ -131,7 +133,10 @@ pub(crate) fn notice_range(me: Me, skill: Skill, to: Vec3, cues: Cues) -> f32 {
 
 /// A player standing at `at` is in view when its chest or its head is
 /// (docs/live/bots/bots.md, section 3.1): a head over a parapet is seen. The
-/// part must be within the bot's visual range ([`notice_range`]).
+/// part must be within the bot's visual range ([`notice_range`]). The
+/// range is arithmetic and the view a ray against the walls: the range
+/// goes first, so a part out of range casts no ray. Both are pure, so
+/// the order changes no answer.
 pub(crate) fn body_in_view(
     me: Me,
     skill: Skill,
@@ -141,7 +146,7 @@ pub(crate) fn body_in_view(
 ) -> bool {
     [CHEST, HEAD]
         .into_iter()
-        .any(|h| in_view(me, at, h, map) && within_sight(me, skill, at, h, cues))
+        .any(|h| within_sight(me, skill, at, h, cues) && in_view(me, at, h, map))
 }
 
 fn within_sight(me: Me, skill: Skill, at: Vec3, height: f32, cues: Cues) -> bool {
@@ -224,10 +229,10 @@ pub(crate) fn observe_for_brain(
     // kept while in view, never as a teammate.
     p.others.retain(|o| {
         if crate::firefight::is_actor(o.id) {
-            return visible(o.position, CHEST)
-                && p.me.is_some_and(|me| {
-                    within_sight(me, skill, o.position, CHEST, Cues::default())
-                });
+            // The range first: it casts no ray (body_in_view).
+            return p.me.is_some_and(|me| {
+                within_sight(me, skill, o.position, CHEST, Cues::default())
+            }) && visible(o.position, CHEST);
         }
         (p.teams && p.me.is_some_and(|me| me.team == o.team)) || seen_player(o.id)
     });

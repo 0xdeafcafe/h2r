@@ -31,12 +31,16 @@ pub const PORTS: &[Port] = &[
     (0x28fc50, "swarms::f28fc50"),
     (0x28fdf0, "swarms::f28fdf0"),
     (0x28fb50, "swarms::f28fb50"),
+    (0x290250, "swarms::f290250"),
+    (0x290b90, "swarms::f290b90"),
 ];
 
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[
     Entry::new(0x28fc50, Sig::new(&[Reg::Eax, Reg::Edi], 1, RetKind::None), thunk_28fc50).replaces_guest(),
     Entry::new(0x28fdf0, Sig::new(&[Reg::Eax], 0, RetKind::None), thunk_28fdf0).replaces_guest(),
+    Entry::new(0x290250, Sig::new(&[], 7, RetKind::Eax), thunk_290250).replaces_guest().reads_no_tags(),
+    Entry::new(0x290b90, Sig::new(&[], 1, RetKind::None), thunk_290b90).replaces_guest().reads_no_tags(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
@@ -55,19 +59,30 @@ fn thunk_28fdf0<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
     })
 }
 
-/// The swarm in the slot `raw` names.
-fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
-    match cx.ai.swarms.handle_at(raw as u16).and_then(|h| cx.ai.swarms.get(h)) {
-        Some(s) => s,
-        None => panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff),
-    }
+fn thunk_290250<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        let words = std::array::from_fn(|i| args.stack(i));
+        Ret::eax(f290250(cx, words).await)
+    })
 }
 
+fn thunk_290b90<'a>(cx: &'a mut AiCx<'_>, args: &'a Args) -> Fut<'a> {
+    Box::pin(async move {
+        f290b90(cx, args.stack(0));
+        Ret::none()
+    })
+}
+
+/// The swarm in the slot `raw` names: a free slot is a gap at the caller and the guest's stale
+/// element ([`crate::slots`]).
+#[track_caller]
+fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
+    crate::slot!(cx.ai, swarms, raw)
+}
+
+#[track_caller]
 pub(crate) fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
-    let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
-        panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.swarms.get_mut(h).expect("a handle just read is live")
+    crate::slot_mut!(cx.ai, swarms, raw)
 }
 
 /// The object after `object` in its swarm's chain: the word at `+0xc` of its swarm
@@ -211,10 +226,7 @@ pub async fn f28e200(cx: &mut AiCx<'_>, sw: Handle) {
             }
         }
     }
-    let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
-        panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
-    };
-    cx.ai.swarms.free(h).expect("sim-ai: the swarm slot was just found in use");
+    crate::slots::delete(&mut cx.ai.swarms, "swarm", raw);
 }
 
 /// `28ff90` (`eax` an object): hands the object an idle control packet: the animation mode
@@ -243,6 +255,48 @@ pub async fn f290040(cx: &mut AiCx<'_>, sw: Handle) {
         let next = next_object(cx, object);
         f28ff90(cx, object).await;
         object = next;
+    }
+}
+
+/// `290250` (stack 0 to 6 seven words, `ret 0x1c`): the swarm table's entry, which `1ca290` forwards a
+/// character effect to (the character, the ticks, the effect's object, the node, the part's two words and
+/// the location). The first spawner whose count (`+0x4c`, signed) is not above 0 spawns: `2902b0` with the
+/// seven words and the spawner's index as its eighth, and `eax` is what it answers. With every spawner busy
+/// `eax` is the spawner count. Retail walks five (`290272`: `cmp ax, 5`, and answers 5 when none is free);
+/// the walk is the spawner block's length, `Limits::swarm_spawners`. `2902b0` takes the index only and
+/// addresses the block by it, so it holds no count.
+pub async fn f290250(cx: &mut AiCx<'_>, words: [u32; 7]) -> u32 {
+    let Some(index) = cx.ai.swarm_spawners.iter().position(|s| s.count() as i16 <= 0) else {
+        return cx.ai.swarm_spawners.len() as u32;
+    };
+    let mut stack = [0u32; 8];
+    stack[..7].copy_from_slice(&words);
+    stack[7] = index as u32;
+    x::ai::f2902b0(cx, stack).await
+}
+
+/// `290b90` (stack 0 an object, `ret 4`): every spawner whose first handle (`+0`) is the object lets go:
+/// the swarm it made (`+0x48`) has its spawned byte (`+0x31`) cleared, and the first handle, the swarm and
+/// the count (`+0x4c`) are reset to none, none and 0. Retail walks five (`290ba2`: `mov edi, 5`); the walk
+/// is the spawner block's length, `Limits::swarm_spawners`. Retail writes the byte by the swarm's index
+/// without its salt; a free slot's bytes are cleared when the slot is taken (`16b840`), so a free slot is
+/// left alone here.
+pub fn f290b90(cx: &mut AiCx, object: u32) {
+    let ai = &mut *cx.ai;
+    for spawner in ai.swarm_spawners.iter_mut() {
+        if spawner.first() != object {
+            continue;
+        }
+        let made = spawner.swarm();
+        if made != NONE
+            && let Some(h) = ai.swarms.handle_at(made as u16)
+            && let Some(s) = ai.swarms.get_mut(h)
+        {
+            s.set_spawned(0);
+        }
+        spawner.set_first(NONE);
+        spawner.set_swarm(NONE);
+        spawner.set_count(0);
     }
 }
 
@@ -792,12 +846,19 @@ pub fn nearest(cx: &mut AiCx, swarm_raw: u32, point: [f32; 3], preferred: u32) -
     let mut object = swarm(cx, swarm_raw).object();
     while object != NONE {
         let body = cx.obj(object);
-        let Some(block) = foreign::swarm_block(body) else {
-            panic!("sim-ai: swarm object {object:#x} has no block (0x28fb50 reads its flag byte at address 0)");
+        let (next, at, flags) = match foreign::swarm_block(body) {
+            Some(block) => (
+                body.field(foreign::block_word(block, 0xc)),
+                [0x14, 0x18, 0x1c].map(|o| body.field(foreign::block_at::<f32>(block, o))),
+                body.field(foreign::block_at::<u8>(block, 0)),
+            ),
+            None => {
+                // `28fbc7`: no block ends the chain (`or esi, -1`) and leaves the block pointer null
+                // (`28fbd9`), so the point and the flag byte read through it are zero.
+                crate::gap!((), "28fb50: a swarm object with no block reads it through a null", 0x28fbd9u32);
+                (NONE, [0.0; 3], 0u8)
+            }
         };
-        let next = body.field(foreign::block_word(block, 0xc));
-        let at = [0x14, 0x18, 0x1c].map(|o| body.field(foreign::block_at::<f32>(block, o)));
-        let flags = body.field(foreign::block_at::<u8>(block, 0));
         let (dx, dy, dz) = (point[0] - at[0], point[1] - at[1], point[2] - at[2]);
         let mut d = (dz * dz + dx * dx) + dy * dy;
         if flags & 1 != 0 {
