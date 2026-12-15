@@ -238,6 +238,7 @@ def root_exports():
             "content/incursion/environment-preferences.json",
             "content/incursion/environment-preferences.md",
             "content/incursion/halo2-surfaces.json",
+            "content/incursion/lobby.png",
             "content/incursion/local-cover.json",
             "content/incursion/maps/falls-road.json",
             "content/incursion/surface-profiles.json",

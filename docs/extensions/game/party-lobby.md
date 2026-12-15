@@ -40,11 +40,10 @@ selected. Choosing another game type restores the map options.
 Shields and the day-night cycle. Choose **Director** to let the local
 model pick objectives or exits as you play.
 
-For a custom lobby picture, put your PNG at `<data-root>/incursion/lobby.png`
-and restart the game. The panel uses an 880 × 828 crop, keeping the right
-edge of wide pictures clear of the options on the left. Without a readable
-image, the panel leaves out the stock map picture. Other game types keep
-their own previews. See `crates/extensions/game-core/src/hires/lobby.rs`.
+Incursion shows the bundled battle illustration with a **PLACEHOLDER / WIP**
+label. A readable `<data-root>/incursion/lobby.png` replaces it on restart
+without the label. The 880 × 828 crop keeps the right edge of wide pictures
+clear of Quick Options. Other game types keep their own previews.
 
 Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
 the lobby and restarts the application into a private offline expedition.
