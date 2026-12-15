@@ -274,7 +274,7 @@ state.
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
 | Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
-| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
+| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row fills a 2 pt bar along its foot to its share, or sweeps it with no share ([activity.md](activity.md)) |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
 | Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
 
@@ -483,7 +483,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | Moment | What Studio shows |
 |---|---|
-| A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
+| A level opening, the live view starting | The footer's activity element shows `Opening <level> · <stage>` with a bar that fills by the stages read, and **Cancel**, after 750 ms of reading ([activity.md](activity.md)). The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage number or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
 | A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |

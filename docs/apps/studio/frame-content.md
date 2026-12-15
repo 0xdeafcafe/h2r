@@ -88,9 +88,13 @@ Firefight and Siege are command bar rows.
 ### Drawer
 
 The footer (`ui/frame/footer.rs`) shares one vertical centre across its
-tabs, counts and status. Tabs collapse to icons when the labels would
-crowd the status. Hover to see counts or a full message. Clicking the
-message opens Console and its context menu copies the message.
+tabs, counts and status slot. Tabs collapse to icons when the labels
+would crowd the slot. The slot holds, from the right, running work (a
+bar, the task, its share and `and n more`; a click opens Jobs), an
+unseen error (kept until opened or dismissed; its context menu copies
+it) and a quiet message or hint in the room left
+([activity.md](activity.md)). Hover to see counts, every running task or
+a full message.
 
 Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Imports stays in the footer. Mixed docks
@@ -104,7 +108,7 @@ show the same glyph and count.
 |---|---|---|
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
-| Jobs | what runs and failed, **Run job…** | jobs as rows (state glyph, name, state and time); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
+| Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in Studio**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
 | Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (the tag, field and change; where it applies; **Maps…**, **Revert**, a switch), what the game already holds, the edits waiting for it by effect |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |

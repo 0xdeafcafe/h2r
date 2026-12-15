@@ -119,6 +119,15 @@ impl Workspace {
         Some((frac.min(1.0), text))
     }
 
+    /// The running extraction as counts: maps done, of total (0 before
+    /// the plan counts them), and the line of the map it last finished
+    /// (`app::activity`).
+    pub fn extraction(&self) -> Option<(usize, usize, Option<String>)> {
+        let job = self.job.as_ref().filter(|j| !j.done())?;
+        let s = job.shared.lock().unwrap_or_else(|e| e.into_inner());
+        Some((s.done, s.total, s.last.clone()))
+    }
+
     /// An extraction has begun this session (running or finished).
     fn begun(&self) -> bool {
         self.job.is_some() || self.last.is_some()
