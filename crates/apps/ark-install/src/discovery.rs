@@ -11,6 +11,7 @@ pub fn registry() -> Registry {
     let mut registry = level_sources::host_registry();
     h1_store::finder::register(&mut registry);
     h3_map::finder::register(&mut registry);
+    evolved_map::finder::register(&mut registry);
     registry
 }
 

@@ -2032,7 +2032,12 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 411, "RNG callout declarations in seam-ledger.toml");
+        // The `[callout_rows]` rng line of `sim-bridge/seam-ledger.toml`, whose
+        // count is this table's plus `ENVELOPE_TABLE`'s (the envelope declares
+        // no RNG callee): 353 blessed after the native AI ports, and the object
+        // rows' nine (row 12's callees, `tick_phases::object_walks::rows`).
+        assert_eq!(callout_rows(ENVELOPE_TABLE, S::Rng), 0, "the envelope declares no RNG callee");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 362, "RNG callout declarations in seam-ledger.toml");
     }
 
     /// The anim, scripts, ext and input stores have no seam: no `Port` or

@@ -127,10 +127,11 @@ pub const PHYSICS_PORTS: &[Port] = {
 /// replaces them owns the switch now (docs/engine/sim-rewrite.md section 8).
 /// The additive-layer node evaluator runs under `0x2798a0`, which
 /// the animation group replaces whole (docs/engine/sim-anim/anim-sampling.md).
-/// The object walks, the per-object updates, change colours, the light
-/// record update and the unit update's shell are object bodies
-/// (`crate::sim_objects`); their `oracle.*` names
-/// are labels, not switches. The unit aim port stays in `PORTS` under its
+/// The object walks are tick rows (`crate::tick_phases::object_walks`);
+/// the spatial visit, the per-object updates, change colours and the unit
+/// update are typed entries (`sim_bridge::typed_entries`); the light
+/// record update runs in `lights_seam`. Their `oracle.*` names are labels,
+/// not switches. The unit aim port stays in `PORTS` under its
 /// label, and the unit movement body runs the same code
 /// (`unit_aim::step`). The observer camera is a seat
 /// (`crate::sim_seats::camera`), always installed.
@@ -155,7 +156,7 @@ pub const ORACLES: &[Port] = {
         port(&OBJECT_CHANGE_COLORS, "oracle.object_change_colors", Sse, &colors::SITES, colors::update),
         // Slice 5: the light record update's oracle (the live walk is `lights_seam`).
         port(&LIGHT_RECORD_UPDATE, "oracle.light_record", Sse, light::SITES, light::update),
-        // Slice 6a: the unit update's shell is a body (`crate::sim_objects::unit`).
+        // The unit update is a typed entry (`sim_bridge::sim_units`).
         port(&UNIT_UPDATE, "oracle.unit_update", Integer, &objects::UNIT_SITES, objects::unit),
         // Other codecs are guest calls that resume at the call's return.
         port(&ANIM_ADDITIVE_NODES, "sim.native.anim", Sse, &crate::sim_native::evaluator::ADDITIVE_SITES, crate::sim_native::evaluator::additive),
@@ -257,7 +258,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("engine::sim_physics::weld", weld::GUEST_CALLS),
 ];
 
-/// Physics segments also installed by the object bodies in sim-native.
+/// Physics segments whose guest calls the object installer in sim-native
+/// declares as well.
 pub const OBJECT_GUEST_CALL_LISTS: &[&[u32]] = &[
     node_matrices::GUEST_CALLS,
     unit_aim::GUEST_CALLS,

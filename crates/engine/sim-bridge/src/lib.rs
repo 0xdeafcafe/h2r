@@ -115,7 +115,6 @@ pub const GUEST_CALL_GROUPS: &[&[(&str, &[u32])]] = &[
     engine::sim_anim::GUEST_CALL_LISTS,
     engine::sim_effects::GUEST_CALL_LISTS,
     engine::sim_native::GUEST_CALL_LISTS,
-    engine::sim_objects::GUEST_CALL_LISTS,
     engine::sim_physics::GUEST_CALL_LISTS,
     engine::sim_seats::GUEST_CALL_LISTS,
 ];

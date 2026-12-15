@@ -1,6 +1,5 @@
 //! The projectile update `f8de0` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body of `engine::sim_objects::projectile`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::projectile::update`, `async` over
 //! [`ProjectileHost`]. [`ProjectileCalls`] is the live host: it reads the

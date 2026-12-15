@@ -122,6 +122,7 @@ each game's crate names what it owns:
  level-sources::host   (Halo 2: Xbox disc, Map Pack, DLC, PC maps)
  h1-store::finder      (Halo 1: Xbox disc, PC, Custom Edition)
  h3-map::finder        (Halo 3: Xbox 360 disc)
+ evolved-map::finder   (Campaign Evolved: a UE5 IoStore Paks folder, claimed by the `.utoc` magic)
         │
  studio  app/level_catalog.rs  ── joins the install state, builds the tabs
 ```

@@ -288,8 +288,13 @@ impl WalkHost for RowWalk<'_, '_, '_> {
             PreVisit::New { slot, .. } => slot,
         };
         let e = self.update_entry(handle);
-        // `edx` is the walk's leftover, which no kernel path reads before
-        // writing it: unknown.
+        // `edx` is the walk's leftover, passed as unknown: `bc470` passes it
+        // (with `dl` the body's `+c0 >> 2`) only to `bba20` and `a9570`,
+        // before its own `mov edx` at `bc4f3`, and no callee reads it
+        // before writing it. Checked by disassembly: `a9570` writes it at
+        // `a9576`; `bba20` never touches it and calls `baf80` (writes at
+        // `baf8d` or returns at `baf86` without it), `b7360` (writes at
+        // `b7361`) and `bc7b0` (writes at `bc7b4`).
         object_update::pre(&mut self.update(), e, ebx, None, handle).await;
     }
 

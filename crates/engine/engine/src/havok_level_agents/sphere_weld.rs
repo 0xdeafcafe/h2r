@@ -11,7 +11,7 @@
 //! |---|---|---|
 //! | 1 | the collidable `{[[B] + 0xc], [B + 4], [B + 8], B}` (B's wrapped tree); the child-list update `0x2e96a0(A, it, input, 0x2e90f0)` | [`children::update`] |
 //! | 2 | a LIFO array of `[agent + 0x10]` 48-byte candidates (`0x2faeb0`) | [`children::local_new`] |
-//! | 3 | each child whose agent is not the empty agent: its shape (`[tree + 0xc]->vt[+0x34]`), the two shapes' types (`vt[+0x14]`, the child's first); the dispatcher's function for them `0x2f0e70`: a candidate `{-, FLT_MAX, -, agent, shape, key}` (the array grown by `0x2d91d0` when full) and its kind `0x2f0f70`; any other: the child's `vt[+0x10](A, collidable, input, collector)` | [`point`] |
+//! | 3 | each child whose agent is not the empty agent: its shape (`[tree + 0xc]->vt[+0x34]`), the two shapes' types (`vt[+0x14]`, the child's first); the dispatcher's function for them `0x2f0e70` (sphere against triangle): a candidate `{-, FLT_MAX, -, agent, shape, key}` (the array grown by `0x2d91d0` when full) and its kind `0x2f0f70`; any other: the child's `vt[+0x10](A, collidable, input, collector)` | [`point`] |
 //! | 4 | a selection sort on the active candidates' distance (`+0xc`, x87 `fcom`, the first strictly smaller); after each pick, every later candidate of kind 2 not nearer than `[0x412f58]` whose offset from the pick along the pick's normal is not above `[[input + 0xc] + 0xc]` gets kind 0 and swaps with the last active one | [`order`] |
 //! | 5 | each candidate (all of them): kind set: copied to the collector (grown when full); an agent with no id (`+0xc` word `0xffff`) asks the manager `[agent + 8]`'s `vt[+4](A, collidable, input, point)`; an id goes to the point's `+0x20`, none drops the point; kind 0 with an id: `vt[+8](id)` and the id cleared | [`emit`] |
 //! | 6 | the LIFO array given back (`0x2faf50`) | [`children::local_free`] |
@@ -30,8 +30,11 @@ use super::children::{self, Frame, EMPTY_AGENT, CHILD_BYTES};
 use crate::havok_shell::X87_CONTROL;
 
 pub const PROCESS: u32 = 0x002f_b150;
-/// The dispatcher function of a sphere against a polygon.
-pub const SPHERE_POLYGON_CREATE: u32 = 0x002f_0e70;
+/// The dispatcher function of a sphere against a triangle: registered for
+/// Havok types 4 and 5 (`0x2f1ae8`, `0x2e5d50`). Halo's convex polygon (type
+/// `0x18`, a level child) is an alternate of type 1, the convex shape
+/// (`0x1c3a40`), not of the triangle, so a polygon child never meets it.
+pub const SPHERE_TRIANGLE_CREATE: u32 = 0x002f_0e70;
 /// The candidate's kind (`0x2f0f70`) and the closest feature it calls.
 pub const KIND: u32 = 0x002f_0f70;
 pub const CLOSEST: u32 = 0x0030_8d90;
@@ -353,7 +356,7 @@ pub fn entry(cx: Cx) -> EntryFuture {
             let type_a = children::vcall(&cx, f, shape_a, 0x14, &[]).await?;
             let index = (type_a << 5).wrapping_add(type_b);
             let create = cx.read(|m| -> R<u32> { m.u32(m.u32(input)?.wrapping_add(0x18c).wrapping_add(index.wrapping_mul(4))) })?;
-            if create != SPHERE_POLYGON_CREATE {
+            if create != SPHERE_TRIANGLE_CREATE {
                 let child = cx.read(|m| m.u32(entry.wrapping_add(8)))?;
                 children::vcall(&cx, f, child, 0x10, &[a, collidable, input, collector]).await?;
                 continue;

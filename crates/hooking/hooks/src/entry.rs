@@ -352,6 +352,11 @@ fn transfer(
             if let Some((and, or)) = ret.x87_status {
                 cpu.x87.status = (cpu.x87.status & and) | or;
             }
+            if let Some(t) = ret.tail {
+                // Retail's `jmp` after its epilogue: `ESP` is the entry's, the
+                // caller's return address on top, and `t` returns through it.
+                return Ok(TransferAbi::jump(t));
+            }
             mem.ret(cpu, u32::from(ret.pop))
         }
         Step::Done(Err(e)) => {

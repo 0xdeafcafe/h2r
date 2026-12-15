@@ -6,8 +6,9 @@
 //! `+33e`).
 //!
 //! The speed `1137b0`, a leaf, runs as Rust
-//! ([`crate::biped::notice::speed_of`]). Every other callee is a guest
-//! call at retail's `ESP` (`E-14`) and registers. The biped's own callers
+//! ([`crate::biped::notice::speed_of`]), its arguments and return address
+//! written below `E-14` as retail's call leaves them. Every other callee is
+//! a guest call at retail's `ESP` (`E-14`) and registers. The biped's own callers
 //! run the same notice over the biped host ([`crate::biped::notice`]).
 
 use guest_layout::Datum;
@@ -47,11 +48,12 @@ pub mod addr {
     pub const UPDATE: u32 = 0x0011_3410;
 }
 
-/// `10f430`. `entry` is the entry `ESP` when retail's frame is the
-/// caller's (the typed entry, and `111650`'s call), and `None` when a Rust
-/// caller runs it inline (`10ff40`): then the stack words retail writes
-/// (the earlier name at `E-4`, the change byte over `a1` at `E+8`, the
-/// speed over `a6` at `E+1c`) are not written. Answers `eax`, whose low
+/// `10f430`. `entry` is the entry `ESP` (the typed entry; `111650`'s
+/// call; `10ff40` and `e18d0`, which write retail's call and pushes with
+/// [`crate::callout::inline_frame`]): the calls go at `E-14`, and the stack
+/// words retail writes (the earlier name at `E-4`, the change byte over
+/// `a1` at `E+8`, the speed over `a6` at `E+1c`) are written. `None` writes
+/// none and calls at the host's `ESP`. Answers `eax`, whose low
 /// byte callers read.
 ///
 /// The block name (`A+7c`) sets bit `20` of the flags when it is `a4` (or
@@ -74,6 +76,7 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
     let name = h.read_u32(block.wrapping_add(0x7c));
     let before = h.read_u32(block.wrapping_add(0x70));
     if let Some(e) = entry {
+        h.place(e.wrapping_sub(FRAME));
         h.write_u32(e.wrapping_sub(4), before);
     }
     let mut ebx = flags;
@@ -124,6 +127,10 @@ pub async fn notice<H: Callout>(h: &mut H, entry: Option<u32>, flags: u32, objec
         h.write_u8(c, if busy { byte | 2 } else { byte & !2 });
     } else if !moves {
         return (a1 & !0xff) | (ebx & 0xff);
+    }
+    if let Some(e) = entry {
+        // `call 1137b0` at `10f574` (`0`, `a5`): the frame it leaves.
+        crate::callout::inline_frame(h, e.wrapping_sub(FRAME), 0x0010_f579, &[0, a5], 0, &[]);
     }
     let speed = speed_of(
         h.f32_at(addr::K_BASE),

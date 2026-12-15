@@ -19,6 +19,9 @@ use guest_layout::points;
 use hooks::Builder;
 use sim_objects::biped_leaves::{self, Airborne, KindIds};
 
+#[cfg(test)]
+mod tests;
+
 /// The label of the entries.
 pub const LABEL: &str = "biped leaves: typed";
 

@@ -9,6 +9,8 @@ thiserror.workspace = true
 # The utoc's `Oodle` blocks are Kraken-family streams; lztans decodes them
 # without the native library (MIT OR Apache-2.0).
 lztans = "0.1"
+# The Open level picker's finder (`finder`).
+level-sources = { path = "../../tools/level-sources" }
 
 [lints]
 workspace = true

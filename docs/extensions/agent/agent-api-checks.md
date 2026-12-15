@@ -63,9 +63,7 @@ Each arm has `name`, `checked`, `matched`,
 The physics arms end with two for the contact commit: `physics.contact.commit.guest_calls` (`answered`: the guest calls its arm made) and `physics.contact.commit.stranded` (`declined`: calls a kernel decline stopped after a guest call had run), from `sim_physics::parity::commit_counts`.
 
 The sources are `sim_physics::parity::status`, `sim_objects::functions::parity::status`
-(`objects.curve`), `sim_objects::native_walk::stats`
-(`objects.walk.<entry>`, one arm per walk-table body: `answered` its
-segments, `declined` its refused calls, nothing `checked`),
+(`objects.curve`),
 the graph walk's `stats`, `sim_anim::manager::arm::stats`,
 `sim_collision::WORLD.stats`, `sim_seats::stats` (each seat body's
 segments answered), `sim_seats::aim::arm::status` (`seats.aim`, the

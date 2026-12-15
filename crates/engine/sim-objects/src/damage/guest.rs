@@ -37,6 +37,13 @@ pub trait GuestMem {
     /// A kernel entered a frame whose lowest address is `lowest`: the guest
     /// calls it makes must go below it.
     fn enter(&mut self, lowest: u32);
+    /// The guest calls that follow are made at exactly `esp`: a kernel run
+    /// inline at retail's depth, or its caller back at its own `ESP`
+    /// after one. A host that keeps only a lowest frame takes it as
+    /// [`GuestMem::enter`].
+    fn place(&mut self, esp: u32) {
+        self.enter(esp);
+    }
 
     /// The body of the object a handle names.
     fn body(&self, h: Datum) -> u32 {
