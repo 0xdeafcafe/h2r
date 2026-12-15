@@ -199,11 +199,11 @@ struct TwinCollision;
 impl level_geo::twin::CollisionWriter for TwinCollision {
     fn write(
         &self,
-        sbsp: &[u8],
-        address: u32,
+        bsps: &[level_geo::wide_bsp::WideBsp],
+        placements: &[level_geo::wide_bsp::WidePlacement],
         limits: &level_geo::GeoLimits,
     ) -> Result<level_geo::twin::Collision, level_geo::store::Error> {
-        let c = sim_collision_bridge::wide_twin::collision(sbsp, address, limits)?;
+        let c = sim_collision_bridge::wide_twin::collision_from_source(bsps, placements, limits)?;
         Ok(level_geo::twin::Collision {
             block: c.block,
             mopp: c.mopp,

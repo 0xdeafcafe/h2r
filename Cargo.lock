@@ -4510,6 +4510,7 @@ dependencies = [
  "h1-store",
  "hostfs",
  "iced-x86",
+ "level-geo",
  "map",
  "mopp",
  "rules",

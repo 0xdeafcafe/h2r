@@ -1004,6 +1004,56 @@ fn a_cluster_too_big_for_one_section_is_refused() {
 }
 
 #[test]
+fn a_level_past_one_section_takes_the_wide_path_and_says_why() {
+    use crate::structure::wide::{Packing, pack};
+    // Under the caps: the retail sections, exactly as `pack_clusters`.
+    let small = &meshes()[..1];
+    assert_eq!(pack(small, &[0], 3).unwrap(), Packing::Retail(crate::clusters::pack_clusters(small, &[0], 3).unwrap()));
+
+    // Cluster 1 past one section's u16 indices: every cluster a wide run.
+    let n = SECTION_MAX as u32 / 3 + 1;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for i in 0..n {
+        for p in [[i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], [i as f32, 0.0, 1.0]] {
+            vertices.push(vertex(p));
+        }
+        triangles.push([3 * i, 3 * i + 1, 3 * i + 2]);
+    }
+    let big = Mesh { shader: "a".into(), page: None, cluster: 1, vertices, triangles };
+    let ms = vec![meshes().remove(0), big];
+    let Packing::Wide { runs, why } = pack(&ms, &[0, 1], 3).unwrap() else {
+        panic!("the wide path");
+    };
+    assert_eq!(why, format!("cluster 1 holds {} vertices and {} indices, past one section's 65535 (u16)", 3 * n, 3 * n));
+    assert_eq!(runs.len(), 3);
+    assert_eq!((runs[0].indices.len(), runs[2].indices.len()), (6, 0));
+    let run = &runs[1];
+    assert_eq!(run.parts, [crate::structure::wide::WidePartRun { material: 1, first: 0, count: 3 * n }]);
+    assert_eq!(*run.indices.last().unwrap(), 3 * n - 1);
+    // The guest keeps the part table, every range zero.
+    let table = run.part_table();
+    assert!(table.vertices.is_empty() && table.indices.is_empty());
+    assert_eq!(table.parts, [Part { material: 1, first: 0, count: 0 }]);
+    let (block, resources) = run.part_table_block(|_| PART_KIND);
+    assert_eq!(resources.len(), 3, "parts, visibility and its table");
+    assert!(block.len() > RAW_FRAME + SECTION + PART);
+
+    // The wide section holds u32 indices past retail's and writes through
+    // the neutral entry under the limits that hold it, not retail's.
+    let sections: Vec<_> = runs.iter().map(|r| r.to_wide(|_| PART_KIND)).collect();
+    assert_eq!((sections[1].vertex_count, sections[1].indices.len()), (3 * n, 3 * n as usize));
+    assert_eq!(sections[1].streams.len(), STREAMS.len());
+    assert_eq!(sections[1].streams[0].data.len(), 12 * 3 * n as usize);
+    let limits = crate::structure::wide::limits(&sections);
+    let level = level_geo::entry::Level { limits, slot: 0, sections: sections.clone(), collision: None };
+    let wgeo = level_geo::entry::write(&level, None).unwrap();
+    assert_eq!(wgeo.root.section_count, 3);
+    let retail = level_geo::entry::Level { limits: level_geo::GeoLimits::RETAIL, ..level };
+    assert!(level_geo::entry::write(&retail, None).unwrap_err().to_string().starts_with("section 1: geo: section: "));
+}
+
+#[test]
 fn each_cluster_gets_one_lightmap_page_sampling_what_its_meshes_did() {
     // Cluster 0 samples pages 0 and 1, and has an unlit mesh; cluster 1
     // has only the unlit one; cluster 2 samples page 1.

@@ -11,7 +11,7 @@ use tags::schema::{Field, Schema};
 use super::{PlanInput, halo1, map_name, prepare_with, scenario_path, structure_mopp};
 use crate::ambience::{self, Installed, MAX_PALETTE};
 use crate::level::LevelSet;
-use crate::{Error, Result, placements, structure, textures};
+use crate::{Error, Result, placements, textures};
 
 fn new_set(name: &str, path: &str, tags: &[(TagId, FourCC, String, u32)]) -> Result<TagSet> {
     crate::level::new_set(CacheType::Multiplayer, &map_name(name), path, tags, root())
@@ -109,15 +109,15 @@ fn bsp(root: &mut Block, section: usize, sbsp: TagId, ltmp: TagId) {
     root.block(0x388, 1, points);
 }
 
-fn cluster_data(sections: &[structure::Section], sounds: &[[i16; 2]], checksum: u32) -> Block {
-    let n = sections.len().max(1);
+/// `bounds` holds each cluster's bounds (a wide cluster's are its run's).
+fn cluster_data(bounds: &[[f32; 6]], sounds: &[[i16; 2]], checksum: u32) -> Block {
+    let n = bounds.len().max(1);
     let mut rows = Block::zeroed(0x34);
     rows.put_u32(0, FourCC(*b"sbsp").as_u32())
         .put_u32(4, u32::MAX);
     rows.put_u32(0x18, checksum);
     let mut centers = Block::zeroed(n * 12);
-    for (i, section) in sections.iter().enumerate() {
-        let bounds = section.bounds();
+    for (i, bounds) in bounds.iter().enumerate() {
         for k in 0..3 {
             centers.put_f32(12 * i + 4 * k, (bounds[2 * k] + bounds[2 * k + 1]) * 0.5);
         }
@@ -180,7 +180,7 @@ pub fn level_set(
             .map_err(|e| Error::Objects(format!("{name} pickup text: {e}")))?;
     }
     let audio = audio_keys(&mut set, &p.ambience)?;
-    let (section, checksum) = p.write_structure(&mut set, &mopp, &audio, [MAX_PALETTE; 2])?;
+    let (section, checksum, _wgeo) = p.write_structure(&mut set, &mopp, &audio, [MAX_PALETTE; 2])?;
     if p.skies.skies.len() > crate::sky::MAX_SKIES {
         return Err(Error::Sky(format!("too many skies in {name}")));
     }
@@ -197,7 +197,7 @@ pub fn level_set(
     root.block(
         0x290,
         1,
-        cluster_data(&p.sections, &p.sound_clusters, checksum),
+        cluster_data(&p.cluster_bounds(), &p.sound_clusters, checksum),
     );
     if !p.skies.skies.is_empty() {
         root.block(8, p.skies.skies.len() as u32, skies);

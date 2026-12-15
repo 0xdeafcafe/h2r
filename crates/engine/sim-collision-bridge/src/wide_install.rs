@@ -23,6 +23,7 @@
 //! ([`crate::mopp::wide_keys`]).
 use crate::bsp::{Read, consts};
 use sim_collision::bsp::wide::GeoLimits;
+use sim_collision::bsp::wide::source::{self, WidePlacement};
 use sim_collision::wide_level::{self, StructureGeo, WideLevel, physics};
 use sim_havok::structure::{self, Transform};
 use sim_collision::{GuestRead, layout};
@@ -135,7 +136,7 @@ pub fn structure_geo(
 ) -> Result<StructureGeo, String> {
     let read = |at: u32| g.u32(at).map_err(|f| format!("structure read at {:#x} faulted", f.addr));
     let bsp = |id: u32| level.bsp(first.wrapping_add(id));
-    let own = bsp(0).ok_or("the level holds no structure BSP")?;
+    bsp(0).ok_or("the level holds no structure BSP")?;
     let definitions = read(structure.wrapping_add(INSTANCE_COUNT))?;
     let count = read(structure.wrapping_add(PLACEMENT_COUNT))?;
     if count > MAX_PLACEMENTS {
@@ -143,38 +144,66 @@ pub fn structure_geo(
     }
     let records = if count == 0 { 0 } else { read(structure.wrapping_add(PLACEMENTS))? };
     let mut placements = Vec::with_capacity(count as usize);
-    let mut transforms = Vec::with_capacity(count as usize);
     for p in 0..count {
         let at = records.wrapping_add(PLACEMENT_STRIDE.wrapping_mul(p));
         let definition = g
             .u16(at.wrapping_add(PLACEMENT_DEFINITION))
             .map_err(|f| format!("placement {p} read at {:#x} faulted", f.addr))? as i16;
-        let id = u32::try_from(definition).ok().filter(|&d| d < definitions).map(|d| d + 1);
+        let mut placement = WidePlacement {
+            definition: u32::try_from(definition).unwrap_or(source::NONE),
+            ..WidePlacement::default()
+        };
+        // The transform is read only for a placement that keys something.
+        if placement.definition < definitions && bsp(placement.definition + 1).is_some() {
+            let w = |k: u32| read(at.wrapping_add(4 * k));
+            for (r, row) in placement.basis.iter_mut().enumerate() {
+                for (i, v) in row.iter_mut().enumerate() {
+                    *v = w(1 + 3 * r as u32 + i as u32)?;
+                }
+            }
+            placement.scale = w(0)?;
+            placement.translation = [w(10)?, w(11)?, w(12)?];
+        }
+        placements.push(placement);
+    }
+    placed_geo(&placements, definitions, level, first)
+}
+
+/// The collidables of a structure whose BSPs `level` holds from id
+/// `first` (the structure's, then each of its `definitions`'), placed by
+/// `placements` (the neutral form, `level_geo::wide_bsp`), as
+/// [`structure_geo`] reads them from guest memory: a placement whose
+/// definition is none or past `definitions`, or has no BSP, keys nothing.
+pub fn placed_geo(
+    placements: &[WidePlacement],
+    definitions: u32,
+    level: &WideLevel,
+    first: u32,
+) -> Result<StructureGeo, String> {
+    let bsp = |id: u32| level.bsp(first.wrapping_add(id));
+    let own = bsp(0).ok_or("the level holds no structure BSP")?;
+    let mut keyed = Vec::with_capacity(placements.len());
+    let mut transforms = Vec::with_capacity(placements.len());
+    for p in placements {
+        let id = Some(p.definition).filter(|&d| d < definitions).map(|d| d + 1);
         match id.and_then(|id| Some((id, bsp(id)?))) {
             Some((id, b)) => {
-                placements.push((id, b.surfaces.len() as u32));
-                let w = |k: u32| read(at.wrapping_add(4 * k));
-                let mut basis = [[0; 3]; 3];
-                for (r, row) in basis.iter_mut().enumerate() {
-                    for (i, v) in row.iter_mut().enumerate() {
-                        *v = w(1 + 3 * r as u32 + i as u32)?;
-                    }
-                }
+                keyed.push((id, b.surfaces.len() as u32));
                 transforms.push(Some(Transform {
-                    scale: w(0)?,
-                    basis,
-                    translation: [w(10)?, w(11)?, w(12)?],
+                    scale: p.scale,
+                    basis: p.basis,
+                    translation: p.translation,
                 }));
             }
             None => {
-                placements.push((0, 0));
+                keyed.push((0, 0));
                 transforms.push(None);
             }
         }
     }
     let mut geo = StructureGeo::new();
     let own_surfaces = own.surfaces.len() as u32;
-    for c in physics::order(own_surfaces, &placements) {
+    for c in physics::order(own_surfaces, &keyed) {
         let Some(b) = bsp(c.bsp) else {
             return Err(format!("the level holds no BSP {}", c.bsp));
         };
