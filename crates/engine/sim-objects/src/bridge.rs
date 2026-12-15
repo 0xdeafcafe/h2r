@@ -308,7 +308,8 @@ impl<V: Clone + Send + Sync + 'static> Published<V> {
             return unsafe { &*p };
         }
         self.update_or(init, |_| {});
-        self.load_or(|| unreachable!("published above"))
+        // SAFETY: as above; `update_or` published a non-null pointer.
+        unsafe { &*self.current.load(Ordering::Acquire) }
     }
 
     /// Changes the value, starting from `init` when nothing is published:
