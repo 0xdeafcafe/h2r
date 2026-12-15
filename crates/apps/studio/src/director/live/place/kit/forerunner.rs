@@ -13,11 +13,8 @@ const FORK: f32 = 43.;
 
 const MASS: &str = "starter/forerunner_wall";
 const PANEL: &str = "starter/forerunner_panel";
-const EDGE: &str = "starter/forerunner_trim";
 const SLOT: &str = "starter/forerunner_metal";
 const FLOOR: &str = "starter/forerunner_floor";
-const TECH: &str = "starter/forerunner_tech";
-const LIGHT: &str = "starter/forerunner_light";
 
 #[derive(Default)]
 struct Section(Vec<Hull>);
@@ -71,7 +68,7 @@ impl Section {
             let (ny, nz) = ((w - z) / len, (y - v) / len);
             let finish = match mat {
                 MASS | PANEL if nz > 0.8 => FLOOR,
-                MASS | PANEL if nz.abs() > 0.05 => EDGE,
+                MASS | PANEL if nz < -0.05 => SLOT,
                 PANEL => MASS,
                 _ => mat,
             };
@@ -211,7 +208,7 @@ impl Layout {
             // buried past the soil line on the other.
             let shoulder = if intact { 18. } else { 9. };
             cut(
-                EDGE,
+                MASS,
                 [front - 0.9, 3.],
                 &[
                     [9.4, -8.],
@@ -221,15 +218,6 @@ impl Layout {
                     [9.4, shoulder],
                 ],
             );
-            if intact {
-                // The only glint sits in the joint, eight units behind
-                // the lip at full scale. The opposite joint is dark.
-                cut(
-                    LIGHT,
-                    [-1.15, -0.92],
-                    &[[6.9, 13.55], [8.3, 13.55], [8.3, 13.95], [6.9, 13.95]],
-                );
-            }
         }
         frame.place(kit, name, [u, y, z], 0.);
     }
@@ -258,7 +246,7 @@ impl Layout {
                 &[[5.9, 4.6], [13.7, 4.6], [14.5, 6.], [7.4, 6.], [5.9, 5.2]],
             );
             porch.bevel(MASS, [2.6, 7.4], s, [6.1, 7.1], [-0.5, 0.46], 0.12);
-            porch.bevel(TECH, [4.2, 5.8], s, [6., 7.4], [-0.5, 1.45], 0.4);
+            porch.bevel(SLOT, [4.2, 5.8], s, [6., 7.4], [-0.5, 1.45], 0.4);
             // Duck under the bearing between the two high entrances.
             // Its inner face opens out above the firing step.
             porch.cut(
@@ -266,12 +254,6 @@ impl Layout {
                 [2.45, 7.55],
                 s,
                 &[[7.6, 3.2], [9.15, 2.3], [13., 2.3], [13., 4.9], [7.6, 4.9]],
-            );
-            porch.cut(
-                LIGHT,
-                [2.75, 7.25],
-                s,
-                &[[10., 2.22], [10.45, 2.22], [10.45, 2.34], [10., 2.34]],
             );
             for x in [0., 8.8] {
                 porch.cut(
@@ -290,7 +272,7 @@ impl Layout {
         }
     }
 
-    /// Dark stepped cheeks frame a single glint under the cleft.
+    /// A deep shadow below the broken lintel frames the opening.
     fn mouth(&self, kit: &mut Kit) {
         let mut mouth = Section::default();
         for s in [-1., 1.] {
@@ -313,7 +295,7 @@ impl Layout {
             );
             mouth.cut(
                 PANEL,
-                [-3.6, -2.95],
+                [if s == self.side() { -5.2 } else { -4.1 }, -2.95],
                 s,
                 &[
                     [8.3, 1.],
@@ -325,19 +307,14 @@ impl Layout {
             );
             mouth.cut(
                 SLOT,
-                [-3.85, -3.54],
-                s,
-                &[[9., 2.3], [12., 4.03], [12., top - 3.], [9., top - 4.73]],
-            );
-            mouth.cut(
-                EDGE,
-                [-3.1, -0.3],
+                [-4., -0.3],
                 s,
                 &[[4.7, 9.4], [8., 3.68], [8., 11.6], [4.7, 11.6]],
             );
         }
-        mouth.bevel(PANEL, [-3.4, 0.], 1., [-7.9, 7.9], [9.6, 14.6], 3.8);
-        mouth.bevel(SLOT, [-3.8, -3.3], 1., [-6.8, 6.8], [9.85, 13.7], 3.);
+        // Seat the dark soffit behind the leading edge, under a deep hood.
+        mouth.bevel(PANEL, [-5.1, 0.], 1., [-7.9, 7.9], [10.8, 14.6], 2.8);
+        mouth.bevel(SLOT, [-3.6, 0.], 1., [-7.8, 7.8], [9.6, 11.4], 0.8);
         // Above the compressed drive the lintel parts around a cut of
         // daylight. Both corbels penetrate the lintel at their roots.
         for s in [-1., 1.] {
@@ -350,12 +327,6 @@ impl Layout {
                 &[[tip, z], [6.5, 12.4], [9., 12.4], [9., 16.], [tip, z + 3.6]],
             );
         }
-        mouth.cut(
-            LIGHT,
-            [-3.96, -3.65],
-            1.,
-            &[[-1.1, 10.45], [1.1, 10.45], [0.9, 10.8], [-0.9, 10.8]],
-        );
         mouth.place(kit, "portal", [self.len - 64., 0., 0.], 0.);
     }
 
@@ -390,17 +361,8 @@ impl Layout {
                     s,
                     &[[8.13, 2.5], [8.32, 2.5], [8.32, 3.3], [8.13, 3.3]],
                 );
-                // Only the outside wall of each bend still carries a mark.
-                if (i == 2 && s == self.side()) || (i == 5 && s != self.side()) {
-                    bank.cut(
-                        LIGHT,
-                        [2.3, 5.7],
-                        s,
-                        &[[8.04, 2.78], [8.15, 2.78], [8.15, 3.], [8.04, 3.]],
-                    );
-                }
                 if i % 2 == 0 || i == 7 {
-                    bank.bevel(EDGE, [0., 1.15], s, [7.1, 8.55], [-0.5, h], 0.36);
+                    bank.bevel(MASS, [0., 1.15], s, [7.1, 8.55], [-0.5, h], 0.36);
                     bank.cut(
                         MASS,
                         [0.04, 1.11],
@@ -442,7 +404,7 @@ impl Layout {
                         &[[0., h], [4.7, h], [4.7, h + 1.2], [0., h + 1.2]],
                     );
                     cap.cut(
-                        EDGE,
+                        SLOT,
                         [0., 8.],
                         s,
                         &[[2.35, h - 0.4], [2.95, h - 0.4], [3.18, h], [2.12, h]],
@@ -453,7 +415,7 @@ impl Layout {
         }
     }
 
-    // Each successive pair of inlays falls farther out towards the jambs.
+    // Each successive pair of cheeks falls farther out towards the jambs.
     // The thin backing closes the entire bore independently of the relief.
     // Follow the same straight wall chords as passage(), including the shear.
     fn webs(&self, kit: &mut Kit) {
@@ -483,28 +445,6 @@ impl Layout {
                         [key, 4.8],
                     ],
                 );
-                web.cut(
-                    LIGHT,
-                    [-0.52, -0.44],
-                    s,
-                    &[
-                        [key, 0.35],
-                        [key + 0.17, 0.35],
-                        [key + 0.17, 4.8],
-                        [key, 4.8],
-                    ],
-                );
-                web.cut(
-                    LIGHT,
-                    [-0.52, -0.44],
-                    s,
-                    &[
-                        [key, 4.8],
-                        [key + 0.17, 4.8],
-                        [key + 2.57, 9.],
-                        [key + 2.4, 9.],
-                    ],
-                );
             }
             web.place(kit, &format!("web.{i}"), [u, y, 0.], slope);
         }
@@ -516,17 +456,17 @@ impl Layout {
         let before = kit.items.len();
         for s in [-1., 1.] {
             let mut leaf = Section::default();
-            // A recessed centre key and two opposing diagonal relief fields.
-            // The backing leaf reaches the roof even at the jambs.
+            // The dark backing seals the bore. The cheeks stop short of
+            // the joint so the recess opens to daylight with the gate.
             leaf.cut(
-                MASS,
+                SLOT,
                 [-0.4, 0.5],
                 s,
                 &[[0., -1.], [8.7, -1.], [8.7, 10.2], [0., 10.2]],
             );
             leaf.cut(
                 PANEL,
-                [-0.78, -0.38],
+                [-1.22, -0.36],
                 s,
                 &[
                     [0.68, -0.6],
@@ -537,41 +477,10 @@ impl Layout {
                 ],
             );
             leaf.cut(
-                EDGE,
-                [-0.9, -0.74],
-                s,
-                &[[0.8, 3.9], [5.3, 1.3], [5.42, 1.68], [0.8, 4.35]],
-            );
-            leaf.cut(
-                EDGE,
-                [-0.9, -0.74],
-                s,
-                &[[5.3, 1.3], [7.4, 1.3], [7.4, 1.68], [5.42, 1.68]],
-            );
-            leaf.cut(
-                SLOT,
-                [-0.77, -0.39],
+                MASS,
+                [-0.94, -0.35],
                 s,
                 &[[0.68, 5.4], [4.95, 7.87], [4.95, 9.6], [0.68, 9.6]],
-            );
-            leaf.cut(
-                TECH,
-                [-0.9, -0.77],
-                s,
-                &[[1.15, 6.4], [4.36, 8.25], [4.36, 9.18], [1.15, 9.18]],
-            );
-            leaf.bevel(EDGE, [-1., -0.38], s, [0.08, 0.64], [-0.8, 9.8], 0.38);
-            leaf.cut(
-                PANEL,
-                [-1.18, -0.76],
-                s,
-                &[[0., 3.2], [1.8, 4.24], [1.8, 5.76], [0., 6.8]],
-            );
-            leaf.cut(
-                LIGHT,
-                [-1.25, -1.16],
-                s,
-                &[[0., 4.], [1.1, 4.64], [1.1, 5.36], [0., 6.]],
             );
             leaf.place(
                 kit,
@@ -612,5 +521,61 @@ impl Layout {
             );
         }
         frame.place(kit, "crown", [207., 0., 0.], 0.);
+    }
+}
+
+#[cfg(test)]
+fn assert_inert<'a>(hulls: impl IntoIterator<Item = &'a Hull>) {
+    for face in hulls.into_iter().flat_map(|h| &h.faces) {
+        assert!(
+            matches!(face.material.as_str(), MASS | PANEL | SLOT | FLOOR),
+            "unexpected finish on powered-down stone: {}",
+            face.material
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{Design, Side};
+
+    #[test]
+    fn unlit_gate_has_a_deep_joint_backed_by_both_leaves() {
+        for side in [Side::North, Side::South] {
+            let layout = Layout::destination(
+                1,
+                Design {
+                    side,
+                    ..Design::default()
+                },
+            );
+            let mut kit = Kit {
+                prefix: "test".into(),
+                origin: [layout.x, 0., BED],
+                items: vec![],
+            };
+            let gate = layout.monuments(&mut kit).unwrap();
+            assert_inert(kit.items.iter().flat_map(|i| &i.hulls));
+            assert_eq!(gate, ["test.door.left:0", "test.door.right:0"]);
+            let x = layout.x + layout.len - 12.;
+            let y = (layout.bend(layout.len - 16.) + layout.bend(layout.len - 8.)) * 0.5;
+            let solid = |dx: f32, dy: f32| {
+                kit.items
+                    .iter()
+                    .filter(|i| gate.contains(&i.id))
+                    .flat_map(|i| &i.hulls)
+                    .any(|h| {
+                        h.planes
+                            .iter()
+                            .all(|&[a, b, c, d]| a * (x + dx) + b * (y + dy) + c * (BED + 3.) <= d)
+                    })
+            };
+            for s in [-1., 1.] {
+                assert!(solid(-1., s));
+                assert!(!solid(-1., s * 0.3));
+                assert!(solid(0., s * 0.3));
+            }
+        }
     }
 }
