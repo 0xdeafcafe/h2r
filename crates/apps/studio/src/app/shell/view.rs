@@ -61,6 +61,8 @@ pub enum LinkPage {
     Objects,
     /// Device builds (`devices:builds`).
     Devices,
+    /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
+    Pose,
     /// Films and screenshots (`films:`, `film:`, `shot:`).
     Films,
     /// The write target's packages (`pkg:<target>`).
@@ -72,12 +74,13 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 9] = [
+    pub const ALL: [LinkPage; 10] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
         LinkPage::Objects,
         LinkPage::Devices,
+        LinkPage::Pose,
         LinkPage::Films,
         LinkPage::Packages,
         LinkPage::Strings,
@@ -97,6 +100,7 @@ impl LinkPage {
             ("game", "rendering") => LinkPage::Rendering,
             ("game", "objects") => LinkPage::Objects,
             ("devices", _) => LinkPage::Devices,
+            ("pose", _) => LinkPage::Pose,
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
@@ -113,6 +117,7 @@ impl LinkPage {
             LinkPage::Rendering => "rendering",
             LinkPage::Objects => "objects",
             LinkPage::Devices => "devices",
+            LinkPage::Pose => "pose",
             LinkPage::Films => "films",
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
@@ -132,6 +137,7 @@ impl LinkPage {
             LinkPage::Rendering => "Rendering",
             LinkPage::Objects => "Objects",
             LinkPage::Devices => "Devices",
+            LinkPage::Pose => "Pose",
             LinkPage::Films => "Captures",
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
@@ -139,12 +145,14 @@ impl LinkPage {
         }
     }
 
-    /// The body it draws: the Engine pages and Devices draw their own page
-    /// ([`Body::Page`]); the others draw their link on the full-width
+    /// The body it draws: the Engine pages, Devices and Pose draw their own
+    /// page ([`Body::Page`]); the others draw their link on the full-width
     /// Bench. None draws in the dock, whose Bench can be hidden.
     pub fn body(self) -> Body {
         match self {
-            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Devices => Body::Page(self),
+            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Devices | LinkPage::Pose => {
+                Body::Page(self)
+            }
             LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
@@ -159,6 +167,7 @@ impl LinkPage {
             LinkPage::Rendering => other("game", "rendering"),
             LinkPage::Objects => other("game", "objects"),
             LinkPage::Devices => other("devices", "builds"),
+            LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Films => other(crate::app::films::LIBRARY, crate::app::films::LIBRARY_REST),
             LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
@@ -196,6 +205,7 @@ impl Body {
             Body::Page(LinkPage::Rendering) => "page:rendering",
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Devices) => "page:devices",
+            Body::Page(LinkPage::Pose) => "page:pose",
             Body::Page(_) => "page",
         }
     }

@@ -222,6 +222,31 @@ impl View {
         camera
     }
 
+    /// Orbit by a drag of `dx`, `dy` points: right turns the camera round
+    /// to the left, down looks from higher.
+    pub fn orbit(&mut self, dx: f32, dy: f32) {
+        self.yaw -= dx * 0.01;
+        self.pitch = (self.pitch + dy * 0.01).clamp(-1.45, 1.45);
+    }
+
+    /// Nearer (`factor` below 1) or farther, within reason.
+    pub fn zoom_by(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.zoom = (self.zoom * factor).clamp(0.05, 20.0);
+        }
+    }
+
+    /// Slide the target across the view by `dx`, `dy` points of a
+    /// `height` point picture seen by `camera`: the picture follows the
+    /// pointer.
+    pub fn pan_by(&mut self, camera: &Camera, dx: f32, dy: f32, height: f32) {
+        let units = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / height.max(1.0);
+        let [_, right, up] = camera.basis();
+        for k in 0..3 {
+            self.pan[k] += -right[k] * dx * units + up[k] * dy * units;
+        }
+    }
+
     /// Move `self` toward `goal` by `t` (0 to 1): the stage's damping.
     /// Yaw goes the short way round.
     pub fn ease_to(&mut self, goal: &View, t: f32) {

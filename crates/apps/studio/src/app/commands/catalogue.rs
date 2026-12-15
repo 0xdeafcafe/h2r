@@ -33,6 +33,8 @@ pub(crate) enum Menu {
     /// The bar's places: what can be opened, by scope.
     Content,
     Engine,
+    /// The bar's workbenches that are no one scope's: the Pose page.
+    Tools,
     /// The bar's Devices button: one tab.
     Devices,
     /// The bar's Live account chip.
@@ -42,7 +44,7 @@ pub(crate) enum Menu {
 }
 
 impl Menu {
-    pub const ALL: [Menu; 13] = [
+    pub const ALL: [Menu; 14] = [
         Menu::Studio,
         Menu::File,
         Menu::Edit,
@@ -53,6 +55,7 @@ impl Menu {
         Menu::Help,
         Menu::Content,
         Menu::Engine,
+        Menu::Tools,
         Menu::Devices,
         Menu::Account,
         Menu::CommandBar,
@@ -70,6 +73,7 @@ impl Menu {
             Menu::Help => "Help",
             Menu::Content => "Content",
             Menu::Engine => "Engine",
+            Menu::Tools => "Tools",
             Menu::Devices => "Devices",
             Menu::Account => "Account",
             Menu::CommandBar => "Command bar",
@@ -425,6 +429,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("engine-session", M::Engine, "Live game", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
     def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
     def("engine-objects", M::Engine, "Live game", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    // Tools: workbenches of their own.
+    def("pose", M::Tools, "Characters", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
     // Devices: one tab.
     def("device-builds", M::Devices, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     // Account.
@@ -598,7 +604,7 @@ mod tests {
             assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
             // The ribbon's 300 pt column shows about 44 characters of a
             // caption before it cuts one (`controls::ribbon::COLUMN`).
-            if matches!(d.menu, Menu::Content | Menu::Engine) {
+            if matches!(d.menu, Menu::Content | Menu::Engine | Menu::Tools) {
                 assert!(n <= 44, "{}: {n} characters cut in the ribbon's column", d.id);
             }
         }
@@ -664,6 +670,10 @@ mod tests {
         let engine = groups(Menu::Engine);
         assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);
         assert_eq!(labels(&engine[1].1), ["Session", "Rendering", "Objects"]);
+        let tools = groups(Menu::Tools);
+        assert_eq!(tools.iter().map(|g| g.0).collect::<Vec<_>>(), ["Characters"]);
+        assert_eq!(labels(&tools[0].1), ["Pose"]);
+        assert_eq!(action(&App::new(), get("pose")), Some(Action::OpenPage("pose".into())));
         assert_eq!(groups(Menu::Devices)[0].1, ["device-builds"]);
         // Every group a menu bar menu names as a submenu has rows.
         for (menu, group) in SUBMENUS {

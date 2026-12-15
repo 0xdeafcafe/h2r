@@ -38,6 +38,7 @@ mod physics_lab;
 mod light_env;
 mod light_sky;
 mod light_sky3d;
+mod pose_page;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
@@ -306,6 +307,8 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
+    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    pose: pose_page::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
@@ -477,6 +480,7 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
+            pose: pose_page::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),

@@ -66,6 +66,8 @@ const OTHER_KINDS: &[&str] = &[
     "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush", "plan", "text", "reference", "article", "font",
     // Films & Screenshots (docs/apps/studio/films.md).
     "films", "film", "shot",
+    // The Pose page (docs/apps/studio/pose-studio.md).
+    "pose",
 ];
 
 impl Address {
