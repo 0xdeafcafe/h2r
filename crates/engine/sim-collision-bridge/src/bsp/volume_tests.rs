@@ -596,36 +596,40 @@ fn search_cpu(g: &mut Guest, bsp: u32, caller: u32, center: [f32; 3], radius: f3
 /// The volume search on a wide BSP built from a retail synthetic BSP
 /// lists what the guest walk lists over the guest bytes: the same ids in
 /// the same order, the same counts and EAX, in the full mode and the
-/// object locator's.
+/// object locator's; with no breakable count, and under a mask whose clear
+/// bits are broken panes (docs/engine/wide-geometry.md, "Glass").
 #[test]
 fn a_wide_bsp_lists_what_the_guest_walk_lists() {
+    const MASK: u32 = 0x0060_6000;
     use sim_collision::synth::{self, Rng};
     use sim_collision::wide_level;
     let mut rng = Rng(0x7a3c_51e9_0b44_d2f1);
     let (mut compared, mut surfaces, mut edges, mut vertices) = (0, 0, 0, 0);
     for case in 0..48 {
         let mut b = synth::random(&mut rng, 1 + case % 6);
-        // A wide BSP holds no breakable surface, and the guest walk reads
-        // a `0xffff` 2D child as surface `0x7fff`.
-        for s in &mut b.surfaces {
-            s.2 &= !sim_collision::bsp::SURFACE_BREAKABLE;
-        }
+        // The guest walk reads a `0xffff` 2D child as surface `0x7fff`.
         for (_, child) in &mut b.nodes_2d {
             for c in child.iter_mut().filter(|c| **c == 0xffff) {
                 *c = synth::surface(0);
             }
         }
         let mut g = guest_with(&b);
+        for k in 0..8 {
+            g.set_u32(MASK + 4 * k, rng.below(u32::MAX)).unwrap();
+        }
         wide_level::install(wide_level_of(&g));
-        for _ in 0..24 {
+        for n in 0..24 {
+            let (count, mask) = if n % 2 == 0 { (0, 0) } else { (0x100, MASK) };
             let center = [rng.eighths(8), rng.eighths(8), rng.eighths(8)];
             let radius = [0.25f32, 1.0, 4.0, 16.0][rng.below(4) as usize];
             for caller in [EXIT, 0x000b_f563] {
-                let c = search_cpu(&mut g, GUEST_BSP, caller, center, radius);
+                let mut c = search_cpu(&mut g, GUEST_BSP, caller, center, radius);
+                (c.ecx, c.edx) = (count, mask);
                 let c = drive_full(&mut g, c, caller);
                 let want = lists(&g, c.eax);
 
                 let mut c = search_cpu(&mut g, WIDE, caller, center, radius);
+                (c.ecx, c.edx) = (count, mask);
                 let t = volume_search::run(&mut c, &mut g, volume_search::ENTRY).unwrap();
                 assert_eq!((t.target_pc, c.esp), (caller, STACK - 0x100 + 12));
                 let got = lists(&g, c.eax);

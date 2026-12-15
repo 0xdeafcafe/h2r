@@ -336,7 +336,9 @@ test, operand for operand under `Fp::for_guest`, in the caller's mode.
 It writes the four lists and `eax` as the walk would and returns
 (`ret 8`); every listed word is a `u32` id, none an address. A search
 that bails (`Bail::Float`, `Data`, `Depth`) is a named gap and lists
-nothing. A wide BSP lists no breakable test (it holds none) and takes a
+nothing. A pane is tested as the guest tests it, under the count (`cx`)
+and mask (`edx`) the caller passes (`Bsp::volume_search_masked`,
+`PaneMask`): a broken one lists nothing. A wide BSP takes a
 2D child of none as nothing, where the guest walk reads `0xffff` as
 surface `0x7fff`.
 

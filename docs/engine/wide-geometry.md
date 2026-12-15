@@ -415,7 +415,7 @@ a wide map:
 | Step | Reads | On a wide map |
 |---|---|---|
 | A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`); a type 7 polygon has no flags |
-| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test reads the mask the caller passes; the volume search reads none |
+| The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test (C, D, J) and the volume search (`PaneMask`) read the mask the caller passes, as on a guest BSP |
 | Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
 | Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
 

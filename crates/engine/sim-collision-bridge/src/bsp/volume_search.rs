@@ -16,7 +16,8 @@ use crate::queries::regs::{lo, load};
 use crate::queries::volume_query::{self, records};
 use runtime::CpuAbi;
 use sim_collision::bsp::Bsp;
-use sim_collision::bsp::volume::{Found, Mode};
+use sim_collision::bsp::volume::{Found, Mode, PaneMask};
+use sim_collision::{Fault, GuestRead};
 use sim_collision::wide_level::WideEdges;
 use sim_core::det::Fp;
 
@@ -88,7 +89,9 @@ const INSTANCE_TEST_RETURN: u32 = 0x0016_a24a;
 
 /// A wide BSP (docs/engine/wide-geometry.md, "The entries on a wide
 /// BSP"): the sphere walk reads guest blocks a wide BSP does not have, so
-/// the search runs on the BSP's own arrays ([`Bsp::volume_search`]) and
+/// the search runs on the BSP's own arrays under the caller's breakable
+/// count (CX) and mask (EDX), so a broken pane lists nothing
+/// ([`Bsp::volume_search_masked`], docs/engine/wide-geometry.md, "Glass"), and
 /// writes the four lists and EAX as the walk leaves them, then `ret 8`.
 /// Every listed word is an id (surface, edge, vertex, leaf), none an
 /// address. A search that bails is a named gap and lists nothing.
@@ -108,7 +111,11 @@ fn wide(c: &mut CpuAbi, g: &mut impl Memory, mode: u8, bsp: &Bsp, topology: &Wid
         _ => Mode::All,
     };
     let mut fp = Fp::for_guest(c.mxcsr);
-    let found = match bsp.volume_search(&topology.edges, &topology.vertices, &mut fp, center, radius, mode) {
+    let words = Words(&*g);
+    let panes = PaneMask { g: &words, mask: c.edx, count: c.ecx as u16 };
+    let searched =
+        bsp.volume_search_masked(&topology.edges, &topology.vertices, &mut fp, center, radius, mode, Some(panes));
+    let found = match searched {
         Ok(found) => {
             c.mxcsr = fp.mxcsr().unwrap_or(c.mxcsr);
             found
@@ -163,4 +170,13 @@ fn after_tree(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     add_flags(c, c.esp, FRAME);
     c.esp = w(c.esp, FRAME);
     ret(g, c, 8)
+}
+
+/// Guest memory as the wide search reads a breakable mask word.
+struct Words<'a, M>(&'a M);
+
+impl<M: Memory> GuestRead for Words<'_, M> {
+    fn read(&self, addr: u32, dst: &mut [u8]) -> std::result::Result<(), Fault> {
+        self.0.read_bytes(addr, dst, 1).map_err(|_| Fault { addr })
+    }
 }
