@@ -464,9 +464,7 @@ The options past `simple`, each traced from a retail halogram's static_per_pixel
 | `overlay=multiply` | `overlay_map` | the glow times `overlay_map * overlay_tint * overlay_intensity` (`waterfall_mist`) |
 | `warp=from_texture` | `warp_map` | the self-illumination's coordinates `uv + (warp_amount_x * warp.r, warp_amount_y * warp.g)` before the map's transform, every layer of a multilayer glow reading from them (`jitter_dataplate`); the amounts are functions of the object's `phantom_power`, which the renderer has no value of, so they stay at their constants |
 
-The overlay's maps take the second map's, the alpha test map's and the multiply map's texture slots. The warp map uses layer 3's base slot. The pipeline uses fifteen sampled textures. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`, the scope halograms). A blended one takes the extinction alone.
-
-Alpha blending uses the albedo's coverage. Avalanche's wispy snow uses `two_detail_overlay` with two independently scrolling details and an overlay mask. The second detail shares a slot with the separate `overlay` option and the third with plasma's mask. The converter rejects those combinations.
+The overlay maps reuse the second, alpha-test and multiply texture slots, while warp uses layer 3's base slot. Avalanche's wispy snow uses `two_detail_overlay` with two independently scrolling details and an overlay mask for alpha coverage. The converter rejects combinations with `overlay` or plasma because they need the same texture slots. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`) and a blended one takes the extinction alone.
 
 ## The terrain family
 
