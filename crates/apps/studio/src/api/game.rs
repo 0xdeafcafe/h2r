@@ -38,7 +38,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it, and what the World draws over itself (recovery: starting, restarting, reconnecting, lost, crashed or failed). Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream}|null","exited":"{code,signal,why,log,restarts,pid,report:{path,frames,exception}|null}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)","recovery":"{state:none|starting|retrying|restarting|reconnecting|lost|crashed|failed|load_failed|stopped,...} (what the World draws over itself: starting {level,step,steps,elapsed_ms,slow,load}; retrying {why,elapsed_ms,slow}; restarting {why,restarts,max_restarts,backoff_ms,due_in_ms}; reconnecting {why,elapsed_ms,gives_up_in_ms}; lost, failed and load_failed {why}; stopped {}; crashed {why,code,signal,restarts,max_restarts,gave_up,log,tail,report})","world":"{phase:idle|starting|stalled|waiting_for_map|live|reconnecting|lost|exited|load_failed|retry_due|stopped,map,attempt,host,reason,stopped,run:{id,host,pid,build,map,log,attempt}|null,first_failure:{run,why,tail,log}|null} (the World as separate facts of process, link and picture: a dropped link is reconnecting, never exited; a deliberate stop stays stopped; the first failure and its log tail are kept across retries)"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream,input_to_frame_ms,hitches,hitch_max_ms,gap_ms}|null","live":"{camera:{connection:own|placing|reopening|link,sent?,superseded?,refused?,timeouts?,rtt_ms?,rtt_max_ms?,failed?,predicted_draws},link:{waiting,answer_age_ms,reconnects,waits,given_up,picture_reopens}} (the editor camera's own connection and the link's timing: docs/apps/studio/game-view.md, Live camera and latency)","exited":"{code,signal,why,log,restarts,pid,report:{path,frames,exception}|null}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)","recovery":"{state:none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped,...} (what the World draws over itself: starting {level,step,steps,elapsed_ms,slow,load}; retrying {why,elapsed_ms,slow}; restarting {why,restarts,max_restarts,backoff_ms,due_in_ms}; reconnecting {why,elapsed_ms,gives_up_in_ms}; waiting {why,elapsed_ms,load}; lost, failed and load_failed {why}; stopped {}; crashed {why,code,signal,restarts,max_restarts,gave_up,log,tail,report})","world":"{phase:idle|starting|stalled|waiting_for_map|live|reconnecting|lost|exited|load_failed|retry_due|stopped,map,attempt,host,reason,stopped,run:{id,host,pid,build,map,log,attempt}|null,first_failure:{run,why,tail,log}|null} (the World as separate facts of process, link and picture: a dropped link is reconnecting, never exited; a deliberate stop stays stopped; the first failure and its log tail are kept across retries)"}"#,
         "null",
     ),
     (
@@ -205,6 +205,13 @@ fn status(app: &mut App) -> Value {
             "tick_lag": game_tick.zip(s.tick).map(|(game, frame)| game.saturating_sub(frame)),
             "events": s.events,
             "stream": picture.stream(),
+            // The newest camera or input send to the first frame drawn
+            // after it (`play::picture`, docs/apps/studio/game-view.md,
+            // "Live camera and latency").
+            "input_to_frame_ms": s.input_to_photon_ms,
+            "hitches": s.hitches,
+            "hitch_max_ms": s.hitch_max_ms,
+            "gap_ms": s.gap_ms,
         })
     });
     let mut out = super::game_link::link_status(app).unwrap_or_else(|_| json!({"session": null}));
@@ -216,6 +223,7 @@ fn status(app: &mut App) -> Value {
         None => Value::Null,
     };
     out["picture"] = json!(picture);
+    out["live"] = live(app, now);
     out["exited"] = app.pairing.exited.as_ref().map_or(Value::Null, |e| e.json(app.pairing.restarts));
     out["restarts"] = json!(app.pairing.restarts);
     out["recovery"] = app.pairing.recovery.json();
@@ -226,6 +234,23 @@ fn status(app: &mut App) -> Value {
         app.session.map_name(),
     );
     out
+}
+
+/// `game.status`' `live`: the editor camera's own connection and the link's
+/// answers, reconnects and waits (`play::camera_link`, `play::link_watch`).
+fn live(app: &App, now: Instant) -> Value {
+    let l = &app.pairing.live_link;
+    json!({
+        "camera": app.pairing.live_camera.json(),
+        "link": {
+            "waiting": app.pairing.link.as_deref().is_some_and(|v| v.state.name() == "waiting"),
+            "answer_age_ms": l.answered.map(|t| now.saturating_duration_since(t).as_millis() as u64),
+            "reconnects": l.reconnects,
+            "waits": l.waits,
+            "given_up": l.given_up,
+            "picture_reopens": l.picture_reopens,
+        },
+    })
 }
 
 /// `game.placement`: pop the picture out into the Game window or snap it

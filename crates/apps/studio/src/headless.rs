@@ -1386,8 +1386,9 @@ mod tests {
             "##tag-second",
             "##tag-drawer",
             "##tag-path-picker",
-            // A group in that sidebar is a bounded list of up to eight rows.
-            "##sidebar-tags-table",
+            // The Scenario tags list, one scroll, and the editor under it.
+            "##map-tags-tool",
+            "##map-tags-form",
             "##tag-form",
             "##tag-aside",
             "##instances",
@@ -2187,19 +2188,23 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        // The bar opens on the list's first element, counted on the
-        // stepper's drop-down.
+        // The bar opens on the list's first element, its two elements
+        // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        assert!(h.scene.items.iter().any(|i| i.label == "1 of 2##element"), "the stepper counts it");
+        assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
+        assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
+        // The list's commands sit at the line's right end, open or not.
+        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
+            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
+        }
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
-        // The drop-down lists the elements; a pick shows that one instead.
-        h.step(&mut app, &click("1 of 2##element")).unwrap();
-        h.step(&mut app, &click("1##el1")).unwrap();
+        // A tab shows its element instead.
+        h.step(&mut app, &click("###strip1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
@@ -2730,7 +2735,7 @@ mod tests {
         h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
-        assert!(scene.iter().any(|label| label.contains("Volumes  (2)")), "{scene:?}");
+        assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
         assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(
@@ -2757,18 +2762,20 @@ mod tests {
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("bench-scenario>##position-0").is_err());
-        let details = "bench-scenario>##outliner-level-details";
+        // The level's facts are the first row of the tree's pane, under the
+        // filter, folded: opening them pushes the placements down in the
+        // same scroll.
+        let details = "placement-hierarchy>##outliner-level-details";
         let filter = "bench-scenario>##outliner-filter";
-        let top = h.scene.find(filter).unwrap().0[1];
-        let bottom = h.scene.find(details).unwrap().0[3];
-        assert!((0.0..10.0).contains(&(top - bottom)), "level facts start folded");
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find(filter).unwrap().0[1] > top + 50.0);
-        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(h.scene.find(filter).unwrap().0[1], top);
         let row = "placement-hierarchy>###Scenery-0";
+        assert!(h.scene.find(details).unwrap().0[1] >= h.scene.find(filter).unwrap().0[3]);
+        let top = h.scene.find(row).unwrap().0[1];
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find(row).unwrap().0[1] > top + 50.0);
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.scene.find(row).unwrap().0[1], top);
         h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.session.selected(), Some((BlockKind::Scenery, 0)));

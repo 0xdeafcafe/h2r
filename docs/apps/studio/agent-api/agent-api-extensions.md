@@ -442,7 +442,13 @@ the window and the API stay one path.
   collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
   the hover a ray makes, with its `geometry` and `label`. Each state
   answer has `geometry` and `hover_geometry` (`render`, `collision`,
-  `both`, or null) and `collision_view`.
+  `both`, or null) and `collision_view`. `area.rendered` is the BSP the
+  paired game renders, read back from its status (`rendered`, `loading`,
+  the toolbar `label`, `refusal`, `follow`, `offer`, and each BSP with its
+  `index`, `name` and `bounds`); `area.render {bsp?, follow?}` switches it
+  by index or name through the game's `sim.bsp.switch {bsp, queue: true}`
+  and frames the camera once the game reads it
+  ([bsp-editing.md](../bsp-editing.md#the-rendered-bsp)).
   docs/tools/mesh-edit/modeling.md, "Picking an area";
   [bsp-editing.md](../bsp-editing.md#visual-or-collision).
 - **BSP geometry.** `api/bsp_mesh.rs`: the Geometry tool's edit mode on the

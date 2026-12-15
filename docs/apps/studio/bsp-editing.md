@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built (the whole BSP: selection, soft shaping and the strip are built; the viewport gizmo, retexture picker and painting are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. The rendered BSP: `crates/apps/studio/src/app/rendered_bsp.rs` (`RenderedBsp`, `camera_bsp`), `crates/apps/studio/src/play/rendered_bsp.rs` (`Play::pump_rendered_bsp`), `crates/apps/studio/src/ui/areas.rs` (`bsp_picker`, `rendered_note`, `level_details_row`), `crates/apps/studio/src/api/areas.rs` (`area.rendered`, `area.render`). Tests: `app::rendered_bsp::tests`, `ui::areas::tests`, `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`, `agent::sim::tests` (`a_queued_bsp_switch_answers_at_once_and_sim_bsps_reads_it_pending_until_the_switch`).
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Scenario home's Geometry tool edits the structure BSP's own render geometry in
@@ -192,6 +192,50 @@ the same geometry changes) writes `maps/<map>/geometry.bps` and
 map's one item. The map's other edits stay the
 package's edit lines. File > Save on an edit target also saves the
 geometry this way.
+
+## The rendered BSP
+
+A campaign level is several structure BSPs; the game holds one at a
+time, its active BSP (in retail switched by switch volumes and the
+scripts' `switch_bsp`). Studio's own drawing holds them all. Which one
+the live World shows is the game's, read back from it; picking an area
+(`area.select`) never changes it.
+
+```
+ World toolbar  [Rendered BSP: bsp_02 ▾]   read back: the status's at.bsp
+   RENDERED BSP
+   The game renders bsp_02 (its active BSP, read back)
+   ▣ bsp_00   41 clusters, 9,120 faces · the game loads it, then the camera frames it
+   ▣ bsp_02 ✓ 37 clusters, 8,804 faces · the game renders it
+   ◉ Follow the camera                     (switch; a held game only)
+   ─────────
+   ▢ Draw BSP switch volume…
+   BSP areas  (the grid: selection and editing, as before)
+```
+
+| Step | What happens | Code |
+|---|---|---|
+| Pick a BSP (toolbar, Level details, palette `Switch BSP… bsp_03`, `area.render`) | `AreaAction::Render(index)`: the switch is queued | `App::render_bsp` |
+| Send | `sim.bsp.switch {bsp, queue: true}`: the game's own `switch_bsp` body stores the request, so the sim, lighting and objects follow at its switch point; answered at once, so the link is not held through the load | `Play::pump_rendered_bsp` |
+| Wait | the toolbar and the World's top-left read `Loading bsp_03…` until the game's status (`at.bsp`) reads 3; 60 s without it is an error line | `App::rendered_bsp_tick`, `ui::areas::rendered_note` |
+| Done | the camera frames the BSP's bounds (its areas' union); the line says `The game renders bsp_03` | `App::frame_bsp` |
+| Refused | a co-op or lab game, a build without `sim.bsp.switch`, a map load: the error line; with no game on the level the camera frames the BSP and says why nothing switched | `App::rendered_bsp_refused` |
+
+The camera's own switch. In a game held at rest (`--editor-hold`), the
+editor camera's eye (the pose the game draws from) leaving the rendered
+BSP's bounds and entering another's switches the game to it, without
+framing; the rendered BSP keeps the camera where the bounds overlap, and
+two switches are at least 2 s apart. It is automatic in a held game
+because nothing else switches it there: no player crosses a switch
+volume. While the game plays, its volumes and scripts own the switch, so
+the World offers a **Render bsp_03** button instead. **Follow the camera**
+turns the automatic switch off (`area.render {follow: false}`).
+
+| Control | Action | API |
+|---|---|---|
+| Toolbar `Rendered BSP: …` rows, Level details' Rendered BSP | `AreaAction::Render` | `area.render {bsp}` |
+| Follow the camera | `AreaAction::Follow` | `area.render {follow}` |
+| The label, the status line, the BSP list | `RenderedBsp::label`, `status_line` | `area.rendered` |
 
 ## Interfaces
 
@@ -385,6 +429,9 @@ tool. Tests: `api/tests/bsp_whole_tests.rs`,
 
 ## Not verified
 
+- The rendered BSP on a running game: that a held (unmounted) game
+  reaches its switch point, and what the live picture does through the
+  load on 05b_deltatowers. Both are read from the code, not a run.
 - The game building a package's `map-patch` together with its edit lines.
 - The live view after an in-step edit on a real map (the collision sync
   path is the sculpt's, tested there).

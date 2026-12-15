@@ -1051,6 +1051,10 @@ pub struct Extras {
     pub ripples: Option<WaterRipples>,
     /// Independent transforms of the masked wave and flowing water stages.
     pub wave_uvs: Option<Box<program::force_field::FourUvs>>,
+    /// The shader's radiosity emission ([`radiosity_emission`]), written
+    /// into the `shad`'s parameter block ([`write_emission`]); `None`: the
+    /// surface emitted nothing into Halo 1's bake.
+    pub emission: Option<Emission>,
 }
 
 /// What a `swat` has beyond the one ripple the layout's vector 0 and tree
@@ -1078,6 +1082,47 @@ impl Extras {
         }
         c
     }
+}
+
+/// A Halo 1 surface's emission as the `shad` parameter block carries it
+/// (`self_illum_color`, `lightmap_emission`): the input Lighting Dynamic's
+/// probe volume and structure glow patches read
+/// (`native_render::level_world::materials::ShaderParams`;
+/// docs/engine/native-render/lighting/dynamic-cluster-light.md, "Probe
+/// volume").
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Emission {
+    /// The emitted light's colour, each channel finite and at least 0.
+    pub colour: [f32; 3],
+    /// `lightmap_emission`: Halo 1's power on the converted page's scale.
+    pub power: f32,
+}
+
+/// Halo 1's light on a converted page's scale: the pages hold half of it
+/// (`h1_assets::bitmaps::atlas::to_halo2_light`), and an emitter's power
+/// takes the same half so its light sits on the page it adds to.
+pub const RADIOSITY_PAGE_SCALE: f32 = 0.5;
+
+/// The emission of a Halo 1 shader whose radiosity power is above zero
+/// (`h1_contract::shaders::Radiosity`; Halo 1's bake took every such
+/// surface as an area emitter): the emitted colour as authored and the
+/// power times [`RADIOSITY_PAGE_SCALE`]. `None` for a shader that emits
+/// nothing or a root shorter than the header.
+pub fn radiosity_emission(root: &[u8]) -> Option<Emission> {
+    let r = h1_contract::shaders::Radiosity::read(root).filter(|r| r.emits())?;
+    Some(Emission {
+        colour: r.colour.map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 }),
+        power: r.power * RADIOSITY_PAGE_SCALE,
+    })
+}
+
+/// Writes `emission` into the record's parameter element: the colour as
+/// `self_illum_color`, the power as `lightmap_emission`. The postprocess
+/// the draw reads is left as built, so the surface draws as before.
+fn write_emission(rec: &mut Record, emission: Option<Emission>) -> Result<()> {
+    let Some(e) = emission else { return Ok(()) };
+    set(rec, "parameters[0].self_illum_color", Val::floats(&e.colour))?;
+    set(rec, "parameters[0].lightmap_emission", Val::Float(e.power))
 }
 
 /// The base's stems and default bitmaps by name.
@@ -1218,7 +1263,9 @@ impl Library {
             });
         }
         if let Some(uvs) = &extras.wave_uvs {
-            return uvs.record(layout, stem, &bitmaps);
+            let mut rec = uvs.record(layout, stem, &bitmaps)?;
+            write_emission(&mut rec, extras.emission)?;
+            return Ok(rec);
         }
         let scale = |r: &Role| maps.get(r).map_or([1.0, 1.0], |m| m.scale);
         let vectors: Vec<[f32; 4]> = layout
@@ -1338,6 +1385,7 @@ impl Library {
                 animate(&mut rec, tree, &props)?;
             }
         }
+        write_emission(&mut rec, extras.emission)?;
         Ok(rec)
     }
 
@@ -3705,6 +3753,8 @@ pub fn bindings(h1: &h1_map::H1Map, tag: &h1_map::Tag, s: &H1Shader) -> (Vec<Bin
     }
     let mut extras = s.extras.clone();
     extras.cinematic_reflection = soso && env;
+    // Every shader with a radiosity power emitted into Halo 1's bake.
+    extras.emission = h1.tag_data(tag).ok().and_then(radiosity_emission);
     (out, extras)
 }
 
@@ -4464,6 +4514,49 @@ mod tests {
             assert_eq!(n("postprocess[0].parameter_scalars"), 6);
             assert_eq!(n("postprocess[0].lods"), 0, "not animated");
         }
+    }
+
+    /// A Halo 1 lamp: a shader with radiosity power above zero carries its
+    /// emitted colour and half its power (the page's scale) as the `shad`
+    /// parameter element's `self_illum_color` and `lightmap_emission`, the
+    /// emitter input Lighting Dynamic's probe volume reads; the postprocess
+    /// the draw reads is the same as without it.
+    #[test]
+    fn a_radiosity_emitter_converts_to_the_shads_lightmap_emission() {
+        use h1_contract::shaders::{HEADER_LEN, RADIOSITY_COLOUR, RADIOSITY_POWER};
+        let mut root = vec![0u8; HEADER_LEN + 0x10];
+        assert_eq!(radiosity_emission(&root), None, "power 0 emits nothing");
+        root[RADIOSITY_POWER..RADIOSITY_POWER + 4].copy_from_slice(&3.0f32.to_le_bytes());
+        for (k, c) in [1.0f32, 0.8, f32::NAN].into_iter().enumerate() {
+            let at = RADIOSITY_COLOUR + 4 * k;
+            root[at..at + 4].copy_from_slice(&c.to_le_bytes());
+        }
+        let emission = radiosity_emission(&root).expect("a lamp emits");
+        assert_eq!(emission, Emission { colour: [1.0, 0.8, 0.0], power: 1.5 });
+        assert_eq!(radiosity_emission(&root[..HEADER_LEN - 1]), None, "no header");
+        root[RADIOSITY_POWER..RADIOSITY_POWER + 4].copy_from_slice(&f32::INFINITY.to_le_bytes());
+        assert_eq!(radiosity_emission(&root), None, "a broken power emits nothing");
+
+        let lib = library();
+        let maps: HashMap<Role, Bound> = [(
+            Role::Base,
+            Bound { id: TagId(0xe300_0001), scale: [1.0, 1.0], lod_offset: 3.0 },
+        )]
+        .into_iter()
+        .collect();
+        let plain = lib.record(&TEX_BUMP, &maps).unwrap();
+        let lamp = Extras { emission: Some(emission), ..Extras::default() };
+        let lit = lib.record_with(&TEX_BUMP, &maps, &lamp).unwrap();
+        assert_eq!(
+            lit.at("parameters[0].self_illum_color"),
+            Some(&Val::floats(&[1.0, 0.8, 0.0]))
+        );
+        assert_eq!(lit.at("parameters[0].lightmap_emission"), Some(&Val::Float(1.5)));
+        assert_eq!(lit.at("parameters[0].base_map"), plain.at("parameters[0].base_map"));
+        assert_eq!(lit.at("postprocess"), plain.at("postprocess"), "drawn as before");
+        assert_eq!(plain.at("parameters[0].lightmap_emission"), Some(&Val::Float(0.0)));
+        // It goes to the store as built bytes.
+        defs::to_built(shad_def(), &lit, &mut |_| None).unwrap();
     }
 
     #[test]

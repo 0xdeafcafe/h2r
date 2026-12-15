@@ -31,6 +31,7 @@ mod imports_panel;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
+mod world_pick;
 mod physics_lab;
 mod light_env;
 mod light_sky;
@@ -233,7 +234,12 @@ pub struct Studio {
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
     /// The placement the Hierarchy last brought into view.
-    placement_shown: Option<(scenario_edit::BlockKind, usize)>,
+    placement_shown: [Option<(scenario_edit::BlockKind, usize)>; 2],
+    /// The Outliner's tree (`[1]`) and Find placements' (`[0]`): open
+    /// groups, the arrow keys' row, the Properties split.
+    outline: [outliner::tree::TreeState; 2],
+    /// The Outliner's Level details fold is open.
+    outline_details: bool,
     /// The block-out brush the Outline last opened its kind for.
     blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
@@ -425,7 +431,9 @@ impl Studio {
             log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
-            placement_shown: None,
+            placement_shown: [None, None],
+            outline: Default::default(),
+            outline_details: false,
             blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
@@ -1371,286 +1379,396 @@ impl Studio {
             .build(|| textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
+    /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
+    /// pane `scenario_panel` gives it) or the World's Find placements
+    /// popup, with its filter, commands and pane of its own.
     fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
-        if !hierarchy { interact::panel(ui, interact::Panel::Outliner); }
-        // The Outliner tool names itself on its tab; a raw Halo 1 map heads its list.
         if !hierarchy {
+            interact::panel(ui, interact::Panel::Outliner);
             theme::group_header(ui, "Find placements");
-        } else if app.halo1_view().is_some() {
-            theme::group_header(ui, "Hierarchy");
         }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
-            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range".into());
+            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range · arrows move".into());
         }
+        let slot = usize::from(hierarchy);
         if let Some(view) = app.halo1_view() {
-            halo1_outliner(ui, app, view, actions, hierarchy);
+            let state = &mut self.outline[slot];
+            if hierarchy {
+                halo1_outliner(ui, app, view, actions, state, true);
+            } else {
+                theme::panel_body(ui, "##h1-outliner-body", || halo1_outliner(ui, &*app, view, actions, state, false));
+            }
+            return;
+        }
+        if hierarchy {
+            self.placement_tree(ui, app, actions, true);
             return;
         }
         if !states::panel(ui, app, Panel::Scene) {
             return;
         }
-        ui.set_next_item_width(-1.0);
-        interact::find_here(ui, interact::Panel::Outliner);
-        ui.input_text("##outliner-filter", &mut app.filter)
-            .hint(format!("{} Filter placements", icon::SEARCH))
-            .build();
+        placement_filter(ui, app);
         let sel = app.session.selected();
-        if !hierarchy {
-            let many = app.session.selection().len() > 1;
-            let (remove, add) = match sel {
-                _ if many => (
-                    app.session.remove_selection_refusal(),
-                    app.session.duplicate_selection_refusal(),
-                ),
-                Some((kind, _)) => (
-                    app.session.remove_refusal(kind),
-                    app.session.add_refusal(kind),
-                ),
-                None => (Some("Select a placement"), Some("Select a placement")),
-            };
-            if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
-                actions.push(Action::Duplicate);
-            }
-            ui.same_line();
-            if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
-                actions.push(Action::Delete);
-            }
-            if many {
-                ui.same_line();
-                ui.text_disabled(format!("{} selected", app.session.selection().len()));
-            }
-            ui.separator();
-            areas::picker(ui, app, "outliner", actions);
-            controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+        let many = app.session.selection().len() > 1;
+        let (remove, add) = match sel {
+            _ if many => (
+                app.session.remove_selection_refusal(),
+                app.session.duplicate_selection_refusal(),
+            ),
+            Some((kind, _)) => (
+                app.session.remove_refusal(kind),
+                app.session.add_refusal(kind),
+            ),
+            None => (Some("Select a placement"), Some("Select a placement")),
+        };
+        if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
+            actions.push(Action::Duplicate);
         }
+        ui.same_line();
+        if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
+            actions.push(Action::Delete);
+        }
+        if many {
+            ui.same_line();
+            ui.text_disabled(format!("{} selected", app.session.selection().len()));
+        }
+        ui.separator();
+        areas::picker(ui, app, "outliner", actions);
+        controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+        theme::panel_body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
+    }
+
+    /// The tree of the scenario's placements, volumes, block-out brushes
+    /// and AI labels (docs/apps/studio/frame.md, "The Outliner"), drawn
+    /// into the current pane: a group a kind, one tag placed many times
+    /// folded under one row, each row the kind's glyph, the name and the
+    /// tag faint at the right.
+    fn placement_tree(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
+        use outliner::tree::{self, Eye, Hit};
+        use scenario_edit::layers::LayerId;
+        use scenario_edit::volumes::VolumeKind;
+        let slot = usize::from(hierarchy);
         let show_empty = self.outline_empty;
         let filter = app.filter.trim().to_owned();
         let ground_state = app.ground_state();
+        let sel = app.session.selected();
+        let io = ui.io();
+        let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
+        // A selection made elsewhere (the World, a search) is brought into
+        // view once: its group and fold open, its row scrolled to.
+        let reveal = {
+            let fresh = sel.is_some() && sel != self.placement_shown[slot];
+            self.placement_shown[slot] = sel;
+            sel.filter(|_| fresh)
+        };
+        let vsel = app.session.selected_volume();
+        let vreveal = vsel.is_some() && vsel != self.volume_shown[slot];
+        self.volume_shown[slot] = vsel;
+        let bsel = app.blockout.selected.clone();
+        let breveal = bsel.is_some() && bsel != self.blockout_shown[slot];
+        self.blockout_shown[slot] = bsel.clone();
+        let state = &mut self.outline[slot];
+        state.set_filter(&filter);
         let session = &app.session;
         let Some(scenario) = session.scenario() else {
             return;
         };
-        let io = ui.io();
-        let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
-        let mut place = None;
-        let mut label_place = None;
-        let mut brush_pick = None;
-        // The Hierarchy brings a selection made elsewhere (the viewport, a
-        // search) into view once, opening its block.
-        let reveal = if hierarchy {
-            let fresh = sel.is_some() && sel != self.placement_shown;
-            self.placement_shown = sel;
-            sel.filter(|_| fresh)
-        } else {
-            None
-        };
-        let draw = || {
-            interact::panel(ui, interact::Panel::Outliner);
-            let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
-            for b in &scenario.blocks {
-                let kind = b.def.kind;
-                let shown: Vec<usize> = (0..b.len())
-                    .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
-                    .collect();
-                if !filter.is_empty() && shown.is_empty() {
-                    continue;
-                }
-                // A kind with nothing placed is listed only on ask.
-                if b.is_empty() && !show_empty {
-                    continue;
-                }
-                let count = if filter.is_empty() {
-                    format!("{}", b.len())
-                } else {
-                    format!("{} of {}", shown.len(), b.len())
+        let tag_of = |kind: BlockKind, i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
+        let named = |kind: BlockKind, i: usize| crate::app::tag_api::placement_name(scenario, kind, i).is_some();
+        if let Some((kind, i)) = reveal {
+            state.reveal(&format!("block-{kind:?}"));
+            if let Some(r) = tag_of(kind, i) {
+                state.reveal(&format!("fold-{kind:?}-{}", r.id.0));
+            }
+        }
+        if vreveal {
+            state.reveal("block-volumes");
+        }
+        if breveal {
+            state.reveal("block-blockout");
+            let group = app.blockout.doc().and_then(|doc| {
+                doc.brushes.iter().find(|br| Some(br.id.as_str()) == bsel.as_deref()).and_then(|br| br.group.clone())
+            });
+            if let Some(g) = group {
+                state.reveal(&format!("block-group-{g}"));
+            }
+        }
+        if hierarchy && let Some(b) = scenario.blocks.iter().find(|b| !b.is_empty()) {
+            state.seed(&format!("block-{:?}", b.def.kind));
+        }
+        let issues = inspector::issues(app);
+        let mut b = tree::Build::new(state);
+        for block in &scenario.blocks {
+            let kind = block.def.kind;
+            let shown: Vec<usize> = (0..block.len())
+                .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
+                .collect();
+            if !filter.is_empty() && shown.is_empty() {
+                continue;
+            }
+            // A kind with nothing placed is listed only on ask.
+            if block.is_empty() && !show_empty {
+                continue;
+            }
+            let count = if filter.is_empty() {
+                theme::thousands(block.len())
+            } else {
+                format!("{} of {}", shown.len(), block.len())
+            };
+            let glyph = theme::type_glyph::placement(kind);
+            let eye = Some((Eye::Block(kind), app.layers.placement(kind)));
+            if !b.group(format!("block-{kind:?}"), glyph, block.def.label, count, eye) {
+                continue;
+            }
+            // A placement row: the script name, else its type dim with its
+            // index; the tag faint at the right, the whole path on hover.
+            // Under a fold, the rows are their indices.
+            let item = |b: &mut tree::Build<'_>, i: usize, in_fold: bool| {
+                let (ty, team) = outliner::instance_columns(scenario, kind, i);
+                let ty = (ty != "—").then_some(ty);
+                let name = crate::app::tag_api::placement_name(scenario, kind, i);
+                let (mut title, meta, mut ink) = match (name, in_fold) {
+                    (_, true) => (format!("#{i}"), String::new(), theme::DIM),
+                    (Some(n), _) => (n.to_owned(), ty.clone().filter(|t| t.as_str() != n).unwrap_or_default(), theme::TEXT),
+                    (None, _) => (ty.clone().unwrap_or_else(|| block.def.label.to_owned()), format!("#{i}"), theme::DIM),
                 };
-                let glyph = theme::type_glyph::placement(kind);
-                let header = outliner::block_heading(ui, b.def.label, &count, glyph.0);
-                if !filter.is_empty() {
-                    // A search opens every block with a match.
-                    ui.set_next_item_open(true);
+                if let Some((mark, tone)) = inspector::issue_mark(issues.placement_row(kind, i)) {
+                    title = format!("{title}  [{mark}]");
+                    ink = tone;
                 }
-                if hierarchy && filter.is_empty() && first_kind == Some(kind) {
-                    ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                let mut tip = vec![match (name, &ty) {
+                    (Some(n), _) => format!("{n} #{i}"),
+                    (None, Some(t)) => format!("{t} #{i}"),
+                    (None, None) => format!("{} #{i}", block.def.label),
+                }];
+                tip.extend(tag_of(kind, i).and_then(|r| scenario.tag_name(r.id)).map(str::to_owned));
+                if team != "—" {
+                    tip.push(format!("Team {team}"));
                 }
-                if reveal.is_some_and(|(k, _)| k == kind) {
-                    ui.set_next_item_open(true);
-                }
-                let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
-                    dear_imgui_rs::TreeNodeFlags::empty(), Some(glyph));
-                if !header.starts_with(b.def.label) {
-                    ui.set_item_tooltip(format!("{}  ({count})", b.def.label));
-                }
-                if let Some(_p) = ui.begin_popup_context_item() {
-                    place = entry_menu(ui, session, kind, None, actions).or(place);
-                }
-                let Some(_node) = node else { continue };
-                // A chip says only what the row's place does not
-                // (docs/apps/studio/frame.md, "Controls"): the tag
-                // type shows on a row only when its block mixes types.
-                let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
-                let block_type = (!hierarchy).then(|| outliner::common_group(
-                    shown.iter().map(|&i| tag_of(i).map(|r| r.group))
-                )).flatten().map(crate::app::kinds::group_id).unwrap_or_default();
-                let cols = outliner::Columns::for_width(ui.content_region_avail()[0], b.def.field("team").is_some());
-                let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
-                    if hierarchy {
-                        ui.table_next_row();
-                        ui.table_next_column();
+                let glyph = (!in_fold).then_some(glyph);
+                b.row(format!("{kind:?}-{i}"), glyph, title, meta, tip.join("\n"), if in_fold { 2 } else { 1 }, session.is_selected((kind, i)), ink, Hit::Placement(kind, i));
+            };
+            // Unnamed placements of one tag fold under one row
+            // ("cooke_cutter_1x1 ×11"); a named one keeps its row.
+            let folds = outliner::folds(&shown, |i| tag_of(kind, i).filter(|_| !named(kind, i)).map(|r| r.id));
+            for (id, rows) in folds {
+                let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
+                    for &i in &rows {
+                        item(&mut b, i, false);
                     }
-                    let columns = hierarchy.then(|| outliner::instance_columns(scenario, kind, i));
-                    let (label, suffix) = if let Some((ty, _)) = &columns {
-                        let (name, suffix) = outliner::instance_name(scenario, kind, i, ty);
-                        (name.to_owned(), suffix)
-                    } else {
-                        (outliner::label(scenario, kind, i), None)
+                    continue;
+                };
+                let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
+                let path = scenario.tag_name(id).unwrap_or("?");
+                let leaf = crate::app::tag_api::path_leaf(path).unwrap_or(path);
+                let selected = all.iter().all(|e| session.is_selected(*e));
+                let open = b.fold(format!("fold-{kind:?}-{}", id.0), glyph, leaf, format!("\u{d7}{}", rows.len()), 1, selected, Hit::Fold(all));
+                if open {
+                    for &i in &rows {
+                        item(&mut b, i, true);
+                    }
+                }
+            }
+        }
+        // Volumes.
+        if let Some(volumes) = session.volumes() {
+            let total = volumes.triggers.len();
+            let shown: Vec<usize> = (0..total)
+                .filter(|&i| outliner::matches(&filter, "Volumes", &volumes.caption(i), i))
+                .collect();
+            if (filter.is_empty() || !shown.is_empty()) && (total > 0 || show_empty || vreveal) {
+                let count = if filter.is_empty() { total.to_string() } else { format!("{} of {total}", shown.len()) };
+                let on = VolumeKind::ALL.into_iter().any(|k| app.layers.visible(LayerId::Volume(k)));
+                if b.group("block-volumes".into(), (icon::BOX, theme::DIM), "Volumes", count, Some((Eye::Volumes, on))) {
+                    for i in shown {
+                        b.row(format!("volume-{i}"), Some((icon::BOX, theme::DIM)), volumes.caption(i), String::new(), String::new(), 1, vsel == Some(i), theme::TEXT, Hit::Volume(i));
+                    }
+                }
+            }
+        }
+        // Block-out brushes, while the mode is on.
+        if let Some(doc) = app.blockout.doc().filter(|_| app.blockout.on) {
+            let rows = blockout::shown(&app.blockout, &filter);
+            if filter.is_empty() || !rows.is_empty() {
+                let total = doc.brushes.len();
+                let count = if filter.is_empty() { total.to_string() } else { format!("{} of {total}", rows.len()) };
+                let on = app.layers.visible(LayerId::Blockout);
+                if b.group("block-blockout".into(), (icon::BOX, theme::DIM), "Block-out", count, Some((Eye::Blockout, on))) {
+                    let brush = |b: &mut tree::Build<'_>, i: usize, depth: u8| {
+                        let br = &doc.brushes[i];
+                        let size = format!("{}\u{d7}{}\u{d7}{} u", br.size[0], br.size[1], br.size[2]);
+                        b.row(format!("brush-{}", br.id), Some((icon::BOX, theme::DIM)), br.id.clone(), size, String::new(), depth, bsel.as_deref() == Some(br.id.as_str()), theme::TEXT, Hit::Brush(br.id.clone()));
                     };
-                    if !hierarchy && let Some(reference) = tag_of(i) {
-                        let chip = crate::app::kinds::group_id(reference.group);
-                        if chip != block_type {
-                            controls::row_chip(ui, &chip, &block_type);
-                            ui.same_line();
-                        }
+                    let (alone, grouped) = blockout::split_groups(doc, &rows);
+                    for i in alone {
+                        brush(&mut b, i, 1);
                     }
-                    let issue = inspector::issues(app).placement_row(kind, i);
-                    // A row drags (the whole selection when it is part
-                    // of it) and takes a row of its block, which moves
-                    // there, with the reason when it cannot.
-                    let mut dropped = None;
-                    if inspector::marked_row(ui, label.clone(), issue, |marked| {
-                        let selected = session.is_selected((kind, i));
-                        let clicked = if hierarchy {
-                            let clicked = outliner::instance_row(
-                                ui, &format!("{kind:?}-{i}"), &marked, suffix.as_deref(),
-                                suffix.is_some() && marked == label, selected,
-                            );
-                            if !cols.ty && let Some((ty, _)) = &columns && ty != &label && ty != "—" {
-                                ui.set_item_tooltip(format!("{label} · {ty}"));
+                    for (name, members) in grouped {
+                        let holds = bsel.as_deref().is_some_and(|s| members.iter().any(|&i| doc.brushes[i].id == s));
+                        let first = doc.brushes[members[0]].id.clone();
+                        if b.fold(format!("block-group-{name}"), (icon::BOXES, theme::DIM), &name, members.len().to_string(), 1, holds, Hit::BrushGroup(first)) {
+                            for i in members {
+                                brush(&mut b, i, 2);
                             }
-                            clicked
-                        } else {
-                            ui.selectable_config(format!("{marked}###{kind:?}-{i}"))
-                                .selected(selected)
-                                .allow_double_click(true)
-                                .build()
-                        };
-                        let label = suffix.as_ref().map_or_else(|| marked.clone(), |index| format!("{marked} {index}"));
-                        interact::drag_source(ui, &label, || {
-                            let all = session.selection();
-                            crate::app::interact::Payload::Placements(
-                                if all.len() > 1 && all.contains(&(kind, i)) {
-                                    all
-                                } else {
-                                    vec![(kind, i)]
-                                },
-                            )
-                        });
-                        dropped = interact::drop_target(
-                            ui,
-                            |p| {
-                                matches!(p, crate::app::interact::Payload::Placements(_))
-                                    .then_some(crate::app::interact::Target::Placement(kind, i))
-                            },
-                            |p, t| app.drop_check(p, t),
-                        );
-                        clicked
-                    }) {
-                        actions.push(
-                            match outliner::click((kind, i), toggle, range, sel, &shown) {
-                                outliner::Click::One(e) => Action::Select(Some(e)),
-                                outliner::Click::Toggle(e) => Action::ToggleSelect(e),
-                                outliner::Click::Many(all) => Action::SelectMany(all),
-                            },
-                        );
-                        if hierarchy || ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                            actions.push(Action::FocusSelected);
                         }
                     }
+                }
+            }
+        }
+        // AI and objectives (docs/formats/rules/game-types-without-carriers.md,
+        // "In Studio"): Build AI ground, then each label kind with a row to
+        // place one and the placed ones.
+        let labels = scenario.flag_labels();
+        let kinds: Vec<scenario_edit::LabelKind> = scenario_edit::LabelKind::ALL
+            .into_iter()
+            .filter(|k| outliner::matches(&filter, "AI and objectives", k.title(), 0))
+            .collect();
+        let building = ground_state == crate::app::ground::GroundState::Building;
+        if (filter.is_empty() || !kinds.is_empty()) && (!labels.is_empty() || show_empty)
+            && b.group("block-ground".into(), (icon::FLAG, theme::DIM), "AI and objectives", labels.len().to_string(), None)
+        {
+            let ground = match ground_state {
+                crate::app::ground::GroundState::NoMap => "No scenario",
+                crate::app::ground::GroundState::Never => "Not built",
+                crate::app::ground::GroundState::Building => "Building\u{2026}",
+                crate::app::ground::GroundState::Current => "Built",
+                crate::app::ground::GroundState::Stale(_) => "Stale: build again",
+                crate::app::ground::GroundState::Failed => "The build failed: see the log",
+            };
+            let ink = if building { theme::FAINT } else { theme::TEXT };
+            b.row("build-ground".into(), Some((icon::FLAG, theme::ACCENT)), "Build AI ground".into(), ground.into(), String::new(), 1, false, ink, Hit::BuildGround);
+            let flags = BlockKind::NetgameFlags;
+            for kind in kinds {
+                let mine: Vec<usize> = labels.iter().filter(|(_, l)| l.kind == kind).map(|(i, _)| *i).collect();
+                if !b.fold(format!("ground-{}", kind.text()), (icon::FLAG, theme::DIM), kind.title(), mine.len().to_string(), 1, false, Hit::Group) {
+                    continue;
+                }
+                b.row(format!("place-{}", kind.text()), Some((icon::PLUS, theme::DIM)), "Place new with the mouse".into(), String::new(), String::new(), 2, false, theme::DIM, Hit::PlaceLabel(kind));
+                for i in mine {
+                    let name = match scenario.flag_label(i) {
+                        Some(l) if l.kind.has_phase() => format!("{} {i}, phase {}", kind.text(), l.phase),
+                        _ => format!("{} {i}", kind.text()),
+                    };
+                    b.row(format!("label-{i}"), None, name, String::new(), String::new(), 2, session.is_selected((flags, i)), theme::TEXT, Hit::Label(i));
+                }
+            }
+        }
+        let lines = b.lines;
+        if lines.is_empty() {
+            if filter.is_empty() {
+                ui.text_disabled("No placements");
+            } else {
+                ui.text_disabled(format!("Nothing is named or tagged \u{201c}{filter}\u{201d}"));
+            }
+            return;
+        }
+        let reveal_at = lines.iter().position(|l| match l.hit {
+            Hit::Placement(k, i) => reveal == Some((k, i)),
+            Hit::Volume(v) => vreveal && vsel == Some(v),
+            Hit::Brush(ref id) => breveal && bsel.as_deref() == Some(id.as_str()),
+            _ => false,
+        });
+        let mut place = None;
+        let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
+            match (&line.hit, line.eye) {
+                (Hit::Group, Some((Eye::Block(kind), _))) => {
+                    if let Some(_p) = ui.begin_popup_context_item() {
+                        place = entry_menu(ui, session, kind, None, actions).or(place);
+                    }
+                }
+                (Hit::Group, Some((Eye::Volumes, _))) => {
+                    if let Some(_p) = ui.begin_popup_context_item() {
+                        volume_menu(ui, session, actions);
+                    }
+                }
+                (&Hit::Placement(kind, i), _) => {
+                    // A row drags (the whole selection when it is part of
+                    // it) and takes a row of its block, which moves there,
+                    // with the reason when it cannot.
+                    interact::drag_source(ui, &line.title, || {
+                        let all = session.selection();
+                        crate::app::interact::Payload::Placements(
+                            if all.len() > 1 && all.contains(&(kind, i)) { all } else { vec![(kind, i)] },
+                        )
+                    });
+                    let dropped = interact::drop_target(
+                        ui,
+                        |p| {
+                            matches!(p, crate::app::interact::Payload::Placements(_))
+                                .then_some(crate::app::interact::Target::Placement(kind, i))
+                        },
+                        |p, t| app.drop_check(p, t),
+                    );
                     actions.extend(dropped);
                     if let Some(_p) = ui.begin_popup_context_item() {
-                        *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
+                        place = entry_menu(ui, session, kind, Some(i), actions).or(place);
                     }
-                    if let Some((ty, team)) = columns {
-                        if cols.ty {
-                            ui.table_next_column();
-                            let fitted = controls::fit_text(ui, &ty, ui.content_region_avail()[0]);
-                            ui.text_disabled(&fitted);
-                            if fitted != ty {
-                                ui.set_item_tooltip(&ty);
-                            }
-                        }
-                        if cols.team {
-                            ui.table_next_column();
-                            ui.text_disabled(team);
-                        }
-                    }
-                };
-                if hierarchy {
-                    if let Some(_table) = outliner::instance_table(ui, cols) {
-                        let at = reveal
-                            .filter(|(k, _)| *k == kind)
-                            .and_then(|(_, i)| shown.iter().position(|&s| s == i));
-                        let mut clipper = ListClipper::new(shown.len()).begin(ui);
-                        if let Some(at) = at {
-                            clipper.include_item_by_index(at);
-                        }
-                        for row in clipper.iter() {
-                            draw_row(shown[row], actions, &mut place);
-                            if Some(row) == at && !ui.is_item_visible() {
-                                ui.set_scroll_here_y(0.5);
-                            }
-                        }
-                    }
-                    continue;
                 }
-                let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
-                if folds.iter().all(|(_, rows)| rows.len() == 1) {
-                    // Only the rows in view are built: a block can
-                    // hold hundreds of placements.
-                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
-                        draw_row(shown[row], actions, &mut place);
+                _ => {}
+            }
+        });
+        let mut brush_pick = None;
+        let mut label_place = None;
+        let by_key = out.clicked.is_none();
+        if let Some(at) = out.clicked.or(out.moved) {
+            match &lines[at].hit {
+                &Hit::Placement(kind, i) if by_key => actions.push(Action::Select(Some((kind, i)))),
+                &Hit::Placement(kind, i) => {
+                    let shown: Vec<usize> = lines
+                        .iter()
+                        .filter_map(|l| match l.hit {
+                            Hit::Placement(k, j) if k == kind => Some(j),
+                            _ => None,
+                        })
+                        .collect();
+                    actions.push(match outliner::click((kind, i), toggle, range, sel, &shown) {
+                        outliner::Click::One(e) => Action::Select(Some(e)),
+                        outliner::Click::Toggle(e) => Action::ToggleSelect(e),
+                        outliner::Click::Many(all) => Action::SelectMany(all),
+                    });
+                    if hierarchy || out.double {
+                        actions.push(Action::FocusSelected);
                     }
-                    continue;
                 }
-                // One tag placed many times is one row ("frag_grenade
-                // ×8"): it opens to the numbered placements, and a
-                // click on it selects them all.
-                for (id, rows) in &folds {
-                    let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
-                        for &i in rows {
-                            draw_row(i, actions, &mut place);
-                        }
-                        continue;
-                    };
-                    let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
-                    let name = scenario.tag_name(*id).unwrap_or("?");
-                    let mut flags = dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW;
-                    if all.iter().all(|e| session.is_selected(*e)) {
-                        flags |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+                Hit::Fold(all) if !by_key => actions.push(Action::SelectMany(all.clone())),
+                &Hit::Volume(v) => {
+                    actions.push(Action::SelectVolume(Some(v)));
+                    if out.double {
+                        actions.push(Action::FocusSelected);
                     }
-                    let open = crate::theme::tree_node(ui, &format!("fold-{kind:?}-{}", id.0), &format!("{name} \u{d7}{}", rows.len()), flags);
-                    if ui.is_item_clicked() && !ui.is_item_toggled_open() {
-                        actions.push(Action::SelectMany(all));
+                }
+                Hit::Brush(id) => brush_pick = Some(id.clone()),
+                Hit::BrushGroup(id) if !by_key => brush_pick = Some(id.clone()),
+                &Hit::Label(i) => {
+                    actions.push(Action::Select(Some((BlockKind::NetgameFlags, i))));
+                    if out.double {
+                        actions.push(Action::FocusSelected);
                     }
-                    if let Some(_open) = open {
-                        for &i in rows {
-                            draw_row(i, actions, &mut place);
-                        }
-                    }
+                }
+                &Hit::PlaceLabel(kind) if !by_key => label_place = Some(kind),
+                Hit::BuildGround if !by_key && !building => actions.push(Action::BuildGround),
+                _ => {}
+            }
+        }
+        match out.eye {
+            Some(Eye::Block(kind)) => {
+                let on = app.layers.placement(kind);
+                app.layers.set(LayerId::Placement(kind), !on);
+                if !on && let Some(gameplay) = LayerId::gameplay(kind) {
+                    app.layers.set(gameplay, true);
                 }
             }
-            let slot = usize::from(hierarchy);
-            volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown[slot], actions);
-            blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown[slot], &mut brush_pick);
-            label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
-            if hierarchy && scenario.blocks.iter().all(|b| b.is_empty()) {
-                ui.text_disabled("No placements");
+            Some(Eye::Volumes) => {
+                let on = VolumeKind::ALL.into_iter().any(|k| app.layers.visible(LayerId::Volume(k)));
+                for k in VolumeKind::ALL {
+                    app.layers.set(LayerId::Volume(k), !on);
+                }
             }
-        };
-        if hierarchy {
-            outliner::hierarchy_body(ui, sel.is_some(), draw);
-        } else {
-            theme::panel_body(ui, "##outliner-body", draw);
+            Some(Eye::Blockout) => {
+                let on = app.layers.visible(LayerId::Blockout);
+                app.layers.set(LayerId::Blockout, !on);
+            }
+            None => {}
         }
         if let Some(id) = brush_pick {
             app.blockout_pick(&id);
@@ -1789,7 +1907,9 @@ impl Studio {
                         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
                         && !app.pairing.input.captured()
                         && ui.is_key_pressed(Key::Escape);
+                    let world = [ui.cursor_screen_pos(), ui.content_region_avail()];
                     play.level_game(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
+                    areas::rendered_note(ui, app, [world[0][0], world[0][1], world[1][0], world[1][1]]);
                     tool_options::footer(ui, app, &self.fonts, r);
                     theme::settle_cursor(ui);
                     return;
@@ -1807,6 +1927,7 @@ impl Studio {
                     let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
                     ui.dummy(size);
                     play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
+                    areas::rendered_note(ui, app, [origin[0], origin[1], size[0], size[1]]);
                     tool_options::footer(ui, app, &self.fonts, r);
                 } else {
                     // A ready panel with no level on show (a source open,
@@ -2303,197 +2424,53 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
     }
 }
 
-/// The Scene tab's Volumes group: every trigger volume, with what names
-/// it. A newly selected volume (a viewport
-/// click, say) opens the group and scrolls its row into view;
-/// `shown_volume` keeps which one last did.
-fn volume_outliner(
-    ui: &Ui,
-    session: &scenario_edit::Session,
-    filter: &str,
-    show_empty: bool,
-    shown_volume: &mut Option<usize>,
-    actions: &mut Vec<Action>,
-) {
-    let selected = session.selected_volume();
-    let reveal = selected.is_some() && selected != *shown_volume;
-    *shown_volume = selected;
-    let Some(volumes) = session.volumes() else {
-        return;
-    };
-    let total = volumes.triggers.len();
-    let shown: Vec<usize> = (0..total)
-        .filter(|&i| outliner::matches(filter, "Volumes", &volumes.caption(i), i))
-        .collect();
-    if !filter.is_empty() && shown.is_empty() {
-        return;
-    }
-    // A kind with nothing placed is listed only on ask, as the blocks are.
-    if total == 0 && !show_empty && !reveal {
-        return;
-    }
-    let count = if filter.is_empty() {
-        total.to_string()
-    } else {
-        format!("{} of {total}", shown.len())
-    };
-    if !filter.is_empty() || reveal {
-        ui.set_next_item_open(true);
-    }
-    let node = crate::theme::tree_node(ui, "block-volumes", &format!("{}  Volumes  ({count})", icon::BOX), dear_imgui_rs::TreeNodeFlags::empty());
-    if let Some(_p) = ui.begin_popup_context_item() {
-        volume_menu(ui, session, actions);
-    }
-    let Some(_node) = node else {
-        return;
-    };
-    for i in shown {
-        let clicked = ui
-            .selectable_config(format!("{}###volume-{i}", volumes.caption(i)))
-            .selected(selected == Some(i))
-            .allow_double_click(true)
-            .build();
-        if reveal && selected == Some(i) {
-            ui.set_scroll_here_y(0.5);
-        }
-        if clicked {
-            actions.push(Action::SelectVolume(Some(i)));
-            if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                actions.push(Action::FocusSelected);
-            }
-        }
-    }
+/// The Outliner's filter: it matches names and tags, marks the words in
+/// the rows and opens every group with a hit.
+fn placement_filter(ui: &Ui, app: &mut App) {
+    ui.set_next_item_width(-1.0);
+    interact::find_here(ui, interact::Panel::Outliner);
+    ui.input_text("##outliner-filter", &mut app.filter)
+        .hint(format!("{} Filter placements", icon::SEARCH))
+        .build();
 }
 
-/// The Scene tab's AI and objectives group
-/// (docs/formats/rules/game-types-without-carriers.md, "In Studio"): each ground
-/// label with how many are placed, a **Place new with the mouse** row for
-/// it, and the placed ones as rows that select their flag. **Build AI
-/// ground** and where the ground stands are at its head. Answers the label
-/// the next click is to place.
-fn ground_outliner(
-    ui: &Ui,
-    session: &scenario_edit::Session,
-    filter: &str,
-    show_empty: bool,
-    state: crate::app::ground::GroundState,
-    actions: &mut Vec<Action>,
-) -> Option<scenario_edit::LabelKind> {
-    use scenario_edit::{BlockKind, LabelKind};
-    let scenario = session.scenario()?;
-    let labels = scenario.flag_labels();
-    let shown: Vec<LabelKind> = LabelKind::ALL
-        .into_iter()
-        .filter(|k| outliner::matches(filter, "AI and objectives", k.title(), 0))
-        .collect();
-    if !filter.is_empty() && shown.is_empty() {
-        return None;
-    }
-    // Nothing placed: listed only on ask (and **Show empty kinds** is where
-    // Build AI ground and the label rows are then found).
-    if labels.is_empty() && !show_empty {
-        return None;
-    }
-    if !filter.is_empty() {
-        ui.set_next_item_open(true);
-    }
-    let _node = crate::theme::tree_node(ui, "block-ground", &format!("{}  AI and objectives  ({})", icon::FLAG, labels.len()), dear_imgui_rs::TreeNodeFlags::empty())?;
-    let mut place = None;
-    let building = state == crate::app::ground::GroundState::Building;
-    let d = ui.begin_disabled_with_cond(building);
-    if theme::ButtonKind::Secondary.draw(ui, format!("{} Build AI ground##build-ground", icon::FLAG)) {
-        actions.push(Action::BuildGround);
-    }
-    d.end();
-    ui.same_line();
-    ui.text_disabled(match state {
-        crate::app::ground::GroundState::NoMap => "No scenario",
-        crate::app::ground::GroundState::Never => "Not built",
-        crate::app::ground::GroundState::Building => "Building...",
-        crate::app::ground::GroundState::Current => "Built",
-        crate::app::ground::GroundState::Stale(_) => "Stale: build again",
-        crate::app::ground::GroundState::Failed => "The build failed: see the log",
-    });
-    let flags = BlockKind::NetgameFlags;
-    for kind in shown {
-        let mine: Vec<usize> = labels
-            .iter()
-            .filter(|(_, l)| l.kind == kind)
-            .map(|(i, _)| *i)
-            .collect();
-        let Some(_row) = crate::theme::tree_node(ui, &format!("ground-{}", kind.text()), &format!("{}  ({})", kind.title(), mine.len()), dear_imgui_rs::TreeNodeFlags::empty())
-        else {
-            continue;
-        };
-        if ui
-            .selectable_config(format!("Place new with the mouse##place-{}", kind.text()))
-            .build()
-        {
-            place = Some(kind);
-        }
-        for i in mine {
-            let name = match scenario.flag_label(i) {
-                Some(l) if l.kind.has_phase() => format!("{} {i}, phase {}", kind.text(), l.phase),
-                _ => format!("{} {i}", kind.text()),
-            };
-            if ui
-                .selectable_config(format!("{name}###label-{i}"))
-                .selected(session.is_selected((flags, i)))
-                .allow_double_click(true)
-                .build()
-            {
-                actions.push(Action::Select(Some((flags, i))));
-                if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                    actions.push(Action::FocusSelected);
-                }
-            }
-        }
-    }
-    place
-}
-
-/// The outliner of a Halo 1 map shown read-only: its placements by kind.
+/// The tree of a Halo 1 map shown read-only: its placements by kind.
 fn halo1_outliner(
     ui: &Ui,
     app: &App,
     view: &h1_view::view::H1View,
     actions: &mut Vec<Action>,
+    state: &mut outliner::tree::TreeState,
     hierarchy: bool,
 ) {
     use crate::app::block_of;
+    use outliner::tree::{self, Hit};
     ui.text_colored(theme::WARN, format!("{} Halo 1: read only", icon::EYE));
-    ui.separator();
     let sel = app.session.selected();
-    let draw = || {
-        for kind in h1_view::view::H1Kind::ALL {
-            let block = block_of(kind);
-            let n = view.of(kind).count();
-            if hierarchy && n == 0 { continue; }
-            let header = format!("{}  ({n})", kind.label());
-            let Some(_node) = theme::tree_node_with_glyph(ui, &format!("h1-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(block)))
-            else {
-                continue;
-            };
-            for p in view.of(kind) {
-                let on = sel == Some((block, p.index));
-                if ui
-                    .selectable_config(format!("{}##h1-{kind:?}-{}", p.label, p.index))
-                    .selected(on)
-                    .allow_double_click(true)
-                    .build()
-                {
-                    actions.push(Action::Select(Some((block, p.index))));
-                    if hierarchy || ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                        actions.push(Action::FocusSelected);
-                    }
-                }
-            }
+    let mut b = tree::Build::new(state);
+    for kind in h1_view::view::H1Kind::ALL {
+        let block = block_of(kind);
+        let n = view.of(kind).count();
+        if hierarchy && n == 0 {
+            continue;
         }
-    };
-    if hierarchy {
-        outliner::hierarchy_body(ui, sel.is_some(), draw);
-    } else {
-        theme::panel_body(ui, "##h1-outliner-body", draw);
+        let glyph = theme::type_glyph::placement(block);
+        if !b.group(format!("h1-{kind:?}"), glyph, kind.label(), n.to_string(), None) {
+            continue;
+        }
+        for p in view.of(kind) {
+            b.row(format!("h1-{kind:?}-{}", p.index), Some(glyph), p.label.clone(), format!("#{}", p.index), String::new(), 1, sel == Some((block, p.index)), theme::TEXT, Hit::Placement(block, p.index));
+        }
+    }
+    let lines = b.lines;
+    let out = tree::draw(ui, state, &lines, None, |_, _| {});
+    if let Some(at) = out.clicked.or(out.moved)
+        && let Hit::Placement(block, index) = lines[at].hit
+    {
+        actions.push(Action::Select(Some((block, index))));
+        if out.clicked.is_some() && (hierarchy || out.double) {
+            actions.push(Action::FocusSelected);
+        }
     }
 }
 
@@ -2528,7 +2505,7 @@ impl Studio {
         _app: &App,
         view: &campaign_evolved_view::EvolvedView,
     ) {
-        super::campaign_evolved::inspector(ui, view);
+        campaign_evolved::inspector(ui, view);
     }
 
     fn halo1_inspector(

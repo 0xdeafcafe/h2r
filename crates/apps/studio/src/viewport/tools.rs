@@ -312,6 +312,11 @@ impl ViewportView {
             actions.truncate(before);
             actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
         }
+        // Nothing of Studio's own under a plain click: what the game drew
+        // there, the paired game's `world.pick` (viewport/world_pick.rs).
+        if surface == GizmoSurface::Viewport && !press.extend {
+            super::world_pick::click(app, pointer, skip, actions, before);
+        }
         // On the viewport a plain click that picks nothing and meets no
         // shown surface is on open sky: it picks the sky, or the clouds
         // high up, for the inspector's Sky panels, and clears the

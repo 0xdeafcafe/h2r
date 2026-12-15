@@ -135,6 +135,12 @@ fn tag_scope<'a>(access: &Access, elsewhere: Option<&'a str>) -> TagScope<'a> {
     }
 }
 
+/// An issue's mark for a row drawn by hand (the Outliner's tree): the
+/// words after its title and the title's ink.
+pub(super) fn issue_mark(issue: Option<&Issue>) -> Option<(&'static str, [f32; 4])> {
+    issue.and_then(|i| field_mark(i.kind)).map(|(tone, mark)| (mark, theme::link_colour(tone)))
+}
+
 pub(super) fn marked_row<T>(
     ui: &Ui,
     label: String,
@@ -659,6 +665,7 @@ pub fn has_scene_pick(app: &App) -> bool {
         || app.session.selected_surface().is_some()
         || app.session.selected_nav().is_some()
         || app.session.selected().is_some()
+        || app.world_picked().is_some()
 }
 
 /// Draw the inspector for the selection and apply its edits.
@@ -677,6 +684,11 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
     }
     if let Some(pick) = app.session.selected_nav() {
         nav_pick(ui, app, pick);
+        return;
+    }
+    // A pick in the World: what it is, over its tag's chain
+    // (`ui/world_pick.rs`).
+    if super::world_pick::inspector_head(ui, app) {
         return;
     }
     let location = app.nav_location();
@@ -760,6 +772,8 @@ fn tags(
     }
     let mut actions = Vec::new();
     let mut resolution = None;
+    // Edit both or Cancel on a write into shared data, answered here.
+    let mut shared_answer = None;
     let issues = issues(app);
     state.tag_panel.follow(app);
     breadcrumbs(ui, app, location, tag, &mut actions);
@@ -788,6 +802,7 @@ fn tags(
         if let Some(node) = &chain.root {
             let mut asked = Vec::new();
             collect_tags(node, &mut asked);
+            edit_notices(ui, app, &asked, &mut shared_answer);
             if let Some((_, answers)) = &mut state.changed {
                 let missing: Vec<TagId> = asked
                     .iter()
@@ -844,6 +859,48 @@ fn tags(
     state.tag_panel.store(app);
     for action in actions {
         app.dispatch(tag_action(action));
+    }
+    if let Some(both) = shared_answer {
+        app.answer_shared(both);
+    }
+}
+
+/// **Open in Tags**: the tag's full page, asked for. Editing here never
+/// goes there by itself.
+fn open_in_tags(ui: &Ui, t: &crate::app::tag_doc::TagEntry, actions: &mut Vec<Action>) {
+    if controls::ghost(ui, "Open in Tags", &format!("inspector-open-in-tags-{:08x}", t.id.0)) {
+        let key = format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name);
+        actions.push(Action::Go(crate::app::shell::Dest::Key(key)));
+    }
+    ui.set_item_tooltip("The tag's full page in the Tags editor; edits here need no page of their own");
+}
+
+/// What the side says about an edit to a tag it shows, in place: a write
+/// into data the map shares with other tags asks **Edit both** here, as
+/// the tag's page does (`ui/tags/receipt.rs`), and any other refusal is
+/// said whole. Neither switches the page, the tab or the selection.
+fn edit_notices(ui: &Ui, app: &App, shown: &[TagId], answer: &mut Option<bool>) {
+    for &tag in shown {
+        if let Some(ask) = app.shared_ask(tag) {
+            let names = if ask.others.is_empty() { "another tag".to_owned() } else { ask.others.join(", ") };
+            let _id = ui.push_id(tag.0 as usize);
+            ui.text_wrapped(format!(
+                "\u{29c9} {} shares these bytes with {names}: an edit here changes {} too.",
+                tag_api::display_name(&app.tags, tag),
+                if ask.others.len() > 1 { "them" } else { "it" }
+            ));
+            if controls::action(ui, "Edit both", "inspector-shared-both") {
+                *answer = Some(true);
+            }
+            ui.set_item_tooltip("Edit the shared data for every tag that holds it, from here on; Save saves it");
+            ui.same_line();
+            if controls::ghost(ui, "Cancel", "inspector-shared-cancel") {
+                *answer = Some(false);
+            }
+        }
+        if let Some(why) = app.tag_refusal(tag) {
+            states::failed(ui, "The edit was not made", why);
+        }
     }
 }
 
@@ -957,6 +1014,9 @@ fn selected_tag(
     }
     if let Some(uses) = used.get(&id) {
         ui.text_wrapped(shared_words(uses));
+    }
+    if t.elsewhere.is_none() {
+        open_in_tags(ui, t, actions);
     }
     if let Some(cache) = &t.elsewhere {
         ui.text_disabled(format!("Payload found in {cache}."));
@@ -1116,6 +1176,10 @@ fn tag_node(
         let end = trail.iter().position(|&tag| tag == id).unwrap() + 1;
         actions.push(Action::Navigate(NavAction::Open(trail[..end].to_vec())));
     }
+    if !node.via.is_empty() {
+        ui.same_line();
+    }
+    open_in_tags(ui, t, actions);
     if let Some(variant) = &node.variant {
         ui.text_disabled(format!("Variant {variant}"));
     }

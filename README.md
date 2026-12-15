@@ -174,10 +174,17 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 
-With both programs installed together, run `h2 studio`. From a checkout, build and launch them together.
+Run `h2 studio`. From a checkout, `cargo h2 studio` builds the editor beside `h2` and opens it on `disc/halo2.iso` (or `$H2_DISC`); `--disc` picks another image.
 
 ```sh
-cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
+cargo h2 studio
+```
+
+To install both into `~/.cargo/bin`, build them in one go (the crates they share compile once) and copy them across.
+
+```sh
+cargo h2-all --release
+cp target/release/h2 target/release/h2-editor ~/.cargo/bin/
 ```
 
 ![Studio’s Motion editor showing the Warthog from Outskirts, its suspension rig and the scenario’s tags](docs/images/readme/studio.png)

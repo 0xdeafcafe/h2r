@@ -120,6 +120,9 @@ pub enum Recovery {
     Starting(Starting),
     Restarting { why: String, restarts: u32, max: u32, backoff: Duration, due_in: Duration },
     Reconnecting { why: String, elapsed: Duration, gives_up_in: Duration },
+    /// The link broke and the new one answers: the game is busy (a level
+    /// load, a world reload) and is waited for (`play::link_watch`).
+    Waiting { why: String, elapsed: Duration, load: Option<String> },
     Lost { why: String },
     Crashed(Box<Crashed>),
     /// The start failed and no game of Studio's runs.
@@ -143,6 +146,8 @@ pub enum LinkPhase {
     Connecting,
     Connected,
     Reconnecting { why: String, elapsed: Duration },
+    /// Reconnecting, and the new link answers.
+    Waiting { why: String, elapsed: Duration },
     Lost(String),
 }
 
@@ -215,6 +220,9 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
                 gives_up_in: RECONNECT_FOR.saturating_sub(*elapsed),
             };
         }
+        LinkPhase::Waiting { why, elapsed } => {
+            return Recovery::Waiting { why: why.clone(), elapsed: *elapsed, load: i.load.clone() };
+        }
         LinkPhase::Lost(why) => return Recovery::Lost { why: why.clone() },
         _ => {}
     }
@@ -252,6 +260,7 @@ impl Recovery {
             Recovery::Starting(_) => "starting",
             Recovery::Restarting { .. } => "restarting",
             Recovery::Reconnecting { .. } => "reconnecting",
+            Recovery::Waiting { .. } => "waiting",
             Recovery::Lost { .. } => "lost",
             Recovery::Crashed(_) => "crashed",
             Recovery::Failed { .. } => "failed",
@@ -274,7 +283,7 @@ impl Recovery {
             Recovery::Retrying { .. } => Phase::Starting,
             Recovery::LoadFailed { .. } => Phase::LoadFailed,
             Recovery::Restarting { .. } => Phase::RetryDue,
-            Recovery::Reconnecting { .. } => Phase::Reconnecting,
+            Recovery::Reconnecting { .. } | Recovery::Waiting { .. } => Phase::Reconnecting,
             Recovery::Lost { .. } => Phase::Lost,
             Recovery::Crashed(_) | Recovery::Failed { .. } => Phase::Exited,
             Recovery::Stopped => Phase::Stopped,
@@ -286,7 +295,7 @@ impl Recovery {
         match self {
             Recovery::None | Recovery::Stopped => None,
             Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")),
-            Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
+            Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Waiting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
             | Recovery::LoadFailed { why } | Recovery::Retrying { why, .. } => Some(why.clone()),
             Recovery::Crashed(c) => Some(c.why.clone()),
         }
@@ -319,6 +328,11 @@ impl Recovery {
                 "why": why,
                 "elapsed_ms": ms(elapsed),
                 "gives_up_in_ms": ms(gives_up_in),
+            }),
+            Recovery::Waiting { why, elapsed, load } => json!({
+                "why": why,
+                "elapsed_ms": ms(elapsed),
+                "load": load,
             }),
             Recovery::Lost { why } | Recovery::Failed { why } | Recovery::LoadFailed { why } => json!({"why": why}),
             Recovery::Retrying { why, elapsed, slow } => json!({

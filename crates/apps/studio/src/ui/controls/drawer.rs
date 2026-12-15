@@ -43,7 +43,8 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
             };
             (icon::ALERT, count(n), tone)
         }
-        Drawer::Jobs => (icon::LOG, count(app.jobs.running_count()), theme::ACCENT),
+        // Everything running, not only the Jobs entries (`App::activity`).
+        Drawer::Jobs => (icon::LOG, count(app.activity().len()), theme::ACCENT),
         Drawer::Patches => (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT),
         Drawer::Imports => {
             let share = app.content_progress().filter(|p| p.finished.is_none()).map(|p| {
@@ -544,12 +545,16 @@ pub struct Row<'a> {
     glyph: Option<(&'a str, [f32; 4])>,
     meta: &'a str,
     meta_ink: [f32; 4],
+    note: &'a str,
+    note_ink: [f32; 4],
     selected: bool,
     trailing: f32,
     tip: Option<&'a str>,
     progress: Option<Option<f32>>,
     fold: Option<bool>,
     indent: u8,
+    meta_fit: fn(&Ui, &str, f32) -> String,
+    marks: &'a [(usize, usize)],
 }
 
 /// What a [`Row`] did this frame, and where it is.
@@ -572,12 +577,16 @@ impl<'a> Row<'a> {
             glyph: None,
             meta: "",
             meta_ink: theme::FAINT,
+            note: "",
+            note_ink: theme::FAINT,
             selected: false,
             trailing: 0.0,
             tip: None,
             progress: None,
             fold: None,
             indent: 0,
+            meta_fit: theme::fit,
+            marks: &[],
         }
     }
 
@@ -594,6 +603,14 @@ impl<'a> Row<'a> {
     pub fn meta(mut self, meta: &'a str, ink: [f32; 4]) -> Self {
         self.meta = meta;
         self.meta_ink = ink;
+        self
+    }
+
+    /// A short word after the title, in `ink` (a count, a mark such as
+    /// **Edited**): kept while the title keeps half the room, else left out.
+    pub fn note(mut self, note: &'a str, ink: [f32; 4]) -> Self {
+        self.note = note;
+        self.note_ink = ink;
         self
     }
 
@@ -622,8 +639,10 @@ impl<'a> Row<'a> {
         self
     }
 
-    /// A row that folds the rows under it: a chevron before its glyph,
-    /// down while `open`.
+    /// A row that folds the rows under it: a chevron in a glyph column of
+    /// its own before its glyph, down while `open`, so the glyphs of the
+    /// rows it folds ([`Row::indent`] 1) stand under its glyph and their
+    /// titles under its title.
     pub fn fold(mut self, open: bool) -> Self {
         self.fold = Some(open);
         self
@@ -632,6 +651,20 @@ impl<'a> Row<'a> {
     /// A row under a folding row: in by one glyph column a level.
     pub fn indent(mut self, level: u8) -> Self {
         self.indent = level;
+        self
+    }
+
+    /// How the meta is cut where it does not fit: [`theme::fit`] (its end
+    /// goes) by default; [`theme::fit_key`] keeps a name's distinctive end.
+    pub fn meta_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
+        self.meta_fit = fit;
+        self
+    }
+
+    /// Byte ranges of the title a filter matched, marked behind the words
+    /// where the shown title still holds them.
+    pub fn marks(mut self, ranges: &'a [(usize, usize)]) -> Self {
+        self.marks = ranges;
         self
     }
 
@@ -669,8 +702,8 @@ impl<'a> Row<'a> {
         let mut left = x + inset + f32::from(self.indent) * (GLYPH + GAP);
         if let Some(open) = self.fold {
             let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-            theme::chevron_on(&dl, [left + 6.0, y + h * 0.5], dir, 6.0, theme::DIM);
-            left += 12.0 + GAP;
+            theme::chevron_on(&dl, [left + GLYPH * 0.5, y + h * 0.5], dir, 6.0, theme::DIM);
+            left += GLYPH + GAP;
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
@@ -679,10 +712,17 @@ impl<'a> Row<'a> {
         }
         let right = x + hit_w - inset;
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
-        let meta = if meta_w > 0.0 { theme::fit(ui, self.meta, meta_w) } else { String::new() };
+        let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
         let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
-        let title = theme::fit(ui, self.title, title_room);
+        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
+        let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
+        let title = theme::fit(ui, self.title, if noted { title_room - note_w } else { title_room });
+        mark_matches(ui, &dl, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
+        if noted {
+            let tw = ui.calc_text_size(&title)[0];
+            dl.add_text([left + tw + GAP, ty], self.note_ink, self.note);
+        }
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];
             dl.add_text([right - mw, ty], self.meta_ink, &meta);
@@ -714,6 +754,28 @@ impl<'a> Row<'a> {
             }
         }
         RowHit { clicked, double, hovered: over, min, max, trailing: self.trailing }
+    }
+}
+
+/// Mark `ranges` (bytes of the whole title) behind `shown`, the title as
+/// cut, drawn at `[left, top]` in a row `h` high: a cut title keeps the
+/// marks in the part it still shows.
+fn mark_matches(ui: &Ui, dl: &theme::Paint, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
+    if ranges.is_empty() {
+        return;
+    }
+    let kept = shown.strip_suffix(theme::ELLIPSIS).unwrap_or(shown).len();
+    for &(a, b) in ranges {
+        let b = b.min(kept);
+        if a >= b || !shown.is_char_boundary(a) || !shown.is_char_boundary(b) {
+            continue;
+        }
+        let x0 = left + ui.calc_text_size(&shown[..a])[0];
+        let x1 = left + ui.calc_text_size(&shown[..b])[0];
+        dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], theme::FILTER_MARK)
+            .rounding(2.0)
+            .filled(true)
+            .build();
     }
 }
 
@@ -756,6 +818,29 @@ pub fn empty(ui: &Ui, glyph: &str, title: &str, hint: &str, action: Option<(&str
             theme::empty_state(ui, glyph, title, hint);
             false
         }
+    }
+}
+
+/// A progress bar from `min` to `max`: the rule-grey track, the accent
+/// fill to `share`, or with `None` an accent segment sweeping the track
+/// for work of unknown length (a [`Row`]'s foot sweeps alike). The
+/// footer's activity element, its hover list and the Jobs drawer's
+/// running tasks all draw it.
+pub fn bar(ui: &Ui, min: [f32; 2], max: [f32; 2], share: Option<f32>) {
+    let dl = theme::paint();
+    let r = ((max[1] - min[1]) * 0.5).max(0.0);
+    dl.add_rect(min, max, theme::RULE).rounding(r).filled(true).build();
+    let w = max[0] - min[0];
+    let (a, b) = match share {
+        Some(s) => (min[0], min[0] + w * s.clamp(0.0, 1.0)),
+        None => {
+            let span = w * 0.3;
+            let a = min[0] + (w + span) * (ui.time() * 0.6).fract() as f32 - span;
+            (a.max(min[0]), (a + span).min(max[0]))
+        }
+    };
+    if b > a {
+        dl.add_rect([a, min[1]], [b, max[1]], theme::ACCENT).rounding(r).filled(true).build();
     }
 }
 

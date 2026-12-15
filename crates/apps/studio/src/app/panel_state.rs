@@ -635,6 +635,9 @@ impl App {
                     Some(crate::play::LinkState::Reconnecting { .. }) => {
                         State::Loading(Loading::step("The game stopped answering: connecting again"))
                     }
+                    Some(crate::play::LinkState::Waiting { .. }) => {
+                        State::Loading(Loading::step("The game is busy: waiting for it"))
+                    }
                     // A game still starting is one quiet line, not a failure.
                     Some(crate::play::LinkState::Blocked { why }) if is_waiting(why) => {
                         State::Loading(Loading::step(sentence(why)))

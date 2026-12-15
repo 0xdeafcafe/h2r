@@ -25,8 +25,9 @@
 //! it is typed in and adds new text only on **Add as new string ID**
 //! ([`string_id`]); a tag reference shows its kind chip and name on one
 //! line, with **Open** (the target's tab, through [`App::go`];
-//! [`reference_jump`]) and **...** (Pick, the dialog on every tag of the
-//! allowed kinds; **Import...**; **Clear**) ([`reference`]);
+//! [`reference_jump`]), **Clear** and **...** (**Choose tag...**, the dialog on
+//! every tag of the allowed kinds; **Open in new tab**; **Copy name**;
+//! **Import...**) ([`reference`]);
 //! data shows (and edits) as hex, a `view=function` data reference as its
 //! curve ([`curve`]). A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
@@ -36,8 +37,8 @@
 //! otherwise.
 //!
 //! Lists have two shapes. The Tags tool draws the one-page form
-//! ([`form`]): each list is a header line that folds, with an element
-//! drop-down, its commands and a strip of its elements ([`block_bar`]), and
+//! ([`form`]): each list is a header line that folds, with its tabs or
+//! stepper and its commands at the right end ([`block_bar`]), and
 //! an open one says which element its fields change; an element's
 //! empty lists fold behind **Show empty (n)** once there are
 //! [`EMPTY_FOLD`] of them. The inspector and a tool's own panel
@@ -65,7 +66,7 @@ pub mod titles;
 pub mod view_as;
 mod view_as_ui;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use dear_imgui_rs::{
@@ -155,6 +156,10 @@ pub struct Settings {
     /// The form's open bars and the element each shows ([`form::Shown`]).
     /// Not saved with the layout.
     pub form: form::Shown,
+    /// The lists a person left open, by [`list_key`] (`weap:parts`,
+    /// `weap:parts.bones`): a list a tab has not drawn yet opens as the
+    /// last one of its kind was left ([`form::Shown::decide`]).
+    pub open_lists: BTreeSet<String>,
 }
 
 /// The ini section the settings are saved in, after Dear ImGui's own.
@@ -175,6 +180,9 @@ impl Settings {
         }
         for hex in &self.saved_colours {
             out.push_str(&format!("SavedColour={hex}\n"));
+        }
+        for key in &self.open_lists {
+            out.push_str(&format!("OpenList={key}\n"));
         }
         out
     }
@@ -214,6 +222,10 @@ impl Settings {
                 && out.saved_colours.len() < colour::SAVED
             {
                 out.saved_colours.push(v.to_owned());
+            } else if let Some(v) = line.strip_prefix("OpenList=")
+                && !v.is_empty()
+            {
+                out.open_lists.insert(v.to_owned());
             }
         }
         out
@@ -264,6 +276,13 @@ pub fn view_as_key(group: FourCC, prefix: &str, field: &str) -> String {
     let shape = element_shape(prefix);
     let dot = if shape.is_empty() { "" } else { "." };
     format!("{}:{shape}{dot}{field}", group_text(group))
+}
+
+/// The key a list's open or folded state is remembered by: the tag's group
+/// and the list's path without indices (`weap:parts`, `weap:parts.bones`),
+/// so it holds for every tag of the group and every element of a parent.
+pub fn list_key(group: FourCC, path: &str) -> String {
+    format!("{}:{}", group_text(group), element_shape(path))
 }
 
 /// An element prefix without its list indices (`parts[1].bones[2].` is `parts.bones`).
@@ -355,6 +374,9 @@ pub struct PanelState {
     browsing: bool,
     /// The pick dialog, while open.
     pick: Option<picker::Open>,
+    /// The tags of the open map visited last, newest first
+    /// (`App::saved_tags`): the pick dialog's **Recent** row.
+    recent: Vec<TagId>,
     /// The curve editor, while open.
     curve: Option<curve::Open>,
     /// The page draws the curve editor in a panel of its own
@@ -450,6 +472,7 @@ impl PanelState {
         }
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
+        self.recent = app.saved_tags(true);
         self.issues = match (self.link, &app.pairing.link) {
             (Link::Off, _) | (_, None) => None,
             (_, Some(link)) => Some(link.issues.clone()),
@@ -2684,6 +2707,10 @@ mod tests {
         settings
             .show_as
             .insert(show_as_key(weap, "parts[0].", 0x8), View::Float);
+        // A list left open is kept by its kind, for every element of its parent.
+        assert_eq!(list_key(weap, "parts[3].bones"), "weap:parts.bones");
+        assert_eq!(list_key(weap, "parts"), "weap:parts");
+        settings.open_lists.insert(list_key(weap, "parts[0].bones"));
         let ini = format!(
             "[Window][Tags]\nPos=0,0\n\n{}[Docking][Data]\n",
             settings.ini()

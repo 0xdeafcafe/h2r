@@ -51,6 +51,7 @@ mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
+mod world_pick_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
@@ -751,7 +752,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_object_collision()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map}));
         }
-        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER => {
+        m::AREA_LIST | m::AREA_SELECT | m::AREA_MODE | m::AREA_HOVER | m::AREA_RENDERED | m::AREA_RENDER => {
             // The invented textured map: one cluster, the floor.
             let map = t.path("textured.map");
             std::fs::write(&map, fixture::fixture_with_textured_bsp()).unwrap();

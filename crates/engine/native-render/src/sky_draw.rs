@@ -1174,6 +1174,32 @@ mod tests {
 
     /// The lens is orthonormal and looks where the camera does.
     #[test]
+    fn the_drawn_sun_is_the_lit_sun_at_every_hour() {
+        use crate::day_cycle::{Kind, Night, World};
+        let tag = sky_light::sun::to_sun((-50.0f32).to_radians(), 35.0f32.to_radians());
+        let lens = SkyCamera::of(&camera()).unwrap();
+        for kind in [Kind::Planet, Kind::Ring] {
+            let world = World::of_kind(kind);
+            for hour in [6.5f32, 9.0, 12.0, 15.0, 17.5] {
+                let mut live = crate::sun_live::Live::new();
+                live.set_time_at(Some(hour), 0);
+                let light = live.light_at(tag, 0, &world, &Night::default());
+                // The sky passes draw the disc round the block's sun (`fs_sun_disc`).
+                let tint = crate::atmosphere::tint(light.to_sun, tag);
+                let block = sky_block(&lens, [0.0, 0.0, 720.0, 1280.0], Some(&tint));
+                let drawn = [block.sky[9][0], block.sky[9][1], block.sky[9][2]];
+                assert_eq!(drawn, light.to_sun, "{kind:?} {hour}: the drawn sun is the lit sun");
+                if light.to_sun[2] > 0.02 {
+                    let disc = crate::atmosphere::sun_disc(&tint, light.to_sun);
+                    assert!(disc.iter().any(|&c| c > 0.0), "{kind:?} {hour}: the disc stands at the lit sun");
+                    let mirrored = [-light.to_sun[0], -light.to_sun[1], light.to_sun[2]];
+                    assert_eq!(crate::atmosphere::sun_disc(&tint, mirrored), [0.0; 3], "{kind:?} {hour}: and nowhere else");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_lens_is_the_cameras() {
         let c = camera();
         let lens = SkyCamera::of(&c).unwrap();

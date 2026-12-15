@@ -219,7 +219,8 @@ pub enum Mode {
     /// else the cube; the look's Fresnel.
     Planar = 1,
     /// The march, the mirror and the live probe, with the art-directed
-    /// Fresnel (`shaders::psh::water_fresnel`).
+    /// Fresnel (`shaders::psh::water_fresnel`) for Halo 3's looks; Halo 2's
+    /// keep their ramp.
     Full = 2,
 }
 

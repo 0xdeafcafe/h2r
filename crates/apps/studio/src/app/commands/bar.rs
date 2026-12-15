@@ -189,6 +189,29 @@ fn objects(app: &App) -> Vec<BarEntry> {
 
 /// The panels of the dock, each by name. Get Started and the menus'
 /// commands are the catalogue's rows ([`super::menu_bar::entries`]).
+/// `Switch BSP… bsp_03`: one row per structure BSP of a level of several,
+/// switching the BSP the paired game renders (`AreaAction::Render`,
+/// docs/apps/studio/bsp-editing.md, "The rendered BSP"). The list is the
+/// one the World's toolbar last read.
+fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
+    let rendered = &app.areas.rendered;
+    let Some(list) = rendered.cached().filter(|l| l.len() > 1) else {
+        return;
+    };
+    for b in list.iter() {
+        let detail = if rendered.shown() == Some(b.index) {
+            "Rendered BSP: the game renders it"
+        } else {
+            "Rendered BSP: the game loads it, then the camera frames it"
+        };
+        let action = Action::Area(crate::app::bsp_areas::AreaAction::Render(b.index));
+        add(
+            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.name), detail, BarTarget::Action(action)),
+            0,
+        );
+    }
+}
+
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
     for panel in super::panels::PANELS {
         // An editor opens on its main panel. Keep the View editor names
@@ -410,6 +433,9 @@ pub(crate) fn command_rows(
     }
     if mode.includes("tab") || mode.includes("command") {
         add_shell(app, &mut add);
+    }
+    if mode.includes("command") {
+        add_rendered_bsps(app, &mut add);
     }
     if mode.includes("level") {
         levels(app, |id, name, detail, action| {

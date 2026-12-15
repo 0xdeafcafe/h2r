@@ -445,7 +445,7 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
@@ -1137,7 +1137,7 @@ impl PlayUi {
             // The game starting, loading or about to present: one quiet
             // line, and why when it ended or stopped answering.
             let line = match &link.state {
-                LinkState::Reconnecting { .. } if app.pairing.exited.is_none() => link.text.clone(),
+                LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if app.pairing.exited.is_none() => link.text.clone(),
                 _ => render_wait_line(app, self.play.restarting(), level),
             };
             loading::draw(ui, [x, y, w, h], &line);

@@ -64,17 +64,12 @@ use crate::h3_store_maps::Maps;
 use crate::h3_store_packs::PackFiles;
 use crate::h3_store_memo::{Memo, Receipt};
 
-/// Raised when this import's output changes for the same source. Part of
-/// every inputs hash and of the converter version the store records.
-/// Sounds and bitmaps have their own output versions,
-/// `h3_assets::sounds::OUTPUT_VERSION` and `h3_assets::bitmaps::OUTPUT_VERSION`
-/// (their memos, `h3_store_memo`): raise those when their bytes change.
-/// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
-/// Score rows draw Halo 3's unfilled meter as a backing under the fill.
-/// The empty shield's glow is drawn, pulsed by the walk.
-/// A vehicle's phantom carries all four of Halo 3's sphere sets.
-/// Damage effects carry their response's directional flash (the HUD's damage glow); a
-/// damage response's classes come before the effect's own player responses.
+/// The `h3` part ([`crate::h3_store_parts`]): the number every inputs hash
+/// and index line carries. Raising it converts every map whole and the
+/// cast again. An output change raises its own part instead
+/// (`h3_store_parts::LEVEL`, `HUD`, `STRUCTURE`, `STRINGS`, `CAST`, or
+/// the sounds' and bitmaps' `OUTPUT_VERSION`), so a HUD change does not
+/// convert every map's level again.
 pub const CONVERTER: u32 = 262;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
@@ -192,6 +187,9 @@ pub struct MapReport {
     pub stem: String,
     /// Skipped: imported already under this converter.
     pub skipped: bool,
+    /// Of a skipped map, the steps run again on their own because only
+    /// their parts changed (`h3_store_parts::Redo::Steps`).
+    pub refreshed: Vec<&'static str>,
     /// Not imported: why the map could not start (the disc lacks it, it
     /// does not open, the import panicked). The other maps go on.
     pub failed: Option<String>,
@@ -261,7 +259,14 @@ impl MapReport {
 
     /// The full line, for the log.
     pub fn line(&self) -> String {
-        if self.skipped {
+        if self.skipped && !self.refreshed.is_empty() && self.failed.is_none() {
+            let errors = match self.errors.len() {
+                0 => String::new(),
+                n => format!(", {n} unresolved conversion error(s)"),
+            };
+            return format!("{}: {} converted again, the rest current{errors}", self.stem, self.refreshed.join(" and "));
+        }
+        if self.skipped && self.failed.is_none() {
             return match self.errors.len() {
                 0 => format!("{}: imported already", self.stem),
                 n => format!("{}: cached with {n} unresolved conversion error(s)", self.stem),
@@ -361,9 +366,10 @@ impl Sink for StoreSink<'_> {
     }
 }
 
-/// The converters' version, recorded in the store.
+/// The converters' version text, every part's version
+/// ([`crate::h3_store_parts::converter_version`]), recorded in the store.
 pub fn converter_version() -> String {
-    format!("h3.{CONVERTER}")
+    crate::h3_store_parts::converter_version()
 }
 
 /// Select the source by its disc header. The intro and epilogue have no player insertion.
@@ -474,16 +480,24 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
     let sheet = h3_convert::materials::sheet_key();
     let sheet_missing = !store.level_names().is_empty()
         && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
-    let stale = store.converter().as_deref() != Some(version) || sheet_missing;
+    // Stale too when a part that converts every map whole changed
+    // (`h3_store_parts::whole_change`): a HUD or strings change alone is
+    // not, its maps redo that step alone (`import_map`).
+    let before = store.converter();
+    let stale = before.as_deref().is_none_or(|b| crate::h3_store_parts::whole_change(b, version)) || sheet_missing;
     // A partial export can read campaign tags from maps it never enters.
     // Version their diagnostics too, before committing the reset receipts.
     store.start_source_import(version, force || stale);
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included. The new
-    // version is recorded now, so each map this run finishes stays done
-    // when the run is stopped part way.
+    // The sources stay recorded: each map's parts line
+    // (`h3_store_parts::MapParts`, read before this) says what it was
+    // made under. The errors dropped are committed before the new version
+    // is recorded: a stop between the two leaves the old version, and the
+    // next import drops them again.
     if stale {
-        store.forget_sources(version).map_err(|e| anyhow!("{e}"))?;
+        store.commit().map_err(|e| anyhow!("{e}"))?;
+    }
+    if before.as_deref() != Some(version) {
+        store.set_converter(version).map_err(|e| anyhow!("{e}"))?;
     }
     Ok(stale)
 }
@@ -511,6 +525,10 @@ pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -
     };
     let mut store = Store::open_repo(Game::Halo3, repo).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
+    // What each map was made under, read before the run records its own
+    // version (h3_store_parts).
+    let before = store.converter();
+    let recorded: Vec<String> = store.sources().into_iter().flat_map(|s| s.levels).collect();
     let stale = begin_import(&mut store, &version, r.force)?;
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
@@ -521,6 +539,10 @@ pub fn import_with(r: &Request, console: Console, say: &mut dyn FnMut(String)) -
     run.cast = CastReceipts::load(&halo3_dir, &version, r.force);
     run.bitmap_memo = Memo::load_bitmaps(&halo3_dir, r.force);
     run.disc = disc_identity(r);
+    run.parts = crate::h3_store_parts::MapParts::load(&halo3_dir, before.as_deref(), recorded);
+    if let Some(why) = run.parts.unwritten.take() {
+        say(why);
+    }
     let mut maps = each_map(r.maps, say, |stem, say| {
         let source = select_source(&list, stem)?;
         if active.as_ref().is_none_or(|g| g.level != source.level) {
@@ -899,8 +921,9 @@ fn cast_receipt(files: Maps, stem: &str, roles: &[usize]) -> Option<String> {
     Some(tags::repo::hex(&h.finalize()))
 }
 
-/// The shared cast sources exported cleanly under this converter version
-/// (`<store>/halo3/cast`, a line `version  stem  receipt` each): an import
+/// The shared cast sources exported cleanly under a version whose parts the
+/// cast reads are this one's (`h3_store_parts::cast_current`;
+/// `<store>/halo3/cast`, a line `version  stem  receipt` each): an import
 /// that enters a level again does not export an unchanged source's
 /// characters, bitmaps and sounds again. `--force` exports each again.
 #[derive(Default)]
@@ -921,7 +944,7 @@ impl CastReceipts {
                     .filter_map(|line| {
                         let mut f = line.split('\t');
                         let (v, stem, sha) = (f.next()?, f.next()?, f.next()?);
-                        (v == version).then(|| (stem.to_owned(), sha.to_owned()))
+                        crate::h3_store_parts::cast_current(v, version).then(|| (stem.to_owned(), sha.to_owned()))
                     })
                     .collect()
             })
@@ -965,6 +988,8 @@ struct Run {
     bitmap_memo: Memo,
     /// The disc's identity ([`disc_identity`]): `None` keeps no bitmap receipts.
     disc: Option<[u8; 32]>,
+    /// What each map's output was made under (`h3_store_parts`).
+    parts: crate::h3_store_parts::MapParts,
     /// The shared cast sources exported already ([`CastReceipts`]).
     cast: CastReceipts,
     /// Each map's lightmaps and texture packs, built after the tags.
@@ -1063,6 +1088,14 @@ fn run_jobs(r: &Request, jobs: &[Job], files: &PackFiles) -> Vec<std::result::Re
     results
 }
 
+/// Records `stem`'s output as made under this run's parts, as its receipt
+/// is written (`h3_store_parts::MapParts`).
+fn parts_done(run: &mut Run, stem: &str, say: &mut dyn FnMut(String)) {
+    if let Err(e) = run.parts.done(stem, &converter_version()) {
+        say(format!("{stem}: {}: not written: {e}", crate::h3_store_parts::FILE));
+    }
+}
+
 /// Publish the completed jobs in source order after both writers finish.
 fn finish_deferred(
     store: &mut Store,
@@ -1088,12 +1121,14 @@ fn finish_deferred(
                 say(report.line());
             } else {
                 store.add_source(&receipt.source, &format!("{}.map", job.stem), &receipt.sha, std::slice::from_ref(&job.stem))?;
+                parts_done(run, &job.stem, say);
             }
         }
         if let Some((source, sha)) = &job.multiplayer
             && out.is_ok()
         {
             store.add_source(source, &format!("{}.map", job.stem), sha, std::slice::from_ref(&job.stem))?;
+            parts_done(run, &job.stem, say);
         }
         let errors = match out {
             Ok(done) => {
@@ -1321,7 +1356,8 @@ struct Shared<'a> {
     particle_shaders: Option<&'a [h1_objects::particles::ParticleShader]>,
     /// [`converter_version`].
     version: &'a str,
-    /// The store was under another converter.
+    /// A part that converts every map whole changed, or the store lacks
+    /// the global materials sheet ([`begin_import`]): no map is skipped.
     stale: bool,
 }
 
@@ -1439,6 +1475,65 @@ fn compose_opening(
     Ok(slots)
 }
 
+/// The steps `steps` (`hud`, `strings`) of a map imported already whose
+/// other parts are current (`h3_store_parts::Redo::Steps`), run on their
+/// own: their tags are put, and the map's level entry is written again
+/// with the variants they gave in place of those it named for the same
+/// keys ([`Store::log_puts`]), its scenario's closure checked by
+/// [`Store::add_level`]. The structures, the level step, the lightmap
+/// bundles and the texture packs are not touched. A refused entry fails
+/// the map and keeps the one in place; its parts line stays, so the next
+/// import runs the steps again.
+fn refresh(
+    r: &Request,
+    store: &mut Store,
+    glyphs: &mut WeaponGlyphs,
+    run: &mut Run,
+    source: &Source,
+    steps: &[&'static str],
+    say: &mut dyn FnMut(String),
+) -> Result<MapReport> {
+    let started = Instant::now();
+    let stem = &source.stem;
+    let mut entry = store.level(stem).cloned().with_context(|| format!("{stem}: no level entry to refresh"))?;
+    let mut set = indexed_set(r.source(), stem, &mut run.bitmaps, say)?;
+    if source.level == LevelKind::Multiplayer && glyphs.wants_imported_maps() {
+        glyphs.draw(&mut set, stem, Game::Halo3.prefix(), say);
+    }
+    let mut report = MapReport { stem: stem.clone(), skipped: true, refreshed: steps.to_vec(), ..MapReport::default() };
+    let mut variants = BTreeMap::new();
+    store.log_puts();
+    if steps.contains(&"hud") {
+        let t = Instant::now();
+        let open_image = || r.iso.stream();
+        let digits = run.digits.get_or_insert_with(|| {
+            let package = h3_map::font::Package::read(open_image().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            h3_assets::ramp::digits(&package).map_err(|e| e.to_string())
+        });
+        crate::h3_store_hud::hud(store, source, &mut set, &mut report, &mut variants, digits.as_ref().map_err(String::as_str));
+        run.timings.add("hud", t.elapsed());
+    }
+    if steps.contains(&"strings") {
+        let t = Instant::now();
+        crate::h3_store_strings::strings(store, source, &mut set, &mut report, &mut variants);
+        run.timings.add("strings", t.elapsed());
+    }
+    let put = store.take_put_log();
+    store.record_errors(stem, report.errors.iter().map(|(k, why)| (k, why.as_str())))
+        .map_err(|e| anyhow!("{e}"))?;
+    entry.variants.retain(|k, _| !put.contains(k));
+    entry.variants.extend(variants);
+    if let Err(e) = store.add_level(entry) {
+        report.failed = Some(format!("{} converted again, the entry refused: {e}", steps.join(" and ")));
+        return Ok(report);
+    }
+    parts_done(run, stem, say);
+    report.errors = MapReport::cached(store, stem).errors;
+    let line = report.line();
+    say(format!("{line} ({})", crate::h3_store_console::seconds(started.elapsed())));
+    Ok(report)
+}
+
 /// One map of the import. `Err` when the map cannot start (the disc lacks
 /// it, it does not open): the caller names it and goes on to the next.
 fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, run: &mut Run, source: Source, say: &mut dyn FnMut(String)) -> Result<MapReport> {
@@ -1448,7 +1543,16 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let bytes = r.source().read_map(&file)?;
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
-    if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version) {
+    let redo = if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version) {
+        // Imported already: what changed since, by part (h3_store_parts).
+        crate::h3_store_parts::redo(run.parts.of(&source.stem), version)
+    } else {
+        crate::h3_store_parts::Redo::Whole
+    };
+    if let crate::h3_store_parts::Redo::Steps(steps) = &redo {
+        return refresh(r, store, glyphs, run, &source, steps, say);
+    }
+    if redo == crate::h3_store_parts::Redo::Nothing {
         // Imported already, the map's weapons are still drawn when the
         // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
         if source.level == LevelKind::Multiplayer && glyphs.wants_imported_maps()

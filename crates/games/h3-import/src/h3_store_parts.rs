@@ -1,0 +1,255 @@
+//! The Halo 3 import's parts and their versions (docs/games/h3/import.md,
+//! "Converter parts"). Each part of the output has its own version: a
+//! change to one part's bytes raises that part, and an import redoes only
+//! what reads it.
+//!
+//! | Part | Constant | Covers | A bump redoes |
+//! |---|---|---|---|
+//! | `h3` | [`CONVERTER`] | the store's own form: the inputs hash and index line every tag carries | every map, whole, and the cast |
+//! | `structure` | [`STRUCTURE`] | `sbsp`, `ltmp`, water packs, lightmap bundles, the composed opening | every map, whole |
+//! | `level` | [`LEVEL`] | the level step: objects, weapons, vehicles, characters, effects, shaders, the scenario, the entry | every map, whole, and the cast |
+//! | `bitmaps` | `h3_assets::bitmaps::OUTPUT_VERSION` | every `bitm` (its memo) | every map, whole, and the cast |
+//! | `sounds` | `h3_assets::sounds::OUTPUT_VERSION` | every sound (its memo) | every map, whole, and the cast |
+//! | `hud` | [`HUD`] | the HUD step's `nhdt`, ramps, tints, backings and glows | the HUD step of each map, alone |
+//! | `strings` | [`STRINGS`] | the strings step's `unic` | the strings step of each map, alone |
+//! | `cast` | [`CAST`] | the shared campaign characters' own export | the cast |
+//!
+//! The version text is the parts in that order, `h3.262 structure.262 …`
+//! (one short line: `<store>/halo3/converter` and the `halo3` package's
+//! stamp, [`converter_version`]). A text with a part missing reads it as
+//! the `h3` number, or as the current output version for `bitmaps` and
+//! `sounds`: a store recorded as `h3.262` reads as every part at 262.
+//!
+//! `<store>/halo3/parts` keeps, per map, the version text its output was
+//! made under (a line `stem<TAB>version`), written as the map's receipt is
+//! ([`MapParts::done`]). Texture packs keep their own version in the pack
+//! and upgrade in place (`level_packs::texture_pack`); they are no part.
+//!
+//! [`CONVERTER`]: crate::h3_store_import::CONVERTER
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::h3_store_import::CONVERTER;
+
+/// The structure BSPs: `sbsp` and `ltmp` tags, the water packs, the
+/// lightmap bundles and the composed campaign opening
+/// (`h3_store_import::structures`, `compose_opening`, `water_pack`,
+/// `lightmaps`). Raise when their bytes change for the same map.
+pub const STRUCTURE: u32 = 262;
+
+/// The level step (`h3_store_level::level`): the placed objects, the
+/// Halo 3 weapons, equipment, projectiles and damage effects, the
+/// vehicles, the characters, the effect library, the shaders, the
+/// scenario and the level entry. Raise when any of their bytes change for
+/// the same map; the shared cast reads the same conversions, so it is
+/// exported again too.
+/// Covenant scenarios carry movable crash debris bound to crate placements.
+/// A vehicle's phantom carries all four of Halo 3's sphere sets.
+/// Damage effects carry their response's directional flash (the HUD's
+/// damage glow); a damage response's classes come before the effect's own
+/// player responses.
+pub const LEVEL: u32 = 262;
+
+/// The HUD step (`h3_store_hud`): each drawn `chdt` as an `nhdt`, with its
+/// ramp, tint, backing and glow bitmaps. Raise when their bytes change. A
+/// change to which HUDs are drawn or to their keys reaches the vehicles
+/// and weapons that name them: raise [`LEVEL`] too.
+/// Score rows draw Halo 3's unfilled meter as a backing under the fill.
+/// The empty shield's glow is drawn, pulsed by the walk.
+pub const HUD: u32 = 262;
+
+/// The strings step (`h3_store_strings`): the map's `unic` string lists.
+pub const STRINGS: u32 = 262;
+
+/// The shared campaign characters' own export (`h3_store_import::shared_cast`):
+/// raise for a change there that no map's level step makes.
+pub const CAST: u32 = 262;
+
+/// What a bump of a part redoes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Every map, whole.
+    Whole,
+    /// Its own step of each map, alone, with the map's entry updated.
+    Step,
+    /// Only the shared cast.
+    Cast,
+}
+
+/// The parts in their order in the version text: name, version, reach.
+pub fn parts() -> [(&'static str, u32, Reach); 8] {
+    [
+        ("h3", CONVERTER, Reach::Whole),
+        ("structure", STRUCTURE, Reach::Whole),
+        ("level", LEVEL, Reach::Whole),
+        ("bitmaps", h3_assets::bitmaps::OUTPUT_VERSION, Reach::Whole),
+        ("sounds", h3_assets::sounds::OUTPUT_VERSION, Reach::Whole),
+        ("hud", HUD, Reach::Step),
+        ("strings", STRINGS, Reach::Step),
+        ("cast", CAST, Reach::Cast),
+    ]
+}
+
+/// The parts the shared cast's export reads: a change to one exports it again.
+pub const CAST_READS: [&str; 5] = ["h3", "level", "bitmaps", "sounds", "cast"];
+
+/// The converters' version text, recorded in the store and in the
+/// `halo3` package's stamp: every part's version.
+pub fn converter_version() -> String {
+    parts().iter().map(|(name, v, _)| format!("{name}.{v}")).collect::<Vec<_>>().join(" ")
+}
+
+/// Each part's version in a version text, by name; `None` when it is no
+/// Halo 3 import's (it does not start `h3.<n>`). A missing part reads as
+/// the `h3` number, `bitmaps` and `sounds` as their current versions (a
+/// text from before the parts carried only `h3.<n>`).
+pub fn read(text: &str) -> Option<BTreeMap<&'static str, u32>> {
+    let mut words = text.split_whitespace();
+    let base: u32 = words.next()?.strip_prefix("h3.")?.parse().ok()?;
+    let mut given = BTreeMap::new();
+    for w in words {
+        let (name, v) = w.rsplit_once('.')?;
+        given.insert(name, v.parse::<u32>().ok()?);
+    }
+    Some(
+        parts()
+            .iter()
+            .map(|&(name, current, _)| {
+                let v = match name {
+                    "h3" => base,
+                    _ => given.get(name).copied().unwrap_or(match name {
+                        "bitmaps" | "sounds" => current,
+                        _ => base,
+                    }),
+                };
+                (name, v)
+            })
+            .collect(),
+    )
+}
+
+/// The parts whose version differs between the texts `was` and `now`, in
+/// order. A text that does not read differs in every part.
+pub fn changed(was: &str, now: &str) -> Vec<&'static str> {
+    let (a, b) = (read(was), read(now));
+    parts()
+        .iter()
+        .map(|p| p.0)
+        .filter(|name| match (&a, &b) {
+            (Some(a), Some(b)) => a.get(name) != b.get(name),
+            _ => true,
+        })
+        .collect()
+}
+
+fn reach(name: &str) -> Reach {
+    parts().iter().find(|p| p.0 == name).map_or(Reach::Whole, |p| p.2)
+}
+
+/// Whether a change from `was` to `now` redoes every map whole.
+pub fn whole_change(was: &str, now: &str) -> bool {
+    changed(was, now).iter().any(|p| reach(p) == Reach::Whole)
+}
+
+/// Whether the shared cast exported under `was` is current under `now`.
+pub fn cast_current(was: &str, now: &str) -> bool {
+    !changed(was, now).iter().any(|p| CAST_READS.contains(p))
+}
+
+/// What a map whose output was made under `done` needs under `now`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Redo {
+    /// Every part current: skipped.
+    Nothing,
+    /// Only these steps' parts changed ([`Reach::Step`]): they run alone.
+    Steps(Vec<&'static str>),
+    /// A whole part changed, or no record: the map converts whole.
+    Whole,
+}
+
+/// What a map made under `done` (`None`: no record) needs under `now`.
+pub fn redo(done: Option<&str>, now: &str) -> Redo {
+    let Some(done) = done else { return Redo::Whole };
+    let changed = changed(done, now);
+    if changed.iter().any(|p| reach(p) == Reach::Whole) {
+        return Redo::Whole;
+    }
+    let steps: Vec<&'static str> = changed.into_iter().filter(|p| reach(p) == Reach::Step).collect();
+    if steps.is_empty() { Redo::Nothing } else { Redo::Steps(steps) }
+}
+
+/// `<store>/halo3/parts`: the version text each map's output was made
+/// under.
+#[derive(Clone, Debug, Default)]
+pub struct MapParts {
+    file: PathBuf,
+    by_map: BTreeMap<String, String>,
+    /// Why the lines [`MapParts::load`] added for maps with none did not
+    /// write, said by the import.
+    pub unwritten: Option<String>,
+}
+
+/// The file's name under `<store>/halo3/`.
+pub const FILE: &str = "parts";
+
+impl MapParts {
+    /// Reads `<dir>/parts`. A map in `sources` (the store's recorded
+    /// levels) with no line was imported under `before`, the store's
+    /// version text before this run (a store from before the parts, or a
+    /// receipt whose line was not written): it takes that.
+    pub fn load(dir: &Path, before: Option<&str>, sources: impl IntoIterator<Item = String>) -> Self {
+        let file = dir.join(FILE);
+        let by_map: BTreeMap<String, String> = hostfs::read_to_string(&file)
+            .map(|text| {
+                text.lines()
+                    .filter_map(|l| l.split_once('\t'))
+                    .filter(|(_, v)| read(v).is_some())
+                    .map(|(stem, v)| (stem.to_owned(), v.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut parts = Self { file, by_map, unwritten: None };
+        let mut seeded = false;
+        if let Some(before) = before.filter(|b| read(b).is_some()) {
+            for stem in sources {
+                if !parts.by_map.contains_key(&stem) {
+                    parts.by_map.insert(stem, before.to_owned());
+                    seeded = true;
+                }
+            }
+        }
+        // Written at once: the store records this run's version as it
+        // starts, so a line left unwritten would read as current next time.
+        if seeded && let Err(e) = parts.write() {
+            parts.unwritten = Some(format!("{}: not written: {e}", parts.file.display()));
+        }
+        parts
+    }
+
+    /// The version text `stem`'s output was made under.
+    pub fn of(&self, stem: &str) -> Option<&str> {
+        self.by_map.get(stem).map(String::as_str)
+    }
+
+    /// Records `stem` as made under `version` and writes the file whole
+    /// (a temporary renamed into place).
+    pub fn done(&mut self, stem: &str, version: &str) -> std::io::Result<()> {
+        self.by_map.insert(stem.to_owned(), version.to_owned());
+        self.write()
+    }
+
+    fn write(&self) -> std::io::Result<()> {
+        if self.file.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let text: String = self.by_map.iter().map(|(stem, v)| format!("{stem}\t{v}\n")).collect();
+        let tmp = self.file.with_extension("tmp");
+        hostfs::write(&tmp, text)?;
+        hostfs::rename(&tmp, &self.file)
+    }
+}
+
+#[cfg(test)]
+#[path = "h3_store_parts_tests.rs"]
+mod tests;
