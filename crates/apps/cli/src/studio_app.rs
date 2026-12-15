@@ -200,10 +200,8 @@ fn build(stage: &Path, h2: &Path, app: &Path, env: &[(String, String)]) -> Resul
     Ok(())
 }
 
-/// ick's icon (`app_icon::ick::png`: the owner's
-/// `crates/apps/studio/assets/about/logo.png` when the checkout has one, else
-/// the drawn mascot; the icon Studio's About window and its unbundled Dock
-/// tile show) at each iconset size in a temporary folder, then `iconutil`.
+/// Use the same icon as About and the unbundled Dock tile at each
+/// iconset size in a temporary folder, then run `iconutil`.
 fn write_icns(out: &Path) -> Result<()> {
     let tmp = std::env::temp_dir().join(format!("ick-icon-{}", std::process::id()));
     let set = tmp.join("AppIcon.iconset");

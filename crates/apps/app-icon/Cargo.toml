@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+host-dirs.workspace = true
 png = { workspace = true }
 
 # The Dock icon: NSApplication's applicationIconImage. The same objc2
