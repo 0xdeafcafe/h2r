@@ -177,9 +177,33 @@ fn scale(bits: u32, pages: ClassPages) -> f32 {
     }
 }
 
-/// `0x146fd0`: the pressure level, 0 to 3, at the game's page limit.
+/// The page limit of the heap in guest memory: the one its usable size
+/// (the word `0x146b30` stores 8 below the base) names, so a raised
+/// reservation the guest refused reads as retail's. With no heap, or no
+/// readable base, the game's ([`pages`]). A size no limit gives is a gap,
+/// logged once, and retail's.
+pub fn heap_pages(m: &dyn GuestMemory) -> ClassPages {
+    let base = m.u32(sim_havok::heap::BASE_GLOBAL).unwrap_or(0);
+    if base == 0 {
+        return pages();
+    }
+    let size = m.u32(base.wrapping_sub(sim_havok::heap::HEADER)).ok();
+    match size.and_then(ClassPages::of_heap) {
+        Some(p) => p,
+        None => {
+            logging::warn_once!(
+                target: "gap",
+                "havok pressure: the heap at {base:#x} names no page limit ({size:x?}); its levels use retail's"
+            );
+            ClassPages::RETAIL
+        }
+    }
+}
+
+/// `0x146fd0`: the pressure level, 0 to 3, at the limit the heap was made
+/// at ([`heap_pages`]).
 pub fn level(m: &dyn GuestMemory) -> R<i32> {
-    level_at(m, pages())
+    level_at(m, heap_pages(m))
 }
 
 /// [`level`] for a heap of `pages`: retail's comparisons, the two scales

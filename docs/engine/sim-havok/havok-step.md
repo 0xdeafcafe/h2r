@@ -385,8 +385,34 @@ header that names none is a `gap`, logged once, and retail's limit):
 | Route | Where |
 |---|---|
 | class allocate `0x22c830` | typed entry `sim_bridge::sim_havok_heap::class_allocate_entry` (point `HAVOK_CLASS_ALLOC`) over `class_allocate_in`; a call the model declines is a `gap` and answers 0 |
-| LIFO push and pop `0x2d7020`, `0x2d7090` | `sim_physics/alloc.rs`, `System::read_in` at the header's limit (retail's when it names none) |
-| dispatcher free `0x147320` | typed entry `sim_bridge::sim_havok_heap::dispatcher_free_entry` (point `HAVOK_DISPATCH_FREE`): retail's class range first, then `[page(0x76), page(max))`, the directory, the borrowed block, else `0x146e30`'s overflow pool (`route`); the pool's own free `vt[+0x14]` runs in the guest |
+| the allocator model `sim_havok::mem::System` (the LIFO push and pop `0x2d7020`, `0x2d7090` in `sim_physics/alloc.rs`, the array growth `0x2d91d0`, the island and commit ports, the MOPP box query) | `System::read` at the header's limit (`pages_in_effect`; retail's when it names none) |
+| dispatcher frees `0x147160`, `0x147240`, `0x147320` (vtable `0x0045378c` slots `+4`, `+0xc`, `+0x14`) | typed entries `sim_bridge::sim_havok_heap::dispatcher_free_headed_entry`, `dispatcher_free_aligned_entry`, `dispatcher_free_entry` (points `HAVOK_DISPATCH_FREE_HEADED`, `_ALIGNED`, `HAVOK_DISPATCH_FREE`): retail's class range first, then `[page(0x76), page(max))`, the directory, the borrowed block, else `0x146e30`'s overflow pool (`route`); the pool's own free (the slot of the same offset) runs in the guest with retail's registers for each route |
+| pressure level `0x146fd0` | typed entry `sim_bridge::sim_havok_heap::pressure_level_entry` (point `HAVOK_PRESSURE_LEVEL`) over `engine::havok_pressure::level`, whose two scales are times `0x76 / max` for the header's limit (`heap_pages`) |
+
+Every function in the heap's band (`0x146a20..0x147400`,
+`0x22c000..0x22cc00`, `0x2d7020..0x2d70c0`) that holds `0x76`, `0x75`,
+`0x105470`, `0x106470`, `0xf0340` or another counter offset as an
+operand, from an operand search over the lifted C, and what a raised
+heap does to it:
+
+| Function | Operand | Under a raised heap |
+|---|---|---|
+| reserve `0x146b30` | `push 0x106470`, `[B - 8] = 0x105470` | typed entry: the limit's sizes |
+| init `0x146a20` | `B + 0x15040` (the class pool) | unchanged: the pool's place does not move |
+| borrowed pool `0x146b80` | `B + 0x105410` | unchanged: the object sits in page `0x76`'s place, which a raised limit skips |
+| pressure level `0x146fd0` | `[P + 0xf0340]` × `[0x45dc34]` (1/118) | breaks (level 3 at 0.8 of retail's pages): typed entry |
+| dispatcher frees `0x147160`, `0x147240`, `0x147320` | `P + 0x4340`, `P + 0xf0340` | breaks (a block past the counters goes to the overflow pool): typed entries |
+| class construct `0x22c3e0` | `P + 0xf0340`, `+0xf0344`, `+0xf0388` | unchanged: the counters stay at `P + 0xf0340` |
+| class allocate `0x22c830` | `[P + 0xf0340] < 0x76` | breaks (no page past `0x75`): typed entry |
+| class free `0x22ca00` | `P + 0xf0388` | unchanged |
+| class pool `vt[+0x1c]` `0x22ca70` | `P + 0xf0384` | unchanged: reads the counters, no page address |
+| class report `0x22cb00` (from the level 3 report `0x1c4590`) | stores `0xf03d0` and `0x76`, reads `[P + 0xf0340]` | reports retail's page limit and size; writes only its caller's report, so left lifted |
+| class usage `0x22cb90` | `P + 0xf0384` | unchanged: a sum over the counters; its only caller is `0x146fd0`, whose typed entry scales it |
+| LIFO `0x2d7020`, `0x2d7090` | through the dispatcher | `sim_physics/alloc.rs` at the header's limit |
+
+The dispatcher's other slots `0x147110`, `0x1471e0` and `0x1472c0` (the
+allocate) hold none of these operands; the class pool's
+`0x22c780` and `0x22c800` free through its own `vt[+0x14]`.
 
 The store takes the heap at either size: `sim_havok::heap::Heap::import`
 and `Heap::decode` accept retail's `0x105470` and the limit's

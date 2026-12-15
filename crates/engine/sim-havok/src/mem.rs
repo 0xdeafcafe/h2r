@@ -510,9 +510,11 @@ pub struct System {
 }
 
 impl System {
-    /// The pools, under retail's page limit.
+    /// The pools, under the page limit the heap was made at
+    /// ([`pages_in_effect`]), or retail's with no heap or a header that
+    /// names none.
     pub fn read(j: &Journal) -> Option<Self> {
-        Self::read_in(j, ClassPages::RETAIL)
+        Self::read_in(j, pages_in_effect(j).unwrap_or(ClassPages::RETAIL))
     }
 
     /// The pools, under `pages`.
@@ -1134,6 +1136,25 @@ mod retail_tests {
         assert_eq!(ClassPages::of_heap(p.heap_bytes() + 4), None);
         // The borrowed pool object stays under the skipped page.
         assert!(base + 0x105410 < p.page(CLS, 0x76));
+    }
+
+    /// `System::read` takes the limit from the heap's header: a raised
+    /// size gives its pages, retail's size, no heap or a size no limit
+    /// gives reads retail's.
+    #[test]
+    fn the_system_reads_the_limit_its_heap_names() {
+        let mut h = Heap::default();
+        let pages = |h: &mut Heap| system(h, 2).pages;
+        assert_eq!(pages(&mut h), ClassPages::RETAIL, "no heap");
+        let base = CLS - l::CLASS_POOL_AT;
+        let raised = ClassPages::new(0x90);
+        h.0.insert(crate::heap::BASE_GLOBAL, base);
+        h.0.insert(base - crate::heap::HEADER, raised.heap_bytes());
+        assert_eq!(pages(&mut h), raised);
+        h.0.insert(base - crate::heap::HEADER, crate::heap::HEAP_SIZE);
+        assert_eq!(pages(&mut h), ClassPages::RETAIL);
+        h.0.insert(base - crate::heap::HEADER, raised.heap_bytes() + 4);
+        assert_eq!(pages(&mut h), ClassPages::RETAIL, "a size no limit gives");
     }
 
     /// Every word an allocation changed between the counters and the

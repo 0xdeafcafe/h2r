@@ -977,6 +977,14 @@ points! { ALL;
     /// The dispatcher's free (vtable `0x0045378c`): routes a block by
     /// address to its pool's free, `vt[+0x14]` (`sim_bridge::sim_havok_heap`).
     HAVOK_DISPATCH_FREE @ 0x0014_7320: [fn(dispatcher: ecx, block: stack 0, size: stack 1, tag: stack 2) -> eax ret 12], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free of a block with its size in a header (vtable
+    /// `0x0045378c` slot `+4`): routes by address to its pool's `vt[+4]`.
+    HAVOK_DISPATCH_FREE_HEADED @ 0x0014_7160: [fn(dispatcher: ecx, block: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The dispatcher's free of an aligned block (vtable `0x0045378c` slot
+    /// `+0xc`): routes by address to its pool's `vt[+0xc]`.
+    HAVOK_DISPATCH_FREE_ALIGNED @ 0x0014_7240: [fn(dispatcher: ecx, block: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";
+    /// The physics memory pressure level, 0 to 3 (`engine::havok_pressure::level`).
+    HAVOK_PRESSURE_LEVEL @ 0x0014_6fd0: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     /// The overflow pool, built on first use (`[0x004798a0]`).
     HAVOK_OVERFLOW_POOL @ 0x0014_6e30: [fn() -> eax ret 0]; "docs/engine/sim-havok/havok-step.md";
     HAVOK_LIFO_ALLOC @ 0x002d_7020: [fn(pool: ecx, request: stack 0) -> eax ret 4], Hot; "docs/engine/sim-havok/havok-step.md";

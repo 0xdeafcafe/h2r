@@ -213,10 +213,16 @@ fn free_world(pages: ClassPages) -> Writes {
     put(&mut w, BORROWED + l::DIR_BASE, BORROWED_BLOCK);
     put(&mut w, BORROWED + l::DIR_BYTES, BORROWED_BYTES);
     put(&mut w, OVERFLOW, l::DIRECTORY_VTABLE);
-    put(&mut w, l::CLASS_VTABLE + 0x14, CLASS_FREE);
-    put(&mut w, l::DIRECTORY_VTABLE + 0x14, DIRECTORY_FREE);
+    for (slot, class, directory) in SLOTS {
+        put(&mut w, l::CLASS_VTABLE + slot, class);
+        put(&mut w, l::DIRECTORY_VTABLE + slot, directory);
+    }
     w
 }
+
+/// The pools' frees the dispatcher's three frees forward to: (slot, the
+/// class pool's, the directory pool's), retail's vtables.
+const SLOTS: [(u32, u32, u32); 3] = [(0x4, 0x0022_c780, 0x0022_c0c0), (0xc, 0x0022_c800, 0x0022_c280), (0x14, CLASS_FREE, DIRECTORY_FREE)];
 
 fn free(cx: Cx) -> EntryFuture {
     Box::pin(dispatcher_free_entry(cx))
@@ -225,21 +231,52 @@ fn free(cx: Cx) -> EntryFuture {
 const DISPATCHER: u32 = 0x0047_98b0;
 
 fn free_case(name: &str, ptr: u32) {
+    free_case_at(name, ptr, &FREES[2]);
+}
+
+/// One of the dispatcher's frees: its point, entry, slot index in [`SLOTS`]
+/// and stack arguments after the block.
+struct DispatchFree {
+    point: u32,
+    entry: fn(Cx) -> EntryFuture,
+    slot: usize,
+    rest: &'static [u32],
+}
+
+const FREES: [DispatchFree; 3] = [
+    DispatchFree { point: points::HAVOK_DISPATCH_FREE_HEADED.base, entry: free_headed, slot: 0, rest: &[] },
+    DispatchFree { point: points::HAVOK_DISPATCH_FREE_ALIGNED.base, entry: free_aligned, slot: 1, rest: &[] },
+    DispatchFree { point: points::HAVOK_DISPATCH_FREE.base, entry: free, slot: 2, rest: &[0x40, 0x1234] },
+];
+
+fn free_headed(cx: Cx) -> EntryFuture {
+    Box::pin(dispatcher_free_headed_entry(cx))
+}
+
+fn free_aligned(cx: Cx) -> EntryFuture {
+    Box::pin(dispatcher_free_aligned_entry(cx))
+}
+
+fn free_case_at(name: &str, ptr: u32, f: &DispatchFree) {
     let w = free_world(ClassPages::RETAIL);
+    let (_, class, directory) = SLOTS[f.slot];
+    let args = 1 + f.rest.len();
+    let pop = 4 * args as u32;
     let stubs = [
-        Stub::new(CLASS_FREE, 3, 0xc, FREED),
-        Stub::new(DIRECTORY_FREE, 3, 0xc, FREED + 1),
+        Stub::new(class, args, pop, FREED),
+        Stub::new(directory, args, pop, FREED + 1),
         Stub::new(points::HAVOK_OVERFLOW_POOL.base, 0, 0, OVERFLOW),
     ];
+    let stack: Vec<u32> = std::iter::once(ptr).chain(f.rest.iter().copied()).collect();
     let case = Case {
-        point: points::HAVOK_DISPATCH_FREE.base,
+        point: f.point,
         writes: &w,
         regs: Regs { ecx: DISPATCHER, ..regs() },
-        stack: &[ptr, 0x40, 0x1234],
+        stack: &stack,
         stubs: &stubs,
         watch: &[(BASE_GLOBAL, 4)],
     };
-    check(name, &case, &free);
+    check(name, &case, &f.entry);
 }
 
 #[test]
@@ -302,6 +339,99 @@ fn a_raised_limit_frees_a_block_past_the_counters_into_the_class_pool() {
     for (at, bytes) in free_world(pages) {
         g.put(at, &bytes);
     }
-    assert_eq!(route(&g, block).unwrap(), Route::Pool(POOL));
+    assert_eq!(route(&g, block).unwrap(), Route::Class(POOL));
     assert_eq!(route(&g, pages.page(POOL, pages.max)).unwrap(), Route::Overflow);
+}
+
+/// The one-argument frees `0x147160` and `0x147240` route as `0x147320`
+/// does, with the registers each route leaves.
+#[test]
+fn the_one_argument_frees_match_the_lifted_ones() {
+    for f in &FREES[..2] {
+        let at = |p: &str| format!("{:x} {p}", f.point);
+        free_case_at(&at("null"), 0, f);
+        free_case_at(&at("class, first page"), POOL + l::CLASS_PAGES, f);
+        free_case_at(&at("class, at the counters"), POOL + l::CLASS_PAGE_COUNT, f);
+        free_case_at(&at("past the counters"), POOL + l::CLASS_PAGE_COUNT + 4, f);
+        free_case_at(&at("directory"), DIRECTORY + 0x30, f);
+        free_case_at(&at("directory end"), DIRECTORY + 0x15030, f);
+        free_case_at(&at("borrowed"), BORROWED_BLOCK + 0x100, f);
+        free_case_at(&at("borrowed end"), BORROWED_BLOCK + BORROWED_BYTES, f);
+        free_case_at(&at("below everything"), 0x10, f);
+    }
+}
+
+/// Under a raised limit each of the three frees sends a block on a page
+/// past the counters to the class pool's slot, as retail sends one on
+/// its own pages.
+#[test]
+fn a_raised_limit_routes_every_free_past_the_counters_to_the_class_pool() {
+    let pages = ClassPages::new(0x78);
+    let block = pages.page(POOL, 0x77) + 0x100;
+    for f in &FREES {
+        let mut g = FakeGuest::new();
+        g.map(STACK - 0x3000, 0x3800);
+        for (at, bytes) in free_world(pages) {
+            g.put(at, &bytes);
+        }
+        g.put_u32(STACK + 4, block);
+        for (i, &v) in f.rest.iter().enumerate() {
+            g.put_u32(STACK + 8 + 4 * i as u32, v);
+        }
+        let (_, class, _) = SLOTS[f.slot];
+        let run = testing::run(&f.entry, g, Regs { esp: STACK, ..regs() }, |_, _| Regs { eax: FREED, ..Default::default() });
+        assert_eq!(run.result.unwrap().eax, FREED, "{:#x}", f.point);
+        assert_eq!(run.calls.len(), 1, "{:#x}: no overflow pool", f.point);
+        let c = &run.calls[0];
+        assert_eq!((c.target, c.ecx, c.eax), (class, Some(POOL), Some(l::CLASS_VTABLE)), "{:#x}", f.point);
+        assert_eq!(c.args[0], block);
+    }
+}
+
+// ---- the pressure level 0x146fd0 -------------------------------------------
+
+/// Retail's thresholds: the page count's scale 1/118 and limit 0.8, the
+/// usage's scale 1/(118 * 0x2000) and its limits 0.85, 0.75, 0.65.
+fn pressure_world(pages: ClassPages, page_count: u32, charged_pages: u32) -> FakeGuest {
+    let m = seed(pages, Some(page_count), &[]);
+    let mut g = FakeGuest::new();
+    g.map(STACK - 0x3000, 0x3800);
+    g.map(POOL, l::CLASS_PAGE_COUNT + 0x1000);
+    for (&at, &v) in &m.0 {
+        g.put_u32(at, v);
+    }
+    g.put_u32(l::CLASS_POOL, POOL).put_u32(l::DIRECTORY_POOL, 0).put_u32(l::BORROWED_POOL, 0).put_u32(0x0047_98a0, 0);
+    g.put_f32(0x0045_dc34, 1.0 / 118.0).put_f32(0x0044_ae88, 0.8);
+    g.put_f32(0x0045_dc24, 1.0 / (118.0 * 8192.0));
+    g.put_f32(0x0045_dc30, 0.85).put_f32(0x0045_dc2c, 0.75).put_f32(0x0045_dc28, 0.65);
+    // The largest class (the one `0xf0384` over): `charged_pages` whole pages out.
+    g.put_u32(POOL + 0xf0384, charged_pages).put_u32(POOL + 0xf0384 + 0x44, 0);
+    g.put_u32(POOL + 0xf0384 - 0xf02dc, 0x2000);
+    g
+}
+
+fn pressure(cx: Cx) -> EntryFuture {
+    Box::pin(pressure_level_entry(cx))
+}
+
+fn level_of(g: FakeGuest) -> u32 {
+    let run = testing::run(&pressure, g, Regs { esp: STACK, ..regs() }, |c, _| panic!("146fd0 called {:#x}", c.target));
+    run.result.unwrap().eax
+}
+
+/// At retail's limit the entry answers retail's levels; under a raised
+/// one the same counts are a smaller share of the heap and the level
+/// falls with them.
+#[test]
+fn the_pressure_level_scales_to_the_heaps_limit() {
+    let retail = ClassPages::RETAIL;
+    assert_eq!(level_of(pressure_world(retail, 0x60, 0)), 3, "0x60 pages is past 0.8 of 0x76");
+    assert_eq!(level_of(pressure_world(retail, 0x50, 0)), 0);
+    assert_eq!(level_of(pressure_world(retail, 0x50, 80)), 1);
+    assert_eq!(level_of(pressure_world(retail, 0x50, 90)), 2);
+    assert_eq!(level_of(pressure_world(retail, 0x50, 101)), 3);
+    let raised = ClassPages::new(0x100);
+    assert_eq!(level_of(pressure_world(raised, 0x60, 0)), 0);
+    assert_eq!(level_of(pressure_world(raised, 0x60, 90)), 0);
+    assert_eq!(level_of(pressure_world(raised, 0xd0, 0)), 3, "past 0.8 of 0x100");
 }
