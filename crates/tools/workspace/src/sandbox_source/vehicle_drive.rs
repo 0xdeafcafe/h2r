@@ -11,7 +11,7 @@
 //!
 //! | Registered | The build writes, at level build |
 //! |---|---|
-//! | a reader for `O` (refit: a converted vehicle under Halo 2's drive) | the vehicle (`vehi`): the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's, the type's ground points from the vehicle's own points ([`wheeled`]); its render model (`mode`): a marker on node 0 per own point, rotated from the point's forward and up; its physics model (`phmo`): the vehicle's own mass (bodies and inertia scaled alike) |
+//! | a reader for `O` (refit: a converted vehicle under Halo 2's drive) | the vehicle (`vehi`): the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's, the type's ground points from the vehicle's own points ([`wheeled`]), the phantom for them ([`phantom`]: a wheel sphere per friction point, the lift box) and the donor's powered seats (a boat, plane, hover vehicle or flier whose donor has none is an error); its render model (`mode`): a marker on node 0 per own point, rotated from the point's forward and up; its physics model (`phmo`): the vehicle's own mass (bodies and inertia scaled alike). That is the whole Halo 2 body `sim_objects::vehicle_body` asks for, so Halo 2's update drives it |
 //! | else a maker for `T` (make: a vehicle with Halo 2's drive under another model's step) | the maker's record, from the vehicle's own ground points (its friction points at their markers, placed through its render model's nodes, radius, powered bit) and its physics model's mass, the tuning the donor's; the vehicle marked as naming it ([`Make`]) |
 //! | neither | a build error naming both missing |
 //!
@@ -34,6 +34,7 @@ use crate::facets::{self, Rung, Step};
 use crate::sandbox::Row;
 
 mod lift;
+mod phantom;
 mod tread;
 mod wheeled;
 
@@ -237,11 +238,18 @@ fn vehicle_kind(rec: &Record) -> Option<DriveKind> {
     int(rec.get("vehicle_type")).and_then(|w| u16::try_from(w).ok()).and_then(DriveKind::from_word)
 }
 
-/// What a type's writer gives: the root fields of its ground points and
-/// the markers they name.
+/// What a type's writer gives: the root fields of its ground points, the
+/// markers they name, and the shapes the vehicle's phantom holds for them
+/// ([`phantom`]).
 pub(super) struct Points {
     pub fields: Vec<(String, Val)>,
     pub markers: Vec<Marker>,
+    /// One wheel phantom sphere per written friction point, in their
+    /// order: centre in the object, radius.
+    pub spheres: Vec<[f32; 4]>,
+    /// Each written anti-gravity point's place in the object and the
+    /// longest ray it casts ([`phantom::lift_reach`]).
+    pub lifts: Vec<([f32; 3], f32)>,
 }
 
 /// A float field's value.
@@ -695,7 +703,18 @@ impl<S: TagSource> SandboxSource<S> {
         let (t0, q0) = self.node_zero(&mode)?;
         let mut fields = donor_span(&donor, own.mass / donor_mass).map_err(|e| fail(self, e))?;
         let points = write(&donor, own, &t0, &q0).map_err(|e| fail(self, e))?;
+        let shapes = phantom::block(&donor, &points.spheres, &points.lifts).map_err(|e| fail(self, e))?;
+        // A boat's, plane's, hover vehicle's and flier's thrust and lift
+        // scale by the driver's power, which needs a powered seat
+        // (`sim_objects::vehicle_body`): the donor's.
+        let seats = donor.at(phantom::POWERED_SEATS).cloned().unwrap_or(Val::Block(Vec::new()));
+        let lifted = matches!(own.kind, DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying);
+        if lifted && !matches!(&seats, Val::Block(b) if !b.is_empty()) {
+            return Err(fail(self, "the donor has no powered seat, which its type's thrust and lift scale by".into()));
+        }
         fields.extend(points.fields);
+        fields.push((phantom::PHANTOM_SHAPES.to_owned(), shapes));
+        fields.push((phantom::POWERED_SEATS.to_owned(), seats));
         self.plan_part(&key, mode, Part::Markers(points.markers))?;
         self.plan_part(&key, phmo, Part::Mass(own.mass))?;
         Ok(Plan { step, fields, make: None })

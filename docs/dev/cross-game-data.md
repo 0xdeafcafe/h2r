@@ -270,7 +270,9 @@ Refit:
 | Tag | What the build writes |
 |---|---|
 | `vehi` | the donor's drive as one span from one donor (`DRIVE_SPAN`: type, control, speeds, turns, slides, engine, gears and the rest of `+0x1f0..+0x284` that is drive; `GROUND_SPAN`: `+0x2ac..+0x2e8`), the engine moment and gear torques scaled by own mass over the donor's |
-| `vehi` friction points | one per own point, written left and right alternating, front to back; marker, radius, powered and front or rear turning from the own point; the tuning from the donor's matching point (a point ahead of the own points' middle takes the donor's front-turning points, one behind the others); region none |
+| `vehi` friction points | one per own point the engine drives or the steering turns (a Halo 1 body mass point, neither, is left to the Havok hull), written left and right alternating, front to back; marker, radius, powered and front or rear turning from the own point; the tuning from the donor's matching point (a point ahead of the own points' middle takes the donor's front-turning points, one behind the others); region none; more than 16 is a build error (Halo 2's friction loop has results for 16) |
+| `vehi` phantom (`phantom_shapes[0]`) | one wheel sphere per friction point in their order, at the own point's place and radius, eight to a set (`vehicle_drive::phantom`): Halo 2 reads friction point `i`'s ground contact from sphere `i`; the box around the spheres and each anti-gravity point's longest ray, `(1 + bank lift) * (height + radius)`, flag bit 0 set when there is either, bit 1 the donor's |
+| `vehi` powered seats (`unit +0x1b8`) | the donor's; a boat, plane, hover vehicle or flier whose donor has none is a build error (their thrust and lift scale by the driver's power) |
 | `mode` | a marker group per point (`drive_point_<n>`), on node 0, at the point's place, rotated from its forward and up |
 | `phmo` | the converter's own bodies, the mass the vehicle's own (each body's mass and inertia scaled alike) |
 
@@ -295,7 +297,9 @@ definition carries ([physics.md](../games/h1/physics.md#which-objects)):
 
 | Gameplay | Vehicle | Runs |
 |---|---|---|
-| any | a converted Halo 1 vehicle (Halo 1's format, pinned) | Halo 1's step, until its refit Halo 2 drive (its Havok body included) drives; the build still writes the refit |
+| any | a converted Halo 1 vehicle (Halo 1's format) whose definition has no complete Halo 2 body (no refit, or a turret) | Halo 1's step (pinned) |
+| `halo2`, `halo3` | a converted Halo 1 vehicle the refit gave a complete Halo 2 body (`sim_objects::vehicle_body`) | Halo 2's update |
+| `halo1` | a converted Halo 1 vehicle | Halo 1's step |
 | `halo1` | another, naming an `h1mv` entry, native or made | Halo 1's step |
 | `halo1` | another, naming none (a type the maker leaves alone) | a named gap, then Halo 2's update |
 | `halo2`, `halo3` | another | Halo 2's update |

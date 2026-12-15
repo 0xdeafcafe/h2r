@@ -43,12 +43,20 @@ object creation each biped and vehicle looks for that model's data:
 
 A vehicle's game is `MovementSteps::vehicle_model`'s. A sole registered
 step that pins its format's vehicles (`MovementStep::pins_vehicles`)
-keeps them under every gameplay model. Halo 1's step pins Halo 1's
-format: a converted Halo 1 vehicle runs the Halo 1 step under `halo1`,
-`halo2` and `halo3` until its Halo 2 drive (its Havok body included)
-drives it. The level build still writes the refit drive into it
-([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)); Halo
-2's update does not use it. Any other vehicle's game is
+keeps those whose definition has no complete Halo 2 body under every
+gameplay model. Halo 1's step pins Halo 1's format. Under `halo2` and
+`halo3` the level build refits a Halo 2 drive into a converted Halo 1
+vehicle ([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)):
+the donor's drive on its own points, the wheel phantom's spheres, the
+lift box and the donor's powered seats. That is the body Halo 2's update
+needs (`sim_objects::vehicle_body::Halo2Body::complete`;
+[object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
+"The vehicle body a definition needs"), so the gameplay's game runs it:
+Halo 2's update, with Havok's structure contacts (`Halo1Vehicles` asks
+the same rule). A converted vehicle with no refit (under `halo1`, or a
+level built without the step) and a turret (no drive) stay pinned to the
+Halo 1 step. `world.object`'s `drive.body` shows which a vehicle has.
+Any other vehicle's game is
 `movement::vehicle_game`'s: the match's model, or its definition's game
 when Gameplay is set to Native (`movement::own_game`) or scripted motion
 is active. That game's registered step claims the vehicle by the data its
@@ -353,7 +361,7 @@ palette or a referenced row without a mapped type raises a named gap.
 | Gravity on a vehicle with `phys` | the Halo 1 step applies gravity and reconciles the body's motion with the host on the next tick |
 
 The filter uses the same selection as `vehicle::update`: the vehicle's game
-(`MovementSteps::vehicle_model`, Halo 1's format pinned, scripted motion included) and the `h1mv` entry its
+(`MovementSteps::vehicle_model`, Halo 1's format pinned unless the definition carries a complete Halo 2 body, scripted motion included) and the `h1mv` entry its
 definition names, native or made. Each vehicle is checked separately, even
 when both use the same definition. A missing or unreadable `phys` keeps
 Havok contacts.
@@ -669,15 +677,17 @@ error) (a tread one with no turning points, a hover,
 flying or plane one anti-gravity points from its own lift points)
 (`vehicle.drive`, [cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)),
 avoiding each fault in turn: the drive and gears are one span from one
-donor (the control field included); one friction point per own mass
-point, at its place, as a marker on node 0 rotated from the point's
-forward and up, written left and right alternating front to back; each
-point's tuning from the donor's matching point; the converter's own
-bodies, wheels included, with Halo 1's `phys` mass. The mass points are
-read from `h1mv` (`h1_sim::drive_facets::vehicle_points`), which stays as
-converted. At play the vehicle still runs the Halo 1 step (Halo 1's format
-is pinned, "Which objects") until the refit drive, its Havok body
-included, drives it.
+donor (the control field included); one friction point per mass point
+that rides a powered mass point (the wheels and treads; the body points
+are the Havok hull's), at its place, as a marker on node 0 rotated from
+the point's forward and up, written left and right alternating front to
+back; each point's tuning from the donor's matching point; a wheel
+phantom sphere per friction point, in the same order, and the lift box;
+the donor's powered seats; the converter's own bodies, wheels and treads
+held above the hull's lowest point, with Halo 1's `phys` mass. The mass
+points are read from `h1mv` (`h1_sim::drive_facets::vehicle_points`),
+which stays as converted. That body is complete, so at play Halo 2's
+update drives the vehicle ("Which objects").
 
 Under a sandbox whose gameplay is Halo 1's, the level build makes an
 `h1mv` record for a Halo 2 or Halo 3 vehicle of every type but the turret
@@ -697,9 +707,9 @@ assembles the level alike.
 
 | Gone | Where |
 |---|---|
-| The counterpart's drive, gears beyond two, friction and hover points, control, the phantom box and spheres, wheel shapes and point nodes (`DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes`) | `crates/games/h1-objects/src/rebuild.rs` |
+| The counterpart's drive, gears beyond two, friction and hover points, control, the phantom box and spheres, wheel shapes and point nodes (`DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes`); the level build's refit writes the drive, points, phantom and powered seats from the vehicle's own points instead | `crates/games/h1-objects/src/rebuild.rs` |
 | The gravity patches (a ratio, a source constant, a speed factor, the scaled landing, jump and projectile words) | `rebuild.rs`, `arsenal.rs` |
-| The powered points, wheel nodes held out of the body, and the root-node forcing of points | `crates/games/h1-objects/src/convert.rs` |
+| The powered points and the root-node forcing of points | `crates/games/h1-objects/src/convert.rs` |
 
 | Kept | Why |
 |---|---|
@@ -707,7 +717,7 @@ assembles the level alike.
 | Two coasting gears for a wheeled or tread vehicle (`VEHI_GEARS`) | Halo 2's update reads gear 0 or 1 (`0xef40d`, `0xf152c`) when the type control is a named gap |
 | A marker per powered mass point, on node 0 (`powered_markers`) | the converted graph's suspension names it (`GraphOptions::mass_point_markers`) |
 | Scripted flight tuning (`scripted_flight`) | recorded controls of a scripted flier play through Halo 2's flying update until slice 12 |
-| Every collision node in the Havok body, wheels included | object contacts are Havok's ("Havok interplay") |
+| Every collision node in the Havok body, wheel and tread nodes cut at the hull's lowest point (`convert::wheel_nodes`, `held_wheels`) | object contacts are Havok's ("Havok interplay"), and on Halo 2's update the springs hold the hull clear of the ground: a whole wheel would spawn in the ground and Havok would throw the vehicle |
 
 ## Rules and limits
 

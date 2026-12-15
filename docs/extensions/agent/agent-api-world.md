@@ -79,9 +79,14 @@ another object answers `GONE` and never another object's data.
   | `circumference` | def `+20c` | the wheel circumference the exports divide by |
   | `suspension` | `+398..+3a0` | eight levels, `255` full |
   | `moved_by`, `moved_tick` | | the engine that last ran its update and the tick: `halo2` for Halo 2's update, else the registered step's model word (`halo1`); `moved_tick` equal to the stamp's tick means it moved on the tick just run |
+  | `body` | def `+2f0`, `+2e8`, `+2f8`, `+1b8` | what the definition holds of Halo 2's vehicle body: `friction_points`, `anti_gravity_points`, `phantom_spheres` (the wheel phantom's, sphere `i` for friction point `i`), `phantom_box` (the lift rays' box), `powered_seats`, and `complete`: Halo 2's update can drive it on them, and a Halo 1 vehicle with it is not pinned to Halo 1's step; absent without the definition |
 
   `moved_by` comes from `sim_objects::vehicle::mover`, which the vehicle
   update notes per object datum (`crates/engine/sim-objects/src/vehicle.rs`).
+  `body` is `sim_objects::vehicle_body::Halo2Body`, the rule the vehicle
+  update picks the step by
+  ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
+  "The vehicle body a definition needs").
 - **Facing.** `forward` is where an object faces. For a unit it is the
   aiming vector (unit `+0x168`, the vector the held weapon's targeting ray
   follows, `0x000cf3d0`), which turns with the camera; a biped's body turns

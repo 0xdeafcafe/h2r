@@ -500,9 +500,24 @@ fn under_def(
     (eax, host)
 }
 
-/// A definition carrying a Halo 2 drive's friction points (a refit one).
+/// A definition carrying a Halo 2 drive's friction points (a refit one)
+/// with no wheel phantom: an incomplete body.
 fn refit() -> Definition {
     Definition { blocks: vec![Block { flags: 0, id: 1 }], ..definition(2, 0) }
+}
+
+/// A refit wheeled definition with its complete Halo 2 body: four friction
+/// points and their four phantom spheres.
+fn refit_body() -> Definition {
+    let body = crate::vehicle_body::Halo2Body {
+        kind: 1,
+        friction_points: 4,
+        phantom_spheres: 4,
+        phantom_box: true,
+        powered_seats: 1,
+        ..Default::default()
+    };
+    Definition { blocks: vec![Block { flags: 0, id: 1 }; 4], body, ..definition(1, 0) }
 }
 
 fn listed(datum: u32) -> bool {
@@ -543,13 +558,22 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
 fn gameplay_halo_2_keeps_halo_1_vehicles_on_halo_1s_step_and_the_rest_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
-    // A Halo 1 vehicle is pinned: its refit Halo 2 drive does not drive yet.
+    // A Halo 1 vehicle with no complete Halo 2 body is pinned.
     let datum = RECORD | 0x00f1_0001;
     let (eax, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
     assert_eq!(eax, 1, "Halo 1's step ran");
     assert!(host.handed.is_some() && host.behaviour.is_none());
     assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
     assert!(!listed(datum));
+    // With its complete body it runs Halo 2's update, no gap; under Halo
+    // 1's gameplay it keeps Halo 1's step.
+    let datum = RECORD | 0x00f1_0003;
+    let (_, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_none());
+    assert_eq!(host.behaviour, Some(Halo2));
+    assert!(!listed(datum));
+    let (_, host) = under_def(crate::movement::MovementModel::Halo1, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_some());
     for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
         let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");

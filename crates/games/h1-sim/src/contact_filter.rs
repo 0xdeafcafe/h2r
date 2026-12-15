@@ -4,7 +4,8 @@
 //! refuses that contact only while the step drives a vehicle with a
 //! `phys`. A fixed seat with no `phys` keeps host collision. The match
 //! uses the same movement selection as the vehicle update: the vehicle's
-//! game (`MovementSteps::vehicle_model`, Halo 1's format pinned), and the
+//! game (`MovementSteps::vehicle_model`, Halo 1's format pinned unless its
+//! definition carries a complete Halo 2 body), and the
 //! `h1mv` entry its definition names (native or made). Two such vehicles
 //! with positive `phys` radii also pass each other ([`single`]).
 //!
@@ -47,6 +48,16 @@ fn single(j: &Journal, definition: u32) -> Option<bool> {
     Some(radius > 0.0)
 }
 
+/// Whether the vehicle definition `definition` carries a complete Halo 2
+/// body, as the vehicle update reads it
+/// ([`sim_objects::vehicle_body::Halo2Body::complete`]): such a vehicle is
+/// not pinned. An unreadable definition has none.
+fn halo2_body(j: &Journal, definition: u32) -> bool {
+    tag_data(j, definition, *b"vehi")
+        .and_then(|def| sim_objects::vehicle_body::Halo2Body::read(|a| j.get(a), def))
+        .is_some_and(|b| b.complete())
+}
+
 /// Read the same two fields as [`vehicle::update`] in the listener's
 /// existing memory borrow. An unreadable object has no scripted override.
 fn scripted(j: &Journal, address: u32) -> Option<bool> {
@@ -68,14 +79,14 @@ impl Halo1Vehicles {
         steps: impl Fn() -> Arc<sim_objects::steps::MovementSteps>,
         j: &Journal,
     ) -> bool {
-        // The vehicle's game, as the update picks it (a pinned Halo 1
-        // vehicle is Halo 1's under every gameplay); whether its definition
-        // names an entry (native or made) is [`single`]'s read, as the
-        // step's claim.
+        // The vehicle's game, as the update picks it (a Halo 1 vehicle with
+        // no complete Halo 2 body is pinned: Halo 1's under every
+        // gameplay); whether its definition names an entry (native or
+        // made) is [`single`]'s read, as the step's claim.
         let drives = |definition, address| {
             let (model, own_game) = gameplay();
-            steps().vehicle_model(model, own_game || scripted(j, address) == Some(true), format(definition))
-                == MovementModel::Halo1
+            let own_game = own_game || scripted(j, address) == Some(true);
+            steps().vehicle_model(model, own_game, format(definition), halo2_body(j, definition)) == MovementModel::Halo1
         };
         match (a, b) {
             (Body::Structure, Body::Object { kind: VEHICLE, definition, address })
@@ -205,6 +216,20 @@ mod tests {
                 assert!(!rejects_by(a, wall, |_| TagFormat::Halo2, || (model, false), &j));
             }
         }
+        // With a complete Halo 2 body (a refit warthog: four friction
+        // points, four phantom spheres) it is not pinned: Halo 2's update
+        // drives it under Halo 2's gameplay and Havok keeps the structure.
+        j.put(0x9000 + 0x134, 0).unwrap();
+        j.put(0x9000 + 0x348, 0).unwrap();
+        for (at, word) in [(0x31f0, 1), (0x31b8, 1), (0x32e8, 0), (0x32f0, 4), (0x32f8, 1), (0x32fc, 0xb000)] {
+            j.put(at, word).unwrap();
+        }
+        for (at, word) in [(0xb038, 1), (0xb03c, 3), (0xb06c, 4)] {
+            j.put(at, word).unwrap();
+        }
+        assert!(!pair(MovementModel::Halo2, false, &j));
+        assert!(pair(MovementModel::Halo1, false, &j), "Halo 1's gameplay keeps Halo 1's step");
+        assert!(pair(MovementModel::Halo2, true, &j), "Native keeps its own game's");
     }
 
     const OTHER: u32 = 0x8000_0002;
