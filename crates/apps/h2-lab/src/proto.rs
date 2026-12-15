@@ -144,6 +144,25 @@ pub struct CheckReq {
     pub packages: Vec<String>,
 }
 
+/// A test run through the repository's own runner (`cargo xtask test`) on
+/// the host's checkout at a commit (`h2 lab test`). Like [`CheckReq`] it
+/// builds no image and takes no features or build variables.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct TestReq {
+    /// Human-readable job label. Never used as a path.
+    pub name: String,
+    pub build: BuildSpec,
+    /// The packages, each one `-p` (literal names, as for a check).
+    pub packages: Vec<String>,
+    /// A nextest filter expression (`cargo xtask test -E`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<String>,
+    /// The disc tier too (`cargo xtask test --disc`), with the host's disc.
+    #[serde(default)]
+    pub disc: bool,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct RunReq {
@@ -495,6 +514,9 @@ pub const INPUT_FILE: &str = "input.bin";
 
 pub(super) const CURRENT_JOB: &str = "current";
 
+/// The one state `wait --until` waits for.
+pub const WAIT_RUNNING: &str = "running";
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
@@ -533,11 +555,17 @@ pub enum Request {
     Bake(BakeReq),
     Build(BuildSpec),
     Check(CheckReq),
+    /// Rust tests on the host (`h2 lab test`).
+    Test(TestReq),
     Wait {
         id: String,
         /// Seconds; none waits until the job ends.
         #[serde(default)]
         timeout: Option<f64>,
+        /// `running`: return once the job runs (a run once its game's agent
+        /// socket answers), or as soon as it ends. None waits for the end.
+        #[serde(default)]
+        until: Option<String>,
     },
     Stop {
         id: String,
@@ -661,6 +689,9 @@ pub fn parse(line: &str) -> Result<Request> {
     if let Request::Bake(b) = &mut r {
         b.name = job_name(&b.name)?.into();
     }
+    if let Request::Test(t) = &mut r {
+        t.name = job_name(&t.name)?.into();
+    }
     validate(&r)?;
     Ok(r)
 }
@@ -706,8 +737,13 @@ pub fn validate(r: &Request) -> Result<()> {
         Request::Bake(b) => validate_bake(b),
         Request::Build(b) => validate_build(b),
         Request::Check(c) => validate_check(c),
-        Request::Wait { id, timeout } => {
+        Request::Test(t) => validate_test(t),
+        Request::Wait { id, timeout, until } => {
             check_name("id", id)?;
+            ensure!(
+                until.as_deref().is_none_or(|u| u == WAIT_RUNNING),
+                "--until takes only {WAIT_RUNNING}"
+            );
             if let Some(t) = timeout {
                 ensure!(
                     t.is_finite() && *t >= 0.0,
@@ -1379,15 +1415,46 @@ pub fn validate_check(c: &CheckReq) -> Result<()> {
         "--check cannot be combined with --feature or --build-env"
     );
     validate_build(&c.build)?;
-    ensure!((1..=32).contains(&c.packages.len()), "--check takes 1 to 32 packages");
-    for (i, name) in c.packages.iter().enumerate() {
+    check_packages("--check", &c.packages)
+}
+
+/// One to 32 distinct literal package names, each given with `flag`.
+fn check_packages(flag: &str, packages: &[String]) -> Result<()> {
+    ensure!((1..=32).contains(&packages.len()), "{flag} takes 1 to 32 packages");
+    for (i, name) in packages.iter().enumerate() {
         ensure!(
             (1..=64).contains(&name.len())
                 && !name.starts_with('-')
                 && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
-            "--check needs a plain package name (up to 64 ASCII letters, digits, '-' or '_')"
+            "{flag} needs a plain package name (up to 64 ASCII letters, digits, '-' or '_')"
         );
-        ensure!(!c.packages[..i].contains(name), "duplicate --check package {name}");
+        ensure!(!packages[..i].contains(name), "duplicate {flag} package {name}");
+    }
+    Ok(())
+}
+
+/// Longest `-E` filter a test job takes.
+pub const TEST_FILTER_MAX: usize = 1024;
+
+/// A test job: a commit, literal package names as for a check, and a
+/// filter that is one printable argument. The host passes it as
+/// `--filter=<expr>`, never through a shell.
+pub fn validate_test(t: &TestReq) -> Result<()> {
+    job_name(&t.name)?;
+    ensure!(t.build.rev.is_some(), "h2 lab test needs a branch or commit");
+    ensure!(
+        t.build.features.is_empty() && t.build.env.is_empty(),
+        "h2 lab test takes no --feature or --build-env"
+    );
+    validate_build(&t.build)?;
+    check_packages("-p", &t.packages)?;
+    if let Some(f) = &t.filter {
+        ensure!(
+            (1..=TEST_FILTER_MAX).contains(&f.len())
+                && !f.starts_with('-')
+                && !f.chars().any(char::is_control),
+            "-E needs a filter expression of 1 to {TEST_FILTER_MAX} printable bytes, not starting with '-'"
+        );
     }
     Ok(())
 }
@@ -1706,9 +1773,15 @@ mod tests {
             run(r#"{"cmd":"wait","id":"0003","timeout":2.5}"#).unwrap(),
             Request::Wait {
                 id: "0003".into(),
-                timeout: Some(2.5)
+                timeout: Some(2.5),
+                until: None,
             }
         );
+        assert_eq!(
+            run(r#"{"cmd":"wait","id":"0003","until":"running"}"#).unwrap(),
+            Request::Wait { id: "0003".into(), timeout: None, until: Some(WAIT_RUNNING.into()) }
+        );
+        assert!(run(r#"{"cmd":"wait","id":"0003","until":"done"}"#).is_err());
         assert!(run(r#"{"cmd":"shell","line":"rm -rf /"}"#).is_err());
         assert!(
             run(r#"{"cmd":"run","name":"Fixture","h2":"/bin/sh"}"#).is_err(),
@@ -1832,6 +1905,37 @@ mod tests {
         ] {
             assert!(parse(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn test_jobs_take_named_packages_a_filter_and_the_disc_on_a_checkout() {
+        let ok = r#"{"cmd":"test","name":" lab tests ","build":{"rev":"master"},"packages":["map","h2-lab"],"filter":"test(=a::b) & not test(/slow/)","disc":true}"#;
+        let Ok(Request::Test(t)) = parse(ok) else { panic!("{ok}") };
+        assert_eq!(t.name, "lab tests");
+        assert!(t.disc);
+        assert_eq!(t.filter.as_deref(), Some("test(=a::b) & not test(/slow/)"));
+        // `filter` and `disc` may be left out.
+        assert!(parse(r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map"]}"#).is_ok());
+        for bad in [
+            r#"{"cmd":"test","name":"","build":{"rev":"HEAD"},"packages":["map"]}"#,
+            r#"{"cmd":"test","name":"t","build":{},"packages":["map"]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD","features":["perf"]},"packages":["map"]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD","env":{"H2_OPT":"2"}},"packages":["map"]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":[]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map","map"]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["--workspace"]}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map"],"filter":""}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map"],"filter":"--all"}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map"],"filter":"a\nb"}"#,
+            r#"{"cmd":"test","name":"t","build":{"rev":"HEAD"},"packages":["map"],"args":["--all"]}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let long = format!(
+            r#"{{"cmd":"test","name":"t","build":{{"rev":"HEAD"}},"packages":["map"],"filter":"{}"}}"#,
+            "a".repeat(TEST_FILTER_MAX + 1)
+        );
+        assert!(parse(&long).is_err());
     }
 
     #[test]

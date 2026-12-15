@@ -113,10 +113,11 @@ fn working(sh: &Shared, id: &str) -> bool {
         })
 }
 
-/// Adds `line` to the job's run log, or its build log before the run.
+/// Adds `line` to the job's run log, or its build log before the run, or
+/// a test job's log.
 fn log(sh: &Shared, id: &str, line: &str) {
     let dir = sh.cfg.dir("runs").join(id);
-    let path = [dir.join("run.log"), dir.join("build.log")]
+    let path = [dir.join("run.log"), dir.join("build.log"), dir.join(super::testrun::LOG)]
         .into_iter()
         .find(|p| p.is_file());
     if let Some(path) = path
