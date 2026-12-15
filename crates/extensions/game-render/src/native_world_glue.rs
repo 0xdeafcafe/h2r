@@ -1723,8 +1723,26 @@ const DEFAULT_SCENE_PALETTE: u32 = crate::native_targets_glue::DEFAULT_PALETTE;
 /// The scene reset binds this palette; each native draw still checks its bindings.
 pub fn scene_load_palettes(mem: &dyn GuestMemory) -> StagePalettes {
     let mut bound = stage_palettes(mem);
-    supply_scene_palette(&mut bound, || palette_entries(mem, mem.u32(DEFAULT_SCENE_PALETTE).ok()?));
+    supply_scene_palette(&mut bound, || default_scene_palette(mem));
     bound
+}
+
+/// The default palette's entries: those of the palette `[0x484DBC]` names,
+/// or, while it names none, the 256 words the rasterizer's start-up copies
+/// into it (`render_bridge::rasterizer::PALETTE_SOURCE`, `0x468848`). An
+/// editor hold prepares the objects as the VFS mounts
+/// (`native_objects_glue::prepare_editor_objects`), before the game's
+/// start-up has made the palette; without the table, every `P8Bump`
+/// bump map and cutout on stages 0..2 was refused there. The draw still
+/// checks the live binding (`palettes_hold`).
+fn default_scene_palette(mem: &dyn GuestMemory) -> Option<Vec<u32>> {
+    match mem.u32(DEFAULT_SCENE_PALETTE).ok()? {
+        0 => {
+            let bytes = mem.bytes(render_bridge::rasterizer::PALETTE_SOURCE, 4 * 256).ok()?;
+            Some(bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect())
+        }
+        header => palette_entries(mem, header),
+    }
 }
 
 /// The entries of the palette whose header is `header`
@@ -3274,6 +3292,25 @@ mod tests {
         assert_eq!(inherited_cull((CullMode::Cw, FrontFace::Cw)), (Some(wgpu::Face::Front), wgpu::FrontFace::Cw));
         assert_eq!(inherited_cull((CullMode::Ccw, FrontFace::Cw)), (Some(wgpu::Face::Back), wgpu::FrontFace::Cw));
         assert_eq!(inherited_cull((CullMode::None, FrontFace::Ccw)), (None, wgpu::FrontFace::Ccw));
+    }
+
+    /// At an editor hold the objects load before the rasterizer's start-up
+    /// made the default palette: stages 0..2 take the table it copies, so a
+    /// P8 bump map there expands; stage 3 (a lightmap's) stays unbound.
+    #[test]
+    fn before_the_start_up_the_scene_stages_take_the_default_palettes_table() {
+        let mut m = guest_layout::memory::FlatMemory::new(0x0040_0000, 0x0021_0000);
+        let table = normals();
+        for (i, w) in table.iter().enumerate() {
+            m.set_u32(render_bridge::rasterizer::PALETTE_SOURCE + 4 * i as u32, *w).unwrap();
+        }
+        assert_eq!(m.u32(DEFAULT_SCENE_PALETTE).unwrap(), 0, "no palette made yet");
+        let bound = scene_load_palettes(&m);
+        assert_eq!(bound, [Some(table.clone()), Some(table.clone()), Some(table.clone()), None]);
+        let mut decoder = StageDecoder::new(bound);
+        let mut images = StageImages::new();
+        let p8 = |pal: &Option<Vec<u32>>| stage_image(tags::PixelFormat::P8Bump, indexed([1; 4]), 2, pal);
+        assert_eq!(decoder.take(&mut images, (TagId(0xe000_0001), 0), 2, &mut |pal| p8(pal)), Ok(true));
     }
 
     #[test]
