@@ -569,6 +569,7 @@ How the bodies keep the contract is in "Slice 10 body" below.
 | `1103a0` | `UNIT_ANIM_NAME_ALLOWED` | `(unit: stack 0, name: stack 1, byte: stack 2) -> al`; `ret 0xc`. Called from `111650` and the lifted `10ff40` | typed entry (`unit_update::anim_state`), run directly by `111650`; `c7070` its guest call |
 | `10ff40` | `UNIT_ANIM_SLOT_REQUEST` | `(slot: ecx; unit, a, b, out, c, d: stack) -> al`; `ret 0x18`. Called from the lifted `c98a0` | typed entry (`unit_update::anim_request`); `1103a0` run as its kernel, seven guest calls |
 | `114330` | `UNIT_ANIM_CHANNEL_RESTART` | `(unit: eax)`; `ret`. Called from `111650` (a guest call), `hs_runtime`, the lifted `1101e0` and `113410` | typed entry (`unit_update::anim_request`); `1dbc80` and `1cb410` its guest calls |
+| `cd0c0` | `UNIT_ADD_WEAPON` | `(unit, weapon, mode: stack) -> al`; `ret 0xc`. Called from the unit update's weapon refresh (a guest call), the grenade port, the AI spawn and lifted code | typed entry (`unit_update::weapon_add`, `sim_bridge::sim_units::requests`); `101640` as Rust, fourteen guest calls |
 
 How the bodies keep the contract is in "Slice 6c bodies" below.
 

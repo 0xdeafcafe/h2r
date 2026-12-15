@@ -77,6 +77,7 @@ pub mod seats;
 pub mod state;
 pub mod team;
 pub mod timers;
+pub mod weapon_add;
 pub mod weapon_hold;
 pub mod world;
 

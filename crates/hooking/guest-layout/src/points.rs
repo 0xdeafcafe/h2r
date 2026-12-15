@@ -3562,6 +3562,9 @@ points! { ALL;
     UNIT_ANIM_SLOT_REQUEST @ 0x0010_ff40: [fn(slot: ecx, unit: stack 0, a: stack 1, b: stack 2, out: stack 3, c: stack 4, d: stack 5) -> al ret 24], Hot; "docs/engine/sim-objects/object-update.md";
     /// The graph's `10000551` restarted on the unit's channel `C+dc`.
     UNIT_ANIM_CHANNEL_RESTART @ 0x0011_4330: [fn(unit: eax) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The unit takes a weapon in the way `mode` (0 to 7) names; `al` whether
+    /// it did.
+    UNIT_ADD_WEAPON @ 0x000c_d0c0: [fn(unit: stack 0, weapon: stack 1, mode: stack 2) -> al ret 12], Hot; "docs/engine/sim-objects/object-update.md";
     // Slice 7a of docs/engine/sim-objects/sim-rewrite-objects.md: the biped update.
     /// Biped update: slot `+40` of `bipd`.
     BIPED_UPDATE @ 0x000d_d360: [fn(object: stack 0) -> al ret 4], Hot; "docs/engine/sim-objects/object-update.md";

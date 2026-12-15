@@ -180,3 +180,99 @@ fn the_typed_channel_restart_matches_114330() {
         check_balanced(&format!("114330 seed {seed}"), &case, &e_restart, 0);
     }
 }
+
+// `cd0c0`.
+
+mod add_weapon {
+    use super::*;
+    use crate::sim_units::requests;
+    use sim_objects::unit_update::weapon_add::addr as wa;
+
+    const WEAPON: u32 = 0xe200_0002;
+    const HELD: u32 = 0xe200_0003;
+    const WBODY: u32 = 0x0060_4000;
+    const HBODY: u32 = 0x0060_4400;
+    const WTAG: u32 = 0x1234_0008;
+    const WDEF: u32 = 0x0060_4800;
+
+    fn e_add(cx: Cx) -> EntryFuture {
+        Box::pin(requests::add_weapon_entry(cx))
+    }
+
+    /// The unit (slot 1), the weapon (slot 2) and a weapon the unit holds
+    /// (slot 3), the weapons' definition flags, and the frame.
+    fn world(r: &mut Rng) -> Writes {
+        let mut w: Writes = Vec::new();
+        put(&mut w, points::OBJECTS.base, ARRAY);
+        put(&mut w, ARRAY + 0x44, DATA_PTR);
+        w.push((DATA_PTR, vec![0; 48]));
+        put(&mut w, DATA_PTR + 12 + 8, BODY);
+        put(&mut w, DATA_PTR + 24 + 8, WBODY);
+        put(&mut w, DATA_PTR + 36 + 8, HBODY);
+        let mut body = vec![0u8; BODY_SIZE as usize];
+        body[0x212] = r.pick(&[0, 1, 0xff]) as u8;
+        body[0x213] = r.pick(&[0, 2, 0xff]) as u8;
+        body[0x216] = 0x33;
+        body[0x217] = 0x44;
+        body[0x13c..0x140].copy_from_slice(&r.pick(&[NONE, 9]).to_le_bytes());
+        w.push((BODY, body));
+        for (b, flags) in [(WBODY, true), (HBODY, false)] {
+            let mut v = vec![0u8; 0x200];
+            v[..4].copy_from_slice(&WTAG.to_le_bytes());
+            if flags {
+                v[4..8].copy_from_slice(&r.pick(&[0, 0, 0, 0x80]).to_le_bytes());
+                v[0x12c] = r.pick(&[0, 0, 0, 1]) as u8;
+                v[0x14..0x18].copy_from_slice(&r.pick(&[NONE, 0x55]).to_le_bytes());
+            }
+            w.push((b, v));
+        }
+        put(&mut w, points::TAG_ENTRIES.base, TAGS);
+        put(&mut w, TAGS + (WTAG & 0xffff) * 16 + 8, WDEF);
+        put(&mut w, WDEF + 0x12c, r.pick(&[0, 1 << 22, 1 << 23, 3 << 22]));
+        // The frame: the requests and the pair `cd7b0` fills.
+        w.push((STACK - 0x60, vec![0; 0x60]));
+        w
+    }
+
+    #[test]
+    fn the_typed_add_weapon_matches_cd0c0() {
+        if Image::get().is_none() {
+            return;
+        }
+        let s = STACK - 0x60;
+        for seed in 1..=800u32 {
+            let mut r = Rng::new(seed);
+            let writes = world(&mut r);
+            let mode = r.pick(&[0, 1, 2, 3, 4, 5, 6, 7, 3, 4, 6, 7]);
+            let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 1, 0x100]));
+            let mut fits = a(wa::FITS, 3, 0xc, &mut r);
+            fits.effect = Some((s + 0x1c, r.pick(&[0, 0x100, 0x101])));
+            fits.second = Some((STACK + 4, r.pick(&[0, 1, 0x100, 0x101])));
+            let stubs = [
+                a(wa::MAY_TAKE, 2, 8, &mut r),
+                a(wa::DROP_HELD, 1, 4, &mut r),
+                Stub::new(wa::SLOT_WEAPON, 0, 0, r.pick(&[NONE, HELD, HELD])),
+                a(wa::REQUEST, 0, 0, &mut r),
+                fits,
+                a(wa::SWAP, 2, 8, &mut r),
+                a(wa::ACTION, 1, 4, &mut r),
+                Stub::new(wa::SECOND_WEAPON, 0, 0, r.pick(&[NONE, HELD])),
+                Stub::new(wa::FREE_SLOT, 0, 0, r.pick(&[0x0001_0001, 0x0002_ffff, 0x0000_0000])),
+                a(wa::DETACH, 0, 0, &mut r),
+                a(wa::ATTACH, 1, 4, &mut r),
+                Stub::new(wa::READY_SLOT, 4, 0x10, r.pick(&[0, 1, 0xff])),
+                a(wa::ACTOR_NOTICE, 0, 0, &mut r),
+                a(wa::PICKUP_NOTICE, 0, 0, &mut r),
+            ];
+            let case = Case {
+                point: 0x000c_d0c0,
+                writes: &writes,
+                regs: Regs { ebx: r.next(), ..Default::default() },
+                stack: &[UNIT, WEAPON, mode],
+                stubs: &stubs,
+                watch: &[(BODY, BODY_SIZE), (STACK + 4, 4), (s + 0x20, 0x40)],
+            };
+            check_balanced(&format!("cd0c0 seed {seed}"), &case, &e_add, 0xff);
+        }
+    }
+}

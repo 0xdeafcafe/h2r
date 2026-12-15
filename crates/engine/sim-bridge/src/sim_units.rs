@@ -74,6 +74,7 @@ pub mod anim;
 pub mod anim_leaves;
 pub mod kernels;
 pub mod leaves;
+pub mod requests;
 
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
@@ -1081,8 +1082,9 @@ pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::Type
         (leaves::LABEL, &leaves::REPLACED),
         (kernels::LABEL, &kernels::REPLACED),
         (anim_leaves::LABEL, &anim_leaves::REPLACED),
+        (requests::LABEL, &requests::REPLACED),
     ],
-    calls: &[GUEST_CALLS, kernels::GUEST_CALLS, anim_leaves::GUEST_CALLS],
+    calls: &[GUEST_CALLS, kernels::GUEST_CALLS, anim_leaves::GUEST_CALLS, requests::GUEST_CALLS],
     install,
 };
 
@@ -1108,6 +1110,7 @@ pub(crate) fn install(b: &mut Builder) {
     leaves::install(b);
     kernels::install(b);
     anim_leaves::install(b);
+    requests::install(b);
 }
 
 /// `c5890`'s registers: its callers (`c50a0`, `c57a0`) hold the unit in
