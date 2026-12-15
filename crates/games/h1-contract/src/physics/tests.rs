@@ -533,6 +533,42 @@ fn lifting_points_ride_the_donors_antigravity_point() {
     assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Hover);
 }
 
+/// A hover vehicle with fewer lifting points than its donor lifts as much
+/// in all (the antigravity strength scaled by the donor's riders over its
+/// own), and with every point lifting its centre of mass sits across the
+/// ground at their middle, its height the points'.
+#[test]
+fn a_made_hover_vehicle_lifts_its_weight_level() {
+    let mut donor = donor_entry(4);
+    let powered = phys::ROOT_LEN + 2 * phys::MATRIX_LEN;
+    donor.phys[powered + phys::powered::FLAGS..powered + phys::powered::FLAGS + 4].copy_from_slice(&0x40u32.to_le_bytes());
+    putf(&mut donor.phys, powered + phys::powered::ANTIGRAVITY, 1.0);
+    for i in 0..3 {
+        let at = powered + phys::POWERED_LEN + i * phys::MASS_POINT_LEN + phys::point::POWERED;
+        donor.phys[at..at + 2].copy_from_slice(&0i16.to_le_bytes());
+    }
+    let p = |x: f32, z: f32| entry::GroundPoint { position: [x, 0.25, z], radius: 0.5, powered: false, lifts: true };
+    let body = entry::GroundPoints {
+        mass: 600.0,
+        root_node: "hull".into(),
+        points: vec![p(2.0, 0.2), p(-1.0, 0.4), p(-1.0, 0.6)],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
+        bodies: false,
+    };
+    let r = entry::from_halo2_points(&body, &donor).unwrap().read().unwrap();
+    let phys = r.phys.unwrap();
+    assert_eq!(phys.powered[0].antigravity[0], 1.0, "three riders on each side");
+    let two = entry::GroundPoints { points: vec![p(2.0, 0.2), p(-1.0, 0.4)], ..body.clone() };
+    let phys2 = entry::from_halo2_points(&two, &donor).unwrap().read().unwrap().phys.unwrap();
+    assert_eq!(phys2.powered[0].antigravity[0], 1.5, "the donor's three riders' lift on two");
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-6);
+    assert!(near(phys2.center_of_mass, [0.5, 0.25, 0.3]), "{:?}", phys2.center_of_mass);
+    // Unequal halves: the middle of the lifting points, not of their ends.
+    assert!((phys.center_of_mass[0] - 0.0).abs() < 1e-6, "{:?}", phys.center_of_mass);
+    assert!((phys.center_of_mass[2] - 0.4).abs() < 1e-6);
+}
+
 /// A wheeled donor laid out as Halo 1's warthog: two powered mass points
 /// (front, back) and, in each half, a hull point that rides none ahead of
 /// a tyre that rides one: front hull, front tyre (powered 0), back hull,

@@ -1098,3 +1098,13 @@ fn the_mover_is_the_last_engine_noted_for_the_object() {
     note_mover(object, 41, MovementModel::Halo2);
     assert_eq!(mover(object), Some((41, MovementModel::Halo2)));
 }
+
+/// A step's seat power is Halo 2's ramp for a powered seat, else whether
+/// the seat is held: an empty vehicle's is 0.
+#[test]
+fn seat_power_is_the_ramp_or_whether_the_seat_is_held() {
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 2), [0.25, 0.5]);
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 1), [0.25, 1.0]);
+    assert_eq!(seat_power([0.25, 0.5], [false, false], 0), [0.0, 0.0]);
+    assert_eq!(seat_power([0.0, 0.0], [true, false], 0), [1.0, 0.0]);
+}

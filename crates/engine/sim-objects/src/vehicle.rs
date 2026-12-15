@@ -514,6 +514,9 @@ struct StepView<'a, H: VehicleHost> {
     body: &'a mut ObjectRecord,
     model: crate::movement::MovementModel,
     datum: u32,
+    /// The definition's powered seats (`unit +0x1b8`): the seats whose
+    /// power Halo 2's unit update ramps ([`crate::steps::Control::power`]).
+    powered_seats: u32,
     stores: Option<crate::steps::HeldStores>,
     placed: Option<crate::steps::Body>,
     events: Vec<StepEvent>,
@@ -564,6 +567,11 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
             ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
             hover: b.part_field(VehiclePart::STATE) & HOVER != 0,
+            power: seat_power(
+                b.unit_field(crate::UnitPart::SEAT_POWER),
+                [!b.unit_field(crate::UnitPart::DRIVER).is_none(), !b.unit_field(crate::UnitPart::GUNNER).is_none()],
+                self.powered_seats,
+            ),
         })
     }
     fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
@@ -580,6 +588,14 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
     fn markers(&mut self, object: u32, name: &str) -> Option<Vec<Marker>> {
         self.host.step_markers(&mut *self.body, object, name)
     }
+}
+
+/// Each seat's power for a step (driver, gunner): Halo 2's ramped
+/// `power` (unit part `+0x130`, body `+0x25c`, raised by the unit update
+/// `0xc5f85` while the seat is held) for a seat the definition has a powered
+/// seat for, else 1 while the seat is `held` and 0 while it is empty.
+pub fn seat_power(power: [f32; 2], held: [bool; 2], powered_seats: u32) -> [f32; 2] {
+    std::array::from_fn(|i| if (i as u32) < powered_seats { power[i] } else { f32::from(u8::from(held[i])) })
 }
 
 /// Vehicle inputs come from the control packet (+0x148), including
@@ -606,9 +622,10 @@ fn with_view<H: VehicleHost, R>(
     body: &mut ObjectRecord,
     model: crate::movement::MovementModel,
     datum: u32,
+    powered_seats: u32,
     f: impl FnOnce(&mut StepView<'_, H>) -> R,
 ) -> R {
-    let mut view = StepView { host, body, model, datum, stores: None, placed: None, events: Vec::new() };
+    let mut view = StepView { host, body, model, datum, powered_seats, stores: None, placed: None, events: Vec::new() };
     let answer = f(&mut view);
     if let Some(held) = view.stores.take() {
         crate::steps::put_stores(held);
@@ -635,7 +652,16 @@ async fn registered<H: VehicleHost>(
 ) -> Option<u32> {
     let (answer, placed, events) = {
         let mut view =
-            StepView { host: &mut *host, body: &mut *body, model, datum, stores: None, placed: None, events: Vec::new() };
+            StepView {
+                host: &mut *host,
+                body: &mut *body,
+                model,
+                datum,
+                powered_seats: def.body.powered_seats,
+                stores: None,
+                placed: None,
+                events: Vec::new(),
+            };
         let answer = steps.step(model, crate::movement::Kind::Vehicle, object, &mut view);
         if let Some(held) = view.stores.take() {
             crate::steps::put_stores(held);
@@ -865,7 +891,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
     let steps = host.movement_steps();
     let game = steps.vehicle_model(model, host.own_game() || scripted, format, def.body.complete());
-    let claim = with_view(host, body, game, datum, |view| steps.claim_vehicle(game, datum, view));
+    let claim = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.claim_vehicle(game, datum, view));
     match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
@@ -883,7 +909,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
             // 4 hover): a flier, plane, boat or turret has no points in
             // Halo 2's own definitions either.
             if matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
-                let other = with_view(host, body, game, datum, |view| steps.vehicle_record(game, datum, view));
+                let other = with_view(host, body, game, datum, def.body.powered_seats, |view| steps.vehicle_record(game, datum, view));
                 if other.is_some() {
                     crate::movement::note_gap(crate::movement::MovementModel::Halo2, crate::movement::Kind::Vehicle, datum);
                 }

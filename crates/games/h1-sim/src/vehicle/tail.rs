@@ -195,8 +195,10 @@ pub fn crash(pose: &Pose, saved: [f32; 3], records: &[Record], tail: &TailWords,
 ///
 /// Each effect names its mass point and carries what Halo 2's contact
 /// holds sort a friction point by (`0x228f30`): the point's ordinal among
-/// the points that ride a powered mass point (the wheels and treads, the
-/// points Halo 2 gives friction points; a hull point has none), its slide
+/// the points that ride a ground friction powered mass point with no
+/// antigravity ([`is_wheel`]: the wheels and treads, the points Halo 2
+/// gives friction points; a hull point or a hover vehicle's lifting point
+/// has none), its slide
 /// across its forward (`+0x10`) and the vehicle's speed, both per second.
 /// Halo 1 plays every point alike. This is the skid measure: the state's
 /// `slide` is the driver's sideways throttle (`0x3977a`), which a wheeled
@@ -209,7 +211,7 @@ pub fn material_effects(records: &[Record], phys: &Phys, velocity: [f32; 3], tai
     let speed = ((v[0] * v[0] + v[1] * v[1]) + v[2] * v[2]).sqrt() * TICKS;
     let mut wheels = 0u8;
     for (i, (r, mp)) in records.iter().zip(&phys.points).enumerate() {
-        let wheel = (mp.powered >= 0).then(|| {
+        let wheel = is_wheel(phys, mp.powered).then(|| {
             wheels += 1;
             wheels - 1
         });
@@ -242,6 +244,17 @@ pub fn material_effects(records: &[Record], phys: &Phys, velocity: [f32; 3], tai
         });
     }
 }
+
+/// Whether a mass point riding powered mass point `powered` is a wheel or
+/// tread: the powered point has ground friction (flags bit 0) and no
+/// antigravity (bit 6), so Halo 2 gives it a friction point.
+fn is_wheel(phys: &Phys, powered: i16) -> bool {
+    usize::try_from(powered).ok().and_then(|i| phys.powered.get(i)).is_some_and(|p| p.flags & GROUND_FRICTION != 0 && p.flags & ANTIGRAVITY == 0)
+}
+
+/// Powered mass point flags (`phys::powered::FLAGS`): ground friction, antigravity.
+const GROUND_FRICTION: u32 = 1;
+const ANTIGRAVITY: u32 = 1 << 6;
 
 /// The length of `t` less its part along `f` (a unit vector).
 fn across(t: [f64; 3], f: [f64; 3]) -> f64 {
