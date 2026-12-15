@@ -262,7 +262,8 @@ pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], s: &Screen<'_>) -> Option<Ac
 }
 
 thread_local! {
-    /// The card's height last frame, to centre it this frame.
+    /// The height the card's rows asked for last frame, to centre it this
+    /// frame.
     static CARD_H: Cell<f32> = const { Cell::new(0.0) };
 }
 
@@ -303,12 +304,17 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
     ui.child_window(CARD_ID).size([width, 0.0]).child_flags(flags).build(ui, || {
         act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
+        // The height the card asks for, measured this frame as AUTO_RESIZE_Y
+        // will size it next frame: its rows and the inset below them. The
+        // child's own rect lags a frame behind its rows, and centring on
+        // it would slide the card for two frames.
+        let rows_end = ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1];
+        CARD_H.with(|c| c.set(rows_end + pad[1]));
     });
     drop(inset);
     drop(round);
     drop(edge);
     drop(bg);
-    CARD_H.with(|c| c.set(ui.item_rect_size()[1]));
     act
 }
 
