@@ -53,6 +53,9 @@ h2 lab studio <id|player>       --TLS-->  one agent session on that game
    target/release/h2-lab host install --name laptop
    ```
 
+   Install prints the pairing code only once the host serves
+   ([Install checks and repairs](#install-checks-and-repairs)).
+
 3. On the driving Mac, pair using the code printed by install. Then check
    the host status.
 
@@ -72,7 +75,12 @@ The code pins the host's TLS public key and authorizes a single pairing
 for ten minutes. Every LAN connection proves possession of the saved
 driver key inside TLS. The host caps pending handshakes per IP and
 rate-limits failed attempts. To issue another code, run
-`h2 lab host pair-code` on the laptop. A successful
+`h2 lab host pair-code` on the laptop. It issues one only while a host
+serves the root: the LaunchAgent when one is installed for it, else a
+foreground host on `--socket` (default `$H2_LAB_SOCKET`, else `lab.sock`).
+The code pins the key that host presents (its status reply's `lan_pin`).
+A host that is down gets the diagnosis `host status` gives, and no code.
+A successful
 pairing replaces the previous driver. Run `h2 lab host unpair` on the
 laptop to revoke that key and any unused code. Host credentials live under
 `<root>/auth/` and the driving Mac stores its pinned peer under
@@ -96,13 +104,24 @@ it awake (`caffeinate -d -i -w <game pid>`, `keep_display_awake` in
 gets no drawables, so every frame is dropped, `host.screenshot` repeats the
 last image and `render.capture` fails with "replaced by a newer one".
 
-`h2 lab host status` reports whether the service is installed, loaded and
-running, with its PID and build version when available. `h2 lab host
-uninstall` revokes pairing, unloads the idle job and removes the plist.
+`h2 lab host status` prints JSON:
+
+| Field | What |
+|---|---|
+| `installed`, `loaded`, `running`, `pid` | the plist, launchd's job and its process |
+| `answering`, `serving` | the process answers on its socket; it also has its LAN listener bound |
+| `version`, `build_commit` | the running build |
+| `listen`, `lan_addresses` | the bound LAN address, and for `0.0.0.0` each interface address a driver can pair with |
+| `launchd` | `launchctl print`'s `state`, `job_state`, `last_exit`, `last_exit_reason` and `properties` |
+| `problem`, `likely_causes`, `stderr_log`, `stderr_tail` | only while an installed host does not serve: why, and the last 20 lines of `logs/host.stderr.log` |
+
+`h2 lab host uninstall` revokes pairing, unloads the idle job and removes
+the plist.
 `h2 lab host` runs in the foreground for a Terminal session and serves
 the private Unix socket. Add `--listen IP:PORT` to enable LAN access for
 a foreground host, and use `h2 lab host pair-code` to issue a code. Pass
-the foreground host's `--root` to `pair-code` when using a custom root.
+the foreground host's `--root` and `--socket` to `pair-code` when it uses
+custom ones.
 
 The LaunchAgent runs a stable copy of `h2-lab` at `<root>/bin/h2-lab`, with
 the `h2` it plays games with beside it at `<root>/bin/h2` (unless `--h2` names
@@ -124,6 +143,35 @@ run in progress blocks updates, and maintenance refuses new jobs until
 it finishes. Automatic and explicit restarts finish in-flight fetches,
 uploads and branch syncs before restarting. The host closes stalled
 connections after two minutes without socket I/O progress.
+
+### Install checks and repairs
+
+`install` (`install` in `crates/apps/h2-lab/src/service.rs`) leaves a
+host that serves or fails with why. launchd starts nothing it cannot
+find: a missing or unexecutable program, or a missing working
+directory, ends each spawn with exit 78 (`EX_CONFIG`) before the host
+writes a line, and a missing or unexecutable program puts the job in
+launchd's penalty box, where it stays. The plist names no working
+directory: the host changes to its checkout itself, so a checkout
+renamed under it shows in `logs/host.stderr.log`. So install:
+
+| Step | What |
+|---|---|
+| Check the paths (`settle_paths`) | The checkout (`--repo`) exists. The log dir is made. A `--h2` that is missing or not executable is replaced by `<repo>/target/release/h2` when that is built (put at `<root>/bin/h2` when `--h2` names that path), else refused by name. |
+| Check the program (`program_problem`) | `<root>/bin/h2-lab` exists, is executable and answers `host service-abi`, else install copies itself there. |
+| Reuse a serving host | A loaded job with the same settings that serves gets a code and nothing else. One with other settings that serves is refused: uninstall it first. |
+| Replace a broken one | A loaded job that does not serve is diagnosed, booted out, its plist written again and loaded again. |
+| Refuse a busy port | Something else accepting on the LAN address (a foreground host, an older install) is refused, naming `lsof -nP -iTCP:<port> -sTCP:LISTEN`. |
+| Wait | Up to 15 s for launchd's process to answer on the socket with its LAN listener bound. |
+| Retry once | Still down: print the diagnosis, boot the job out and load it again, wait again. |
+| Code | Only a serving host's root and key get a code. Still down: the diagnosis, exit 1, no code; the LaunchAgent stays installed. |
+
+The diagnosis (`diagnosis`) names what launchd says (state, last exit,
+penalty box), the likely cause (the program or working directory it
+cannot use, a refused code signature, the LAN port held by another
+process, an exit with the stderr log's reason) and the stderr log's last
+20 lines. `--repo` defaults to the checkout holding the running
+`h2-lab`, so a checkout renamed since the CLI was built still resolves.
 
 ### Host files and flags
 
@@ -148,7 +196,9 @@ The host keeps its files under `--root`, by default
 | `scratch/<id>/data` | the empty data root of a `--fresh-data` run, removed when it ends |
 
 Host and install flags take the same paths. `--repo` sets the checkout
-and defaults to the one used to build the CLI. `--disc` defaults to
+and defaults to `$H2_REPO_ROOT`, then the checkout holding the running
+`h2-lab`, then the one used to build the CLI, then the current
+directory's checkout (`default_repo` in `crates/apps/h2-lab/src/lib.rs`). `--disc` defaults to
 `$H2_DISC`, then the checkout's `disc/halo2.iso`. `--h2` and `--out`
 select the binary and image for `--current` runs. The folder holding
 `--disc` is the lab's disc folder: before a bake, an `--own-data`, `--serve`
@@ -582,6 +632,9 @@ expiry, single use, rejected keys and replays, and LaunchAgent generation
 and lifecycle commands through a fake controller. Synthetic log feed tests
 cover job transitions, overlapping jobs, log growth and rotation, and
 stream framing.
+Unit tests cover install's path checks and the diagnosis of a
+spawn-failed job from fake `launchctl print` output; install's wait,
+bootout and retry against the real launchd are not exercised by a test.
 
 Live checks remaining include Bonjour across two Macs, macOS Firewall,
 LaunchAgent startup after login, and the game's window, Metal device and
