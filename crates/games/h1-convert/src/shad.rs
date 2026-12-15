@@ -190,8 +190,10 @@ pub enum Vector {
 pub enum Root {
     /// `base_map` (opaque stems).
     BaseMap,
-    /// `self_illum_map` with colour `self_illum_color` white and `lightmap_emission` 1
-    /// (the additive and self-illuminated stems; V `one_add_illum`).
+    /// `self_illum_map` with colour `self_illum_color` white (the additive
+    /// and self-illuminated stems; V `one_add_illum`). `lightmap_emission`
+    /// stays 0 (retail's instances hold 1): Halo 1's bake took only a
+    /// shader with radiosity power as an emitter ([`radiosity_emission`]).
     SelfIllum,
     /// Every root parameter null (the sky stems).
     None,
@@ -1839,7 +1841,6 @@ fn build_record(
             Root::SelfIllum => {
                 set(&mut params, "self_illum_map", Val::tag(FourCC(*b"bitm"), id))?;
                 set(&mut params, "self_illum_color", Val::floats(&[1.0; 3]))?;
-                set(&mut params, "lightmap_emission", Val::Float(1.0))?;
                 colors[0] = [1.0; 3];
                 scalars[0] = 1.0;
             }
@@ -4557,6 +4558,16 @@ mod tests {
         assert_eq!(plain.at("parameters[0].lightmap_emission"), Some(&Val::Float(0.0)));
         // It goes to the store as built bytes.
         defs::to_built(shad_def(), &lit, &mut |_| None).unwrap();
+
+        // An additive shader with no radiosity power glows on screen but
+        // emitted nothing into Halo 1's bake: no emission strength, so it
+        // lights no probe; one with power carries it.
+        let glow = lib.record(&ONE_ADD_ILLUM, &maps).unwrap();
+        assert_eq!(glow.at("parameters[0].self_illum_color"), Some(&Val::floats(&[1.0; 3])));
+        assert_eq!(glow.at("parameters[0].lightmap_emission"), Some(&Val::Float(0.0)));
+        let strip = lib.record_with(&ONE_ADD_ILLUM, &maps, &lamp).unwrap();
+        assert_eq!(strip.at("parameters[0].lightmap_emission"), Some(&Val::Float(1.5)));
+        assert_eq!(strip.at("postprocess"), glow.at("postprocess"), "drawn as before");
     }
 
     #[test]

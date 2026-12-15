@@ -64,7 +64,7 @@ impl Target {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Setup,
     Build,
@@ -345,6 +345,20 @@ pub fn checkout() -> Result<PathBuf, String> {
         })
 }
 
+/// The checkout's last commit: its short hash and commit time, read with
+/// `git log -1`. `None` where git does not answer (no git, not a repo).
+/// The Devices page compares builds and installs against it.
+pub fn head(root: &Path) -> Option<(String, std::time::SystemTime)> {
+    let out = Command::new("git").arg("-C").arg(root).args(["log", "-1", "--format=%h %ct"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let (hash, time) = text.trim().split_once(' ')?;
+    let secs = time.parse::<u64>().ok()?;
+    Some((hash.to_owned(), std::time::UNIX_EPOCH + Duration::from_secs(secs)))
+}
+
 fn recipe(root: &Path) -> Command {
     // Mirror make's first-run bootstrap. User values are positional
     // arguments only, never interpolated into the shell program.
@@ -475,6 +489,16 @@ pub fn payload_total(parts: &[Part]) -> (u64, bool) {
     (known, parts.iter().all(|p| p.bytes.is_some()))
 }
 
+/// A job that succeeded this session: when it ended, the checkout's commit
+/// when it started and the destination it went to. The Devices page reads
+/// it for what is on each device (installed, current or behind).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Done {
+    pub at: std::time::SystemTime,
+    pub commit: Option<String>,
+    pub device: String,
+}
+
 #[derive(Default)]
 pub struct DeviceBuild {
     pub open_target: Option<Target>,
@@ -491,6 +515,10 @@ pub struct DeviceBuild {
     installed: HashMap<(Target, String), ContentMode>,
     /// The install running now, recorded in `installed` when it succeeds.
     installing: Option<((Target, String), ContentMode)>,
+    /// The last success of each action on each target, this session.
+    done: HashMap<(Target, Action), Done>,
+    /// The running job's commit and destination, for `done`.
+    running: Option<(Option<String>, String)>,
     child: Option<ChildJob>,
     // Drop the child before removing the Device Portal cookie jar and netrc.
     portal: Option<tempfile::TempDir>,
@@ -514,6 +542,16 @@ impl DeviceBuild {
     #[cfg(test)]
     pub(crate) fn record_install(&mut self, target: Target, device: &str, mode: ContentMode) {
         self.installed.insert((target, device.trim().to_owned()), mode);
+    }
+
+    /// The last time `action` succeeded on `target` this session.
+    pub fn done(&self, target: Target, action: Action) -> Option<&Done> {
+        self.done.get(&(target, action))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_done(&mut self, target: Target, action: Action, done: Done) {
+        self.done.insert((target, action), done);
     }
 
     pub fn elapsed_s(&self) -> f64 {
@@ -564,6 +602,7 @@ impl DeviceBuild {
             let mode = if options.external { ContentMode::External } else { ContentMode::Bundled };
             ((options.target, options.device.trim().to_owned()), mode)
         });
+        self.running = Some((head(&root).map(|(hash, _)| hash), options.device.trim().to_owned()));
         self.id += 1;
         self.target = options.target;
         self.action = Some(action);
@@ -608,6 +647,12 @@ impl DeviceBuild {
             && self.state == State::Succeeded
         {
             self.installed.insert(key, mode);
+        }
+        if let (Some((commit, device)), Some(action)) = (self.running.take(), self.action)
+            && self.state == State::Succeeded
+        {
+            let done = Done { at: std::time::SystemTime::now(), commit, device };
+            self.done.insert((self.target, action), done);
         }
         self.elapsed = self.started.take().unwrap().elapsed();
         self.child = None;

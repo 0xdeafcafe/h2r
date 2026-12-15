@@ -84,6 +84,52 @@ the shot had no sampled visible target distance. Each row includes
 `accuracy`. One shot can earn one hit credit. An empty list means the
 host has no registered shots to report for that seat.
 
+## Bot timing
+
+`h2 agent bots.timing` says what the bots cost per tick, stage by stage,
+since the last reset (`crates/live/bots/src/timing.rs`). Recording is on
+from start-up. Parameters, all optional: `reset` (clear the recorder
+after this read, so the next read covers from now) and `enable` (switch
+recording off or on). A reset clears only the recorder, never the game.
+
+```sh
+h2 agent bots.timing '{"reset": true}'   # start a window
+# ... play ...
+h2 agent bots.timing                      # read it
+```
+
+The result holds `seconds` (since the window's first call), `bots` and
+`joined` (seats on the books, and joined), `mode` (the thinker's
+`H2_BOT_THREADS`/`H2_BOT_PIPELINE` mode,
+[bots-phantom-runtime.md](../../live/bots/phantoms/bots-phantom-runtime.md#55-brains-off-the-game-thread)),
+`game_thread_ms_total` (the process's `GameThreadTimer` total) and
+`stages`. Each stage has:
+
+| Field | Meaning |
+|---|---|
+| `per_call` | `n`, `mean_us`, `p50_us`, `p95_us`, `p99_us`, `max_us`, `total_ms` of one call. A call is one bot's stage for `read*`, `think*` and `conclude`, one query for `nav.query`, one slot for `gather` and `build`, one sampling gather for `game_thread`, one render frame for `maintenance`. |
+| `per_tick` | The same numbers for one tick's calls summed: the cost of all bots for that stage in a tick. The tick still open is left out. |
+| `calls_per_tick`, `max_calls_in_tick` | Mean and most calls in one tick. |
+| `allocations_per_call` | Mean heap allocations per call, counted by `h2`'s allocator per thread (`timeline::allocs`); null where nothing counts them, and for `gather` and `build`, which can suspend. |
+
+Stages are inclusive: a stage's time includes the stages under it.
+
+| Stage | Thread | What |
+|---|---|---|
+| `game_thread` | game | All phantom sampling on the game thread: reads, thinks run there, conclusions, waits for workers. `per_tick` is the bots' game-thread cost. |
+| `gather` | game | One slot's gather hook whole (`Phantoms::slot_action`): seat checks, the sample, the build, retail's check. |
+| `build` | game | The retail action build in its private executor. |
+| `read` | game | One bot's read phase (`PadSource::observe`). Under it: `read.guest` (players, self, objective), `read.ground` (the object-table walk, once per tick), `read.actors` (Firefight or campaign actors), `read.vehicles` (vehicles and shots heard), `read.sight` (the sight filter's rays), `read.radio`. |
+| `think` | game or worker | One bot's think. Under it: `think.mind` (the mind's step), with `think.decide`, `think.arms`, `think.vehicle` (riding, then the mount plan: two calls), `think.activity`, `think.act` (look, walk, trigger, grenades); and `think.controller` (the human-input controller). |
+| `nav.query` | any | One A\* corridor search for a bot. |
+| `conclude` | game | One bot's radio calls published. |
+| `maintenance` | game | The render frame's roster upkeep (`Phantoms::tick`). |
+
+In the serial mode `think` runs inside `game_thread`; batched, on the
+workers, and `game_thread` holds the wait for them. A span costs two
+clock reads and one short lock; `bots::timing::tests::a_span_costs_little`
+prints the figure.
+
 ## Seating bots
 
 `bots.add` and `bots.remove` seat Clankers in the game this console hosts

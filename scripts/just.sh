@@ -182,3 +182,17 @@ h2_install_bins() {
     echo "installed $dir/$bin"
   done
 }
+
+# Write ick.app, Studio's app for the Dock, for the h2 in $1 (macOS only):
+# h2_install_app DIR [APP_DIR] [--dock]. An empty APP_DIR is ~/Applications.
+h2_install_app() {
+  local dir=$1 app_dir=${2:-}
+  shift 2
+  [ "$(uname -s)" = Darwin ] || return 0
+  if ! "$dir/h2" update --help 2>/dev/null | grep -q -- --app-only; then
+    h2_die "$dir/h2 is older than ick.app: run 'cargo h2 update' (or 'just update') first, then this again"
+  fi
+  local flags=(update --app-only --install "$dir")
+  [ -n "$app_dir" ] && flags+=(--app-dir "$app_dir")
+  "$dir/h2" "${flags[@]}" "$@"
+}

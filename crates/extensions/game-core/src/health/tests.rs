@@ -6,37 +6,54 @@ use guest_layout::testing::FakeGuest;
 static MODEL: Mutex<()> = Mutex::new(());
 
 fn model_lock() -> std::sync::MutexGuard<'static, ()> {
+    crate::register_games();
     MODEL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The model the sandbox word `word` names, the games registered.
+fn model(word: &str) -> HealthModel {
+    crate::register_games();
+    HealthModel::parse(word).unwrap_or_else(|| panic!("{word} names no health model"))
+}
+
+fn h1() -> HealthModel {
+    model("halo1")
+}
+
+fn h2() -> HealthModel {
+    model("halo2")
 }
 
 #[test]
 fn the_override_names_a_model_or_nothing() {
+    crate::register_games();
     assert_eq!(parse_override(None), Ok(None));
     assert_eq!(parse_override(Some(" ")), Ok(None));
-    assert_eq!(parse_override(Some("halo1")), Ok(Some(HealthModel::Halo1)));
-    assert_eq!(parse_override(Some("Halo2")), Ok(Some(HealthModel::Halo2)));
-    assert_eq!(parse_override(Some("h1")), Ok(Some(HealthModel::Halo1)));
-    assert!(
-        parse_override(Some("ce"))
-            .unwrap_err()
-            .contains("H2_HEALTH_MODEL")
-    );
+    assert_eq!(parse_override(Some("halo1")), Ok(Some(h1())));
+    assert_eq!(parse_override(Some("Halo2")), Ok(Some(h2())));
+    assert!(!h1().rules.body_heals && h2().rules.body_heals);
+    let refused = parse_override(Some("ce")).unwrap_err();
+    assert!(refused.contains("H2_HEALTH_MODEL") && refused.contains("halo1"), "{refused}");
+    // Halo 3 registers no model of its own while it is owed.
+    assert!(parse_override(Some("halo3")).is_err());
 }
 
 #[test]
-fn the_override_beats_the_map_and_halo2_is_the_default() {
+fn the_override_beats_the_map_and_the_hosts_is_the_default() {
+    crate::register_games();
     let _l = model_lock();
     force(None);
-    MAP_MODE.store(0, Ordering::SeqCst);
-    assert_eq!(mode(), HealthModel::Halo2, "nothing set: retail");
-    set_mode(HealthModel::Halo1);
-    assert_eq!(mode(), HealthModel::Halo1);
-    force(Some(HealthModel::Halo2));
-    assert_eq!(mode(), HealthModel::Halo2, "the debug override wins");
-    assert_eq!(forced(), Some(HealthModel::Halo2));
+    write(&MAP_MODE, None);
+    assert_eq!(mode(), h2(), "nothing set: the host's");
+    assert_eq!(HealthModel::host(), h2());
+    set_mode(h1());
+    assert_eq!(mode(), h1());
+    force(Some(h2()));
+    assert_eq!(mode(), h2(), "the debug override wins");
+    assert_eq!(forced(), Some(h2()));
     force(None);
-    set_mode(HealthModel::Halo2);
-    assert_eq!(mode(), HealthModel::Halo2, "a later map sets it back");
+    set_mode(h2());
+    assert_eq!(mode(), h2(), "a later map sets it back");
 }
 
 fn sample_at(health: f32, flags_high: u8) -> Sample {
@@ -48,18 +65,19 @@ fn sample_at(health: f32, flags_high: u8) -> Sample {
 }
 
 #[test]
-fn halo1_undoes_a_rise_and_keeps_every_fall() {
+fn a_body_that_does_not_heal_undoes_a_rise_and_keeps_every_fall() {
+    crate::register_games();
     let before = sample_at(0.4, 0x00);
     // The regeneration raised it and set "recharging": both undone, the
     // other bits of the byte as the update left them.
     assert_eq!(
-        hold(HealthModel::Halo1, before, 0.45, BODY_RECHARGING | 0x10),
+        hold(h1(), before, 0.45, BODY_RECHARGING | 0x10),
         Some((0.4, 0x10))
     );
     // Recharging was already set before: it stays set.
     assert_eq!(
         hold(
-            HealthModel::Halo1,
+            h1(),
             sample_at(0.4, BODY_RECHARGING),
             0.5,
             BODY_RECHARGING
@@ -67,10 +85,10 @@ fn halo1_undoes_a_rise_and_keeps_every_fall() {
         Some((0.4, BODY_RECHARGING))
     );
     // Damage in the same update (a fall) and no change are left alone.
-    assert_eq!(hold(HealthModel::Halo1, before, 0.3, 0), None);
-    assert_eq!(hold(HealthModel::Halo1, before, 0.4, 0), None);
-    // Halo 2's model: retail's result whatever it is.
-    assert_eq!(hold(HealthModel::Halo2, before, 0.9, BODY_RECHARGING), None);
+    assert_eq!(hold(h1(), before, 0.3, 0), None);
+    assert_eq!(hold(h1(), before, 0.4, 0), None);
+    // A model whose body heals: the update's result whatever it is.
+    assert_eq!(hold(h2(), before, 0.9, BODY_RECHARGING), None);
 }
 
 // ---- a fake game: player 0 on a biped, an AI biped, a vehicle ----
@@ -146,6 +164,7 @@ fn game() -> FakeGuest {
 
 #[test]
 fn only_a_players_biped_is_sampled() {
+    crate::register_games();
     let g = game();
     assert_eq!(
         sample(&g, UNIT).unwrap(),
@@ -163,19 +182,20 @@ fn only_a_players_biped_is_sampled() {
 
 #[test]
 fn apply_hold_writes_back_only_a_rise() {
+    crate::register_games();
     let mut g = game();
     let before = sample(&g, UNIT).unwrap().unwrap();
     g.put_f32(BODY + BODY_HEALTH, 0.6)
         .put_u8(BODY + BODY_FLAGS_HIGH, BODY_RECHARGING);
     assert_eq!(
-        apply_hold(&mut g, HealthModel::Halo1, before).unwrap(),
+        apply_hold(&mut g, h1(), before).unwrap(),
         Some(0.6)
     );
     assert_eq!(g.f32(BODY + BODY_HEALTH).unwrap(), 0.5);
     assert_eq!(g.u8(BODY + BODY_FLAGS_HIGH).unwrap(), 0);
     g.put_f32(BODY + BODY_HEALTH, 0.2);
     assert_eq!(
-        apply_hold(&mut g, HealthModel::Halo1, before).unwrap(),
+        apply_hold(&mut g, h1(), before).unwrap(),
         None
     );
     assert_eq!(g.f32(BODY + BODY_HEALTH).unwrap(), 0.2);
@@ -183,18 +203,19 @@ fn apply_hold_writes_back_only_a_rise() {
 
 #[test]
 fn the_lines_say_what_happened() {
+    crate::register_games();
     assert_eq!(
-        restore_line(UNIT, Some(0.3), true, HealthModel::Halo1),
-        "health: health pack: object 0xe0010000, a player's body at 0.300, restored to full (Halo 1 model)"
+        restore_line(UNIT, Some(0.3), true, h1()),
+        "health: health pack: object 0xe0010000, a player's body at 0.300, restored to full (Halo: Combat Evolved's model (halo1))"
     );
-    assert!(restore_line(UNIT, Some(1.0), false, HealthModel::Halo1).contains("refused"));
+    assert!(restore_line(UNIT, Some(1.0), false, h1()).contains("refused"));
     assert_eq!(
-        start_line(HealthModel::Halo2, false),
-        "health: game start: Halo 2 model"
+        start_line(h2(), false),
+        "health: game start: Halo 2's model (halo2): the body heals"
     );
     assert_eq!(
-        start_line(HealthModel::Halo1, true),
-        "health: game start: Halo 1 model (debug override H2_HEALTH_MODEL): no body regeneration; the health meter is in a converted Halo 1 map's HUD"
+        start_line(h1(), true),
+        "health: game start: Halo: Combat Evolved's model (halo1) (debug override H2_HEALTH_MODEL): no body regeneration; the health meter is the one the build fitted to the player's HUD"
     );
 }
 
@@ -203,6 +224,7 @@ fn the_lines_say_what_happened() {
 /// fixture module: `0x402000` the update, `0x403000` the restore.
 #[test]
 fn the_hooks_hold_regeneration_on_the_feature_plan() {
+    crate::register_games();
     use hooks::points::{BODY_RESTORE, GAME_ACTIVATE, GAME_TICK, OBJECT_DAMAGE_UPDATE};
     use runtime::guest::Permissions;
     use runtime::{Dispatch, Event, Guest, Runner, Runtime, exec::HARNESS_EXIT};
@@ -321,7 +343,7 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
 
     // Halo 2: retail regenerates.
     force(None);
-    set_mode(HealthModel::Halo2);
+    set_mode(h2());
     *delta.lock().unwrap() = 0.25;
     assert_eq!(
         run(UPDATE, 0, UNIT).eax & 0xff,
@@ -332,7 +354,7 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
     rt.memory().set_u8(BODY + BODY_FLAGS_HIGH, 0).unwrap();
 
     // Halo 1: the player's rise is held; the AI's is not.
-    set_mode(HealthModel::Halo1);
+    set_mode(h1());
     run(UPDATE, 0, UNIT);
     assert_eq!(health(BODY), 0.75, "no regeneration");
     assert_eq!(flags(), 0, "and not marked recharging");
@@ -352,8 +374,8 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
     assert_eq!(health(BODY), 1.0);
 
     // The debug override turns it on over a Halo 2 map.
-    set_mode(HealthModel::Halo2);
-    force(Some(HealthModel::Halo1));
+    set_mode(h2());
+    force(Some(h1()));
     rt.memory()
         .set_u32(BODY + BODY_HEALTH, 0.5f32.to_bits())
         .unwrap();
@@ -365,31 +387,32 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
 
 #[test]
 fn the_model_follows_the_sandbox_the_image_was_built_for() {
+    crate::register_games();
     use crate::sandbox::{Built, record};
+    let _l = model_lock();
     let built = |health: bool| Built {
         sandbox: if health { "halo1" } else { "halo2" }.into(),
-        halo1_health: health,
-        halo1_hud: health,
-        halo3_hud: false,
+        health: if health { "halo1" } else { "halo2" }.into(),
+        hud: if health { "halo1" } else { "halo2" }.into(),
         movement: String::new(),
         game: "halo1".into(),
         formats: Default::default(),
     };
     // Halo 1's level in its own sandbox, then in Halo 2's.
     record("hm_gulch", Some(built(true)));
-    assert_eq!(model_for_map("HM_Gulch"), HealthModel::Halo1);
+    assert_eq!(model_for_map("HM_Gulch"), h1());
     record("hm_gulch", Some(built(false)));
-    assert_eq!(model_for_map("hm_gulch"), HealthModel::Halo2);
+    assert_eq!(model_for_map("hm_gulch"), h2());
     // A Halo 2 level built for Halo 1's sandbox.
     record("hm_ascension", Some(built(true)));
-    assert_eq!(model_for_map("hm_ascension"), HealthModel::Halo1);
+    assert_eq!(model_for_map("hm_ascension"), h1());
     // Served from its own file again: Halo 2's.
     record("hm_ascension", None);
-    assert_eq!(model_for_map("hm_ascension"), HealthModel::Halo2);
+    assert_eq!(model_for_map("hm_ascension"), h2());
     for retail in ["hm_never_served", "", "mainmenu"] {
-        assert_eq!(model_for_map(retail), HealthModel::Halo2, "{retail}");
+        assert_eq!(model_for_map(retail), h2(), "{retail}");
     }
-    assert_eq!(model_of(None), HealthModel::Halo2);
+    assert_eq!(model_of(None), h2());
 }
 
 #[test]
@@ -416,6 +439,7 @@ fn the_loaded_map_name_reads_from_the_cache_header() {
 
 #[test]
 fn snapshots_wait_for_a_damage_update_or_restore_between_its_hooks() {
+    crate::register_games();
     let s = State::default();
     assert_eq!(s.live(), None);
     s.armed.store(true, Ordering::Relaxed);
@@ -429,9 +453,10 @@ fn snapshots_wait_for_a_damage_update_or_restore_between_its_hooks() {
 
 #[test]
 fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
+    crate::register_games();
     let _l = model_lock();
     force(None);
-    set_mode(HealthModel::Halo2);
+    set_mode(h2());
     let mut g = FakeGuest::new();
     g.map(CACHE_MAP_NAME, 0x20);
     // The VFS recorded a30's image as built with Halo 1 health.
@@ -439,9 +464,8 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
         "a30",
         Some(crate::sandbox::Built {
             sandbox: "native".into(),
-            halo1_health: true,
-            halo1_hud: true,
-            halo3_hud: false,
+            health: "halo1".into(),
+            hud: "halo1".into(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),
@@ -450,11 +474,36 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
     g.put(CACHE_MAP_NAME, b"a30\0");
     reload_mode(&g).unwrap();
     crate::sandbox::record("a30", None);
-    assert_eq!(mode(), HealthModel::Halo1, "a Halo 1 level was loaded");
+    assert_eq!(mode(), h1(), "a Halo 1 level was loaded");
     g.put(CACHE_MAP_NAME, b"03a_oldmombasa\0");
     reload_mode(&g).unwrap();
-    assert_eq!(mode(), HealthModel::Halo2);
+    assert_eq!(mode(), h2());
     // No map name to read: the model stays and the load says why.
     assert!(reload_mode(&FakeGuest::new()).is_err());
-    assert_eq!(mode(), HealthModel::Halo2);
+    assert_eq!(mode(), h2());
+}
+
+/// Every health word a sandbox can name, under every HUD word: the model
+/// follows the health word alone, and a word with no registered model (Halo
+/// 3's while it is owed) runs the host's.
+#[test]
+fn the_health_word_picks_the_model_whatever_the_hud() {
+    crate::register_games();
+    use crate::sandbox::Built;
+    let _l = model_lock();
+    let built = |health: &str, hud: &str| Built {
+        sandbox: format!("{health}+{hud}"),
+        health: health.into(),
+        hud: hud.into(),
+        movement: String::new(),
+        game: String::new(),
+        formats: Default::default(),
+    };
+    for hud in ["halo1", "halo2", "halo3"] {
+        assert_eq!(model_of(Some(&built("halo1", hud))), h1(), "{hud}");
+        assert!(!model_of(Some(&built("halo1", hud))).rules.body_heals);
+        assert_eq!(model_of(Some(&built("halo2", hud))), h2(), "{hud}");
+        assert_eq!(model_of(Some(&built("halo3", hud))), HealthModel::host(), "{hud}: owed, the host's");
+        assert!(model_of(Some(&built("halo3", hud))).rules.body_heals);
+    }
 }

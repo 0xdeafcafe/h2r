@@ -483,6 +483,31 @@ fn on_background_reader() -> bool {
     BACKGROUND.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    static URGENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` with its asks ([`Backend::prepare`]) urgent: the player waits for
+/// the level (the loading screen's copy, `game_core::map_copy`), so it
+/// resolves at a load's priority (`background::load_current`) on a thread
+/// of its own, or, when the worker already has it in hand, the worker is
+/// raised to that priority until it is done ([`ahead`]). Other asks
+/// resolve on the worker at background priority.
+pub fn as_urgent<T>(f: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            URGENT.with(|b| b.set(self.0));
+        }
+    }
+    let _restore = Restore(URGENT.with(|b| b.replace(true)));
+    f()
+}
+
+fn asked_urgently() -> bool {
+    URGENT.with(std::cell::Cell::get)
+}
+
 
 /// [`LevelBuilds`] as the backend holds it.
 #[derive(Clone)]
@@ -967,7 +992,11 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
     fn prepare(&mut self, path: &str) -> bool {
         match self.key_of(path) {
             Some(key) if !self.warm(&key) => {
-                self.ahead.want(&key);
+                if asked_urgently() {
+                    self.ahead.want_now(&key);
+                } else {
+                    self.ahead.want(&key);
+                }
                 true
             }
             Some(_) => false,

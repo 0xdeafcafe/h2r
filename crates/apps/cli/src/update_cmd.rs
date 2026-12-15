@@ -19,6 +19,9 @@
 //!    picks another, `--no-install` skips it). It replaces `cargo install`,
 //!    which builds in a new temporary target every time and installs no
 //!    editor: the build here uses the checkout's own target folder.
+//! 5. App (macOS): `~/Applications/ick.app`, which runs the installed
+//!    `h2 studio` (crate::studio_app; `--app-dir`, `--no-app`); with
+//!    `--dock`, a Dock tile for it, once. `--app-only` does only this.
 
 use std::ffi::OsString;
 use std::fmt::Display;
@@ -30,8 +33,12 @@ use std::time::Instant;
 use anyhow::{Context, Result, bail, ensure};
 use cli_help::Help;
 
+use crate::studio_app;
+
 /// Studio's binary, installed beside `h2` (crates/apps/studio).
 pub(crate) const EDITOR_BIN: &str = "h2studio";
+/// The installed game binary's file name.
+const H2_BIN: &str = if cfg!(windows) { "h2.exe" } else { "h2" };
 
 static HELP: Help = Help {
     name: "h2 update",
@@ -43,6 +50,10 @@ static HELP: Help = Help {
         ("--dry-run", "say what each step would rebuild and why, and change nothing"),
         ("--install <DIR>", "install h2 and h2studio side by side in DIR (default: where this h2 is installed, else ~/.cargo/bin)"),
         ("--no-install", "leave the installed h2 and h2studio alone"),
+        ("--app-dir <DIR>", "macOS: where ick.app, Studio's app for the Dock, goes (default: ~/Applications)"),
+        ("--no-app", "macOS: leave ick.app alone"),
+        ("--app-only", "macOS: only write ick.app for the installed h2, nothing else"),
+        ("--dock", "macOS: add ick.app to the Dock, once; never when it is already there"),
         ("--no-image", "leave the game image alone"),
         ("--force", "run cargo even when the receipt says this commit is built"),
         ("--disc <PATH>", "the disc the image is built from (default: $H2_DISC, else disc/ in the checkout)"),
@@ -57,7 +68,7 @@ static HELP: Help = Help {
             ("H2_OBJ_CACHE", "shared clang objects (default here: the user cache's h2recomp/obj)"),
         ],
     )],
-    examples: &["h2 update --pull", "h2 update --dry-run --pull", "h2 update --pull --no-install"],
+    examples: &["h2 update --pull", "h2 update --dry-run --pull", "h2 update --pull --no-install", "h2 update --app-only --dock"],
     see: &["docs/apps/cli/building.md"],
 };
 
@@ -65,6 +76,9 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
     let o = parse(args)?;
     if o.image_step {
         return image_step(&o);
+    }
+    if o.app_only {
+        return app_only(&o);
     }
     update(&o)
 }
@@ -80,6 +94,11 @@ struct Opts {
     /// `--install DIR`.
     install: Option<PathBuf>,
     no_install: bool,
+    /// `--app-dir DIR`: where ick.app goes.
+    app_dir: Option<PathBuf>,
+    no_app: bool,
+    app_only: bool,
+    dock: bool,
     disc: Option<PathBuf>,
     out: Option<PathBuf>,
     repo: Option<PathBuf>,
@@ -98,6 +117,10 @@ fn parse(args: Vec<String>) -> Result<Opts> {
             "--image-step" => o.image_step = true,
             "--install" => o.install = Some(value("--install", it.next())?),
             "--no-install" => o.no_install = true,
+            "--app-dir" => o.app_dir = Some(value("--app-dir", it.next())?),
+            "--no-app" => o.no_app = true,
+            "--app-only" => o.app_only = true,
+            "--dock" => o.dock = true,
             "--disc" => o.disc = Some(value("--disc", it.next())?),
             "--out" => o.out = Some(value("--out", it.next())?),
             "--repo" => o.repo = Some(value("--repo", it.next())?),
@@ -215,12 +238,14 @@ fn update(o: &Opts) -> Result<()> {
 
     // 4. Install.
     let t = Instant::now();
+    let mut installed = None;
     if o.no_install {
         step("install", t, "skipped (--no-install)");
     } else {
         let running = std::env::current_exe().ok();
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
+        installed = Some(dir.join(H2_BIN));
         match &built {
             None => step("install", t, format!("would copy h2 and {EDITOR_BIN} into {} after the build", dir.display())),
             Some((h2, editor)) => {
@@ -248,6 +273,61 @@ fn update(o: &Opts) -> Result<()> {
                 step("install", t, msg);
             }
         }
+    }
+
+    // 5. ick.app, then the Dock with --dock.
+    app_steps(o, installed.as_deref())
+}
+
+/// `--app-only`: ick.app for the installed h2 (the running one, or the one
+/// in `--install DIR`), then the Dock with `--dock`. No checkout needed.
+fn app_only(o: &Opts) -> Result<()> {
+    let running = std::env::current_exe().ok();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
+    let h2 = dir.join(H2_BIN);
+    ensure!(h2.is_file(), "no h2 in {}; install it first: h2 update", dir.display());
+    if !dir.join(EDITOR_BIN).is_file() {
+        eprintln!("warning: no {EDITOR_BIN} beside {}; ick.app needs both (h2 update installs them)", h2.display());
+    }
+    app_steps(o, Some(&h2))
+}
+
+/// Writes ick.app to run `h2 studio` from `h2` (`None`: `--no-install`, so
+/// the app is left alone), then adds it to the Dock with `--dock`. macOS
+/// only (docs/apps/cli/building.md, "ick in the Dock").
+fn app_steps(o: &Opts, h2: Option<&Path>) -> Result<()> {
+    let t = Instant::now();
+    if !cfg!(target_os = "macos") {
+        if o.dock || o.app_only || o.app_dir.is_some() {
+            step("app", t, "skipped: ick.app is macOS only");
+        }
+        return Ok(());
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let dir = match &o.app_dir {
+        Some(d) => d.clone(),
+        None => studio_app::default_dir(home.as_deref())?,
+    };
+    let app = dir.join(studio_app::APP_NAME);
+    match h2 {
+        _ if o.no_app => step("app", t, "skipped (--no-app)"),
+        None => step("app", t, "skipped (--no-install)"),
+        Some(h2) if o.dry_run => step("app", t, format!("would write {} to run {} studio", app.display(), h2.display())),
+        Some(h2) => {
+            let env = studio_app::recorded_env(|k| std::env::var_os(k), obj_cache().as_deref());
+            studio_app::install(h2, &dir, &env)?;
+            step("app", t, format!("wrote {} to run {} studio", app.display(), h2.display()));
+        }
+    }
+    if o.dock {
+        let t = Instant::now();
+        let msg = match studio_app::pin(&app, o.dry_run)? {
+            studio_app::Pinned::Already => format!("skipped: {} is already in the Dock", app.display()),
+            studio_app::Pinned::WouldAdd => format!("would add {} to the Dock", app.display()),
+            studio_app::Pinned::Added => format!("added {} to the Dock", app.display()),
+        };
+        step("dock", t, msg);
     }
     Ok(())
 }
@@ -873,6 +953,12 @@ mod tests {
         assert_eq!(p(&[]), Opts::default(), "installs by default");
         assert_eq!(p(&["--install", "/opt/bin", "--pull"]), Opts { install: Some("/opt/bin".into()), pull: true, ..Opts::default() });
         assert!(p(&["--no-install"]).no_install);
+        assert_eq!(
+            p(&["--app-only", "--dock", "--app-dir", "/a", "--no-app"]),
+            Opts { app_only: true, dock: true, app_dir: Some("/a".into()), no_app: true, ..Opts::default() }
+        );
+        assert!(!p(&[]).dock, "the Dock only on --dock");
+        assert!(parse(vec!["--app-dir".into()]).is_err());
         assert!(parse(vec!["--install".into()]).is_err());
         assert!(parse(vec!["--disc".into()]).is_err());
         assert!(parse(vec!["bogus".into()]).is_err());

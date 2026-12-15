@@ -9,6 +9,7 @@ mod disc;
 mod engine_map;
 mod fp_rig;
 mod gametype_settings;
+mod h1_emitters;
 mod h2map;
 mod h3map;
 mod night_reference;
@@ -38,6 +39,7 @@ Probes (each prints its own usage with no arguments or --help):
   h3-sandbox-inventory    the Halo 3 multiplayer sandbox inventory
   fp-sprint-pose          per-frame rotations of a first-person jmad animation
   night-reference         the night reference's numbers off the discs
+  h1-emitters             Halo 1 shaders with radiosity power, per map
   coop-roster             the player representations of every campaign map
 ";
 
@@ -58,6 +60,7 @@ pub fn run(args: &[String]) -> Result<bool> {
         "h3-sandbox-inventory" => sandbox_inventory::run(rest),
         "fp-sprint-pose" => fp_rig::run(rest),
         "night-reference" => night_reference::run(rest),
+        "h1-emitters" => h1_emitters::run(rest),
         "coop-roster" => coop_roster::run(rest),
         "-h" | "--help" | "help" => {
             print!("{USAGE}");

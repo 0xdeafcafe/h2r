@@ -103,9 +103,9 @@ pub(crate) const SUBMENUS: &[(Menu, &str)] = &[
 ];
 
 /// The system's own items, which AppKit runs down the responder chain.
+/// About is ick's own window ([`WindowItem::About`]), not AppKit's panel.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum System {
-    About,
     Hide,
     HideOthers,
     ShowAll,
@@ -314,7 +314,7 @@ use WindowItem as W;
 /// their order.
 pub(crate) const CATALOGUE: &[Def] = &[
     // Studio.
-    def("about", M::Studio, "", i::INFO, concat!("About ", crate::product!()), "The version and the credits", R::System(System::About)),
+    def("about", M::Studio, "", i::INFO, concat!("About ", crate::product!()), "The version and the credits", R::Window(W::About)),
     def("hide", M::Studio, "Hide", i::EYE, concat!("Hide ", crate::product!()), "Hide ick's windows", R::System(System::Hide)),
     def("hide-others", M::Studio, "Hide", i::EYE, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
     def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),

@@ -412,3 +412,30 @@ fn ce_assets_convert_and_the_second_map_adds_only_new_keys() {
 
 
 
+
+/// Hang 'Em High's lamp shader through the store's route (`to_store`, as
+/// `h2 import halo1` puts it): the stored `shad`'s parameter element
+/// (`+0x0c`, `0x50` bytes) carries the radiosity emission, colour at
+/// `+0x10` and `lightmap_emission` 50 (power 100 times 0.5) at `+0x1c`
+/// (docs/engine/native-render/h1-shaders.md, "Radiosity emitters").
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn hangemhighs_lamp_shad_is_stored_with_its_emission() {
+    let mut iso = disc();
+    let d = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let src = h1_store::sources::disc_sources(&d).unwrap().into_iter().find(|s| s.stem == "hangemhigh").unwrap();
+    let map = d.read_map(&mut iso, &src.stem).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let mut ctx = Ctx { store: &mut store, source: &src, map: &map };
+    let env = Env::new(&ctx, StoreTemplates::default()).expect("skies read");
+    let tag = by_name(&map, r"levels\test\hangemhigh\shaders\hangemhigh blue light");
+    let stored = to_store(&mut ctx, tag, &env).unwrap();
+    let key = stored.iter().map(|s| s.key.clone()).find(|k| k.to_string().ends_with(".shad")).expect("a shad");
+    let loose = read(&mut store, &key);
+    let Body::Tree(t) = &loose.body else { panic!("a tree") };
+    let f = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let params: Vec<_> = t.nodes.iter().filter(|n| n.size == 0x50 && n.count == 1).collect();
+    eprintln!("{key}: {} nodes of 0x50: {:?}", params.len(), params.iter().map(|n| (f(&n.bytes, 0x10), f(&n.bytes, 0x1c))).collect::<Vec<_>>());
+    assert!(params.iter().any(|n| f(&n.bytes, 0x1c) == 50.0 && (f(&n.bytes, 0x10) - 0.604).abs() < 1e-3));
+}

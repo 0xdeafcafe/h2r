@@ -104,7 +104,7 @@ working directory, then in the tree that built the editor.
 
 | Request | Result |
 |---|---|
-| `{"op":"open","target":"quest"}` | Queues the target with Build selected and returns `{"opened":"quest"}`. Requires a Studio window to display. Starts nothing. |
+| `{"op":"open","target":"quest"}` | Queues the target, selected in the Devices page's device list, and returns `{"opened":"quest"}`. Requires a Studio window to display. Starts nothing. |
 | `{"op":"preview","target":"tvos","action":"install","device":"Living Room"}` | The exact `command` and `checkout`. Starts nothing. |
 | `{"op":"start","target":"ios","action":"build"}` | Starts one local job and returns its status. A second concurrent start is refused. |
 | `{"op":"status"}` | The current or last job with its output. A finished Apple data job has `outcome: "staged"`: the files are in the app's Incoming folder, and the app accepts them only when it next opens. |
@@ -128,7 +128,7 @@ name and id, so a refresh keeps the order.
 | `H2_XBOX` | The console Studio was started with. The repo has no network discovery for dev kits, and `device.build` accepts only this address. |
 | Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
 | Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
-| `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes}: `name` is the `custom` value, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../home.md#device-builds)). |
+| `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../home.md#device-builds)). |
 | `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on the Mac. |
 
 Quest headsets are not listed.

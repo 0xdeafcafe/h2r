@@ -164,7 +164,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
 - [render-parity.md](dev/render-parity.md): `scripts/render-parity`: capture frames per map and view from a build, compare them with D3D-path reference frames (Git LFS, `docs/images/parity/`) into a worst-first report
 - [2026-12-12-test-planning.md](dev/notes/2026-12-12-test-planning.md) compares test planning time and Git commands for small, large and filtered selections.
-- Notes: [2026-11-20-nightly-rust.md](dev/notes/2026-11-20-nightly-rust.md) (nightly Rust, Cranelift and `-Zthreads` timed against stable), [not-adopted.md](dev/notes/not-adopted.md) (developer tooling experiments that lost)
+- Notes: [2026-11-20-nightly-rust.md](dev/notes/2026-11-20-nightly-rust.md) (nightly Rust, Cranelift and `-Zthreads` timed against stable), [2026-12-07-cross-game-uniformity.md](dev/notes/2026-12-07-cross-game-uniformity.md) (Halo 1 and Halo 3 fields counted against the facets), [not-adopted.md](dev/notes/not-adopted.md) (developer tooling experiments that lost)
 
 ## Input (`input/`)
 

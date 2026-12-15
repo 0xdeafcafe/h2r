@@ -314,6 +314,9 @@ pub struct CustomMap {
     pub files: Vec<(String, u64)>,
     /// The baked lightmap bundles, under `<data>/lightmaps`, with sizes.
     pub lightmaps: Vec<(String, u64)>,
+    /// The game mode it is a variant of its base map for (`[package] mode`,
+    /// `firefight`); `None` for a map of its own. The Devices page groups by it.
+    pub mode: Option<String>,
 }
 
 impl CustomMap {
@@ -340,7 +343,7 @@ impl CustomMap {
         };
         json!({
             "name": self.name, "map": self.map, "files": list(self.files.as_slice()),
-            "lightmaps": list(self.lightmaps.as_slice()), "bytes": self.bytes(),
+            "lightmaps": list(self.lightmaps.as_slice()), "bytes": self.bytes(), "mode": self.mode,
         })
     }
 }
@@ -456,7 +459,7 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
             lightmaps.push((format!("{folder}/{file}"), bytes));
         }
     }
-    Ok(CustomMap { name: name.to_owned(), map, files, lightmaps })
+    Ok(CustomMap { name: name.to_owned(), map, files, lightmaps, mode: manifest.package.mode.clone() })
 }
 
 impl Content {

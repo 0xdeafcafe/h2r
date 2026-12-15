@@ -566,25 +566,56 @@ pub fn bake(scene: &Scene, layout: &Layout, sun: [f32; 3], want: Want, threads: 
 pub fn world_triangles(world: &World) -> Vec<([[f32; 3]; 3], u32)> {
     let mut out = Vec::new();
     for d in &world.draws {
-        if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) || d.material == u16::MAX {
-            continue;
-        }
-        let first = d.first_index as usize;
-        let Some(idx) = world.indices.get(first..first + d.index_count as usize) else { continue };
-        for t in idx.chunks_exact(3) {
-            let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize)).collect::<Option<Vec<_>>>() else { continue };
-            let mut tri = [v[0].position, v[1].position, v[2].position];
-            let vn: [f32; 3] = std::array::from_fn(|k| v[0].normal[k] + v[1].normal[k] + v[2].normal[k]);
-            let e1: [f32; 3] = std::array::from_fn(|k| tri[1][k] - tri[0][k]);
-            let e2: [f32; 3] = std::array::from_fn(|k| tri[2][k] - tri[0][k]);
-            let n = super::sky_view::cross(e1, e2);
-            if dot(n, vn) < 0.0 {
-                tri.swap(1, 2);
-            }
-            out.push((tri, u32::from(d.material)));
-        }
+        push_part(world, d.owner, d.material, d.first_index, d.index_count, &mut out);
     }
     out
+}
+
+/// The world's transparent structure triangles whose material glows in
+/// `looks` with an explicit lightmap emission strength (tagged and wound as
+/// [`world_triangles`]'): the bake's emitter input. A lamp drawn as an
+/// additive strip (Halo 1's lamps are `sotr`s with radiosity power) emits
+/// into the probes as an opaque glowing wall does. Other transparents
+/// (glass, water, decals, a glow with no strength) are left out, so they
+/// neither block nor light.
+pub fn glowing_transparents(world: &World, looks: &[MaterialLook]) -> Vec<([[f32; 3]; 3], u32)> {
+    let glows = |m: u16| looks.get(usize::from(m)).is_some_and(|l| l.bake_power > 0.0 && l.emission.iter().any(|&e| e > 0.0));
+    let mut out = Vec::new();
+    for d in world.transparents.iter().filter(|d| glows(d.material)) {
+        push_part(world, d.owner, d.material, d.first_index, d.index_count, &mut out);
+    }
+    out
+}
+
+/// The structure's and placed instances' triangles of one part, each wound
+/// so its geometric normal agrees with its vertices'. A part with no
+/// material is left out.
+fn push_part(world: &World, owner: Owner, material: u16, first: u32, count: u32, out: &mut Vec<([[f32; 3]; 3], u32)>) {
+    if !matches!(owner, Owner::Cluster(_) | Owner::Instance(_)) || material == u16::MAX {
+        return;
+    }
+    let first = first as usize;
+    let Some(idx) = world.indices.get(first..first + count as usize) else { return };
+    for t in idx.chunks_exact(3) {
+        let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize)).collect::<Option<Vec<_>>>() else { continue };
+        let mut tri = [v[0].position, v[1].position, v[2].position];
+        let vn: [f32; 3] = std::array::from_fn(|k| v[0].normal[k] + v[1].normal[k] + v[2].normal[k]);
+        let e1: [f32; 3] = std::array::from_fn(|k| tri[1][k] - tri[0][k]);
+        let e2: [f32; 3] = std::array::from_fn(|k| tri[2][k] - tri[0][k]);
+        let n = super::sky_view::cross(e1, e2);
+        if dot(n, vn) < 0.0 {
+            tri.swap(1, 2);
+        }
+        out.push((tri, u32::from(material)));
+    }
+}
+
+/// What the probes trace: [`world_triangles`] and the
+/// [`glowing_transparents`].
+fn traced_triangles(world: &World, looks: &[MaterialLook]) -> Vec<([[f32; 3]; 3], u32)> {
+    let mut tris = world_triangles(world);
+    tris.extend(glowing_transparents(world, looks));
+    tris
 }
 
 /// The box around `tris`, `None` when there are none.
@@ -646,7 +677,7 @@ impl GiVolume {
     /// `lights` (any; the baked ones count), `sun` the direction towards the
     /// sun. `None` for a world with no triangle or no grid.
     pub fn build(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        Self::from_triangles(world_triangles(world), interiors, looks, lights, sun)
+        Self::from_triangles(traced_triangles(world, &looks), interiors, looks, lights, sun)
     }
 
     /// [`Self::build`] over triangles.
@@ -681,7 +712,7 @@ impl GiVolume {
     /// takes it when it lands and [`Self::ready`] turns true. The level
     /// loads no slower for it.
     pub fn start(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        let tris = world_triangles(world);
+        let tris = traced_triangles(world, &looks);
         let layout = Layout::plan(&interiors);
         if tris.is_empty() || layout.boxes.is_empty() {
             return None;
@@ -1122,7 +1153,7 @@ mod tests {
         // cross((0,0,20),(0,80,20)) = (-1600, 0, 0): faces -x.
         tris.push(([[10.0, -40.0, 0.0], [10.0, -40.0, 20.0], [10.0, 40.0, 20.0]], 0));
         tris.push(([[10.0, -40.0, 0.0], [10.0, 40.0, 20.0], [10.0, 40.0, 0.0]], 0));
-        let looks = vec![MaterialLook { albedo: [0.8; 3], emission: [0.0; 3] }];
+        let looks = vec![MaterialLook { albedo: [0.8; 3], ..Default::default() }];
         let s = scene(tris, looks, vec![]);
         let dirs = sphere_directions();
         let sun = unit([-0.6, 0.0, 0.8]);
@@ -1142,8 +1173,8 @@ mod tests {
         tris.push(([[6.0, -40.0, 0.0], [6.0, -40.0, 20.0], [6.0, 40.0, 20.0]], 1));
         tris.push(([[6.0, -40.0, 0.0], [6.0, 40.0, 20.0], [6.0, 40.0, 0.0]], 1));
         let looks = vec![
-            MaterialLook { albedo: [0.5; 3], emission: [0.0; 3] },
-            MaterialLook { albedo: [0.5; 3], emission: [0.2, 0.4, 2.0] },
+            MaterialLook { albedo: [0.5; 3], ..Default::default() },
+            MaterialLook { albedo: [0.5; 3], emission: [0.2, 0.4, 2.0], bake_power: 0.0 },
         ];
         let dirs = sphere_directions();
         let off = [0.0, 0.0, 1.0];
@@ -1166,6 +1197,54 @@ mod tests {
         let sun_only = trace_probe(&glow, [4.0, 0.0, 2.0], &dirs, off, Want { statics: false, sun: true });
         assert_eq!(sun_only.emissive, Sh::default());
         assert_eq!(sun_only.sky, [0.0; 4]);
+    }
+
+    /// A lamp strip drawn as a transparent part (Halo 1's `sotr` lamps,
+    /// glowing through their radiosity emission) is traced and lights the
+    /// probes; a transparent that does not glow (glass) is not traced.
+    #[test]
+    fn a_glowing_transparent_strip_is_traced_and_plain_glass_is_not() {
+        use crate::world::{Aabb, TransparentDraw, WorldVertex};
+        let v = |x: f32, y: f32, z: f32| WorldVertex { position: [x, y, z], normal: [-1.0, 0.0, 0.0], ..Default::default() };
+        let mut world = World::default();
+        // Walls at x = 6, facing -x: a glowing strip (material 1), a pane of
+        // glass (2) and a glow with no lightmap emission strength (3)
+        // further along y.
+        for (y, material) in [(0.0f32, 1u16), (30.0, 2), (60.0, 3)] {
+            let base = world.vertices.len() as u32;
+            world.vertices.extend([v(6.0, y - 2.0, 0.0), v(6.0, y - 2.0, 4.0), v(6.0, y + 2.0, 4.0)]);
+            let first = world.indices.len() as u32;
+            world.indices.extend([base, base + 1, base + 2]);
+            world.transparents.push(TransparentDraw {
+                owner: Owner::Cluster(0),
+                part: 0,
+                material,
+                lightmap: None,
+                first_index: first,
+                index_count: 3,
+                bounds: Aabb { min: [6.0, y - 2.0, 0.0], max: [6.0, y + 2.0, 4.0] },
+                inputs: 0,
+            });
+        }
+        let looks = vec![
+            MaterialLook::default(),
+            MaterialLook { albedo: [0.5; 3], emission: [0.6, 0.8, 0.9], bake_power: 50.0 },
+            MaterialLook::default(),
+            MaterialLook { albedo: [0.5; 3], emission: [1.0; 3], bake_power: 0.0 },
+        ];
+        let tris = glowing_transparents(&world, &looks);
+        assert_eq!(tris.len(), 1, "the strip, not the glass nor the unpowered glow");
+        assert_eq!(tris[0].1, 1);
+        assert!(world_triangles(&world).is_empty(), "transparents are no opaque structure");
+        let n = super::super::sky_view::cross(
+            std::array::from_fn(|k| tris[0].0[1][k] - tris[0].0[0][k]),
+            std::array::from_fn(|k| tris[0].0[2][k] - tris[0].0[0][k]),
+        );
+        assert!(n[0] < 0.0, "wound to face the room");
+        let s = scene(traced_triangles(&world, &looks), looks, vec![]);
+        let dirs = sphere_directions();
+        let p = trace_probe(&s, [5.0, 0.0, 2.0], &dirs, [0.0, 0.0, 1.0], Want { statics: true, sun: false });
+        assert!(p.emissive.lit([1.0, 0.0, 0.0])[2] > 0.0, "the strip lights a probe in front of it");
     }
 
     #[test]
@@ -1302,7 +1381,7 @@ mod tests {
         // A lit floor under a sun straight up; the volume's sun term is
         // rebaked in the background once the sun is more than 3 degrees off.
         let tris = quad(0.0, 20.0, true);
-        let looks = vec![MaterialLook { albedo: [0.5; 3], emission: [0.0; 3] }];
+        let looks = vec![MaterialLook { albedo: [0.5; 3], ..Default::default() }];
         let v = GiVolume::from_triangles(tris, vec![(0, [-4.0, 4.0, -4.0, 4.0, 1.0, 3.0])], looks, vec![], [0.0, 0.0, 1.0]).unwrap();
         assert!(v.poll([0.0, 0.0, 1.0]).is_some(), "the first poll hands the texture over");
         assert!(v.poll([0.0, 0.0, 1.0]).is_none(), "nothing changed: nothing to upload");

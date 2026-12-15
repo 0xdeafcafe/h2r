@@ -135,6 +135,7 @@ connection to hold `session.claim`.
 | `input.route.status` | read | [Routes](agent-api-input.md#routes) |
 | `state.save`, `load`, `list`, `drop`, `fork` | act (`list` read) | [`state`](agent-api-input.md#state-machine-snapshots) |
 | `bots.stats` | read | [Bot combat](agent-api-sim.md#bot-combat) |
+| `bots.timing` | read | [Bot timing](agent-api-sim.md#bot-timing) |
 | `bots.add`, `bots.remove` | act | [Seating bots](agent-api-sim.md#seating-bots) |
 | `incursion.status` | read | [Incursion encounters](agent-api-sim.md#incursion-encounters) |
 | `incursion.encounter` | act | [Incursion encounters](agent-api-sim.md#incursion-encounters) |

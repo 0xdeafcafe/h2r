@@ -147,11 +147,15 @@ pub struct MaterialLook {
     pub albedo: V3,
     /// The radiance a glowing material emits (page units); 0 for most.
     pub emission: V3,
+    /// A glowing material's explicit `lightmap_emission`, 0 where unset.
+    /// A transparent part emits into the probes only with one
+    /// (`gi_volume::glowing_transparents`).
+    pub bake_power: f32,
 }
 
 impl Default for MaterialLook {
     fn default() -> Self {
-        Self { albedo: [0.5; 3], emission: [0.0; 3] }
+        Self { albedo: [0.5; 3], emission: [0.0; 3], bake_power: 0.0 }
     }
 }
 
@@ -176,6 +180,7 @@ pub fn looks<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, shader
                 };
                 let power = if p.power > 0.0 { p.power } else { 1.0 };
                 look.emission = std::array::from_fn(|k| p.colour[k] * map_mean[k] * power);
+                look.bake_power = p.power.max(0.0);
             }
             look
         })

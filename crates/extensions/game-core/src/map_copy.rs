@@ -40,6 +40,7 @@
 use std::sync::Arc;
 
 use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret};
+use guest_layout::memory::GuestMemory;
 use hooks::{BuildError, Builder, Flow, Manifest};
 
 use crate::map_copy_direct::PayloadFiles;
@@ -66,6 +67,24 @@ pub const LOBBY: &str = "map-copy.lobby";
 /// active game, within [`MENU_FRAME_LIMIT`] a frame: on by default;
 /// `-map-copy.menu` is its A/B arm.
 pub const MENU: &str = "map-copy.menu";
+/// The sub-feature holding the copy machine before it opens a source the
+/// VFS has not resolved yet ([`source_waits`]): on by default;
+/// `-map-copy.ready` opens it at once, the game thread waiting for the
+/// resolve, as retail's open of a disc file would.
+pub const READY: &str = "map-copy.ready";
+/// The copy machine's state that opens the source: `0x214292` (state 1 of
+/// the switch at `0x21421b` over the table at `0x214858`) pushes the path
+/// [`SOURCE_PATH`], calls `0x1a0b40` to open it, stores the result at
+/// `0x55bd00` and moves to state 2.
+pub const OPEN_STATE: u32 = 1;
+/// The path state 1 opens: state 0 (`0x214222`) takes the request at
+/// `0x55bf28` and normalises it here (`0x214248`: `0x214db0` with EBX
+/// `0x55bd21`), `d:\maps\<name>.map` for a disc map. The main loop's
+/// predictive copy names it (`0x12b571` calls `0x163820`, which picks the
+/// session's level through `0x163680` and `0x163610` and requests it with
+/// `0x213d20`).
+pub const SOURCE_PATH: u32 = 0x0055_bd21;
+const SOURCE_PATH_LEN: usize = 0x100;
 /// The sub-feature keeping N:'s slots across launches when their source is
 /// unchanged (`vfs::Config::keep_cache_slots`, set by the boot): on by
 /// default; `-map-copy.keep` formats N: as retail does.
@@ -137,6 +156,74 @@ impl MainLoop {
 /// loading screen's always, the main loop's unless it keeps its pace.
 pub fn boosted(ret: u32, main_loop: MainLoop) -> bool {
     ret == LOADING_LOOP_RETURN || (main_loop != MainLoop::Paced && ret == MAIN_LOOP_RETURN)
+}
+
+/// The source the machine opens at this step: its path when it is in
+/// [`OPEN_STATE`], else `None`.
+pub fn opening_source(m: &dyn GuestMemory) -> Option<String> {
+    if m.u32(crate::map_slots::STATE).ok()? != OPEN_STATE {
+        return None;
+    }
+    let mut b = [0u8; SOURCE_PATH_LEN];
+    m.read(SOURCE_PATH, &mut b).ok()?;
+    let end = b.iter().position(|&c| c == 0)?;
+    std::str::from_utf8(&b[..end]).ok().map(str::to_owned)
+}
+
+/// Whether a call returning to `ret` may hold the machine a frame: the
+/// main loop's and the loading screen's draw a frame and call again. The
+/// flush loop `0x213fa0` (returning to `0x213fc5`) steps back to back with
+/// nothing drawn, so it opens at once, as retail.
+pub fn may_hold(ret: u32) -> bool {
+    ret == MAIN_LOOP_RETURN || ret == LOADING_LOOP_RETURN
+}
+
+/// Whether the player waits on a held open from a call returning to
+/// `ret`: the loading screen's (`0x1639c2`), whose level resolves at a
+/// load's priority (`vfs::level_map::as_urgent`). The main loop's
+/// (`0x12b571`, the menu's predictive copy) resolves at background priority.
+pub fn player_waits(ret: u32) -> bool {
+    ret == LOADING_LOOP_RETURN
+}
+
+/// The source the machine holds for, and since when: one line as the hold
+/// starts and one as it ends.
+static HELD: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+/// Whether the machine's open of `path` (a guest path, [`SOURCE_PATH`])
+/// should wait a frame: its VFS file is a store level not resolved yet,
+/// now asked for (`native_map::level_waits` over `vfs`), so the level
+/// backend's worker resolves it while the game draws, and the step runs
+/// once it is ready. With `player` (the player waits, [`player_waits`]) the
+/// level resolves at a load's priority. A path with no VFS file of ours,
+/// or one that cannot be made ready off the VFS lock, never waits here.
+pub fn source_waits(vfs: &std::sync::Mutex<vfs::Vfs>, path: &str, player: bool) -> bool {
+    let Some(file) = crate::map_slots::slot_file(path) else {
+        return false;
+    };
+    #[cfg(feature = "gpu")]
+    let waits = crate::native_map::level_waits_for(vfs, &file, player);
+    // Without the native renderer there is no level reader to ask
+    // (`native_map`): the copy opens at once, as retail does.
+    #[cfg(not(feature = "gpu"))]
+    let waits = {
+        let _ = (vfs, &file, player);
+        false
+    };
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    match (&*held, waits) {
+        (Some((p, _)), true) if p == path => {}
+        (_, true) => {
+            logging::info!(target: "map_copy", "{path}: the copy opens it once its level is resolved, off the game thread");
+            *held = Some((path.to_owned(), std::time::Instant::now()));
+        }
+        (Some((p, since)), false) if p == path => {
+            logging::info!(target: "map_copy", "{path}: resolved after {} ms; the copy opens it", since.elapsed().as_millis());
+            *held = None;
+        }
+        _ => {}
+    }
+    waits
 }
 
 /// A boosted call: up to `steps` steps, handing back once `limit` of wall
@@ -272,6 +359,7 @@ impl hooks::Feature for MapCopy {
         crate::map_copy_direct::set_alias(direct && alias);
         // Read by the boot for the VFS; named here so the switch is known.
         let _ = b.switches().feature(KEEP, true);
+        let ready = b.switches().feature(READY, true);
         b.raw().before(
             &guest_layout::points::CACHE_COPY_STEP,
             "several copy steps a loading frame",
@@ -299,6 +387,26 @@ impl hooks::Feature for MapCopy {
                 let ret = mem.u32(c.cpu.esp)?;
                 if ret != LOADING_LOOP_RETURN && ret != MAIN_LOOP_RETURN {
                     return Ok(Flow::Continue);
+                }
+                // About to open a store level the VFS has not resolved
+                // (the menu's predictive copy): ask for it and skip this
+                // step, so the game draws while the level backend's worker
+                // resolves it; the loop calls again next frame. Guest
+                // memory and the VFS are never held together.
+                if ready && may_hold(ret)
+                    && let Some(path) = opening_source(&*mem)
+                {
+                    drop(mem);
+                    if let Some(vfs) = mounted_vfs()
+                        && source_waits(&vfs, &path, player_waits(ret))
+                    {
+                        // Both callers drop AL (the main loop at
+                        // `0x12b571`, the loading loop's `SwitchToThread`
+                        // at `0x1639c2`).
+                        c.cpu.eax &= !0xff;
+                        return c.ret(0).map(Flow::Return);
+                    }
+                    mem = c.ctx.runtime().memory();
                 }
                 let state = mem.u32(crate::map_slots::STATE).ok();
                 // The main loop calls every frame; the mode is read only
@@ -329,6 +437,9 @@ impl hooks::Feature for MapCopy {
         Ok(())
     }
 }
+
+#[cfg(all(test, feature = "gpu"))]
+mod ready_tests;
 
 #[cfg(test)]
 mod tests {
@@ -796,4 +907,16 @@ mod tests {
             );
         }
     }
+}
+
+/// The VFS the levels are mounted on, when a level reader is
+/// (`native_map::mounted_vfs`); none without the native renderer.
+#[cfg(feature = "gpu")]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    crate::native_map::mounted_vfs()
+}
+
+#[cfg(not(feature = "gpu"))]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    None
 }

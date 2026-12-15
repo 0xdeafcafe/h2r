@@ -261,6 +261,45 @@ impl Reply {
     }
 }
 
+/// A health model: what the engine does to every unit of a match whose
+/// Gameplay names it (the sandbox's `health` word; `unit.health` and
+/// `hud.health` are match-wide). The run and the build read these rules,
+/// never which game the model is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Health {
+    /// The body regenerates once its stun runs out, after the shield (the
+    /// host's damage update does it). When it does not, the run holds the
+    /// regeneration back (`game_core::health`) and every player HUD needs a
+    /// health meter (`hud.health`).
+    pub body_heals: bool,
+}
+
+/// Where a HUD model centres the motion sensor's blips: the host draws the
+/// sensor itself, around a point from its own table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensorCentre {
+    /// The host's own table, as the executable holds it.
+    Host,
+    /// The converted map's own measured centre, for every screen mode; the
+    /// host's table for a map that has none.
+    Map,
+    /// The HUD layout's, under the model's word
+    /// (`content/modes/hud-layouts.yaml`): `sensor` full screen,
+    /// `split_sensor` in the split modes.
+    Layout,
+}
+
+/// A HUD model: what the engine does for a HUD of this model beyond
+/// drawing its `nhdt` (the sandbox's `hud` word).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hud {
+    pub sensor: SensorCentre,
+    /// The weapon HUDs (`nhdt` paths), most wanted first, that an energy
+    /// weapon with no HUD of this model draws (the Pogo Stick,
+    /// `game_core::hud`); the host's model's list follows them.
+    pub energy_huds: &'static [&'static str],
+}
+
 /// A game the engine hosts.
 pub trait Game: Send + Sync {
     /// The model word: `halo1`, `halo2`, `halo3`.
@@ -270,9 +309,23 @@ pub trait Game: Send + Sync {
     /// The game's reply for one capability. Answer in one `match` with no
     /// wildcard arm (`#[deny(clippy::wildcard_enum_match_arm)]`).
     fn answer(&self, capability: Capability) -> Reply;
+    /// The health model a sandbox gets by naming this game's key as its
+    /// `health`, as built; `None` when the game has no model of its own a
+    /// match can run.
+    fn health(&self) -> Option<Health>;
+    /// The HUD model a sandbox gets by naming this game's key as its
+    /// `hud`, as built; `None` when it has none of its own.
+    fn hud(&self) -> Option<Hud>;
+    /// Whether this game is the host: the engine's own updates are its
+    /// rules, the `host` answer of every other game names them, and a level
+    /// served from its own file runs its models. One game registers as it.
+    fn hosts(&self) -> bool {
+        false
+    }
 
     /// What breaks a rule in this game's answers: a required capability
-    /// answered [`Answer::Off`], an empty note.
+    /// answered [`Answer::Off`], an empty note, a built `own` answer for
+    /// `unit.health` or `hud` with no model, a host without both models.
     fn problems(&self) -> Vec<Problem> {
         let mut out = Vec::new();
         for capability in Capability::ALL {
@@ -282,6 +335,15 @@ pub trait Game: Send + Sync {
             }
             if reply.note.trim().is_empty() {
                 out.push(Problem { game: self.key(), capability, what: "no note" });
+            }
+            let own = reply.answer == Answer::Own && reply.state == State::Built;
+            let model = match capability {
+                Capability::UnitHealth => Some(self.health().is_some()),
+                Capability::Hud => Some(self.hud().is_some()),
+                _ => None,
+            };
+            if model == Some(false) && (own || self.hosts()) {
+                out.push(Problem { game: self.key(), capability, what: "its own, with no model registered" });
             }
         }
         out
@@ -313,6 +375,8 @@ pub struct Registry {
 pub enum Refused {
     /// Another game holds the key.
     Duplicate(&'static str),
+    /// Another game is the host already ([`Game::hosts`]): the second key.
+    SecondHost(&'static str),
     /// The game's answers break a rule.
     Problems(Vec<Problem>),
 }
@@ -321,6 +385,7 @@ impl std::fmt::Display for Refused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Duplicate(key) => write!(f, "game {key} is registered twice"),
+            Refused::SecondHost(key) => write!(f, "game {key} says it is the host, and another game is"),
             Refused::Problems(problems) => {
                 let lines: Vec<String> = problems.iter().map(Problem::to_string).collect();
                 write!(f, "{}", lines.join("; "))
@@ -340,6 +405,9 @@ impl Registry {
         if !problems.is_empty() {
             return Err(Refused::Problems(problems));
         }
+        if game.hosts() && self.host().is_some() {
+            return Err(Refused::SecondHost(game.key()));
+        }
         self.games.push(game);
         Ok(())
     }
@@ -347,6 +415,22 @@ impl Registry {
     /// The game a model word names.
     pub fn find(&self, key: &str) -> Option<&'static dyn Game> {
         self.games.iter().copied().find(|g| g.key() == key)
+    }
+
+    /// The host ([`Game::hosts`]), once registered.
+    pub fn host(&self) -> Option<&'static dyn Game> {
+        self.games.iter().copied().find(|g| g.hosts())
+    }
+
+    /// The health model the word `key` names: a registered game's own
+    /// ([`Game::health`]), with the game.
+    pub fn health_model(&self, key: &str) -> Option<(&'static dyn Game, Health)> {
+        self.find(key).and_then(|g| Some((g, g.health()?)))
+    }
+
+    /// The HUD model the word `key` names ([`Game::hud`]), with the game.
+    pub fn hud_model(&self, key: &str) -> Option<(&'static dyn Game, Hud)> {
+        self.find(key).and_then(|g| Some((g, g.hud()?)))
     }
 
     /// Every registered game, in registration order.
@@ -376,6 +460,21 @@ pub fn games() -> Vec<&'static dyn Game> {
     REGISTRY.read().unwrap_or_else(|e| e.into_inner()).games().to_vec()
 }
 
+/// The registered host ([`Registry::host`]).
+pub fn host() -> Option<&'static dyn Game> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).host()
+}
+
+/// The registered health model a word names ([`Registry::health_model`]).
+pub fn health_model(key: &str) -> Option<(&'static dyn Game, Health)> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).health_model(key)
+}
+
+/// The registered HUD model a word names ([`Registry::hud_model`]).
+pub fn hud_model(key: &str) -> Option<(&'static dyn Game, Hud)> {
+    REGISTRY.read().unwrap_or_else(|e| e.into_inner()).hud_model(key)
+}
+
 /// One game's answers as a table: capability, answer, state, note.
 pub fn explain(game: &dyn Game) -> String {
     let mut out = String::new();
@@ -401,7 +500,30 @@ pub fn explain(game: &dyn Game) -> String {
             required,
         );
     }
+    let _ = writeln!(out, "  health model: {}", health_line(game.health()));
+    let _ = writeln!(out, "  HUD model:    {}", hud_line(game.hud()));
+    if game.hosts() {
+        let _ = writeln!(out, "  the host: a level served from its own file runs its models");
+    }
     out
+}
+
+fn health_line(h: Option<Health>) -> &'static str {
+    match h {
+        None => "none of its own",
+        Some(Health { body_heals: true }) => "the body heals",
+        Some(Health { body_heals: false }) => "the body does not heal: the HUD shows a health meter",
+    }
+}
+
+fn hud_line(h: Option<Hud>) -> String {
+    let Some(h) = h else { return "none of its own".into() };
+    let sensor = match h.sensor {
+        SensorCentre::Host => "the host's sensor table",
+        SensorCentre::Map => "the sensor at the converted map's centre",
+        SensorCentre::Layout => "the sensor at its HUD layout's centre",
+    };
+    format!("{sensor}; {} energy weapon HUDs", h.energy_huds.len())
 }
 
 /// Every game's answer to one capability, one line each.
