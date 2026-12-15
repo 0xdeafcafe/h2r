@@ -448,6 +448,16 @@ impl Stage for LayerViewPass {
         self.world_runs().flatten().filter_map(|part| data.water.get(part).copied()).collect()
     }
 
+    /// Layer 8's reflective floors: the planes of the structure parts this
+    /// view draws that the load found to be flat and reflective
+    /// (`LayerData::floors`), of which the frame graph mirrors the
+    /// dominant one (`native_render::frame_graph::lake`).
+    fn reflective_planes(&self) -> Vec<native_render::world::WaterPlane> {
+        let Some((layers, _)) = self.ready.as_ref().and_then(|r| r.layers.get()) else { return Vec::new() };
+        let Some(data) = layers.layers.get(&self.layer).filter(|d| !d.floors.is_empty()) else { return Vec::new() };
+        self.world_runs().flatten().filter_map(|part| data.floors.get(part).copied()).collect()
+    }
+
     /// The engine textures the structure's passes sample, and the
     /// accumulation target an object draw samples in place, except in
     /// layer 1, which draws into it and samples a copy
