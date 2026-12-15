@@ -18,6 +18,7 @@
 //! material is `dev` or names no shader.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use agent::hot::instances::{self, Instance};
@@ -97,6 +98,18 @@ pub fn groups(
     ambient: Option<[f32; 3]>,
     image_of: &dyn Fn(&str) -> Option<Image>,
 ) -> Vec<(&'static str, InstanceGroup)> {
+    built_groups(rev, all, to_sun, ambient, image_of).into_iter().map(|(light, group, _)| (light, group)).collect()
+}
+
+/// [`groups`], each with the vertex range in its model of every instance
+/// of its light model, in the order of `all`.
+fn built_groups(
+    rev: u64,
+    all: &[Instance],
+    to_sun: Option<[f32; 3]>,
+    ambient: Option<[f32; 3]>,
+    image_of: &dyn Fn(&str) -> Option<Image>,
+) -> Vec<(&'static str, InstanceGroup, Arc<[Range<usize>]>)> {
     instances::LIGHTS
         .iter()
         .filter_map(|light| {
@@ -117,8 +130,9 @@ pub fn groups(
             }
             let built = instance_models::build(&solids);
             built.model.bounds?;
+            let ranges: Arc<[Range<usize>]> = built.vertices.into();
             let spans = all.iter().filter(|i| i.light == *light)
-                .zip(built.vertices)
+                .zip(ranges.iter().cloned())
                 .filter_map(|(i, range)| Some((0, range, formation::instance(&i.id)?)))
                 .collect();
             let bases = built
@@ -149,7 +163,7 @@ pub fn groups(
                 lights: Vec::new(),
                 formation: bodies::Formation { spans, ..Default::default() },
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
-            }))
+            }, ranges))
         })
         .collect()
 }
@@ -462,7 +476,9 @@ pub fn group_rev(rev: u64, loads: u64) -> u64 {
 
 /// The models of the set as of the instances' change count and the loads'
 /// count, built once per change.
-static BUILT: Mutex<Option<((u64, u64, bool), Vec<(&'static str, InstanceGroup)>)>> = Mutex::new(None);
+/// With each group, the vertex ranges of its instances ([`built_groups`]).
+#[allow(clippy::type_complexity)]
+static BUILT: Mutex<Option<((u64, u64, bool), Vec<(&'static str, InstanceGroup)>, Vec<Arc<[Range<usize>]>>)>> = Mutex::new(None);
 
 /// Once a frame: publishes the live instances to the frame graph, and says
 /// the renderer draws them. The sun is the world's, as the frame's sun pass
@@ -481,7 +497,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     let incursion = agent::hot::region::is_incursion(running.as_deref());
     let key = (rev, loads, incursion);
-    if held.as_ref().is_none_or(|(at, _)| *at != key) {
+    if held.as_ref().is_none_or(|(at, _, _)| *at != key) {
         let mut names = materials_of(&all);
         if incursion {
             names.retain(|name| fabric_channel(name).is_none());
@@ -489,17 +505,24 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         request(&names, running.as_deref());
         let instance_image = |m: &str| IMAGES.lock().unwrap_or_else(|e| e.into_inner())
             .image(running.as_deref().unwrap_or_default(), m, true);
-        let mut built = groups(group_rev(rev, loads), &all, to_sun, ambient, &instance_image);
+        let (mut built, ranges): (Vec<_>, Vec<_>) = built_groups(group_rev(rev, loads), &all, to_sun, ambient, &instance_image)
+            .into_iter()
+            .map(|(light, group, ranges)| ((light, group), ranges))
+            .unzip();
         bind_fabric(incursion, &mut built);
-        *held = Some((key, built));
+        *held = Some((key, built, ranges));
     }
     let out: Vec<(&'static str, InstanceGroup)> = held
         .as_ref()
-        .map(|(_, g)| {
+        .map(|(_, g, _)| {
             g.iter()
                 .map(|(light, group)| (*light, InstanceGroup { lighting: lighting(light, to_sun, ambient), ..group.clone() }))
                 .collect()
         })
+        .unwrap_or_default();
+    let ranges: Vec<(&'static str, Arc<[Range<usize>]>)> = held
+        .as_ref()
+        .map(|(_, g, r)| g.iter().map(|(light, _)| *light).zip(r.iter().cloned()).collect())
         .unwrap_or_default();
     drop(held);
     // Built ground's light (`built_light`): `quick` instances and every
@@ -532,6 +555,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
             group
         })
         .collect();
+    let patch_group = patches.is_some().then_some(out.len());
     if let Some(mut group) = patches {
         group.built = Some(sky);
         group.lights = lights[lit_groups..].iter().enumerate().map(|(model, l)| ModelLight { model, ..l.clone() }).collect();
@@ -552,7 +576,27 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         }));
     }
     drop(last);
-    formation::frame(running.as_deref(), grids.keys().map(String::as_str), &mut out);
+    // Each instance's and patch's vertices, for the paint-in.
+    let mut pieces = Vec::new();
+    for (group, (light, ranges)) in ranges.iter().enumerate() {
+        let drawn = all.iter().filter(|i| i.light == *light).zip(ranges.iter());
+        pieces.extend(drawn.map(|(i, range)| formation::Piece { id: &i.id, group, model: 0, vertices: range.clone(), instance: Some(i) }));
+    }
+    if let Some(group) = patch_group {
+        for (model, item) in items[lit_groups..].iter().enumerate() {
+            if let Key::Patch(id) = &item.key {
+                let vertices = 0..item.model.model.vertices.len();
+                pieces.push(formation::Piece { id, group, model, vertices, instance: None });
+            }
+        }
+    }
+    formation::frame(
+        running.as_deref(),
+        grids.keys().map(String::as_str),
+        all.iter().map(|i| i.id.as_str()),
+        &pieces,
+        &mut out,
+    );
     bodies::publish_instances(out);
 }
 
