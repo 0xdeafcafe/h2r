@@ -178,7 +178,7 @@ pub fn draw_decal(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
             "Bitmap and tint on a test surface: not projected, blended or lit as in the game",
         );
     }
-    let _off = ui.begin_disabled_with_cond(locked);
+    let _off = theme::off_if(ui, locked, "Read only: see the note above");
     tag_row(ui, doc, "Bitmap", d.bitmap, actions);
     pair_row(ui, doc, tag, "+0x10", "Radius (wu)", d.radius, cx.panel, actions);
     pair_row(ui, doc, tag, "+0x34", "Lifetime (s)", d.lifetime, cx.panel, actions);
@@ -265,7 +265,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     swatch(ui, doc, tag, &[], 0xa0, "Clear", s.clear, cx.panel);
     swatch(ui, doc, tag, &[], 0x34, "Fallback (objects)", s.fallback, cx.panel);
     swatch(ui, doc, tag, &[], 0x24, "Indoor ambient", s.indoor_ambient, cx.panel);
-    let _off = ui.begin_disabled_with_cond(locked);
+    let _off = theme::off_if(ui, locked, "Read only: see the note above");
     for f in &s.fogs {
         let name = if f.field == 0x48 { "Fog" } else { "Second fog" };
         let element = [(f.field, 0)];
@@ -464,7 +464,7 @@ pub fn draw_lens(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, action
         }
         dl.add_text([c.origin[0] + 8.0, c.origin[1] + 6.0], theme::DIM, "Schematic: the light, its reflections through the middle");
     }
-    let _off = ui.begin_disabled_with_cond(locked);
+    let _off = theme::off_if(ui, locked, "Read only: see the note above");
     tag_row(ui, doc, "Bitmap", l.bitmap, actions);
     angle_row(ui, doc, tag, "+0x0", "Falloff angle", l.falloff_angle, cx.panel, actions);
     angle_row(ui, doc, tag, "+0x4", "Cutoff angle", l.cutoff_angle, cx.panel, actions);
@@ -549,7 +549,7 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
             );
         }
     }
-    let _off = ui.begin_disabled_with_cond(locked);
+    let _off = theme::off_if(ui, locked, "Read only: see the note above");
     swatch(ui, doc, tag, &[], 0x58, "Diffuse (lower)", l.diffuse[0], cx.panel);
     swatch(ui, doc, tag, &[], 0x64, "Diffuse (upper)", l.diffuse[1], cx.panel);
     swatch(ui, doc, tag, &[], 0x40, "Specular (lower)", l.specular[0], cx.panel);

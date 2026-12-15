@@ -217,7 +217,7 @@ pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
     let h = theme::control_h();
     let label = format!("###{}", item.id);
     let clicked = {
-        let _grey = ui.begin_disabled_with_cond(item.off.is_some());
+        let _off = theme::off(ui, item.off.as_deref());
         let (clicked, hovered, held) = theme::press_box(ui, &label, [h, h]);
         let [x, y] = ui.item_rect_min();
         let colour = if item.on || hovered || held { theme::TEXT } else { theme::DIM };
@@ -228,20 +228,13 @@ pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
         clicked
     };
     record(Kind::Tool, &label);
-    match &item.off {
-        Some(why) => {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-            false
-        }
-        None => {
-            if !item.tip.is_empty() {
-                ui.set_item_tooltip(&item.tip);
-            }
-            clicked
-        }
+    if item.off.is_some() {
+        return false;
     }
+    if !item.tip.is_empty() {
+        ui.set_item_tooltip(&item.tip);
+    }
+    clicked
 }
 
 /// Tools as icons in groups, a hairline between groups, wrapping to the

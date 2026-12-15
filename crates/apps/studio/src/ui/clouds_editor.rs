@@ -231,14 +231,13 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
     }
     ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(pending.is_err());
+        let _off = theme::off(ui, pending.as_ref().err().map(String::as_str));
         if controls::action(ui, "Save", "clouds-editor-save") {
             st.said = Some(clouds::save(app).unwrap_or_else(|why| why));
         }
     }
-    match &pending {
-        Ok((file, fields)) => ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display())),
-        Err(why) => ui.set_item_tooltip(why),
+    if let Ok((file, fields)) = &pending {
+        ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display()));
     }
 }
 

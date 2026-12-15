@@ -31,6 +31,11 @@ use super::{cinematic_curves as curves_ui, controls};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, icon};
 
+/// Why a cutscene command is off: none is shown.
+const NO_CUTSCENE: &str = "Pick a cutscene first";
+/// Why a zoom is off: the timeline has not been fitted to its width yet.
+const NOT_FITTED: &str = "The timeline has not been laid out yet";
+
 /// A package cinematic's form, lists and World menu.
 #[path = "cinematic_authored.rs"]
 pub mod authored;
@@ -262,7 +267,7 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
             "Cut to a camera point after the playhead's shot, held two seconds",
         ) {
             for p in &points {
-                if ui.menu_item(format!("{p}##cine-add-{p}")) {
+                if theme::MenuEntry::new(&format!("{p}##cine-add-{p}")).icon(icon::CROSSHAIR).show(ui) {
                     actions.push(Action::Cinematic(CinematicAction::AddShot {
                         after,
                         point: p.clone(),
@@ -1162,15 +1167,15 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         // What the strip had no room for.
         if tier >= 1 {
             let mut snap = tool.view.snap;
-            if ui.menu_item_enabled_selected_no_shortcut("Snap##doc-snap-m", snap, true) {
+            if theme::MenuEntry::new("Snap##doc-snap-m").checked(snap).show(ui) {
                 snap = !snap;
                 actions.push(Action::Cinematic(CinematicAction::View(tl::View { snap, ..tool.view })));
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Fit (F)##doc-fit-m", false, true) {
+            if theme::MenuEntry::new("Fit (F)##doc-fit-m").icon(icon::MAXIMIZE).show(ui) {
                 actions.push(set_fit(tool.view));
             }
             for (text, factor) in [("Zoom out##doc-zoom-out-m", 0.8_f32), ("Zoom in##doc-zoom-in-m", 1.25)] {
-                if ui.menu_item_enabled_selected_no_shortcut(text, false, tool.view.ready()) {
+                if theme::menu_item(ui, text, None, false, (!tool.view.ready()).then_some(NOT_FITTED)) {
                     actions.push(Action::Cinematic(CinematicAction::View(zoomed(tool.view, factor, canvas, span))));
                 }
             }
@@ -1178,15 +1183,15 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         if tier >= 2 {
             ui.text_disabled(format!("{} / {}", tl::timecode(at), tl::timecode(ticks)));
             if !paired && !stage_offers {
-                if ui.menu_item_enabled_selected_no_shortcut("Start game##doc-game-start-m", false, true) {
+                if theme::MenuEntry::new("Start game##doc-game-start-m").icon(icon::PLAY).show(ui) {
                     request = Some(GameRequest::Start);
                 }
             } else if let Some(r) = row
-                && ui.menu_item_enabled_selected_no_shortcut("Play in game##doc-game-play-m", false, true)
+                && theme::MenuEntry::new("Play in game##doc-game-play-m").icon(icon::PLAY).show(ui)
             {
                 actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Stop scene##doc-game-stop-m", false, paired) {
+            if theme::menu_item(ui, "Stop scene##doc-game-stop-m", None, false, (!paired).then_some("Needs a game running")) {
                 actions.push(Action::Cinematic(CinematicAction::Stop));
             }
         }
@@ -1196,11 +1201,11 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
                 ("Next key (Down)##doc-next-key-m", next),
                 ("Go to the end (End)##doc-end-m", ticks),
             ] {
-                if ui.menu_item_enabled_selected_no_shortcut(text, false, row.is_some()) {
+                if theme::menu_item(ui, text, None, false, row.is_none().then_some(NO_CUTSCENE)) {
                     step_to(actions, playing, to, ticks);
                 }
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Loop##doc-loop-m", tool.loop_play, true) {
+            if theme::MenuEntry::new("Loop##doc-loop-m").checked(tool.loop_play).show(ui) {
                 actions.push(Action::Cinematic(CinematicAction::Loop(!tool.loop_play)));
             }
         }
@@ -1212,34 +1217,35 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         // The cinematic's one history: points, shots and curves in the
         // order they were edited, the call Cmd-Z makes on this page.
         let (undo, redo) = app.cinematic_can();
-        if ui.menu_item_enabled_selected_no_shortcut("Undo##doc-undo", false, undo) {
+        if theme::menu_item(ui, "Undo##doc-undo", None, false, (!undo).then_some("Nothing to undo")) {
             actions.push(Action::Cinematic(CinematicAction::Undo { redo: false }));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Redo##doc-redo", false, redo) {
+        if theme::menu_item(ui, "Redo##doc-redo", None, false, (!redo).then_some("Nothing to redo")) {
             actions.push(Action::Cinematic(CinematicAction::Undo { redo: true }));
         }
         ui.separator();
         let look = tool.look_through;
-        if ui.menu_item_enabled_selected_no_shortcut("Look through##doc-look", look, app.cinematic_can_look() || look) {
+        let why = (!app.cinematic_can_look() && !look).then_some("Needs Studio's own game running to look through");
+        if theme::menu_item(ui, "Look through##doc-look", None, look, why) {
             actions.push(Action::Cinematic(CinematicAction::LookThrough(!look)));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Follow camera##doc-follow", tool.follow, true) {
+        if theme::MenuEntry::new("Follow camera##doc-follow").checked(tool.follow).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::Follow(!tool.follow)));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Camera points in viewport##doc-points", !tool.hide_points, true) {
+        if theme::MenuEntry::new("Camera points in viewport##doc-points").checked(!tool.hide_points).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::ShowPoints(tool.hide_points)));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Step out of the shot camera##doc-step-out", tool.step_out, row.is_some()) {
+        if theme::menu_item(ui, "Step out of the shot camera##doc-step-out", None, tool.step_out, row.is_none().then_some(NO_CUTSCENE)) {
             actions.push(Action::Cinematic(CinematicAction::StepOut(!tool.step_out)));
         }
-        if ui.menu_item_enabled_selected_no_shortcut("Skim the game##doc-skim-game", tool.skim_game, true) {
+        if theme::MenuEntry::new("Skim the game##doc-skim-game").checked(tool.skim_game).show(ui) {
             actions.push(Action::Cinematic(CinematicAction::SkimGame(!tool.skim_game)));
         }
         if ui.is_item_hovered() {
             ui.set_tooltip("Hovering the timeline seeks Studio's own game too, not only the World and the stage");
         }
         ui.separator();
-        if ui.menu_item_enabled_selected_no_shortcut("Add a marker at the playhead (M)##doc-marker", false, row.is_some()) {
+        if theme::menu_item(ui, "Add a marker at the playhead (M)##doc-marker", None, false, row.is_none().then_some(NO_CUTSCENE)) {
             actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));
         }
         ui.text_disabled("Times as");
@@ -1249,7 +1255,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
                 tl::TimeDisplay::Frames => "Frames (45f)##doc-time-frames",
                 tl::TimeDisplay::Seconds => "Seconds (1.50s)##doc-time-seconds",
             };
-            if ui.menu_item_enabled_selected_no_shortcut(label, tool.view.time == d, true) {
+            if theme::MenuEntry::new(label).checked(tool.view.time == d).show(ui) {
                 actions.push(Action::Cinematic(CinematicAction::View(tl::View { time: d, ..tool.view })));
             }
         }

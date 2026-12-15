@@ -119,12 +119,12 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
                 done |= ui.is_item_deactivated_after_edit();
             }
             ui.same_line_with_spacing(0.0, 4.0);
-            let off = ui.begin_disabled_with_cond(n <= MIN_POINTS);
+            let off = theme::off_if(ui, n <= MIN_POINTS, "A path keeps at least 3 points");
             if controls::tool(ui, icon::CLOSE, "remove-point", false, false) {
                 remove = Some(i);
             }
             off.end();
-            ui.set_item_tooltip(if n <= MIN_POINTS { "A path keeps at least 3 points" } else { "Remove this point" });
+            ui.set_item_tooltip("Remove this point");
         }
     }
     if let Some(i) = remove {

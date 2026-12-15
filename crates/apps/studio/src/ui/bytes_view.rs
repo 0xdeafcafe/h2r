@@ -782,7 +782,7 @@ fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
         .enumerate()
     {
         flow.next(ui, h, gap);
-        let off = ui.begin_disabled_with_cond(empty);
+        let off = theme::off_if(ui, empty, "Type something to find first");
         if theme::chevron_button(ui, &format!("bytes-find-{k}"), tip, dir) {
             if v.hits.is_empty() {
                 find(doc, v, id);
@@ -816,7 +816,7 @@ fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
         let forward = k == 1;
         flow.next(ui, h, gap);
         let none = byte_map::step_change(&v.changes, v.cursor, forward).is_none();
-        let off = ui.begin_disabled_with_cond(none);
+        let off = theme::off_if(ui, none, if forward { "No next change" } else { "No previous change" });
         if theme::chevron_button(ui, &format!("bytes-change-{k}"), tip, dir) {
             v.step_change(forward);
         }

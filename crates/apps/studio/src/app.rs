@@ -577,6 +577,15 @@ pub enum Action {
     /// Close the page in front as the strip's **Close page** does
     /// (`App::close_front_page`): Go > Close page and Cmd+W.
     ClosePage,
+    /// A tab menu's batch close of the saved documents around `doc`
+    /// (`App::batch_close`); the one in front's with `None` (Go > Close
+    /// others, Alt+Cmd+W).
+    CloseBatch(Option<Doc>, shell::CloseBatch),
+    /// Go > Reopen closed tab (Shift+Cmd+T, `App::reopen_closed`).
+    ReopenClosed,
+    /// The tab menu's **Pin** and **Unpin**: keep a preview tab, or let
+    /// the next preview replace it.
+    PinDoc(Doc, bool),
     /// Save (File > Save, Cmd+S) on the Strings page: the drafts of the
     /// map, language and package it lists (`App::save_shown_strings`).
     SaveStrings,
@@ -2326,6 +2335,15 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::CloseBatch(doc, batch) => {
+                let Some(doc) = doc.or_else(|| self.tabs.front()) else { return };
+                for d in self.batch_close(doc, batch) {
+                    self.close_doc(d);
+                }
+            }
+            Action::ReopenClosed => self.reopen_closed(),
+            Action::PinDoc(doc, true) => self.pin_doc(doc),
+            Action::PinDoc(doc, false) => self.unpin_doc(doc),
             Action::ClosePage => {
                 if let Err(why) = self.close_front_page() {
                     self.info(why);

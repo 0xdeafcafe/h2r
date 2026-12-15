@@ -150,7 +150,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
                     )
                     .shortcut(format!("{:.1} wu", t.distance));
                     // Keep distance and abilities legible while browsing in Edit.
-                    let _disabled = ui.begin_disabled_with_cond(off.is_some());
+                    let _disabled = theme::off(ui, off);
                     if controls::rich_row(ui, &row, width - 16.0) && off.is_none() {
                         choice = Some(Op::Possess(t.unit.clone()));
                     }

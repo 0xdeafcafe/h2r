@@ -179,10 +179,10 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
     rows.sort_by_key(|d| d.menu.rank());
     rows.into_iter()
         .map(|d| {
-            let reason = catalogue::off(app, d);
+            let why = catalogue::off(app, d);
             let mut row = json!({
                 "id": d.id, "menu": d.menu.title(), "label": d.label, "explain": d.explain,
-                "shortcut": d.shortcut(), "kind": kind(d), "enabled": reason.is_none(), "reason": reason,
+                "shortcut": d.shortcut(), "kind": kind(d), "enabled": why.is_none(), "why": why,
                 "current": catalogue::current(app, d),
             });
             if !d.group.is_empty() {
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(find("codex")["group"], "New picture");
         assert_eq!(find("game-variants")["menu"], "Content");
         assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
-        assert_eq!(find("engine-patches")["reason"], "Open a scenario first: it is tested in one");
+        assert_eq!(find("engine-patches")["why"], "Open a scenario first: it is tested in one");
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
         // The old ids still name their command; a label in any case does too.
@@ -412,7 +412,7 @@ mod tests {
         app.window_menus.enabled.clear();
         let why = "Open an ick window to choose files";
         app.window_menus.disabled.push((WindowItem::OpenSource, why));
-        assert_eq!(listing(&app).iter().find(|r| r["id"] == "open-source").unwrap()["reason"], why);
+        assert_eq!(listing(&app).iter().find(|r| r["id"] == "open-source").unwrap()["why"], why);
         assert!(request(&mut app, true, &P(params)).unwrap_err().message.contains(why));
         assert_eq!(app.window_menus.queued.len(), 1);
     }

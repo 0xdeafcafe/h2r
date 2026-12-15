@@ -155,28 +155,26 @@ fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Opt
     let can_spawn = squad_of(selected).is_some();
     let can_position = area_of(state, selected).is_some();
     {
-        let _off = ui.begin_disabled_with_cond(!can_spawn && tool.placing != Some(Placing::Start));
+        let why = (!can_spawn && tool.placing != Some(Placing::Start)).then_some("Select a squad first");
+        let _off = theme::off(ui, why);
         if controls::tool(ui, icon::USERS, "enc-place-start", tool.placing == Some(Placing::Start), false) {
             arm(actions, Placing::Start);
         }
     }
-    ui.set_item_tooltip(if can_spawn {
-        "Place spawn: click the level to add a starting location to the selected squad (Esc stops)"
-    } else {
-        "Place spawn: select a squad first"
-    });
+    if can_spawn || tool.placing == Some(Placing::Start) {
+        ui.set_item_tooltip("Place spawn: click the level to add a starting location to the selected squad (Esc stops)");
+    }
     ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
     {
-        let _off = ui.begin_disabled_with_cond(!can_position && tool.placing != Some(Placing::Position));
+        let why = (!can_position && tool.placing != Some(Placing::Position)).then_some("Select an area first");
+        let _off = theme::off(ui, why);
         if controls::tool(ui, icon::CROSSHAIR, "enc-place-position", tool.placing == Some(Placing::Position), false) {
             arm(actions, Placing::Position);
         }
     }
-    ui.set_item_tooltip(if can_position {
-        "Place firing position: click the level to add one to the selected area (Esc stops)"
-    } else {
-        "Place firing position: select an area first"
-    });
+    if can_position || tool.placing == Some(Placing::Position) {
+        ui.set_item_tooltip("Place firing position: click the level to add one to the selected area (Esc stops)");
+    }
     ui.same_line();
     if controls::action(ui, &format!("{} Squad", icon::PLUS), "enc-add-squad") {
         let name = crate::app::encounters::fresh_name("squad", state.now.squads.iter().map(|s| s.name()));
@@ -199,16 +197,15 @@ fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Opt
 
 fn live_toggle(ui: &Ui, on: bool, paired: bool, actions: &mut Vec<Action>) {
     {
-        let _off = ui.begin_disabled_with_cond(!paired && !on);
+        let why = (!paired && !on).then_some("Play first: it reads the paired game's actors");
+        let _off = theme::off(ui, why);
         if controls::tool(ui, icon::ZAP, "enc-live", on, false) {
             actions.push(Action::Encounter(Ea::Live(!on)));
         }
     }
-    ui.set_item_tooltip(if paired || on {
-        "Live AI: draw what each of the paired game's actors is doing, where and at what"
-    } else {
-        "Live AI: Play first; it reads the paired game's actors"
-    });
+    if paired || on {
+        ui.set_item_tooltip("Live AI: draw what each of the paired game's actors is doing, where and at what");
+    }
 }
 
 fn severity_glyph(s: enc::Severity) -> (&'static str, [f32; 4]) {

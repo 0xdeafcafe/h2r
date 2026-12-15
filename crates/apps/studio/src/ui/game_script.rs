@@ -296,7 +296,7 @@ const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach",
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let save = {
-        let _disabled = ui.begin_disabled_with_cond(!app.rules_view.model_ready());
+        let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
         crate::theme::ButtonKind::Primary.draw(ui, "Save")
     };
     if save {

@@ -432,12 +432,11 @@ fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     })
 }
 
-/// The reason a tool is off, as the status hint and a tooltip over it.
+/// The reason a tool is off, as the status hint (the tooltip is `theme::off`'s).
 fn disabled_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
     let Some(why) = why else { return };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         *hint = Some(why.to_owned());
-        ui.tooltip_text(why);
     }
 }
 
@@ -704,7 +703,7 @@ fn draw_tool(
     tool: Tool,
 ) {
     let why = tool_off(app, tool);
-    let guard = ui.begin_disabled_with_cond(why.is_some());
+    let guard = theme::off(ui, why);
     draw_tool_base(ui, app, viewport, actions, hint, tool);
     drop(guard);
     disabled_hint(ui, hint, why);
@@ -796,7 +795,7 @@ fn draw_tool_base(
             let refusal = app
                 .session
                 .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
-            let off = ui.begin_disabled_with_cond(refusal.is_some());
+            let off = theme::off(ui, refusal.as_deref());
             let name = "Draw trigger volume";
             if button(ui, hint, icon::BOX, name, name, viewport.drawing_volume) {
                 if viewport.drawing_volume {
@@ -810,14 +809,14 @@ fn draw_tool_base(
         Tool::Delete => {
             let any =
                 !app.session.selection().is_empty() || app.session.selected_volume().is_some();
-            let off = ui.begin_disabled_with_cond(!any);
+            let off = theme::off_if(ui, !any, "Select an object or volume first");
             if button(ui, hint, icon::TRASH, "Delete (Del)", "Delete (Del)", false) {
                 actions.push(Action::Delete);
             }
             drop(off);
         }
         Tool::Duplicate => {
-            let off = ui.begin_disabled_with_cond(app.session.selection().is_empty());
+            let off = theme::off_if(ui, app.session.selection().is_empty(), "Select an object first");
             let name = "Duplicate (Ctrl+D)";
             if button(ui, hint, icon::COPY, name, name, false) {
                 actions.push(Action::Duplicate);
@@ -1099,7 +1098,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let mode = app.pairing.view.mode();
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
-        let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
+        let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
         if let Some(i) = controls::segmented(ui, &options, "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }

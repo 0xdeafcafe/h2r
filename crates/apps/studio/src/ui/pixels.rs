@@ -355,14 +355,14 @@ fn tools(ui: &Ui, app: &mut App) {
     let (undo, redo) = can(app);
     ui.same_line();
     {
-        let _d = ui.begin_disabled_with_cond(!undo);
+        let _d = theme::off_if(ui, !undo, "Nothing to undo");
         if theme::icon_button(ui, theme::icon::UNDO, "px-undo", "Undo", false) {
             app.pixels.status = app.pixels_undo(false).err().unwrap_or_default();
         }
     }
     ui.same_line();
     {
-        let _d = ui.begin_disabled_with_cond(!redo);
+        let _d = theme::off_if(ui, !redo, "Nothing to redo");
         if theme::icon_button(ui, theme::icon::REDO, "px-redo", "Redo", false) {
             app.pixels.status = app.pixels_undo(true).err().unwrap_or_default();
         }
@@ -858,7 +858,7 @@ fn layers(ui: &Ui, app: &mut App) {
     }
     ui.same_line();
     let remove = app.pixels.active;
-    let _d = ui.begin_disabled_with_cond(remove == 0);
+    let _d = theme::off_if(ui, remove == 0, "The base layer can't be removed");
     if controls::action(ui, "Remove layer", "px-remove") {
         app.pixels.status = match app.pixels.doc.as_mut().map(|d| d.remove_layer(remove)) {
             Some(Err(e)) => e,

@@ -79,6 +79,7 @@ use tags::registry::{Field, FieldView, Hint, Kind, Layout};
 pub use row::{Drawn, Link, Row, rows};
 
 use crate::App;
+use crate::app::shortcuts::{self, Command as K};
 use crate::app::shell::Dest;
 use crate::app::tag_api::FieldFocus;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKind};
@@ -682,16 +683,7 @@ const HELP_W: f32 = 360.0;
 /// A menu row that is off with `why` as its tooltip. Whether it was
 /// clicked.
 fn menu_off(ui: &Ui, label: &str, why: Option<&str>) -> bool {
-    let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
-        ui.menu_item(label)
-    };
-    if let Some(why) = why
-        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.set_item_tooltip(why);
-    }
-    clicked
+    theme::MenuEntry::new(label).icon(icon::UNDO).why(why).danger().show(ui)
 }
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
@@ -1004,14 +996,14 @@ pub(crate) fn reference_jump(
 /// `tip`. Whether it was pressed.
 fn command(ui: &Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
     let clicked = {
-        let _off = ui.begin_disabled_with_cond(why.is_some());
+        let _off = theme::off(ui, why);
         {
             let (text, id) = label.split_once("##").unwrap_or((label, label));
             crate::ui::controls::ghost(ui, text, id)
         }
     };
-    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip(why.unwrap_or(tip));
+    if why.is_none() && ui.is_item_hovered() {
+        ui.set_item_tooltip(tip);
     }
     clicked
 }
@@ -1231,10 +1223,8 @@ impl Cx<'_, '_> {
                         crate::ui::controls::open_popup_below(ui, "##section-menu");
                     }
                     if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
-                        let copy = {
-                            let _off = ui.begin_disabled_with_cond(names.is_empty());
-                            ui.menu_item("Copy section")
-                        };
+                        let none = names.is_empty().then_some("This section has no fields to copy");
+                        let copy = theme::MenuEntry::new("Copy section").icon(icon::COPY).why(none).show(ui);
                         if copy {
                             self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
                                 crate::app::interact::Source::Fields {
@@ -1732,10 +1722,10 @@ impl Cx<'_, '_> {
             return;
         };
         let f = r.field;
-        if ui.menu_item("Copy value") {
+        if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
         }
-        if ui.menu_item("Copy path") {
+        if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &r.path);
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
@@ -1744,7 +1734,8 @@ impl Cx<'_, '_> {
             _ => vec![f.name.clone()],
         };
         let n = names.len();
-        if ui.menu_item(format!("Copy {n} field{}", if n == 1 { "" } else { "s" })) {
+        let copy_label = format!("Copy {n} field{}", if n == 1 { "" } else { "s" });
+        if theme::MenuEntry::new(&copy_label).icon(icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields {
                 tag: self.tag,
                 element: element.clone(),
@@ -1753,8 +1744,10 @@ impl Cx<'_, '_> {
         }
         if let Some(group) = pick::fields_clip() {
             let k = group.fields.len();
-            let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
-            if ui.menu_item(format!("Paste {k} field{}", if k == 1 { "" } else { "s" })) {
+            let paste_label = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
+            let key = shortcuts::text(K::Paste);
+            let paste = theme::MenuEntry::new(&paste_label).icon(icon::PLUS).key(&key).why(r.read_only);
+            if paste.show(ui) {
                 pick::ask_review(self.tag, element, group);
             }
         }
@@ -1794,11 +1787,11 @@ impl Cx<'_, '_> {
                 self.view_as_items(r.address, f, count as usize);
             }
         }
-        if matches!(f.kind, Kind::Unknown { .. }) && ui.menu_item("Show as...") {
+        if matches!(f.kind, Kind::Unknown { .. }) && theme::MenuEntry::new("Show as...").icon(icon::EYE).show(ui) {
             self.open_picker(r, picker::What::ShowAs);
         }
         ui.separator();
-        if ui.menu_item("Show in Bytes") {
+        if theme::MenuEntry::new("Show in Bytes").icon(icon::BINARY).show(ui) {
             self.select(at, layout, r);
             self.st.open_bytes.set(true);
         }
@@ -1997,7 +1990,7 @@ impl Cx<'_, '_> {
         }
         let (named, rest): (Vec<&picker::Bit>, Vec<&picker::Bit>) =
             list.into_iter().partition(|bit| bit.name.is_some());
-        let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
+        let _off = theme::off(ui, r.read_only);
         if named.is_empty() {
             return self.bit_columns(at, layout, r, n, v, &rest, value_x);
         }
@@ -2418,26 +2411,24 @@ impl Cx<'_, '_> {
         let Some(_menu) = crate::ui::controls::begin_popup_below(ui, &id) else {
             return;
         };
-        if self.st.open_alone && self.trail.is_none() && ui.menu_item("Open alone") {
+        if self.st.open_alone && self.trail.is_none() && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(ui) {
             self.open_alone(format!("{}{}[{i}]", self.prefix, r.field.name));
         }
         let n = list.count;
         for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Remove", BlockOp::Remove(i))] {
             let why = self.doc.block_refusal(self.tag, pair, child, &op);
-            let clicked = {
-                let _off = ui.begin_disabled_with_cond(why.is_some());
-                ui.menu_item(text)
+            let entry = theme::MenuEntry::new(text).why(why);
+            let (entry, key) = if text == "Duplicate" {
+                (entry.icon(icon::COPY), shortcuts::text(K::Duplicate))
+            } else {
+                (entry.icon(icon::TRASH).danger(), String::new())
             };
-            if let Some(why) = why
-                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-            {
-                ui.set_item_tooltip(why);
-            }
+            let clicked = entry.key(&key).show(ui);
             if clicked {
                 self.run_list_op(pair, child, n, op);
             }
         }
-        if ui.menu_item("Show bytes") {
+        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
             self.show_bytes(list, child, i);
         }
     }
@@ -2484,14 +2475,9 @@ impl Cx<'_, '_> {
         let (text, id) = label.split_once("##").unwrap_or((label, label));
         self.op_line(text);
         let clicked = {
-            let _d = ui.begin_disabled_with_cond(why.is_some());
+            let _d = theme::off(ui, why);
             crate::ui::controls::ghost(ui, text, id)
         };
-        if let Some(why) = why
-            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-        {
-            ui.set_item_tooltip(why);
-        }
         if clicked {
             self.run_list_op(pair, child, n, op);
         }

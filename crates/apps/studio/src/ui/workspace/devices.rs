@@ -523,16 +523,11 @@ impl Panel {
                     let kind = if d.simulator { "Simulator" } else { d.kind.as_str() };
                     let label = format!("{}  ·  {kind} {}  ·  {}###device-found-{}", d.name, d.os, d.state, d.id);
                     let on = typed == d.id || d.aliases.contains(&typed);
-                    let _off = ui.begin_disabled_with_cond(d.unavailable.is_some());
+                    let _off = crate::theme::off(ui, d.unavailable.as_deref());
                     if controls::option_row(ui, &label, on) {
                         self.devices[slot] = d.id.clone();
                         self.manual[slot] = false;
                         self.error = None;
-                    }
-                    if let Some(why) = &d.unavailable
-                        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-                    {
-                        ui.set_item_tooltip(why);
                     }
                 }
             }
