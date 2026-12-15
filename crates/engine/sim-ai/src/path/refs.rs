@@ -619,7 +619,7 @@ pub async fn f210c90(cx: &mut AiCx<'_>, a: Located, b: [f32; 3]) -> [f32; 3] {
 
 /// The vector the axes row `(b + 2a)` of the table at `table` names: component `k` is the input's component the
 /// row's word `k` says (a row is three words, six bytes). A word outside 0 to 2 is where retail reads past the
-/// vector: a named crash.
+/// vector on its stack: a gap, read as zero.
 fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3] {
     let row = (i32::from(b) + i32::from(a) * 2).wrapping_mul(6) as u32;
     let at = table.wrapping_add(row);
@@ -627,7 +627,9 @@ fn permute(cx: &mut AiCx<'_>, table: u32, a: i16, b: u8, v: [f32; 3]) -> [f32; 3
         let word = i32::from(r16(cx, at.wrapping_add(k)) as i16);
         match usize::try_from(word) {
             Ok(i) if i < 3 => v[i],
-            _ => panic!("sim-ai: the axes table names component {word}, past the vector"),
+            // Retail reads the float `word` places from the vector on its stack: a local the port
+            // does not have, read as zero.
+            _ => crate::gap!(0.0, "210d10: the axes table names component past the vector; read as zero", 0x210d10u32),
         }
     };
     [pick(cx, 0), pick(cx, 2), pick(cx, 4)]

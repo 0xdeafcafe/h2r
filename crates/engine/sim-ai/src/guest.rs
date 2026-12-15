@@ -194,6 +194,16 @@ impl guest_layout::Mem for ReaderMem {
     }
 }
 
+/// `out` from guest memory at `addr` through the reader installed now ([`ReaderMem`]): what retail
+/// reads past a table the port holds a copy of. A read that faults, or no reader, is zero, as an
+/// unmapped guest read is.
+pub(crate) fn guest_bytes(addr: u32, out: &mut [u8]) {
+    use guest_layout::Mem as _;
+    if ReaderMem::current().read_bytes(addr, out).is_err() {
+        out.fill(0);
+    }
+}
+
 /// The reader an in-place slot is loaded through, from here on: a harness's, over memory it
 /// keeps for the process.
 pub fn set_reader(r: GuestReader) {

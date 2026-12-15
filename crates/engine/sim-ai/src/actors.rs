@@ -168,10 +168,18 @@ fn held_weapon(body: &ObjectRecord) -> u32 {
         return NONE;
     }
     let weapons = body.unit_field(UnitPart::WEAPONS);
-    match weapons.get(slot as usize) {
-        Some(w) => w.0,
-        None => panic!("sim-ai: held weapon slot {slot} is outside the unit's four"),
+    if let Some(w) = usize::try_from(slot).ok().and_then(|s| weapons.get(s)) {
+        return w.0;
     }
+    // A slot outside the four: retail reads the word the index names, in the body or past it.
+    crate::gap!((), "1e1f20: a held weapon slot outside the unit's four, read where the index points", 0x1e1f20u32);
+    let at = sim_objects::unit_part::BODY_OFFSET as i64 + i64::from(UnitPart::WEAPONS.offset) + i64::from(slot) * 4;
+    if let Some(b) = usize::try_from(at).ok().and_then(|a| body.body.get(a..a + 4)) {
+        return u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    }
+    let mut b = [0u8; 4];
+    crate::guest::guest_bytes(body.body_addr.wrapping_add(at as u32), &mut b);
+    u32::from_le_bytes(b)
 }
 
 /// `1e13f0` (`eax` an actor): whether the actor's object is clear of the two body flags

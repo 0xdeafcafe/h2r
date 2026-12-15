@@ -889,12 +889,16 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
             (i32::from(a.o328()), a.next_in_clump())
         };
         if !(0..13).contains(&class) {
-            panic!("sim-ai: clumps (0x26b290): an actor's class is {class}, outside the thirteen tallies");
+            // `26b35c`: retail adds to the tallies `0..=class` and `class` of its stack arrays with no
+            // bound; the adds past the thirteen land on other locals, which the port does not have.
+            crate::gap!((), "26b290: an actor's class outside the thirteen tallies; the adds past them are dropped", 0x26b35cu32);
         }
-        for v in cumulative.iter_mut().take(class as usize + 1) {
+        for v in cumulative.iter_mut().take((class + 1).clamp(0, 13) as usize) {
             *v += 1.0;
         }
-        counts[class as usize] += 1.0;
+        if let Some(c) = usize::try_from(class).ok().and_then(|c| counts.get_mut(c)) {
+            *c += 1.0;
+        }
         at = next;
     }
     let (n, state) = {
@@ -933,7 +937,9 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
             1 => x::ai::f26b660(cx, clump, &mut counts, &mut cumulative).await,
             2 => x::ai::f26b6b0(cx, clump, &mut counts, &mut cumulative).await,
             3 => x::ai::f26b700(cx, clump, &mut counts, &mut cumulative).await,
-            _ => panic!("sim-ai: clumps (0x26b290): the clump's state {state} has no row in the table at 0x470fb4"),
+            // `26b5f7`: `call [state * 12 + 0x470fb4]` calls whatever word lies past the four rows,
+            // with pointers to the tallies on its stack; the port calls nothing and answers none.
+            _ => crate::gap!(0xffff, "26b290: a clump state past the four rows of the table at 0x470fb4", 0x26b5f7u32),
         },
     };
     if new != 0xffff && new as i16 != state {

@@ -376,13 +376,18 @@ fn the_axes_rows_permute_the_vector() {
     assert_eq!(with_cx!(w, cx, f210d60(&mut cx, 2, 1, v)), [30.0, 10.0, 20.0]);
 }
 
+/// A word past the vector is a gap (a panic under `H2_GAPS=panic`), read as zero.
 #[test]
-#[should_panic(expected = "axes table names component")]
-fn an_axes_word_past_the_vector_is_a_named_crash() {
+fn an_axes_word_past_the_vector_is_a_gap_read_as_zero() {
     let mut w = World::new();
     w.tables();
     w.u16(AXES_TABLE, 3);
-    with_cx!(w, cx, f210d10(&mut cx, 0, 0, P));
+    if logging::gap::panics() {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_cx!(w, cx, f210d10(&mut cx, 0, 0, P))));
+        assert!(r.is_err());
+    }
+    let v = logging::gap::carry_on(|| with_cx!(w, cx, f210d10(&mut cx, 0, 0, P)));
+    assert_eq!(v[0], 0.0);
 }
 
 // The references.

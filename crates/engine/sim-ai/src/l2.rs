@@ -193,6 +193,16 @@ pub fn track_block(t: &Track) -> &[u8] {
     &t.bytes[0x70..0x70 + 0xb4]
 }
 
+/// What a read through a null track block finds: retail's block pointer for a reference with no
+/// track is null (`25d700`), and a read through it is an unmapped read, zero.
+pub const NULL_TRACK_BLOCK: [u8; 0xb4] = [0; 0xb4];
+
+/// The block of the track `raw` names, or [`NULL_TRACK_BLOCK`] for none: the caller logs the gap.
+#[track_caller]
+pub fn track_block_or_null(ai: &Ai, raw: u32) -> &[u8] {
+    if raw == NONE { &NULL_TRACK_BLOCK } else { track_block(track(ai, raw)) }
+}
+
 /// As [`track_block`], writable.
 pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
     &mut t.bytes[0x70..0x70 + 0xb4]
