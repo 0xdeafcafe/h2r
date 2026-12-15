@@ -214,3 +214,16 @@ fn lighting_bake_asks_before_it_starts() {
     assert!(app.light_bake.confirm.is_none());
     assert!(app.light_bake.last().is_none());
 }
+
+#[test]
+fn imports_view_evolved_tab_has_no_conversion_log() {
+    let t = Temp::new("imports-view-evolved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"evolved"}));
+    assert_eq!(v["game"], "evolved");
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"log":true}))), code::REFUSED);
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({}));
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"map":"alpha"}))), code::REFUSED);
+    assert_eq!(v["game"], "evolved");
+}

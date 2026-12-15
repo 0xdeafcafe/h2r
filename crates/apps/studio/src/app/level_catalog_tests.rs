@@ -232,6 +232,7 @@ fn opening_a_container_only_folder_lists_evolved_campaign_levels() {
         head[0x18..0x1C].copy_from_slice(&253u32.to_le_bytes());
         head[0x50] = 9;
         std::fs::write(paks.join(format!("pakchunk{stem}-Windows.utoc")), head).unwrap();
+        std::fs::write(paks.join(format!("pakchunk{stem}-Windows.ucas")), []).unwrap();
     }
 
     let mut app = App::new();

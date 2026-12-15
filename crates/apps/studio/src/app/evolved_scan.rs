@@ -101,6 +101,9 @@ impl Scan {
         if self.stopped() {
             return Err("scan is cancelled".into());
         }
+        if self.stopped() {
+            return Err("scan is cancelled".into());
+        }
         let asset = state
             .assets
             .get(&(container.to_owned(), name.to_owned()))
@@ -151,11 +154,10 @@ impl Scan {
         Ok(())
     }
     fn event(&self, value: Value) {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .events
-            .push(value);
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.stopped() {
+            state.events.push(value);
+        }
     }
     fn container(&self, path: &Path, format: &str, status: &str, extra: Value) {
         let mut row = json!({"kind":"container", "path":path.to_string_lossy(), "format":format, "status":status});
@@ -299,6 +301,9 @@ impl Scan {
                     }
                 };
                 let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                if self.stopped() {
+                    break;
+                }
                 state.processed += 1;
                 state.decoded += usize::from(decoded);
                 state.events.push(row);
@@ -420,7 +425,9 @@ fn decode_asset(
     (row, decoded)
 }
 
-/// Whether a folder or one of its immediate children contains a container.
+/// Whether a folder or immediate child has an Evolved-style IoStore pair.
+/// The explicit scan API accepts arbitrary container names; this conservative
+/// probe only selects the Evolved flow automatically from source.open.
 pub fn detects(root: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(root) else {
         return false;
@@ -429,14 +436,14 @@ pub fn detects(root: &Path) -> bool {
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if kind.is_file() && is_container(&entry.path()) {
+        if kind.is_file() && is_evolved_pair(&entry.path()) {
             return true;
         }
         if kind.is_dir()
             && std::fs::read_dir(entry.path()).is_ok_and(|children| {
                 children.flatten().any(|child| {
                     child.file_type().is_ok_and(|kind| kind.is_file())
-                        && is_container(&child.path())
+                        && is_evolved_pair(&child.path())
                 })
             })
         {
@@ -444,6 +451,22 @@ pub fn detects(root: &Path) -> bool {
         }
     }
     false
+}
+
+fn is_evolved_pair(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let name = name.to_ascii_lowercase();
+    let Some(number) = name
+        .strip_prefix("pakchunk")
+        .and_then(|s| s.strip_suffix("-windows.utoc"))
+    else {
+        return false;
+    };
+    !number.is_empty()
+        && number.bytes().all(|c| c.is_ascii_digit())
+        && path.with_extension("ucas").is_file()
 }
 
 fn is_container(path: &Path) -> bool {
@@ -484,7 +507,7 @@ mod tests {
         let nested = dir.path().join("child");
         std::fs::create_dir(&nested).unwrap();
         std::fs::write(nested.join("bad.pak"), b"bad").unwrap();
-        assert!(detects(dir.path()));
+        assert!(!detects(dir.path()));
         let scan = Scan::start(dir.path().to_owned(), None);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !scan.snapshot(0)["done"].as_bool().unwrap() {
@@ -503,6 +526,20 @@ mod tests {
         );
         let cursor = result["cursor"].as_u64().unwrap() as usize;
         assert_eq!(scan.snapshot(cursor)["events"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn detects_evolved_named_pairs_at_most_one_folder_deep() {
+        let dir = tempfile::tempdir().unwrap();
+        let child = dir.path().join("child");
+        let deep = child.join("deep");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(child.join("pakchunk510-Windows.utoc"), b"").unwrap();
+        assert!(!detects(dir.path()));
+        std::fs::write(deep.join("pakchunk510-Windows.ucas"), b"").unwrap();
+        assert!(!detects(dir.path()));
+        std::fs::write(child.join("pakchunk510-Windows.ucas"), b"").unwrap();
+        assert!(detects(dir.path()));
     }
 
     #[test]

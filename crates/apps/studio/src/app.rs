@@ -922,6 +922,7 @@ pub const STATUS_INFO_SECS: f64 = 12.0;
 /// The whole studio state.
 pub struct App {
     pub(crate) evolved_scan: Option<evolved_scan::Scan>,
+    pub(crate) evolved_scan_request: Option<Option<PathBuf>>,
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
     /// `shell.capture` asked of the window ([`window_capture`]).
     pub window_capture: window_capture::WindowCapture,
@@ -1276,6 +1277,7 @@ impl App {
         }));
         Self {
             evolved_scan: None,
+            evolved_scan_request: None,
             codex,
             imagegen,
             new_asset: Default::default(),
@@ -2847,7 +2849,7 @@ impl App {
     /// [`Action::OpenSource`], answering why the source did not open.
     fn open_source_checked(&mut self, path: &Path) -> Result<(), String> {
         let _scope = mem_watch::scope("studio.map");
-        if evolved_scan::detects(path) { self.set_content_folder(path.to_owned()); self.evolved_scan = Some(evolved_scan::Scan::start(path.to_owned(), None)); self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
+        if self.evolved_scan_request.is_some() || evolved_scan::detects(path) { let definitions = self.evolved_scan_request.take().flatten(); self.set_content_folder(path.to_owned()); self.evolved_scan = Some(evolved_scan::Scan::start(path.to_owned(), definitions)); self.imports_show(true, None); self.imports.tab = h1_store::key::Game::ALL.len(); self.imports.picked = None; self.imports.log = None; self.info(format!("scanning Campaign Evolved source {}", path.display())); return Ok(()); }
         // The Map Pack is told by its contents. It joins the open source
         // rather than replacing it: its maps need the Halo 2 disc's caches.
         if self.try_open_mappack(path) {

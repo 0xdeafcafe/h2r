@@ -11,13 +11,13 @@ use crate::App;
 const OPEN: MethodDef = def(
     "evolved.scan.open",
     "Open a folder of Campaign Evolved containers for a live, read-only inventory. Indexing and tag decoding happen on a worker; poll evolved.scan.state for updates. Opening another source cancels this scan.",
-    r#"{"path":"string (folder)","definitions?":"string (directory of tag definition JSON)"}"#,
+    r#"{"path":"string (folder)","definitions?":"string (directory of tag definition JSON)","discard?":"boolean"}"#,
     r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","current":"string|null","events":"[object]"}"#,
     r#"{"path":"$PAKS","definitions":"$DEFINITIONS"}"#,
 );
 const STATE: MethodDef = def(
     "evolved.scan.state",
-    "Read a live folder inventory. Pass the cursor from the preceding response to receive only subsequent events; cursor 0 reads all events. The counters and current work are a fresh snapshot.",
+    "Read a live folder inventory. Pass the cursor from the preceding response to receive only subsequent events; cursor 0 starts from the first page. Keep polling while has_more is true. The counters and current work are a fresh snapshot.",
     r#"{"cursor?":"integer (default 0)"}"#,
     r#"{"id":"integer","cursor":"integer","done":"boolean","has_more":"boolean","opens_pending":"integer","assets_processed":"integer","containers_found":"integer","containers_indexed":"integer","assets_total":"integer","assets_decoded":"integer","current":"string|null","events":"[object]"}"#,
     r#"{"cursor":0}"#,
@@ -50,6 +50,7 @@ impl Provider for EvolvedScanApi {
 fn open(app: &mut App, p: &P) -> Reply {
     let path = PathBuf::from(p.str("path")?);
     let definitions = p.opt_str("definitions")?.map(PathBuf::from);
+    let discard = p.bool("discard")?;
     if !path.is_dir() {
         return Err(err(
             code::INVALID_PARAMS,
@@ -64,11 +65,14 @@ fn open(app: &mut App, p: &P) -> Reply {
             ));
         }
     }
-    if let Some(scan) = app.evolved_scan.take() {
-        scan.cancel();
-    }
-    app.evolved_scan = Some(crate::app::evolved_scan::Scan::start(path, definitions));
-    Ok(app.evolved_scan.as_ref().expect("scan started").snapshot(0))
+    app.evolved_scan_request = Some(definitions);
+    let result = app.perform(crate::app::Action::OpenSource(path), discard);
+    app.evolved_scan_request = None;
+    result.map_err(|why| err(code::REFUSED, why.to_string()))?;
+    let scan = app.evolved_scan.as_ref().ok_or_else(|| {
+        err(code::FAILED, "source opened without starting a Campaign Evolved scan")
+    })?;
+    Ok(scan.snapshot(0))
 }
 
 fn state(app: &App, p: &P) -> Reply {
@@ -130,6 +134,18 @@ mod tests {
             code::NO_DOCUMENT
         );
         assert!(app.evolved_scan.is_none());
+    }
+
+    #[test]
+    fn invalid_replacement_keeps_existing_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let mut api = super::super::Api::new();
+        let first = api.call(&mut app, "evolved.scan.open", json!({"path":dir.path()})).unwrap();
+        assert_eq!(api.call(&mut app, "evolved.scan.open", json!({"path":dir.path().join("missing")})).unwrap_err().code, code::INVALID_PARAMS);
+        let state = api.call(&mut app, "evolved.scan.state", json!({})).unwrap();
+        assert_eq!(first["id"], state["id"]);
+        assert!(app.evolved_scan_request.is_none());
     }
 
     #[test]

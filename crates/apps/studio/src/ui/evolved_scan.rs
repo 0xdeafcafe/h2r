@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use crate::app::App;
 use crate::theme;
+use super::controls::drawer;
 
 #[derive(Default)]
 struct Rows {
@@ -20,6 +21,7 @@ struct Rows {
     files: Vec<(String, Value)>,
     assets: Vec<Value>,
     asset_index: HashMap<(String, String), usize>,
+    selected: Option<usize>,
     open_error: Option<String>,
     errors: Vec<Value>,
 }
@@ -32,8 +34,41 @@ fn string<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
-pub(super) fn draw(ui: &Ui, app: &App) {
+pub(super) fn draw(ui: &Ui, app: &App, query: &str, only_problems: bool) {
+    draw_body(ui, app, query, only_problems, false);
+}
+
+/// A selection belongs to one scan only; replacing the source clears it.
+pub(super) fn picked(app: &App) -> bool {
+    let Some(scan) = app.evolved_scan() else { return false };
+    let id = scan.id();
+    ROWS.with(|rows| { let rows = rows.borrow(); rows.scan_id.as_u64() == Some(id) && rows.selected.is_some() })
+}
+
+pub(super) fn detail(ui: &Ui, app: &mut App) {
+    use crate::app::frame::Drawer;
+    let name = ROWS.with(|rows| {
+        let rows = rows.borrow();
+        rows.selected.and_then(|i| rows.assets.get(i)).map(|a| string(a, "name").to_owned()).unwrap_or_default()
+    });
+    let mark = drawer::mark(app, Drawer::Imports);
+    let mut head = drawer::head(ui, "Imports", Some(&mark));
+    let back = "‹ Assets";
+    let width = theme::action_width(ui, &format!("{back}###evolved-back"), theme::ButtonKind::Ghost);
+    if head.item(width, |ui| super::controls::ghost(ui, back, "evolved-back")) {
+        ROWS.with(|rows| rows.borrow_mut().selected = None);
+        head.end();
+        return;
+    }
+    head.summary(&[(name, theme::TEXT), ("Read only".into(), theme::FAINT)]);
+    head.end();
+    let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
+    theme::fixed_pane(ui, "##evolved-asset-detail", [0.0, height], || draw_body(ui, app, "", false, true));
+}
+
+fn draw_body(ui: &Ui, app: &App, query: &str, only_problems: bool, detail: bool) {
     let Some(scan) = app.evolved_scan() else {
+        drawer::empty(ui, crate::theme::icon::PACKAGE, "No Campaign Evolved folder open", "Open a folder of paks to inspect its contents.", None);
         return;
     };
     ROWS.with(|rows| {
@@ -87,7 +122,21 @@ pub(super) fn draw(ui: &Ui, app: &App) {
         }
         rows.cursor = state["cursor"].as_u64().unwrap_or(0) as usize;
 
-        theme::section(ui, "Campaign Evolved folder");
+        if detail {
+            if let Some(error) = &rows.open_error { ui.text_colored(theme::WARN, error); }
+            if let Some(asset) = rows.selected.and_then(|i| rows.assets.get(i)) {
+                drawer::section(ui, "Asset", None);
+                for (title, key) in [("Container", "container"), ("Class", "class"), ("Group", "group"), ("Version", "version"), ("Size", "size"), ("Status", "status"), ("Facts", "facts"), ("Deferred", "deferred"), ("Error", "error")] {
+                    let value = &asset[key];
+                    if !value.is_null() {
+                        let value = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+                        ui.text_wrapped(&format!("{title}: {value}"));
+                    }
+                }
+            }
+            return;
+        }
+        drawer::section(ui, "Campaign Evolved folder", Some(rows.containers.len()));
         let phase = if state["has_more"].as_bool().unwrap_or(false)
             && state["done"].as_bool().unwrap_or(false)
         {
@@ -97,13 +146,14 @@ pub(super) fn draw(ui: &Ui, app: &App) {
         } else {
             "Loading"
         };
-        ui.text(format!(
+        let progress = format!(
             "{phase} · containers indexed {} / {} · assets decoded {} / {}",
             state["containers_indexed"],
             state["containers_found"],
             state["assets_decoded"],
             state["assets_total"]
-        ));
+        );
+        drawer::Row::new("evolved-progress", &progress).draw(ui);
         if let Some(current) = state["current"].as_str().filter(|s| !s.is_empty()) {
             ui.text_disabled(current);
         }
@@ -113,33 +163,38 @@ pub(super) fn draw(ui: &Ui, app: &App) {
                 format!("{}: {}", string(error, "path"), string(error, "error")),
             );
         }
+        if let Some(error) = &rows.open_error { ui.text_colored(theme::WARN, error); }
+        let query = query.to_lowercase();
         if theme::fold(
             ui,
             &format!("Containers ({})##evolved-containers", rows.containers.len()),
             true,
         ) {
             for container in &rows.containers {
-                ui.text_wrapped(&format!(
-                    "{} · {}",
-                    string(container, "path"),
-                    string(container, "status")
-                ));
+                let path = string(container, "path");
+                let status = string(container, "status");
+                if (!query.is_empty() && !path.to_lowercase().contains(&query)) || (only_problems && container["error"].is_null()) { continue; }
+                drawer::Row::new(path, path).meta(status, theme::FAINT).draw(ui);
                 if let Some(error) = container["error"].as_str() {
                     ui.text_colored(theme::WARN, error);
                 }
             }
         }
-        if let Some(error) = &rows.open_error { ui.text_colored(theme::WARN, error); }
         if theme::fold(
             ui,
             &format!("Assets ({})##evolved-assets", rows.assets.len()),
             true,
         ) {
             ui.text_disabled("Select an asset to open it");
+            let visible: Vec<usize> = rows.assets.iter().enumerate().filter(|(_, asset)| {
+                (!only_problems || !asset["error"].is_null() || !asset["deferred"].is_null())
+                    && (query.is_empty() || string(asset, "name").to_lowercase().contains(&query) || string(asset, "class").to_lowercase().contains(&query))
+            }).map(|(i, _)| i).collect();
             ui.child_window("##evolved-asset-rows")
                 .size([0.0, 200.0])
                 .build(ui, || {
-                    for i in ListClipper::new(rows.assets.len()).begin(ui).iter() {
+                    for row in ListClipper::new(visible.len()).begin(ui).iter() {
+                        let i = visible[row];
                         let asset = &rows.assets[i];
                         let detail = asset["error"]
                             .as_str()
@@ -164,34 +219,36 @@ pub(super) fn draw(ui: &Ui, app: &App) {
                             .map(|s| format!(" · {s}"))
                             .unwrap_or_default();
                         let label = format!(
-                            "{} · {} · {group} {version} · {} B · {}{facts}{detail}##evolved-asset-{i}",
+                            "{} · {} · {group} {version} · {} B · {}{facts}{detail}",
                             string(asset, "name"),
                             string(asset, "class"),
                             asset["size"], string(asset, "status")
                         );
-                        if ui.selectable(label) {
+                        if drawer::Row::new(&format!("evolved-asset-{i}"), &label).draw(ui).clicked {
                             let result = scan.open_asset(string(asset, "container"), string(asset, "name"));
                             rows.open_error = result.err();
+                            rows.selected = Some(i);
                         }
                     }
                 });
         }
-        if theme::fold(
+        if !only_problems && theme::fold(
             ui,
             &format!("Files ({})##evolved-files", rows.files.len()),
             false,
         ) {
+            let visible: Vec<usize> = rows.files.iter().enumerate().filter(|(_, (container, file))| query.is_empty() || container.to_lowercase().contains(&query) || string(file, "name").to_lowercase().contains(&query)).map(|(i, _)| i).collect();
             ui.child_window("##evolved-file-rows")
                 .size([0.0, 200.0])
                 .build(ui, || {
-                    for i in ListClipper::new(rows.files.len()).begin(ui).iter() {
+                    for row in ListClipper::new(visible.len()).begin(ui).iter() {
+                        let i = visible[row];
                         let (container, file) = &rows.files[i];
-                        ui.text(format!(
-                            "{} · {} · {} B",
-                            container,
-                            string(file, "name"),
-                            file["size"]
-                        ));
+                        let title = string(file, "name");
+                        let size = format!("{} B", file["size"]);
+                        drawer::Row::new(&format!("evolved-file-{i}"), title)
+                            .meta(&size, theme::FAINT).tip(&format!("{container}: {title}"))
+                            .draw(ui);
                     }
                 });
         }

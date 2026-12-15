@@ -17,6 +17,14 @@ or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 While a conversion runs, the footer shows its progress (`Imports (37 %)`).
 Open the drawer to see the progress bar and the latest line of output.
 
+Opening a Campaign Evolved container folder selects Campaign Evolved in the
+same game filter. Its container, file and asset rows appear as indexing and
+decoding progress, with errors beside the affected entries. Search and
+**Problems only** filter the inventory; picking an asset opens its detail in
+the drawer. Studio reads tag definitions from `H2_EVOLVED_DEFS`; the same
+inventory and on-demand reads are available through
+[`evolved.scan.state` and `evolved.scan.asset.open`](agent-api/agent-api.md).
+
 ```text
 ▣ Imports (37%)  11 converted · 3 not converted  [Halo 1|Halo 3]  [search]   Problems only ◯
 ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -134,6 +142,8 @@ each map's `title` and `group`.
 | **Open** | opens the converted level from its tag store and Halo 2 shared maps (`App::open_store_level`); the tab stays | `imports.open {game, map}` |
 | **Open log** | the picked map's last conversion log, in its view under the head | `imports.view {log: true}` |
 | the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
+
+`imports.view {game: "evolved"}` selects the read-only Campaign Evolved tab. It reports `game: "evolved"`; `log: true` is refused on this tab because there is no conversion log; `map` cannot select a Halo map there.
 
 `imports.view {open: false}` puts the drawer away when Imports is the tab in
 front. `chain.layout {drawer: "imports"}` and View → Panels → Imports
