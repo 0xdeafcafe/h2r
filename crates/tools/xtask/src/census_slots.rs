@@ -1,6 +1,7 @@
 //! `cargo xtask census-slots`: every instruction in the retail image that
 //! hard-codes the object pool's or the physics components' size, in a
-//! function that touches one of their globals
+//! function that touches one of their globals, or the Havok heap's page
+//! limit anywhere
 //! (docs/engine/sim-objects/notes/2026-12-15-slot-count-census.md).
 //!
 //! ```text
@@ -8,7 +9,7 @@
 //! cargo xtask census-slots --md census.md           # and a markdown table
 //! cargo xtask census-slots --pruned /Volumes/Builds/h2recomp/image/src
 //! cargo xtask census-slots --function 0x1cabc0      # every site in it too
-//! cargo xtask census-slots --limit-sites            # the pool's limit sites
+//! cargo xtask census-slots --limit-sites            # the pools' limit sites
 //! ```
 //!
 //! The functions are the ones `analyze::analyze` finds; each is walked
@@ -21,7 +22,9 @@
 //! immediate. In scope, each instruction whose immediate is one of
 //! [`IMMEDIATES`] is a row, with the way it is used ([`imm_uses`]). Any
 //! instruction that names an address in the visit marks
-//! (`0x4de2f8..0x4e0300`) is a row of its own, in scope or not.
+//! (`0x4de2f8..0x4e0300`) is a row of its own, in scope or not, and so is
+//! each use of the Havok heap's values ([`HEAP_IMMEDIATES`]), with the
+//! class pool's offsets read as displacements too ([`HEAP_OFFSETS`]).
 //!
 //! The status column comes from the pruned table a lift writes
 //! (`h2gen_pruned.c`, docs/recompiler/emit/lift-pruning.md, "Boot safety"):
@@ -46,16 +49,31 @@ cargo xtask census-slots [--xbe PATH] [--pruned PATH] [--md PATH] [--function AD
   --md PATH        also write the table as markdown
   --function ADDR  report every listed immediate in this function, global or
                    not (repeatable)
-  --limit-sites    print the object pool's limit sites and their status
+  --limit-sites    print the pools' limit sites and their status
                    (--md writes that table); exit 1 on an unreviewed one
 ";
 
 /// The immediates that can be one of the two caps or derived from them:
 /// 2048 objects (`0x800`, `0x7ff`, the marks clear `0x802`, the marks'
 /// bytes `0x2000`), the 1 MiB object body heap (`0x100000`), 512
-/// components (`0x200`, `0x1ff`), the Havok class pages (`0x76`) and the
-/// Havok heap (`0x106470`).
-pub const IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x100000, 0x200, 0x1ff, 0x76, 0x106470];
+/// components (`0x200`, `0x1ff`), and the Havok heap's pages ([`HEAP_IMMEDIATES`]).
+pub const IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x100000, 0x200, 0x1ff, 0x76, 0x75, 0xf0340, 0xf03d0, 0x105470, 0x106470];
+
+/// The Havok heap's page limit and what follows from it: `0x76` pages and
+/// the last one, `0x75`; the page count at the class pool's `+0xf0340`
+/// and its counters' end `0xf03d0`; the usable size `0x105470` and the
+/// reservation `0x106470` (docs/engine/sim-havok/havok-step.md, "Page
+/// limit"). Rows wherever they are, in scope or not: none of the heap's
+/// functions has to name a global to use them.
+pub const HEAP_IMMEDIATES: &[u32] = &[0x76, 0x75, 0xf0340, 0xf03d0, 0x105470, 0x106470];
+
+/// The class pool's offsets, which its functions use as a displacement
+/// (`mov ecx, [eax + 0xf0340]`): a row of use `disp`.
+pub const HEAP_OFFSETS: &[u32] = &[0xf0340, 0xf03d0];
+
+/// The component pool's 512: rows in a function that names the
+/// components array `[0x51e9b8]`.
+pub const COMPONENT_IMMEDIATES: &[u32] = &[0x200, 0x1ff];
 
 /// First and one-past-last address of the visit marks: the in-use byte
 /// `0x4de2f8`, the generation `0x4de2fc`, then 2,048 words.
@@ -100,7 +118,8 @@ pub struct Site {
     pub global: String,
     /// `None` for a marks row.
     pub imm: Option<u32>,
-    /// `cmp`, `mask`, `mul`, `shl`, `sub`, `add`, `mov`, `push`, or `marks`.
+    /// `cmp`, `mask`, `mul`, `shl`, `sub`, `add`, `mov`, `push`, `disp` (a
+    /// [`HEAP_OFFSETS`] displacement), or `marks`.
     pub kind: &'static str,
 }
 
@@ -174,6 +193,14 @@ pub fn imm_uses(insn: &Instruction) -> Vec<(u32, &'static str)> {
             out.push((d.wrapping_neg(), "sub"));
         }
     }
+    // `mov ecx, [eax + 0xf0340]`: a class pool offset read or written.
+    if insn.mnemonic() != Mnemonic::Lea
+        && insn.memory_base() != Register::None
+        && (0..insn.op_count()).any(|i| insn.op_kind(i) == OpKind::Memory)
+        && HEAP_OFFSETS.contains(&insn.memory_displacement32())
+    {
+        out.push((insn.memory_displacement32(), "disp"));
+    }
     out
 }
 
@@ -215,13 +242,14 @@ pub fn scan_function(function: u32, insns: &[Instruction], forced: bool) -> Vec<
     }
     // An instruction naming the same marks address twice is one row.
     rows.dedup();
-    if touched.is_empty() && !forced {
-        return rows;
-    }
+    let in_scope = !touched.is_empty() || forced;
     let global = if touched.is_empty() { "-".to_owned() } else { touched.into_iter().collect::<Vec<_>>().join(",") };
     for insn in insns {
         for (imm, kind) in imm_uses(insn) {
-            rows.push(Site { function, site: insn.ip32(), text: text(insn), global: global.clone(), imm: Some(imm), kind });
+            // The heap's values are rows out of scope too.
+            if in_scope || HEAP_IMMEDIATES.contains(&imm) {
+                rows.push(Site { function, site: insn.ip32(), text: text(insn), global: global.clone(), imm: Some(imm), kind });
+            }
         }
     }
     rows.sort_by(|a, b| (a.site, a.imm, a.kind).cmp(&(b.site, b.imm, b.kind)));
@@ -359,26 +387,30 @@ pub fn markdown(rows: &[Site], status: &dyn Fn(u32) -> String) -> String {
 
 /// The immediates that pin the object pool or its body heap: 2,048 slots
 /// and what follows from them, and the 1 MiB heap. `--limit-sites` reports
-/// these, not the physics ones.
+/// these beside the object globals, and the physics limits
+/// ([`HEAP_IMMEDIATES`], [`COMPONENT_IMMEDIATES`]) by [`limit_rows`].
 pub const LIMIT_IMMEDIATES: &[u32] = &[0x800, 0x7ff, 0x802, 0x2000, 0x100000];
 
 /// Functions `--limit-sites` scans with no watched global: the cluster
 /// reference lists' `0x800` in `1cabc0`.
 pub const LIMIT_FORCED: &[u32] = &[0x1cabc0];
 
-/// What a site that pins the pool does under a pool of 4,096 objects.
+/// What a site that pins a pool does under a raised limit: 4,096 objects,
+/// more physics components, or a Havok heap of more pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
-    /// Rust replaces the function, and it reads `sim_objects::limits`.
+    /// Rust replaces the function, and it reads `sim_objects::limits` or,
+    /// for the Havok heap, the limit its header names.
     Ported,
     /// A call-site hook supplies the limit; the lifted bytes stay. No site
     /// takes this route: each broken one is ported.
     #[allow(dead_code)]
     Hooked,
-    /// The immediate is no count of objects (a flag, a mask, a key), or the
-    /// function's Rust port takes its counts from the pool.
+    /// The immediate is no count of the pool (a flag, a mask, a key, a
+    /// character), or the function's Rust port takes its counts from the
+    /// pool.
     Harmless,
-    /// It breaks at 4,096 and nothing fixes it. No reviewed site is open;
+    /// It breaks under a raised limit and nothing fixes it. No reviewed site is open;
     /// an unreviewed row reports `open` too.
     #[allow(dead_code)]
     Open,
@@ -437,18 +469,52 @@ pub const LIMIT_SITES: &[LimitSite] = &[
     one(0xea9f2, Limit::Harmless, "ea8e0: push 0x800, a network update flag to b58c0"),
     one(0xfff22, Limit::Harmless, "ffc60: push 0x2000, a network update flag to b58c0"),
     one(0x107323, Limit::Harmless, "1071e0: push 0x800, a network update flag to b58c0"),
+    one(0x124a1d, Limit::Harmless, "124a1d: mov byte [edx], 0x75 is a value the function writes out, beside the flags word [0x4e61c0]"),
+    one(0x1340f4, Limit::Harmless, "1340f4: lea eax, [ecx + esi + 0x75] is a field offset in a byte table"),
     body(0x13c5a0, 0x13c670, Limit::Ported, "13c5a0 marker children: typed entry over sim_objects::marks"),
+    one(0x146b38, Limit::Ported, "146b30 heap reserve: push 0x106470; typed entry heap_entry reserves ClassPages::reservation"),
+    one(0x146b66, Limit::Ported, "146b30 heap reserve: [base - 8] = 0x105470; typed entry heap_entry stores ClassPages::heap_bytes"),
+    one(0x147009, Limit::Ported, "146fd0 pressure level: [P + 0xf0340] * 1/118 against 0.8; typed entry over havok_pressure::level, scaled to the header's limit"),
+    one(0x147179, Limit::Ported, "147160 dispatcher free: class range end P + 0xf0340; typed entry, raised pages routed (sim_havok_heap::route)"),
+    one(0x147259, Limit::Ported, "147240 dispatcher free: class range end P + 0xf0340; typed entry, raised pages routed (sim_havok_heap::route)"),
+    one(0x147339, Limit::Ported, "147320 dispatcher free: class range end P + 0xf0340; typed entry, raised pages routed (sim_havok_heap::route)"),
+    one(0x14855c, Limit::Harmless, "14855c: 0x75 is one entry of a stack table of values (0x2f, 0x34, 0x74, 0x75, 0x76, 0x7a, ...)"),
+    one(0x148563, Limit::Harmless, "148563: 0x76 is one entry of a stack table of values (0x2f, 0x34, 0x74, 0x75, 0x76, 0x7a, ...)"),
     body(0x14b6a0, 0x14bab1, Limit::Ported, "14b6a0 players' BSP pass: mark_walks::players_bsp_switch over sim_objects::marks"),
     one(0x191cb2, Limit::Harmless, "19188c: 0x800 + object index is a HUD prompt key; a clash only skips a prompt's fade"),
     body(0x1a54a0, 0x1a56ae, Limit::Ported, "1a54a0 aim candidates: mark_walks::aim_candidates, a list of aim_object_capacity(marks) in a frame sized to it"),
+    one(0x1c3964, Limit::Ported, "1c3930 room check: [[0x51e9a0]] < 0x200 marked objects; typed entry tag_ready compares with the components array's maximum"),
     body(0x1cabc0, 0x1cac5c, Limit::Harmless, "1cabc0 cluster tables: the objects' two are object_storage's at ObjectLimits::slots; the lifted body serves the lights' table alone"),
+    one(0x1cec5b, Limit::Ported, "1cec30 components initialize: mov ebx, 0x200; typed entry over physics_components::initialize at PhysicsLimits::components"),
     one(0x1d7137, Limit::Harmless, "1d70d0: mov esi, 0x802 is collision flags for 1d8d60"),
+    one(0x215f8e, Limit::Harmless, "215f8e: sbb; and edx, 0x75 picks 0 or 0x75, a value pushed to a callee"),
+    one(0x216c81, Limit::Harmless, "216c81: sbb; and eax, 0x75 picks 0 or 0x75 from a flag of [0x4e61c0]"),
+    one(0x216cf7, Limit::Harmless, "216cf7: and eax, 0x75 picks 0 or 0x75 from a flag of [0x4e61c0]"),
+    one(0x22c472, Limit::Harmless, "22c3e0 class construct: writes the page count [P + 0xf0340]; the counters stay at P + 0xf0340 under every limit"),
+    one(0x22c8b2, Limit::Ported, "22c830 class allocate: reads the page count; typed entry over class_allocate_in"),
+    one(0x22c8b8, Limit::Ported, "22c830 class allocate: cmp ebx, 0x76; typed entry over class_allocate_in at the header's limit"),
+    one(0x22c8e3, Limit::Ported, "22c830 class allocate: writes the page count; typed entry over class_allocate_in"),
+    one(0x22c96c, Limit::Ported, "22c830 class allocate: reads the page count; typed entry over class_allocate_in"),
+    one(0x22c972, Limit::Ported, "22c830 class allocate: cmp eax, 0x76; typed entry over class_allocate_in at the header's limit"),
+    one(0x22c98a, Limit::Ported, "22c830 class allocate: writes the page count; typed entry over class_allocate_in"),
+    one(0x22cb00, Limit::Ported, "22cb00 class report: the pool's bytes 0xf03d0; typed entry class_report_entry at the header's limit"),
+    one(0x22cb06, Limit::Ported, "22cb00 class report: 0x76 pages; typed entry class_report_entry at the header's limit"),
+    one(0x22cb0d, Limit::Ported, "22cb00 class report: reads the page count; typed entry class_report_entry"),
+    one(0x23697c, Limit::Harmless, "23697c: push 0x75, an argument to 0x2238f4 beside 0x216c40's value"),
+    one(0x236995, Limit::Harmless, "236995: push 0x75, an argument to 0x2238f4"),
+    one(0x2369a6, Limit::Harmless, "2369a6: push 0x75, an argument to 0x2238f4"),
+    one(0x2394e0, Limit::Harmless, "2394e0: push 0x75 with a string and 3, 4 to the log call 0x19b5af"),
     body(0x263210, 0x26366d, Limit::Ported, "263210 targeting refresh: sim-ai over sim_objects::marks"),
     body(0x269250, 0x2694c1, Limit::Ported, "269250 clump upkeep: sim-ai over sim_objects::marks"),
     body(0x269580, 0x269860, Limit::Ported, "269580 clump upkeep: sim-ai over sim_objects::marks"),
     body(0x269870, 0x269d9f, Limit::Ported, "269870 clump upkeep: sim-ai over sim_objects::marks"),
     body(0x269e60, 0x26a1e5, Limit::Ported, "269e60 clump membership: sim-ai over sim_objects::marks"),
     body(0x26a740, 0x26a77d, Limit::Ported, "26a740 clump membership: sim-ai over sim_objects::marks"),
+    one(0x2b561d, Limit::Harmless, "2b561d: lea eax, [ebp + 0x76], a local's address pushed to 0x1a33c4"),
+    one(0x2b625a, Limit::Harmless, "2b625a: lea eax, [ebp + 0x76], a local's address pushed as an argument"),
+    one(0x2d11c5, Limit::Harmless, "2d11c5: cmp cl, 0x75 is the character 'u' in a parser"),
+    one(0x32332e, Limit::Harmless, "32332e: cmp al, 0x75 is the printf conversion 'u'"),
+    one(0x323c19, Limit::Harmless, "323c19: cmp ax, 0x75 is the wide printf conversion 'u'"),
 ];
 
 /// The reviewed stretch holding `site`, if any.
@@ -463,16 +529,20 @@ fn object_global(name: &str) -> bool {
         .any(|g| name.starts_with(g))
 }
 
-/// The census rows that pin the object pool: every marks row, and each
+/// The census rows that pin a pool: every marks row; each
 /// [`LIMIT_IMMEDIATES`] row in a function that names an object global or
-/// is in [`LIMIT_FORCED`].
+/// is in [`LIMIT_FORCED`]; every [`HEAP_IMMEDIATES`] row, wherever it is;
+/// and each [`COMPONENT_IMMEDIATES`] row in a function that names the
+/// components array.
 pub fn limit_rows(rows: &[Site]) -> Vec<&Site> {
     rows.iter()
         .filter(|r| match r.imm {
             None => r.kind == "marks",
             Some(v) => {
-                LIMIT_IMMEDIATES.contains(&v)
-                    && (r.global.split(',').any(object_global) || (r.global == "-" && LIMIT_FORCED.contains(&r.function)))
+                let objects = LIMIT_IMMEDIATES.contains(&v)
+                    && (r.global.split(',').any(object_global) || (r.global == "-" && LIMIT_FORCED.contains(&r.function)));
+                let components = COMPONENT_IMMEDIATES.contains(&v) && r.global.split(',').any(|g| g == "components");
+                objects || components || HEAP_IMMEDIATES.contains(&v)
             }
         })
         .collect()
@@ -704,6 +774,21 @@ mod tests {
     }
 
     #[test]
+    fn the_heaps_values_are_rows_out_of_scope_and_its_offsets_as_displacements() {
+        let bytes = [
+            0x8b, 0x88, 0x40, 0x03, 0x0f, 0x00, // mov ecx, [eax + 0xf0340]
+            0x83, 0xfb, 0x76, // cmp ebx, 0x76
+            0x3c, 0x75, // cmp al, 0x75
+            0x8d, 0x81, 0x40, 0x03, 0x0f, 0x00, // lea eax, [ecx + 0xf0340]
+            0x3d, 0x00, 0x08, 0x00, 0x00, // cmp eax, 0x800: out of scope, no row
+        ];
+        let rows = scan_function(0x22c830, &decode(0x22c830, &bytes), false);
+        let got: Vec<(u32, &str)> = rows.iter().map(|r| (r.imm.unwrap(), r.kind)).collect();
+        assert_eq!(got, vec![(0xf0340, "disp"), (0x76, "cmp"), (0x75, "cmp"), (0xf0340, "add")]);
+        assert!(rows.iter().all(|r| r.global == "-"));
+    }
+
+    #[test]
     fn the_pruned_table_names_replaced_dropped_and_lifted() {
         let text = "root\t000bb050\tOBJECT_CALLOUTS\tsim\n\
                     range\t000bb050\t000bb200\t000bb050\n\
@@ -797,6 +882,11 @@ mod tests {
         assert!(LIMIT_SITES.iter().all(|s| s.status != Limit::Open), "no reviewed site is open");
         assert_eq!(limit_site(0xbb4ef).map(|s| s.status), Some(Limit::Ported), "a bb430 marks read");
         assert_eq!(limit_site(0xbf273), None);
+        // The physics limits.
+        assert_eq!(limit_site(0x22c8b8).map(|s| s.status), Some(Limit::Ported), "22c830's cmp 0x76");
+        assert_eq!(limit_site(0x22cb06).map(|s| s.status), Some(Limit::Ported), "22cb00's 0x76");
+        assert_eq!(limit_site(0x1c3964).map(|s| s.status), Some(Limit::Ported), "1c3930's cmp 0x200");
+        assert_eq!(limit_site(0x32332e).map(|s| s.status), Some(Limit::Harmless), "printf's 'u'");
     }
 
     #[test]
@@ -807,17 +897,23 @@ mod tests {
             row(0xbb430, 0xbb4ef, "marks", None, "marks"),
             row(0x9d450, 0x9d5dc, "collideable_refs+4", Some(0x2000), "mask"),
             row(0x1cabc0, 0x1cabdb, "-", Some(0x800), "mov"),
-            // The physics lane's: a component count, and 0x800 beside the
-            // components alone.
+            // The physics lane's: a component count (a row), and 0x800
+            // beside the components alone (none).
             row(0x1cec30, 0x1cec5b, "components", Some(0x200), "mov"),
             row(0x1cf000, 0x1cf010, "components,havok_heap", Some(0x800), "cmp"),
             // Forced, but not for the pool.
             row(0x9dfc0, 0x9e37d, "-", Some(0x800), "cmp"),
             // An object function's physics immediate.
             row(0xb67c0, 0xb6900, "objects", Some(0x1ff), "mask"),
+            // The heap's values wherever they are.
+            row(0x22c830, 0x22c8b8, "-", Some(0x76), "cmp"),
+            row(0x323183, 0x32332e, "-", Some(0x75), "cmp"),
+            row(0x22c830, 0x22c8b2, "-", Some(0xf0340), "disp"),
+            // 0x200 beside something other than the components.
+            row(0x9d450, 0x9d600, "objects", Some(0x200), "cmp"),
         ];
         let got: Vec<u32> = limit_rows(&rows).iter().map(|r| r.site).collect();
-        assert_eq!(got, [0xbf272, 0xb67f5, 0xbb4ef, 0x9d5dc, 0x1cabdb]);
+        assert_eq!(got, [0xbf272, 0xb67f5, 0xbb4ef, 0x9d5dc, 0x1cabdb, 0x1cec5b, 0x22c8b8, 0x32332e, 0x22c8b2]);
     }
 
     #[test]

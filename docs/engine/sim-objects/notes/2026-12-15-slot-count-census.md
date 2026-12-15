@@ -51,7 +51,7 @@ decodes the real instructions with iced-x86, so the flag masks never count.
 | A3 | marks | layout confirmed | `0x4de2f8` is an in-use byte (`mov byte [0x4de2f8], 1` at `0xbb456`, `0` at `0xbb653`), `0x4de2fc` a generation (`inc` at `0xbb449`), `[0x4de300 + 4 * (handle & 0xffff)]` the mark, compared with and set to the generation (`0xbb4ef`, `0xbb4fd`). No bound check: the index is the handle's low 16 bits. `objects_initialize` clears all `0x802` words from `0x4de2f8` (`0xb684f`, `0xb6854`) |
 | B1 | `0x1cec30` | confirmed | `mov ebx, 0x200` (`0x1cec5b`), `mov edx, 0xa0`, allocation `0x1409b` from `[0x468758]`, stored at `[0x51e9b8]` (`0x1cec6b`) |
 | B2 | `0x1c38a0` | no count | no `0x200` compare. It reads `[0x51e9b8]` (`0x1c3909`) through the header (`+0x44`, element `0xa0`: `lea edx, [eax+4*eax]; shl edx, 5`) and tests bit 17 of the element's `+4`. The `- 0x200` was flag code |
-| B2 | the other 126 readers of `[0x51e9b8]` | no count | read in the lifted C (stamp 12-14): none has `0x200`, `0x1ff`, `0x1fe`, `0x201`, `0x27f`, `0x280` or a size from 512 as an instruction operand, except `lea eax, [ecx+0x280]` in `0x182b90` (`0x182ce2`), a field offset. The list: [havok-runtime.md](../../sim-havok/havok-runtime.md), "Readers of the array" |
+| B2 | the other 126 readers of `[0x51e9b8]` | one count, `0x1c3930` | read in the lifted C (stamp 12-14), which hides `0x1c3930`'s `cmp dword ptr [eax], 0x200` (`0x1c3964`) in a flag helper; see "Physics limit sites". Otherwise none has `0x200`, `0x1ff`, `0x1fe`, `0x201`, `0x27f`, `0x280` or a size from 512 as an instruction operand, except `lea eax, [ecx+0x280]` in `0x182b90` (`0x182ce2`), a field offset. The list: [havok-runtime.md](../../sim-havok/havok-runtime.md), "Readers of the array" |
 | B3 | `0x146b30` | confirmed | `push 0x106470` (`0x146b38`) with `0x101000` and `4` to `0x3312cc`, result at `[0x479888]` (`0x146b4e`) |
 | E | Havok broadphase | 16-bit node and endpoint indices, arrays grow | a three-axis sweep: node index and endpoint slot are `u16` (`sim-havok/src/broadphase.rs`, `Endpoint`, `Node`). The constructor `0x2e1d10` reserves `0x100` nodes and `0x202` endpoints per axis; the world builder grows them to `0x400` and `0x800` ([world-teardown.md](../../engine/world-teardown.md), "The world builder", row 4); an insert grows by doubling (`0x2e0f80`: needed `count + 2`, `cap * 2`, `0x2d9160`). Ceiling: 65,535 endpoints per axis, about 32,766 boxes. Not a limit at 2,048 components |
 
@@ -60,7 +60,7 @@ decodes the real instructions with iced-x86, so the flag masks never count.
 | Row | What the run must show |
 |---|---|
 | A13, A4, A5, **run** | `cargo xtask census-slots --limit-sites` exits 0: every row the census finds is one read in "Limit sites" below |
-| B4, B5, **run** | `0x76` and `0x106470` outside `0x22c830` and `0x146b30` |
+| B4, B5, **run** | the "Physics limit sites" rows below, and no other, among `--limit-sites`' heap and component rows |
 | A11 | whether anything indexes the `0x800`-byte block by cluster index (the 512-cluster reading) |
 
 ## 2026-12-15: limit sites for a pool of 4,096
@@ -124,3 +124,43 @@ No reviewed site is open. The register-level `bf380` of the native walk
 table (`engine::sim_objects::callouts`) takes its frame, scratch size and
 thresholds from `ObjectLimits` too (`15cd948588`), so no Rust body keeps
 retail's `0x2a04`.
+
+## 2026-12-15: physics limit sites
+
+Commit: base `3abfa7b989` (the heap lane merged). Image: the retail
+`disc/default.xbe`.
+
+Method. The `.text` section was wrapped in a hand-built ELF object and
+listed whole with `objdump -d --x86-asm-syntax=intel` (a linear sweep).
+Every instruction holding one of the Havok heap's values was taken from
+it: `0x76`, `0x75`, `0xf0340`, `0xf03d0`, `0x105470` or `0x106470` as an
+immediate, as a `lea` displacement, or (`0xf0340`, `0xf03d0`) as a memory
+displacement, over the whole image. `0x200` and `0x1ff` (also `shl 9`,
+`add -0x200`, a `lea` displacement) were taken in the functions that name
+`[0x51e9b8]` or `[0x51e9a0]`, with function extents from the lifted C, and
+within `0x600` bytes of any `[0x51e9b8]` access. Each hit was read in
+context. `cargo xtask census-slots --limit-sites` lists the same rows
+(`HEAP_IMMEDIATES` anywhere, `COMPONENT_IMMEDIATES` beside the components,
+use `disp` for the offsets) with the verdicts in `LIMIT_SITES`. It has not
+been run here (no cargo in this lane).
+
+| Site | Instruction | Under a raised limit | Status |
+|---|---|---|---|
+| `0x146b38`, `0x146b66` (`146b30`) | `push 0x106470`, `mov [ecx-8], 0x105470` | the reservation and usable size | ported (`heap_entry`) |
+| `0x147009` (`146fd0`) | `cvtsi2ss xmm0, [eax+0xf0340]` | pressure at 0.8 of retail's pages | ported (`pressure_level_entry`) |
+| `0x147179`, `0x147259`, `0x147339` (`147160`, `147240`, `147320`) | `lea eax, [ecx+0xf0340]` | a block past the counters goes to the overflow pool | ported (the dispatcher frees) |
+| `0x22c472` (`22c3e0`) | `mov [esi+0xf0340], ebp` | the page count's place, which stays | harmless |
+| `0x22c8b2`..`0x22c98a` (`22c830`) | page count reads, writes, `cmp 0x76` | no page past `0x75` | ported (`class_allocate_entry`) |
+| `0x22cb00`, `0x22cb06`, `0x22cb0d` (`22cb00`) | `mov [edx], 0xf03d0`, `mov [edx+4], 0x76`, the page count | the report names retail's sizes | ported (`class_report_entry`) |
+| `0x1c3964` (`1c3930`) | `cmp dword ptr [eax], 0x200` | marked objects stop at 512 | ported (`tag_ready_entry`) |
+| `0x1cec5b` (`1cec30`) | `mov ebx, 0x200` | the array's count | ported (`components_entry`) |
+| `0x124a1d`, `0x215f8e`, `0x216c81`, `0x216cf7`, `0x23697c`, `0x236995`, `0x2369a6`, `0x2394e0` | `0x75` written, masked in or pushed | a value, an argument | harmless |
+| `0x14855c`, `0x148563` | `mov [ebp-0xc], 0x75`, `mov [ebp-8], 0x76` | entries of a table of values | harmless |
+| `0x1340f4`, `0x2b561d`, `0x2b625a` | `lea` with `+0x75`, `+0x76` | a field offset, a local's address | harmless |
+| `0x2d11c5`, `0x32332e`, `0x323c19` | `cmp` with `0x75` | the character `u` | harmless |
+
+No reviewed physics site is open. What the run must show:
+`--limit-sites` exits 0 with these rows among its own, and
+`H2_UPDATE_SNAPSHOTS=1` writes `testdata/census-limit-sites.tsv` from it.
+A row it finds that this table lacks is a site the linear sweep missed;
+it prints as `open`, unreviewed.
