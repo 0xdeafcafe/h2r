@@ -135,7 +135,9 @@ Before the first player observation, the fitted policy takes a seeded
 draw with neutral travel signals. A compact tunnel gives a facility,
 a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
 pass a shingle beach. These are terrain and structure profiles using
-the existing materials. The beach has no simulated water. Studio checks
+the existing materials. The beach has no simulated water.
+
+Studio checks
 the spawn, routes and join before publishing. The opening counts as
 history for the first destination. Later draws use published destinations.
 The offline `opening` report includes the design, scores and rejected tries.
@@ -150,7 +152,9 @@ The offline `opening` report includes the design, scores and rejected tries.
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
-A forced task applies to all candidates. After two equal scales, half
+A forced task applies to all candidates.
+
+After two equal scales, half
 the draws move driving and walking evidence toward neutral, retaining
 one quarter of its strength. The network predicts each complete layout.
 Ranking uses the actual observations. The winning draw records its

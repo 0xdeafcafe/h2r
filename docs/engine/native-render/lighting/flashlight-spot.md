@@ -72,7 +72,9 @@ matched by the parent datum and light definition.
 
 `native-render/src/models.wgsl` applies a soft analytic cone and diffuse
 facing term to these surfaces. Both beams end at six units. The flashlight
-starts fading at two units and the headlights at three. This pass has no
+starts fading at two units and the headlights at three.
+
+This pass has no
 gel texture or separate shadow map. Draft instances stay flat.
 
 ## Rules and limits
