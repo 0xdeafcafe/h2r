@@ -2928,9 +2928,14 @@ impl App {
                 }
                 if !j.held {
                     missed.push(match j.skipped.first() {
-                        Some(why) => format!("a tag change no edit line can say ({why})"),
+                        Some(why) => format!(
+                            "a tag change no edit line can say ({why}): Export map... writes it with the whole map"
+                        ),
                         None => "the tag changes (edits do not go to a package here)".to_owned(),
                     });
+                    // The map stays unsaved: the whole map is the one file
+                    // that holds the change.
+                    self.offer_export();
                 }
             }
             Err(e) => missed.push(format!("the tag edits ({e})")),

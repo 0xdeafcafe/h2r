@@ -1857,6 +1857,21 @@ impl TagDoc {
                 .is_some_and(|(&a, _)| a - t.address < t.size)
         })
     }
+    /// The addresses in the tag's own payload whose byte differs from the
+    /// source, in order: what an edit line of the tag has to account for
+    /// (`app/edit_lines.rs`).
+    pub fn changed_addresses(&self, id: TagId) -> Vec<u32> {
+        let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
+            return Vec::new();
+        };
+        l.overlay.get(&t.region()).map_or_else(Vec::new, |bytes| {
+            bytes
+                .range(t.address..)
+                .take_while(|&(&a, _)| a - t.address < t.size)
+                .map(|(&a, _)| a)
+                .collect()
+        })
+    }
     /// Whether `id` is in the project. A tag the disc ships comes in with
     /// its first edit, with nothing asked (its edit lines are written as
     /// every edit's are, `app/edit_target.rs`), and goes back out when an

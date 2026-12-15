@@ -237,3 +237,52 @@ fn choosing_another_package_keeps_the_edits_it_has() {
     app.dispatch(Action::Undo);
     assert_eq!(paths(&other(&app)), ["mode"]);
 }
+
+/// The invented weapon with a data reference `curve` where its parts list
+/// is: two bytes at the parts' place, inside the tag.
+fn data_registry() -> &'static ::tags::registry::Registry {
+    static R: std::sync::OnceLock<::tags::registry::Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = ::tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0x1 align 1\n",
+        )
+        .unwrap();
+        let mut defs = ::tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 data curve
+",
+        )
+        .unwrap();
+        ::tags::registry::Registry::build(&schema, &defs)
+    })
+}
+
+/// A curve edit changes the bytes its data reference points at and keeps
+/// the pair. No edit line says that, so Save leaves the map unsaved, says
+/// so and offers Export map...; it never reports the package as holding it.
+#[test]
+fn save_keeps_a_data_payload_edit_unsaved() {
+    use crate::app::tag_tests::{PARTS, app_with_registry, map};
+    let t = Temp::new("edit-data-payload");
+    let (mut app, _, _) = app_with_registry(&t.0, map(), data_registry());
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    app.dispatch(crate::fields::write_action(weap_id(), PARTS, vec![0xaa, 0xbb], "curve"));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert!(app.doc_dirty(crate::app::Doc::Map));
+
+    app.dispatch(Action::Save);
+    assert!(app.doc_dirty(crate::app::Doc::Map), "Save wrote nothing, so the map stays unsaved");
+    let said = app.status().map(|s| s.text().to_owned()).unwrap_or_default();
+    assert!(said.contains("Not saved") && said.contains("curve"), "{said}");
+    assert!(app.take_export_offer());
+    assert!(!read(&edits_path(&app)).contains("curve"));
+}

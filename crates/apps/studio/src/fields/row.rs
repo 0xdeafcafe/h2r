@@ -254,7 +254,7 @@ fn row<'a>(
         (Some(_), Ok(None)) => doc.is_changed(tag),
         (Some(_), Err(_)) => true,
         _ => false,
-    };
+    } || (matches!(f.kind, Kind::Data) && data_payload_changed(doc, tag, a));
     let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
     let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
@@ -333,6 +333,18 @@ fn row<'a>(
         summary,
         list,
     }
+}
+
+/// Whether the bytes the data reference at `pair` points at differ from
+/// the file's: a curve edit keeps the pair and changes only these.
+fn data_payload_changed(doc: &TagDoc, tag: TagId, pair: u32) -> bool {
+    doc.pair(tag, pair).is_some_and(|(n, start)| {
+        n > 0
+            && match (doc.read(tag, start, n), doc.read_source(tag, start, n)) {
+                (Some(now), Some(then)) => now != then,
+                _ => false,
+            }
+    })
 }
 
 /// The read-only sentence: a placement list belongs to Scene, a refused
