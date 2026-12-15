@@ -104,6 +104,7 @@ mod bench_draft;
 mod world;
 mod light_tools;
 mod lighting;
+mod pose;
 mod physics_lab;
 mod environment;
 mod sky;

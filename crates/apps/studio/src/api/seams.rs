@@ -150,6 +150,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Lighting tool: every light of the level, one edited, placements.
     api.register(Box::new(super::lighting::LightingApi));
+    // The Pose page: a character posed, its face, presets and the stage.
+    api.register(Box::new(super::pose::PoseApi::default()));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.

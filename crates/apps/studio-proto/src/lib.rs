@@ -1118,6 +1118,21 @@ pub mod method {
     pub const ANIM_NODES: &str = "anim.nodes";
     pub const ANIM_KEY_POSE: &str = "anim.key_pose";
     pub const ANIM_KEYS: &str = "anim.keys";
+    // The Pose page (api/pose.rs; docs/apps/studio/pose-studio.md): a
+    // character of the map posed bone by bone, its mouth by hand or by a
+    // sound, presets, mirror, and the stage drawn.
+    pub const POSE_OPEN: &str = "pose.open";
+    pub const POSE_GET: &str = "pose.get";
+    pub const POSE_SET: &str = "pose.set";
+    pub const POSE_RESET: &str = "pose.reset";
+    pub const POSE_MIRROR: &str = "pose.mirror";
+    pub const POSE_UNDO: &str = "pose.undo";
+    pub const POSE_PRESETS: &str = "pose.presets";
+    pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
+    pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_MOUTH: &str = "pose.mouth";
+    pub const POSE_LIPSYNC: &str = "pose.lipsync";
+    pub const POSE_RENDER: &str = "pose.render";
     // The Model tab (docs/apps/studio/model-tab.md): a model's variants
     // and picks, its animations (inherited ones too) played on it, and
     // clips ported from another graph.

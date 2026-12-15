@@ -48,6 +48,7 @@ mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
 mod lighting_tests;
+mod pose_tests;
 mod env_tests;
 mod sky_tests;
 mod view_pick_tests;
@@ -1041,6 +1042,34 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("pose.map");
             std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
             app.dispatch(Action::OpenSource(map));
+        }
+        // The Pose page on the invented stickman: open it on the page for
+        // every method but the opening one, and a posed arm saved as
+        // `wave` for the preset's apply.
+        m::POSE_OPEN
+        | m::POSE_GET
+        | m::POSE_SET
+        | m::POSE_RESET
+        | m::POSE_MIRROR
+        | m::POSE_UNDO
+        | m::POSE_PRESETS
+        | m::POSE_PRESET_SAVE
+        | m::POSE_PRESET_APPLY
+        | m::POSE_MOUTH
+        | m::POSE_LIPSYNC
+        | m::POSE_RENDER => {
+            let map = t.path("pose.map");
+            std::fs::write(&map, super::anim::tests::anim_map(true)).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            if name != m::POSE_OPEN {
+                call(api, app, m::POSE_OPEN, json!({"character": r"bipd:invented\stickman"}));
+            }
+            if matches!(name, m::POSE_PRESET_SAVE | m::POSE_PRESET_APPLY | m::POSE_UNDO) {
+                call(api, app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+            }
+            if name == m::POSE_PRESET_APPLY {
+                call(api, app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
+            }
         }
         // The Model tab's fixture: the two-bone model with a second
         // permutation and an hlmt variant (api/anim/player_tests.rs).
@@ -2128,7 +2157,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIGHT_INSPECT
                         // The invented level has no light to edit or place
                         // (api/tests/lighting_tests.rs).
-                        | m::LIGHT_EDIT
+                                                // The invented stickman.s map has no sound to lip-sync
+                        // (api/tests/pose_tests.rs drives the mouth by weight).
+                        | m::POSE_LIPSYNC
+| m::LIGHT_EDIT
                         | m::LIGHT_PLACE
                         // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
