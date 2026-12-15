@@ -30,6 +30,7 @@ mod bases;
 pub mod builtin;
 pub mod ground;
 mod nav;
+pub mod open;
 pub mod retail;
 pub mod ship;
 pub mod sky;

@@ -39,6 +39,8 @@ static HELP: Help = Help {
         ("--out <PATH>", "the build folder (default: $H2_IMAGE, else $TMPDIR/h2boot)"),
         ("--tier <auto|bridge|fast|clang>", "which module to run (default: auto, or $H2_TIER)"),
         ("--data <PATH>", "the data folder, where saves live (default: $H2_DATA, else the app data folder)"),
+        ("--prepare-only", "with --level incursion --data PATH, prepare and validate the native map without launching"),
+        ("--kit-data <PATH>", "with --prepare-only, read the installed kit from PATH/tags (default: --data)"),
         ("--slices <N>", "stop after N slices and close the window (default: no limit)"),
         ("--transfers <N>", "transfers per slice (default 50000000)"),
         ("--film <PATH>", "record guest inputs and the simulation to a new .h2film file"),
@@ -625,6 +627,7 @@ fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
 
 pub(crate) mod editor;
 mod forge;
+mod incursion;
 pub(crate) mod theater;
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -963,6 +966,7 @@ pub(crate) fn run_with_theater(
     // A starter template named as the level (`--level incursion`) is built
     // from the disc, served through H2_MAP_DIR and booted as its base's
     // level, with no time limit or score to win unless a variant is given.
+    let mut native_incursion = false;
     if let Some((name, _)) = &mut requested {
         // Lab --serve adds --endless. This is already Incursion's default,
         // so preserve the authored team variant and its private host.
@@ -971,10 +975,11 @@ pub(crate) fn run_with_theater(
             variant_flags.endless = false;
         }
         let want_variant = game_variant.is_none() && !variant_flags.is_set();
-        if let Some(p) = crate::starter_serve::prepare_level("play", name, &disc, &data, want_variant)? {
-            // Incursion retains the control pad and one human. Its defenders
-            // join the private host in play, when the Director calls them.
-            if want_variant && editor_bots.is_none() && name.trim().eq_ignore_ascii_case(crate::starter_serve::INCURSION) {
+        let private = want_variant && editor_bots.is_none()
+            && name.trim().eq_ignore_ascii_case(crate::starter_serve::INCURSION);
+        native_incursion = private && editor.is_none();
+        if let Some(p) = crate::starter_serve::prepare("play", name, &disc, &data, want_variant, native_incursion)? {
+            if private {
                 boot::editor_bots::request_incursion().map_err(anyhow::Error::msg)?;
             }
             *name = p.level;
@@ -1021,8 +1026,13 @@ pub(crate) fn run_with_theater(
                 }
             }
         }
-        // The built-in Firefight kits build on a worker while the game boots.
-        crate::firefight_kits::start(&disc, &data);
+        if native_incursion {
+            store.force("firefight.enabled", settings::Value::Bool(false), "Incursion owns the squads")?;
+            crate::starter_serve::native::prepare(&data, &data)?;
+        } else {
+            // The built-in Firefight kits build on a worker while the game boots.
+            crate::firefight_kits::start(&disc, &data);
+        }
     } else {
         eprintln!("import: none for the editor game; it uses the installed content");
     }
@@ -1208,6 +1218,12 @@ pub(crate) fn run_with_theater(
     // The converted levels whose own lightmaps the rebuild imports again
     // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
     h3_convert::rebuild::register();
+    // Lab games have their own external Director and lifetime.
+    let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
+        Some(incursion::Companion::start(&opts.data_root, closer.clone())?)
+    } else {
+        None
+    };
     let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
@@ -1302,7 +1318,9 @@ pub(crate) fn run_with_theater(
     if let Some(session) = play_session.take() {
         session.finish();
     }
+    let director = companion.map(incursion::Companion::finish).transpose();
     let report = ran?;
+    director?;
     println!(
         "play: guest {:?}; frames published {}, shown {}, dropped {}; pacing {} sleeps, {} rebases",
         report.guest,

@@ -301,7 +301,12 @@ fn ini_path() -> PathBuf {
     content::store::default_data_root().join("h2-editor.ini")
 }
 
+mod incursion_companion;
+
 fn main() -> Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
+        return incursion_companion::run();
+    }
     // The agent API's client: `h2-editor call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
