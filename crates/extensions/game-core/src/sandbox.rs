@@ -461,12 +461,12 @@ pub fn level_clouds(data_root: &Path, name: &str) -> Option<std::path::PathBuf> 
 
 /// The world file the import wrote for the map `name` when it is served
 /// from a store level's built image, as [`level_clouds`]:
-/// `<data>/tags/<game>/levels/<stem>/world.yaml` (`h1_store::world_path`;
+/// `<data>/tags/<game>/levels/<stem>/world.yaml` (`level_store::world_path`;
 /// docs/engine/native-render/lighting/day-night.md, "Other games"). The
 /// file may be absent: the default planet.
 pub fn level_world(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
     loaded(name)?;
-    h1_store::world_path(&content::store::tags_root(data_root), name.trim())
+    level_store::world_path(&content::store::tags_root(data_root), name.trim())
 }
 
 /// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
