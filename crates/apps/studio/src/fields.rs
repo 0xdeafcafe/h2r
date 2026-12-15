@@ -1105,18 +1105,24 @@ pub fn guess(v: u32) -> View {
 impl<'a> Cx<'a, '_> {
     /// A row whose widget is a tree node (a list, data): the change bar,
     /// the node labelled in words, then its summary, unit and chip, the
-    /// summary at the controls' x ([`Cx::node_lead`]).
+    /// summary at the controls' x ([`Cx::node_lead`]). `open` opens it
+    /// this frame (a search hit inside it): asked straight before the tree
+    /// node, as the change bar's spacer would take the request.
     fn node(
         &mut self,
         at: u32,
         layout: &Arc<Layout>,
         r: &Row,
         id: String,
+        open: bool,
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
         self.dot(r);
         let lead = self.node_lead(&r.label);
+        if open {
+            ui.set_next_item_open(true);
+        }
         let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
@@ -1487,7 +1493,11 @@ impl Cx<'_, '_> {
         }
         // A named field's label is dim, an unnamed one's faint.
         let ink = if r.field.named { theme::DIM } else { theme::FAINT };
-        ui.set_cursor_screen_pos([x + grid.label_x, top]);
+        // A selectable's rectangle takes half the item spacing above it:
+        // a label over its control starts that much down, so it stays in
+        // its own row (beside, the frame padding keeps it there).
+        let lead_y = if place.under { (ui.clone_style().item_spacing()[1] * 0.5).floor() } else { 0.0 };
+        ui.set_cursor_screen_pos([x + grid.label_x, top + lead_y]);
         let room = if place.under {
             (grid.menu_x - grid.label_x - sheet::HELP - 4.0).max(1.0)
         } else {
@@ -2101,7 +2111,7 @@ impl Cx<'_, '_> {
         self.st.pick = Some(picker::Open::new(self.tag, r.address, r.field, &r.label, kept, what));
     }
 
-    /// A switches row's well (an L control): `2 of 13 on: Does not cast
+    /// A switches row's well (an M control): `2 of 13 on: Does not cast
     /// shadow +1 unnamed` ([`row::flags_well_text`]). A click opens the
     /// check list under the row ([`Cx::flag_list`]); again closes it.
     fn flags_well(&mut self, r: &Row, b: &[u8], bytes: u8, names: &[String], width: f32) {
@@ -2426,10 +2436,8 @@ impl Cx<'_, '_> {
             self.tail(r);
             return;
         }
-        if self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair) {
-            ui.set_next_item_open(true);
-        }
-        let opened = self.node(at, layout, r, format!("blk{pair:x}"));
+        let focused = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
+        let opened = self.node(at, layout, r, format!("blk{pair:x}"), focused);
         self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
         self.scene_button(at, r, open.unwrap_or(0));
         let Some(_node) = opened else {
@@ -2738,7 +2746,7 @@ impl Cx<'_, '_> {
         {
             return curve::row(self, at, layout, r, fun);
         }
-        let Some(_node) = self.node(at, layout, r, format!("dat{:x}", r.address)) else {
+        let Some(_node) = self.node(at, layout, r, format!("dat{:x}", r.address), false) else {
             return;
         };
         if f.view == Some(FieldView::Function) {
@@ -3226,9 +3234,9 @@ mod tests {
         /// One control x a width class (docs/apps/studio/design-standards.md,
         /// "The Sheet row"): at 260 and 440 (a side panel) and 900 (a page),
         /// every control beside its label starts at one x, S, M and L alike,
-        /// and every control under its label at the label's x. At 440 a
-        /// number and a choice sit beside, the switches well (L) under; at
-        /// 900 all three beside; at 260 all three under.
+        /// and every control under its label at the label's x. A number is
+        /// S, a choice and a switches well M (`sheet::Size`): at 440 and 900
+        /// all three sit beside, at 260 all three under.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3236,7 +3244,7 @@ mod tests {
             let (app, ..) = tag_tests::app(&dir);
             let mut st = PanelState::default();
             let half = h_spacing() * 0.5;
-            for (width, beside) in [(260.0, [false; 3]), (440.0, [true, true, false]), (900.0, [true; 3])] {
+            for (width, beside) in [(260.0, [false; 3]), (440.0, [true; 3]), (900.0, [true; 3])] {
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];

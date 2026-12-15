@@ -499,7 +499,9 @@ mod tests {
             assert!(c.value.0 + c.value.1 <= w.max(GUTTER) + 0.01, "{w}: {c:?}");
             assert!(c.label.1 >= 0.0 && c.value.1 >= 0.0);
         }
-        assert_eq!(columns(420.0).value.1, VALUE_MAX);
+        // Two fifths of the row, up to the cap.
+        assert_eq!(columns(420.0).value.1, 420.0 * 0.4);
+        assert_eq!(columns(880.0).value.1, VALUE_MAX);
     }
 
     #[test]
