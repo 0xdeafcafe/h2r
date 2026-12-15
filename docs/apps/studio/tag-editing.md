@@ -256,8 +256,7 @@ choice is kept per group and offset in the editor's settings and is in
 
 The group opens by itself when it holds the focused field
 (`PanelState::focus_field`), a changed field, a field with a Pending
-mark, or a search hit. **Show unnamed fields** in the panel's **Filter**
-menu opens every group at once and is saved with the layout. The group
+mark, or a search hit. The toolbar's **Unnamed** chip opens every group at once and is saved with the layout. The group
 sits under the named rows as a dim footer, after a rule. Padding is in the
 same group, last, as one line per span (`Padding, 8 bytes at +0x18`); the
 `padding` checkbox goes.
@@ -474,12 +473,17 @@ The popover (`Cx::math_popover`) holds a working copy of the run
 
 ### Finding a field
 
-The search field sits on the Bench head's view row ([The tag sheet](#the-tag-sheet)); a sheet
-with no tag head, or a head too narrow for it, draws it above the rows
-(`tags::search_row`). **Filter** is one menu beside it (`Controls`,
-[frame.md](frame.md#controls)), its label carrying the count of filters on
-(`Filter . 1`): **Changed only**, **Show unnamed fields**, and open or fold
-every list when the element has lists.
+The search field leads the toolbar under the tabs ([The tag sheet](#the-tag-sheet)),
+280 wide or half the toolbar if that is less (`tags::toolbar`, `FIND_W`).
+After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
+the unsaved count, while the tag has changes) and **Unnamed** (show the
+unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
+[Compare](#compare)); at the right end, two chevrons open or fold every
+list when the element has lists.
+
+| Toolbar at 1440 | |
+|---|---|
+| `[ Find a field  Cmd+F ] │ (Changed 3) (Unnamed) │ Compare [Off│Saved│Disc]      ⌄ ⌃` | search, filters, compare, open and fold all |
 
 While it holds a query (or **Changed** is on) the results stand beside the
 form, in the outline column (`ui/tags/search.rs`); on a narrow page, in the
@@ -589,6 +593,23 @@ Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo
 sync". The Pending tab's headings are the effect sentences, and each row
 reads `tag · breadcrumb · reason`, without addresses.
 
+#### Compare
+
+The toolbar's **Compare** sets a layer the form reads each row against
+(`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
+packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
+`TagDoc::read_disc`). A row whose draft differs shows the other value in
+faint text after its unit, then a Revert that writes it back in one undo
+step (`Cx::compared`):
+
+```text
+ Weight          [ 0.85 ] kg   was 1.2  ↶
+ Zoom levels     [ 2    ]      disc 1   ↶
+```
+
+Read-only rows and rows with no room for it show nothing.
+**Changed** still means changed from Saved.
+
 ### The tag sheet
 
 The tag page is the whole tab: six docked bands, the head, the tabs, the
@@ -604,7 +625,7 @@ window (`headless/tag_page.rs`).
 |---|---|---|
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
-| Toolbar | 34 | The tab's tools: on Tag data the one search and its filters |
+| Toolbar | 34 | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](#finding-a-field)) |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
@@ -702,7 +723,7 @@ shown; `tag.view` lists them with their marks.
 #### One view per tab
 
 Each tag tab keeps its own view (`app/tag_view.rs` `TagView`): the
-search, **Changed only**, the tab and the open bars (`fields::ViewSettings`),
+search, **Changed only**, **Compare**, the tab and the open bars (`fields::ViewSettings`),
 the open elements, the selection and the lists' folds
 (`fields::PanelView`), each pane's scroll, the outline's open nodes and
 order, the drawer and the dragged widths. Bringing another tag to the
@@ -736,7 +757,7 @@ a time.
 
 ### The path bar
 
-Pinned under the view row, from the grid's edge, it names where the form
+Pinned under the toolbar, from the grid's edge, it names where the form
 is (`path_bar::trail`). With a field selected: its section, each list and
 element it is in, then the field
 (`Item › Predicted resources 23 › 4 battle_rifle_lod › Weight`). With
@@ -900,7 +921,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
-| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden, header: [string]}` |
+| `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?, compare?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, compare, rows, unnamed_hidden, header: [string]}` |
 | `tag.names` | `{group?}` | per group: `{title, named, unnamed, reserved, described, with_unit, with_effect, unnamed_fields: [{path, type, size}], reserved_fields: [{path, offset, type, size, evidence}]}` |
 | `mirror.pending` (changed) | | a row's `class` is replaced by `effect` (an id of the table above, or `object`) and `text` |
 

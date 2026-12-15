@@ -132,7 +132,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the view row with the one search, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
+- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the toolbar with the one search, its filters and Compare, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`, `ui/outliner/tree.rs`): the placement

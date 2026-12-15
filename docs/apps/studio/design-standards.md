@@ -247,7 +247,7 @@ a grip from the form, which takes the rest:
 | Edge | `grid::EDGE`. The head's kind tile, the first tab's words, the toolbar's first control, the first crumb's text, the outline's text, the field labels and the status bar's first fact stand on it; hover fills hang into the edge left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt). Every band and pane window takes it as its horizontal padding |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the scope chip (`● package · reach ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
-| C, toolbar | The tab's own tools: on Tag data the one Find a field and its filters |
+| C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
 | D, path bar | The selected field's crumbs, or the place of the form's top row (its section, lists and elements) while nothing is selected. The last crumb is plain emphasised text, never a tab's underline |
 | E, body | Panes with no inset, a 1 pt grip between two (a 7 pt target), each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 (400 on a wide page) |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
@@ -823,8 +823,8 @@ violet would vanish. Text inputs and number fields keep the well and take
 the ring while editing.
 
 A number field is a text box (`theme::number_box`): one click puts the
-caret in with the value selected, ready to type. Enter, Tab or a click
-away commits; Escape puts the value back; Up and Down step it by one,
+caret in with the value selected, ready to type: Enter, Tab or a click
+away commits, Escape puts the value back, and Up and Down step it by one,
 ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
 scrubs the value instead, the pointer an east-west arrow (Shift ten times
 faster, Alt a tenth); Escape during the drag puts back the value it

@@ -615,7 +615,7 @@ top to bottom on one scroll.
 | **More → Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
 | **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
-| Open-all and fold-all icon buttons | at the right end of the search row: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
+| Open-all and fold-all icon buttons | at the right end of the toolbar: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
 
 An open list shows the fields of its element, lists and all, indented under
