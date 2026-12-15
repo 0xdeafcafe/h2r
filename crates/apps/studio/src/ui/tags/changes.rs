@@ -36,6 +36,8 @@ struct Key {
     saved: bool,
     rev: u64,
     for_rev: Option<u64>,
+    /// The map browsed, when the account is a browsed map's.
+    browsing: Option<String>,
     receipt: Option<SaveReceipt>,
 }
 
@@ -59,8 +61,9 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
     let key = Key {
         only,
         saved,
-        rev: app.tags.rev(),
-        for_rev: app.tags.for_rev,
+        rev: app.shown_tags().rev(),
+        for_rev: app.shown_tags().for_rev,
+        browsing: app.browsing().map(str::to_owned),
         receipt: app.save_receipt().cloned(),
     };
     let at = cache.entries.iter().position(|e| e.key.only == only && e.key.saved == saved);
@@ -84,9 +87,9 @@ pub fn records<'c>(app: &mut App, cache: &'c mut Cache, only: Option<TagId>, sav
 
 /// The changes of `id` its draft holds that no package does: what the
 /// write chip's `● 3 unsaved`, the drawer's **Changes 3** and the
-/// outline's foot say. None on a browsed map.
+/// outline's foot say, of the tag of the document the Tags tool shows.
 pub fn unsaved(app: &mut App, cache: &mut Cache, id: TagId) -> usize {
-    if app.browsing().is_some() || app.tags.tag(id).is_none() {
+    if app.shown_tags().tag(id).is_none() {
         return 0;
     }
     Counts::of(records(app, cache, Some(id), false)).not_clean()
@@ -249,10 +252,6 @@ fn short_name(app: &App, id: TagId) -> String {
 /// The account of `id` as `fit` has room for. `cache` holds the records
 /// the page read this frame.
 pub fn body(ui: &Ui, app: &mut App, cache: &mut Cache, view: &mut View, id: TagId, fit: Fit, actions: &mut Vec<Action>) {
-    if app.browsing().is_some() {
-        ui.text_disabled("A browsed map has no changes: open a map to edit it.");
-        return;
-    }
     let mine: Vec<Record> = records(app, cache, Some(id), true).to_vec();
     let all: Vec<Record> = if view.all { records(app, cache, None, true).to_vec() } else { Vec::new() };
     let shown = if view.all { &all } else { &mine };

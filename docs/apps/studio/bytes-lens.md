@@ -119,7 +119,8 @@ to a paired game like any field edit.
   digits typed without moving the cursor are one undo step (`TagWrite`'s
   `merge`). Cmd+C copies the selection as hex, Cmd+V writes hex at the
   cursor, **Copy as C** copies a C array. A tag that may not be written
-  (a browsed map, a read-only tag) says why and takes no edit.
+  (a read-only tag) says why and takes no edit; a browsed map's tag is
+  edited as the open map's is.
 - **Find and Go to.** Find looks through the whole tag for hex, text or a
   value (i32, u32, f32, string ID, tag reference, datum), as the menu
   before the query says; Enter finds, hits are highlighted, and the up

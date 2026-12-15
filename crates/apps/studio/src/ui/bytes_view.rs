@@ -597,7 +597,7 @@ pub fn draw(
         ui.text_disabled("This tag has no bytes here.");
         return;
     }
-    let refusal = byte_map::refusal(doc, id, app.browsing().is_some());
+    let refusal = byte_map::refusal(doc, id);
     v.refresh_changes(doc, id);
     toolbar(ui, doc, v, id);
     path_row(ui, doc, v, id);

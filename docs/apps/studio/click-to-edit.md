@@ -23,7 +23,7 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | A field panel any tool can draw | Built | `fields::panel` over `tags::registry` |
 | Object to `hlmt` to `mode`, `coll`, `phmo`, `jmad` | Built | `tags::object` (`Context::resolve_object`, `resolve_model`) |
 | A tag's references, and following one | Built | `tag.refs`, `tag.follow` ([agent-api.md](agent-api/agent-api.md)) |
-| Other maps and shared caches browsed read-only | Built | `app/tag_browse.rs` |
+| Other maps and shared caches browsed and edited, saved over them as patches | Built | `app/tag_browse.rs` |
 | Tag bundles: export, and import over tags the map has | Built; import does not add a tag | `editor_core::tag_bundle`, `app/tag_bundle.rs` |
 | Adding a tag to a map | Built in the map builder, not in the editor's save: `TagSet::from_map` then `add_tag`; the Halo 1 converter uses it | `crates/formats/map/src/build.rs`, [map-builder.md](../../formats/map/map-builder.md), "Adding tags to a pinned map" |
 | Converted Halo 1 maps opened and edited as Halo 2 maps | Built: a derived package with an `origin` table (`game`, `map`, `sandbox`, `source_sha256`) | `editor_core::packages::halo1_origins`, `Session::open_derived` |

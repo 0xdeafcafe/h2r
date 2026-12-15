@@ -11,7 +11,8 @@ Every field of any tag of the open map (a disc map, a package, a
 converted Halo 1 map), labelled, with a widget per type. Edits save with
 the map. **Save** and **Export map...** write them
 through the same lossless `MapEditor` path as the scenario's. Any other map of
-the source (the shared caches among them) can be browsed read-only, and
+the source (the shared caches among them) can be browsed and edited the
+same way, its edits saved as patches over it and never into its file, and
 tags go out to and come back from tag bundles (below).
 
 ### Field names
@@ -132,7 +133,7 @@ the refusal's text):
 | A block or data that lies in another tag's own bytes (the map stores it once for two tags, such as two shaders' parameters) | Refused, naming the other tag, until the tab answers **Edit both**: the write is then both tags' change in the dirty marks, the Changes account and the package, and reaches both tags in the game. |
 | Tags in a structure BSP region (`sbsp`, `ltmp`) | Editable in place through their layouts. Child block addresses resolve in the same region. The tree row identifies the BSP. |
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
-| Tags of a browsed map | Read-only: only the open map saves. |
+| Tags of a browsed map | Editable as the open map's are: a draft of its own, saved as patches over that map ([Browsing other maps](#browsing-other-maps-and-where-tags-live)). Its physics shapes, sky, variants, mouth curves and bundle imports are the open level's tools and refuse it, saying so. |
 | A group with no layout, a tag shorter than its layout | Read-only (hex only without a layout). |
 | String IDs | Any string the map's string table has, picked from a searched list, or new text added on **Add as new string ID** ([string-ids.md](string-ids.md)). |
 | Data references | Their bytes, in place (same length) or resized (a curve), up to 4 KiB shown and edited. |
@@ -186,8 +187,20 @@ bits name the file: the map itself, `mainmenu`, `shared` or
 The inspector shows one document at a time: the open map's (the session's,
 editable) or a **browsed** map's (`app/tag_browse.rs`). Browsing opens
 another map of the source (`MapSource::open_map`) into a `TagDoc` of its
-own whose tags are all read-only (`TagDoc::read_only`), so the open map's
-edits and undo are untouched; picking the open map again drops it.
+own, so the open map's edits and undo are untouched; picking the open map
+again leaves it. A browsed map is edited as the open map is (`TagsOf`,
+`app/edit_target.rs`): the same three layers, its Saved being what the
+enabled packages give that map, folded in as it is browsed
+(`App::fold_saved`); its own draft and undo; the Changes account, the
+write chip (**<map> only**) and `tag.changes` read it. **Save**
+(`App::save_browsed`) files its draft in the edit target (else
+`scratch`) through `App::save_tags`, each new patch scoped to that map
+alone, and the build receipt for that map settles what it applies; the
+map file and its Disc values are never written. A browse left with
+unsaved edits is kept aside whole (`App::keep_browse`) until Save files
+it, the next browse of its map shows it again, or Discard drops it; the
+unsaved-edits list counts it as the Tags tool's row (**Tags · shared**),
+for Quit and for leaving the map.
 `shared` and `single_player_shared` are not levels: picking one in
 **Maps** browses it in the Tags tool and leaves the open map as it is
 (`App::select_map`). A map that fails to open as a level is browsed
@@ -688,7 +701,9 @@ and saved appended, a new string ID added, saved and undone; opt-in
 trip through a file as one undo step, references by name, a missing
 reference rolled back, missing tags refused or skipped, a stale layout
 refused, growth only when allowed, exports kept out of Git; a shared
-cache browsed read-only and selected from Maps; resources and lookups),
+cache browsed and edited beside the open map, undone, kept when left
+and selected from Maps; resources and lookups),
+`api::tests::edit_target_tests::a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept`,
 `api::tests::tags_browse_a_shared_cache_and_round_trip_through_a_bundle`,
 `fields::row::tests` (labels, type words, read-only sentences, paths, a
 changed row's file value, chips only with a game, the Unnamed fields
