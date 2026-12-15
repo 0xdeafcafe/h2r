@@ -44,9 +44,10 @@ it".** The saved variant you opened wasn't signed the way this runtime
 signs saves (for example, one copied from a real console). Saving it
 again signs it.
 
-**"No disc open: maps show as numbers and presets cannot resolve."** The
-Playlists tool has no disc to read map names from. Open your disc with
-**File > Open disc or scenario...**.
+**"Presets cannot fill a playlist and maps show as numbers until a disc is
+open."** The Playlists tool has no disc to read map names from. Open your
+disc with the band's **Open a disc or scenario...** or **File > Open disc or
+scenario...**.
 
 **A playlist file won't save as a download.** The compressed file must
 fit the game's 128 KiB download buffer, or the game would ignore it and

@@ -26,7 +26,7 @@ use live_proto::hopper::{HOPPERS, MAX_NAME, MAX_RECORDS, MAX_STRING, defaults};
 use variants::GameVariant;
 
 use crate::app::{Action, App, PlaylistEdit};
-use crate::app::panel_state::Panel;
+use crate::app::panel_state::{Fix, Panel, State};
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 
@@ -111,10 +111,14 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
         .map(Format::describe)
         .unwrap_or_default();
     let opened = match app.hoppers.path() {
-        Some(p) => format!("{} {}  ({form})", icon::FILE, p.display()),
-        None => format!("{} not saved yet  ({form})", icon::FILE),
+        Some(p) => format!("{} {}", icon::FILE, p.display()),
+        None => format!("{} Not saved yet", icon::FILE),
     };
     controls::note(ui, &opened, None);
+    // How the file is stored is a detail of the name, on its hover.
+    if !form.is_empty() {
+        ui.set_item_tooltip(format!("Stored as a {form}: Save writes it back the same way"));
+    }
     // Where Save writes: the one place `App::save_playlist_item` writes,
     // read again only when the target or the file changes (it reads the
     // packages).
@@ -741,8 +745,10 @@ pub fn inspector(
                 }
             }
         }
+        // The disc the presets resolve against is away: a band that wraps,
+        // with the command that opens one.
         if let Some(note) = &note {
-            ui.text_disabled(note);
+            states::draw(ui, &State::stale_with(note.as_str(), Fix::OpenSource), false);
         }
         if let Some(p) = preset.and_then(|i| PRESETS.get(i)) {
             let r = presets::resolve(p, view.catalog, view.baseline);
