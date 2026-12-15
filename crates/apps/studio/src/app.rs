@@ -25,6 +25,7 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
@@ -126,7 +127,6 @@ pub mod shader_override;
 pub mod shell;
 pub mod shortcuts;
 pub mod subject;
-pub mod field_addr;
 pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
@@ -2457,12 +2457,24 @@ impl App {
                 }
                 done
             }
+            // The receipt names the change and the playlist ("Undid
+            // Description change in Rumble Pit"), read from the step
+            // itself, and that playlist comes forward.
             ToolKind::Playlists => {
-                if undo {
-                    self.hoppers.undo()
-                } else {
-                    self.hoppers.redo()
+                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
+                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
+                if done {
+                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
+                    let verb = if undo { "Undid" } else { "Redid" };
+                    match change {
+                        Some((i, what)) => {
+                            self.hopper_selected = i;
+                            self.info(format!("{verb} {what}"));
+                        }
+                        None => self.info(format!("{verb} a step past the save")),
+                    }
                 }
+                done
             }
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
@@ -2499,7 +2511,7 @@ impl App {
             (true, _)
                 if !matches!(
                     tool,
-                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens
+                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens | ToolKind::Playlists
                 ) =>
             {
                 self.info(if undo { "undone" } else { "redone" })
@@ -3116,7 +3128,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tag_tests;
 #[cfg(test)]
-mod tag_data_tests;
+pub(crate) mod tag_data_tests;
 #[cfg(test)]
 mod audition_tests;
 #[cfg(test)]

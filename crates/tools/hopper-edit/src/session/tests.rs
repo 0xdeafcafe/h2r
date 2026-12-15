@@ -141,3 +141,25 @@ fn the_default_lineup_starts_clean_and_valid() {
     assert!(s.errors().is_empty());
     assert!(s.build().is_ok());
 }
+
+/// An entry keeps its key through a move and a save; a copy gets its own.
+#[test]
+fn an_entry_keeps_its_key_through_moves_and_saves() {
+    let mut s = HopperSession::new();
+    s.open_bytes(sample().image(), None).unwrap();
+    let first = s.hoppers().unwrap()[1].records[0].key;
+    s.edit(|hs| {
+        model::move_record_to(&mut hs[1], 0, 1);
+    });
+    assert_eq!(s.hoppers().unwrap()[1].records[1].key, first, "moved with its entry");
+    s.edit(|hs| {
+        model::duplicate_record(&mut hs[1], 1);
+    });
+    let rs = &s.hoppers().unwrap()[1].records;
+    assert_ne!(rs[2].key, first, "a copy is another entry");
+    assert_eq!(rs[2], rs[1], "equal content all the same");
+    let out = scratch("keys.dat");
+    s.save_to(&out).unwrap();
+    assert_eq!(s.hoppers().unwrap()[1].records[1].key, first, "saved, still the same entry");
+    assert!(!s.is_dirty());
+}

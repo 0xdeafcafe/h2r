@@ -611,10 +611,12 @@ pub enum Drawer {
     Patches,
     /// The Halo 1 and Halo 3 conversions (docs/apps/studio/imports.md).
     Imports,
+    /// The work agents left for the owner's verdict (`ui/review.rs`).
+    Review,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports];
+    pub const ALL: [Drawer; 6] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports, Drawer::Review];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -623,6 +625,7 @@ impl Drawer {
             Drawer::Jobs => "jobs",
             Drawer::Patches => "patches",
             Drawer::Imports => "imports",
+            Drawer::Review => "review",
         }
     }
 
@@ -633,6 +636,7 @@ impl Drawer {
             Drawer::Jobs => "Jobs",
             Drawer::Patches => "Pending edits",
             Drawer::Imports => "Imports",
+            Drawer::Review => "Review",
         }
     }
 

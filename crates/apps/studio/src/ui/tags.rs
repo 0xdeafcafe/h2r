@@ -445,6 +445,7 @@ pub fn fields(
     }
     // Where the form is: its topmost visible row, for the path bar, and
     // the selection's address (`tag.view`).
+    let region = st.panel.selected.as_ref().map(|s| crate::app::byte_map::region_of(app.shown_tags(), s.tag));
     let view = &mut app.tag_views.live;
     if !restore {
         view.scroll = scroll;
@@ -467,8 +468,8 @@ pub fn fields(
         let len = s.layout.fields.iter().find(|g| s.at + g.offset == s.address).map_or(0, |g| g.kind.width());
         crate::app::field_addr::FieldAddr {
             tag: s.tag,
-            path: crate::app::field_addr::FieldPath(s.path.clone()),
-            region: crate::app::field_addr::Region::Descriptor,
+            path: crate::app::field_addr::FieldPath::new(s.path.clone()),
+            region: region.unwrap_or_default(),
             at: s.address,
             len,
         }
@@ -1252,8 +1253,8 @@ pub(in crate::ui) fn search_row(ui: &Ui, st: &mut TagsUi, id: TagId, width: f32)
     let lists = st.panel.expandable(id);
     let label = filter_label(&settings);
     let menu_w = super::controls::menu_width(ui, &label);
-    super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0));
+    let find = super::interact::find_asked(super::interact::Panel::Fields);
+    crate::theme::search_focus(ui, "##field-search", "Search fields", &mut settings.search, (width - menu_w).max(120.0), find);
     ui.same_line();
     let mut expand = None;
     if let Some(_menu) = super::controls::menu(

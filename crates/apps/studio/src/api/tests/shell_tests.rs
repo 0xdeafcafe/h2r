@@ -786,6 +786,37 @@ fn the_game_content_inspector_follows_the_filtered_rows() {
     assert_eq!(app.game_content_selected(), None, "nor for a row of a kind not shown");
 }
 
+/// Blind-5 ux #48: with no result the inspector adds nothing to the rows'
+/// one line; it names the kind only when the kind shown hides the pick,
+/// and the search's count is "n of all".
+#[test]
+fn game_content_says_why_the_pick_is_hidden_once() {
+    use crate::app::game_setup::game_content::PickHidden;
+    let t = Temp::new("shell-content-hidden");
+    let mut app = app(&t);
+    app.open_page("game-content").unwrap();
+    let rows = app.game_content_shown();
+    let row = rows.first().cloned().expect("the built-in game types are listed");
+    app.game_setup.content_pick = Some(row.id.clone());
+    assert_eq!(app.game_content_pick_hidden(), None);
+    assert_eq!(app.game_content_matches(), None, "no search, no count");
+
+    app.game_setup.content_query = "qqqqqqqq".into();
+    assert_eq!(app.game_content_pick_hidden(), Some(PickHidden::NoResults), "Everything shown: no kind to suggest");
+    assert_eq!(app.game_content_matches(), Some((0, app.game_content_cached().len())));
+    app.game_setup.content_query.clear();
+
+    if let Some(other) = rows.iter().find(|r| r.kind != row.kind) {
+        app.game_setup.content_kind = Some(other.kind);
+        assert_eq!(app.game_content_pick_hidden(), Some(PickHidden::Kind(row.kind)));
+        app.game_setup.content_kind = None;
+        if !row.matches(&other.title) {
+            app.game_setup.content_query = other.title.clone();
+            assert_eq!(app.game_content_pick_hidden(), Some(PickHidden::Search));
+        }
+    }
+}
+
 /// A tab that holds its own edits closes through the one unsaved-edits
 /// list: Cancel keeps it, Discard drops the edits and closes it.
 #[test]

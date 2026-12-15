@@ -185,8 +185,10 @@ for the corresponding agent methods.
 The **Review** panel lists what agents left for you: a picture for a
 bitmap, a screen, a tag, or a sketch read, each with a title and the
 agent's note. It is
-a tab of the bottom dock in every scope, beside **Log** and
-**Problems**, and Go to anything opens it as **Review**. Agents add to it
+the **Review** tab of the drawer under the page in every scope, beside
+**Console** and **Problems**, so it never covers the World or a column.
+An item an agent or the Chat opens shows it, and Go to anything opens it
+as **Review**. Agents add to it
 with `review.add` and `image.generate`'s `review`
 ([Reviews](../agent-api/agent-api-media.md#reviews)).
 

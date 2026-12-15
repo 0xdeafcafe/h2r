@@ -694,12 +694,33 @@ impl Launch {
         parked.spawn_inner(log, true)
     }
 
+    /// The `--set`s an `h2` older than Studio is started without
+    /// (`play::h2_settings`), as far as its probe has answered.
+    pub fn dropped_sets(&self) -> Vec<String> {
+        let (prog, args, _) = self.command();
+        let known = super::h2_settings::known(&prog, std::time::Duration::ZERO);
+        super::h2_settings::fit(args, known.as_deref()).map(|(_, dropped)| dropped).unwrap_or_default()
+    }
+
     fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {
-        let (prog, mut args, env) = self.command();
+        use std::io::Write;
+        let (prog, args, env) = self.command();
+        // A `--set` the found h2 doesn't know (one older than Studio) is
+        // left out when the start can go without it, else refused in one
+        // sentence (docs/apps/studio/game-view.md, "An h2 older than Studio").
+        let known = if args.iter().any(|a| a == "--set") {
+            super::h2_settings::known(&prog, super::h2_settings::PROBE_WAIT)
+        } else {
+            None
+        };
+        let (mut args, dropped) = super::h2_settings::fit(args, known.as_deref()).map_err(std::io::Error::other)?;
         if opening {
             args.extend(["--editor-view".into(), "-".into()]);
         }
-        let out = std::fs::File::create(log)?;
+        let mut out = std::fs::File::create(log)?;
+        for set in &dropped {
+            writeln!(out, "studio: {} It starts without {set}; rebuild h2 to have it.", super::h2_settings::older(set.split('=').next().unwrap_or(set)))?;
+        }
         let err = out.try_clone()?;
         std::process::Command::new(prog)
             .args(args)

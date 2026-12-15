@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the view row and search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)), Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window
 
@@ -43,7 +43,7 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Console   Problems   Jobs   Pending edits   Imports                                                 |
+ | Console   Problems   Jobs   Pending edits   Imports   Review                                        |
  +---------------------------------------------------------------------------+
 ```
 
@@ -257,7 +257,7 @@ middle-click or **Close page** (`close_from_strip` in
 Close scenario** (`close-scenario`), which asks about its unsaved edits
 first. `shell.close {doc: "world"}` is refused; the scenario closes as
 `shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
-list (Save all, Discard, Cancel), named in it ("closing the Skulls tab"),
+list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's, a campaign's or a game variant's edits (`PendingEdit::Doc`),
 and on the game
@@ -293,9 +293,10 @@ presets.
 | Tags (the tag tree)         ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
-| drawer: Console, Problems, Jobs, Pending edits, Imports |
+| drawer: Console, Problems, Jobs, Pending edits, Imports,|
+|         Review                                          |
 +---------------------------------------------------------+
-| drawer row: the five tabs, the status                   |
+| drawer row: the six tabs, the status                    |
 +---------------------------------------------------------+
 ```
 
@@ -303,7 +304,7 @@ presets.
 |---|---|---|
 | Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
-| Drawer | one of Console, Problems, Jobs, Pending edits and Imports, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
+| Drawer | one of Console, Problems, Jobs, Pending edits, Imports and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
 No region draws a tab strip of its own: no `##dock-strip-*` window exists,
 over the World or over the Tags home. A region with nothing to show now (no
@@ -323,7 +324,7 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 |---|---|
 | Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Content → Lightmaps) shows it again |
 | Width | The divider between main and side follows the window until a drag pins it: the active tool's width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
-| Drawer | The row's tabs open and close the five panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Drawer | The row's tabs open and close the six panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
 | Kept | One layout for the repository and one for the map (the side's edge, whether it shows, its pinned width) in the session (`Frame::docks`, `app/restore.rs`). A session kept before the regions were fixed (a tree of places and floating panels) loads with the default layout and the rest of the session (`Dock::restore`) |
 | Lock | **Lock layout** stops the divider drags, the side panel's rows and `layout.set`'s side and size keys |

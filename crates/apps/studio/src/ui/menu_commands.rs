@@ -84,7 +84,7 @@ impl Studio {
             GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            Review => self.show_review,
+            Review => !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review),
             Chat => self.console.chat_open(),
             LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
             SidePanel => !app.frame.home && app.frame.docks[frame::panel_index(app)].side_open(),
@@ -144,7 +144,11 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
-            Review => self.show_review = !self.show_review,
+            Review => {
+                let open = !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review);
+                app.frame.home = false;
+                app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
+            }
             Chat => self.toggle_chat(),
             CheatSheet => interact::toggle_sheet(),
             // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or

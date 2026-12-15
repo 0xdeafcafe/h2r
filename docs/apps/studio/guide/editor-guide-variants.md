@@ -273,7 +273,7 @@ serves before anything is published.
   ![The Playlists panel: New, Default lineup, Open..., Save, Save as..., not saved yet (download envelope), then playlists 1 Rumble Pit, 2 Team Slayer (selected), 3 Team Skirmish and on to 16 (untitled)](../../../images/editor/hopper-list.png)
   
   *The default lineup's 16 playlists, Team Slayer selected.*
-- **Entries** (middle): the playlist's **Title** (at most 15 characters)
+- **Entries** (middle): the playlist's **Title** (at most 15 bytes, shown beside it)
   and **Description** (at most 127), then one row per entry: its **Map**,
   its **Game variant**, its **Weight** and the
   resulting **Chance**, then buttons to move it up or down, duplicate it

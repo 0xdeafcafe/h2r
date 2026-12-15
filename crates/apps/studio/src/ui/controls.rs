@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{PopupToken, Ui};
+use dear_imgui_rs::{Key, PopupToken, Ui};
 
 use crate::theme;
 
@@ -1210,6 +1210,18 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     }
     drop(modal);
     *want = open && !close;
+}
+
+/// Enter (the main key or the keypad's), alone, while no text field has
+/// the keys: a dialog's default action, the button
+/// [`theme::enter_ring`] marks. Escape stays Cancel.
+pub fn enter_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.want_text_input()
+        && !io.key_super()
+        && !io.key_ctrl()
+        && !io.key_alt()
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
 }
 
 /// A content-sized dialog whose caller owns its popup and close logic.

@@ -4320,13 +4320,9 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
     }
     ui.hoppers.seal();
     let long = "x".repeat(200);
-    ui.hoppers.edit(|hs| {
-        PlaylistEdit::Description {
-            playlist: 2,
-            text: long.clone(),
-        }
-        .apply(hs)
-        .unwrap()
+    let refused = ui.hoppers.edit_with(|hs, _| {
+        let e = PlaylistEdit::Description { playlist: 2, text: long.clone() };
+        (e.apply(hs), None)
     });
     call(
         &mut api,
@@ -4334,16 +4330,29 @@ fn the_gizmo_and_the_text_fields_go_through_the_api_commands() {
         m::DOC_OPEN,
         json!({"playlists": hop(&t2).display().to_string()}),
     );
-    call(
-        &mut api,
-        &mut agent,
-        m::PLAYLIST_SET,
-        json!({"playlist": 2, "title": "Team", "description": long}),
-    );
+    // Too long for the format: refused whole by the edit and the call
+    // alike, never cut short, and the call's title does not apply either.
+    let why = refused.unwrap().unwrap_err();
+    assert!(why.contains("200 bytes") && why.contains("shorten it"), "{why}");
+    let e = api
+        .call(&mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team", "description": long}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    call(&mut api, &mut agent, m::PLAYLIST_SET, json!({"playlist": 2, "title": "Team"}));
     assert_eq!(ui.hoppers.hoppers(), agent.hoppers.hoppers());
-    // Clipped to the format's room by the edit, not the widget.
-    let d = &ui.hoppers.hoppers().unwrap()[2].description;
-    assert!(d.len() < 200, "{}", d.len());
+}
+
+/// Blind review #7: a title past the file's 15 bytes is refused with the
+/// text it would fit as, by bytes not characters, and nothing is cut.
+#[test]
+fn an_overlong_playlist_title_is_refused_not_shortened() {
+    let e = PlaylistEdit::Title { playlist: 0, text: "abcdefghijklmnop1234".into() };
+    let why = e.text_refusal().expect("20 bytes is past 15");
+    assert!(why.contains("\"abcdefghijklmno\""), "{why}");
+    // Two bytes a letter: eight of them are already past the room.
+    let accents = PlaylistEdit::Title { playlist: 0, text: "éééééééé".into() };
+    assert!(accents.text_refusal().is_some());
+    assert!(PlaylistEdit::Title { playlist: 0, text: "Rumble Pit".into() }.text_refusal().is_none());
 }
 
 #[test]

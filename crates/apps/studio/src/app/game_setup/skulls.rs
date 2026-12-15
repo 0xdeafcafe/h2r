@@ -18,6 +18,7 @@ use super::super::edit_target::slug_of;
 use super::super::package_doc::{self, Refusal};
 use super::Replace;
 use super::game_variants::SaveAs;
+use super::steps::Steps;
 
 /// Where an open set was read from or last saved to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,12 +40,15 @@ pub struct SkullsPage {
     /// edits: it waits on Save, Discard or Cancel
     /// (`SetupAction::ResolveSkulls`).
     pub pending: Option<Replace>,
+    /// The set before each edit since it was opened: the page's Undo and
+    /// Redo, and Edit > Undo while the page is in front.
+    pub steps: Steps<SkullSet>,
 }
 
 impl Default for SkullsPage {
     fn default() -> Self {
         let set = SkullSet::new("My skulls");
-        Self { saved: set.clone(), set, source: None, selected: 0, pending: None }
+        Self { saved: set.clone(), set, source: None, selected: 0, pending: None, steps: Steps::default() }
     }
 }
 
@@ -161,7 +165,18 @@ impl SkullsPage {
         self.set != self.saved
     }
 
+    /// Apply `edit`. A change to the set is a step of [`Self::steps`]:
+    /// the letters of a name, or one dial dragged, are one step.
     pub fn apply(&mut self, edit: SkullsEdit) -> Result<(), String> {
+        let before = self.set.clone();
+        let run = match &edit {
+            SkullsEdit::Name(_) => Some("name".to_owned()),
+            SkullsEdit::Dial { skull, key, .. } => Some(format!("dial:{skull}:{key}")),
+            _ => None,
+        };
+        if matches!(edit, SkullsEdit::Select(_)) {
+            self.steps.seal();
+        }
         match edit {
             SkullsEdit::Select(i) => {
                 if i >= KEYS.len() {
@@ -183,9 +198,21 @@ impl SkullsPage {
                 next.validate().map_err(|e| e.0)?;
                 self.set = next;
             }
-            SkullsEdit::New => *self = Self::default(),
+            SkullsEdit::New => {
+                *self = Self::default();
+                return Ok(());
+            }
         }
+        self.steps.record(before, &self.set, run);
         Ok(())
+    }
+
+    /// Take one step of the set's history back (`undo`) or forward:
+    /// false with none that way.
+    pub fn step(&mut self, undo: bool) -> bool {
+        let Some(set) = self.steps.step(self.set.clone(), undo) else { return false };
+        self.set = set;
+        true
     }
 
     /// What `skulls.list` answers.
@@ -243,6 +270,7 @@ impl App {
         page.saved = set.clone();
         page.set = set;
         page.source = Some(Source { package: package.to_owned(), path: path.to_owned() });
+        page.steps = Steps::default();
         Ok(())
     }
 
