@@ -81,7 +81,7 @@ use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value
 
 use crate::edit::def_of;
 use crate::facets::{self, Step};
-use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
+use crate::sandbox::{CameraHeights, CharSwap, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_zoom_hud as zoom;
 use crate::sandbox_reticle;
@@ -1867,7 +1867,7 @@ impl<S: TagSource> SandboxSource<S> {
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
         let ammo = sandbox_health::shader();
-        let changed = if health == Game::Halo1 {
+        let changed = if health.needs_health_meter() {
             match self.health_meter(&key, &mut rec, &ammo)? {
                 Ok(changed) => changed,
                 Err(why) => {

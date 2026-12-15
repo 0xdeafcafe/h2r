@@ -60,7 +60,7 @@ use crate::base::Base;
 use crate::build::Loaded;
 use crate::builders::BUILDERS_VERSION;
 use crate::level::{Image, image_paths, open_image, touch, write_image};
-use crate::sandbox::{Game, Resolved};
+use crate::sandbox::Resolved;
 use crate::sandbox_source::{Applied, SandboxSource};
 use vfs::level_map::{Mix, SandboxOffer};
 
@@ -132,10 +132,6 @@ impl ImageEntry {
     pub fn format_table(&self) -> Result<tags::repo::FormatTable, String> {
         tags::repo::FormatTable::from_words(self.formats.iter().map(|(d, w)| (*d, w.as_str())))
     }
-}
-
-fn game_word(g: Game) -> &'static str {
-    g.word()
 }
 
 /// `<images>/<id>.entry`.
@@ -1136,9 +1132,9 @@ fn assemble_with(
         Ok(ImageEntry {
             level: served_name.to_owned(),
             sandbox: s.id.clone(),
-            health: game_word(s.health).into(),
-            hud: game_word(s.hud).into(),
-            movement: game_word(s.movement).into(),
+            health: s.health.word().into(),
+            hud: s.hud.word().into(),
+            movement: s.movement.word().into(),
             revision: revision.clone(),
             revisions: revisions.clone(),
             builders: BUILDERS_VERSION,
@@ -1234,7 +1230,7 @@ pub fn revisions_of(
     level: &LevelRef,
     games: &[level_store::key::Game],
 ) -> BTreeMap<String, String> {
-    level_store::key::Game::ALL
+    level_store::key::Game::all()
         .into_iter()
         .filter(|game| level.game == Some(*game) || games.contains(game))
         .map(|game| (game.dir().to_owned(), level_store::read_revision(game, store).unwrap_or_default()))

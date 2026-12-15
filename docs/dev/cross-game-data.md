@@ -414,7 +414,7 @@ the facet's home, not by the tag's source format.
 | each step's maths and its own state store | `MovementModel::{Halo1,Halo2,Halo3}`: a model is a registered word |
 | each game's needs and what its HUD parts mean | `claims(format: TagFormat)` on every step trait: the registry routes by home |
 | each game's shader families and frame stages | `HudStyle`'s game arms and the sensor constants: a HUD model a game registers, its sensor from the HUD layout data (built, [game-capabilities.md](game-capabilities.md#health-and-hud-models)) |
-| the converter | `sandbox::Game`: `health`, `hud` and `movement` are model words |
+| the converter | `sandbox::Game` (built): `health`, `hud` and `movement` are registered game keys, their meaning the manifest's ([game-capabilities.md](game-capabilities.md), slice 6) |
 
 `TagFormat` stays as a tag's provenance for tools (`bipd·h3` in Studio) and
 for a shader family's claim. The simulation stops reading it.

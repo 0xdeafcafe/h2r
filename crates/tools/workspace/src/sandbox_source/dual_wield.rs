@@ -159,9 +159,16 @@ enum Seat {
     Elite,
 }
 
-/// The model word of the game a sandbox's tags are (its store prefix).
+/// The model word of the game a sandbox's tags are: the host's for no
+/// prefix, else the registered game whose store holds its prefix
+/// (`game_registry`); empty for a prefix no registered game holds.
 pub(crate) fn game_of(sandbox: &Sandbox) -> &'static str {
-    sandbox.store_game().map_or("halo2", |g| g.dir())
+    let game = if sandbox.prefix.is_empty() {
+        game_registry::host()
+    } else {
+        sandbox.store_game().and_then(|g| game_registry::of_store_dir(g.dir()))
+    };
+    game.map_or("", |g| g.key())
 }
 
 fn seat_unit(sandbox: &Sandbox, seat: Seat) -> &TagKey {
@@ -230,14 +237,9 @@ pub(crate) fn plan<S: TagSource>(
     target: &Sandbox,
     multiplayer: bool,
 ) -> Result<(DualWield, BTreeMap<TagKey, Plan>), String> {
-    // This crate's tests register the games as the composition roots do
-    // (`boot::register_level_build`).
+    // This crate's tests register the games as the composition roots do.
     #[cfg(test)]
-    {
-        h2_game::register();
-        h1_game::register();
-        h3_game::register();
-    }
+    crate::register_games();
     let game = game_of(weapons);
     let answer = game_registry::find(game).map(|g| g.answer(Capability::WeaponDualWield).answer);
     let mut out = DualWield {

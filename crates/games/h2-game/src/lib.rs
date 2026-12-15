@@ -6,7 +6,7 @@
 //! Most of its answers are `own`: the recompiled update and the native
 //! ports of it.
 
-use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre};
+use game_registry::{Capability, Game, Health, Hud, Reply, SensorCentre, Store};
 
 /// Halo 2, model word `halo2`.
 pub struct Halo2;
@@ -26,6 +26,23 @@ impl Game for Halo2 {
 
     fn name(&self) -> &'static str {
         "Halo 2"
+    }
+
+    fn label(&self) -> &'static str {
+        "Halo 2"
+    }
+
+    fn level_word(&self) -> &'static str {
+        "h2"
+    }
+
+    fn words(&self) -> &'static [&'static str] {
+        &["halo 2"]
+    }
+
+    /// None: its maps are the disc's.
+    fn store(&self) -> Option<Store> {
+        None
     }
 
     fn health(&self) -> Option<Health> {

@@ -52,23 +52,66 @@ pub const KEEP: &[&str] = &["scripted"];
 /// gap rather than failing the build.
 pub const NO_DONOR: &str = "none";
 
-/// A game, for the health model and the HUD of a build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Game {
-    Halo1,
-    Halo2,
-    Halo3,
-}
+/// A registered game a sandbox file names by its key (`halo1`,
+/// `game_registry::Game::key`), for the health model, the HUD, the movement
+/// and a facet's homes of a build. What the word means is the registered
+/// game's: no code here names one. A word no registered game holds does
+/// not parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Game(&'static str);
 
 impl Game {
+    /// The registered game whose key is `word`.
+    pub fn named(word: &str) -> Option<Game> {
+        // This crate's tests register the games as the composition roots do.
+        #[cfg(test)]
+        crate::register_games();
+        game_registry::find(word.trim()).map(|g| Game(g.key()))
+    }
+
+    /// The host (`game_registry::host`): the movement of a sandbox that
+    /// names none.
+    pub fn host() -> Option<Game> {
+        #[cfg(test)]
+        crate::register_games();
+        game_registry::host().map(|g| Game(g.key()))
+    }
+
     /// The model word a sandbox file writes for it.
     pub fn word(self) -> &'static str {
-        match self {
-            Game::Halo1 => "halo1",
-            Game::Halo2 => "halo2",
-            Game::Halo3 => "halo3",
-        }
+        self.0
+    }
+
+    /// The registered game. A `Game` is only made from a registered key,
+    /// and the registry never forgets one.
+    pub fn registered(self) -> &'static dyn game_registry::Game {
+        game_registry::find(self.0).expect("a sandbox Game is a registered key")
+    }
+
+    /// Whether it is the host: its HUD and its rules are the engine's own.
+    pub fn is_host(self) -> bool {
+        self.registered().hosts()
+    }
+
+    /// Whether a build under this health model fits a health meter to the
+    /// player's HUD: its body does not heal (`game_registry::Health`,
+    /// `hud.health`). A game with no health model of its own runs the
+    /// host's, which needs none.
+    pub fn needs_health_meter(self) -> bool {
+        self.registered().health().is_some_and(|h| !h.body_heals)
+    }
+}
+
+impl<'de> Deserialize<'de> for Game {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        Game::named(&word).ok_or_else(|| {
+            let known: Vec<&str> = game_registry::games().iter().map(|g| g.key()).collect();
+            serde::de::Error::custom(format!(
+                "{word:?} names no registered game (registered: {}; the composition root registers them, boot::register_level_build)",
+                if known.is_empty() { "none".to_owned() } else { known.join(", ") }
+            ))
+        })
     }
 }
 
@@ -488,6 +531,11 @@ impl Sandbox {
             why,
         };
         let doc: Doc = serde_yaml_ng::from_str(text).map_err(|e| parse(e.to_string()))?;
+        let movement = match doc.movement {
+            Some(m) => m,
+            None => Game::host()
+                .ok_or_else(|| parse("no movement, and no host game is registered to take it from (game_registry)".into()))?,
+        };
         let prefix = path_of(&doc.prefix);
         let row_err = |row: &str, why: String| Error::Row {
             file: file.into(),
@@ -756,7 +804,7 @@ impl Sandbox {
             prefix,
             health: doc.health,
             hud: doc.hud,
-            movement: doc.movement.unwrap_or(Game::Halo2),
+            movement,
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             campaign_seats: doc.player.campaign_seats,
@@ -844,14 +892,12 @@ impl Sandbox {
         out
     }
 
-    /// The store game the tags under this sandbox's prefix come from: `None`
-    /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
+    /// The store game whose key prefix this sandbox's prefix is
+    /// (`level_store::key::Game::prefix`, as each game's manifest names it,
+    /// `game_registry::Store`): `None` for the host's own (no prefix) and for
+    /// a prefix no store game holds.
     pub fn store_game(&self) -> Option<level_store::key::Game> {
-        match self.prefix.as_str() {
-            "" => None,
-            "halo3\\" => Some(level_store::key::Game::Halo3),
-            _ => Some(level_store::key::Game::Halo1),
-        }
+        level_store::key::Game::all().into_iter().find(|g| !self.prefix.is_empty() && g.prefix().eq_ignore_ascii_case(&self.prefix))
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the

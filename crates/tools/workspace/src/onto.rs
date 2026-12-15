@@ -335,7 +335,7 @@ fn attempt(
 /// Only `level_sandbox::file_size_limit` uses the higher store limit.
 pub(crate) fn served_file_limit(cache_type: CacheType, name: &str) -> Option<u64> {
     (cache_type == CacheType::Campaign
-        && game::health::HALO1_LEVELS.iter().any(|l| l.eq_ignore_ascii_case(name)))
+        && game_registry::of_campaign_level(name).is_some())
     .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
 }
 
@@ -345,6 +345,7 @@ mod tests {
 
     #[test]
     fn a_halo_1_campaign_image_is_rebuilt_under_the_native_campaign_limit() {
+        crate::register_games();
         let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
         assert_eq!(served_file_limit(CacheType::Campaign, "a10"), Some(native));
         assert_eq!(served_file_limit(CacheType::Campaign, "D40"), Some(native));

@@ -43,7 +43,7 @@ pub struct Passengers;
 /// Whether the loaded level is a converted Halo 1 campaign level.
 pub fn converted_level(m: &dyn GuestMemory) -> bool {
     crate::health::loaded_map_name(m)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+        .is_ok_and(|name| h1_game::is_campaign_level(&name))
 }
 
 impl Feature for Passengers {
