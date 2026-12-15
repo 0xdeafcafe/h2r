@@ -87,7 +87,7 @@ pub fn draw(
 
 /// The seam the Changes lens fills: today's pending edits list.
 fn changes(ui: &Ui, app: &mut App) {
-    crate::ui::patches::section(ui, app);
+    crate::ui::patches::section(ui, app, false);
 }
 
 #[cfg(test)]
