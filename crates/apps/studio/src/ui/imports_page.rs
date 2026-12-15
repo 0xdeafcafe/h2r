@@ -4,8 +4,9 @@
 //! and the picked map's details, gaps and actions beside the list.
 //!
 //! ```text
-//! ▣ Imports 42%  31 converted · 1 failed   [Halo 1|Halo 3|Evolved]  [Search maps]   Problems only ◯
+//! ▣ Imports                     [Halo 1|Halo 3|Evolved]  [Search maps]   Problems only ◯
 //! ─────────────────────────────────────────────────────────────────────────────────────────────
+//! 42% · 31 converted · 1 failed
 //! [■■■■□□□□] Halo: Combat Evolved 42 %: b30
 //!  Sources and conversion   │ The Silent Cartographer  b30 · converted      [Open] [Convert again] [Open log]
 //!  Campaign            10   │ ──────────────────────────────────────────────────────────────────
@@ -71,11 +72,8 @@ fn current_game(app: &App) -> Game {
     games[app.imports.tab.min(games.len() - 1)]
 }
 
-/// The page's mark: the package glyph, and the share a running conversion
-/// has done in the count's pill.
-fn mark(app: &App) -> drawer::Mark {
-    drawer::Mark { glyph: icon::PACKAGE, count: app.imports_share().unwrap_or_default(), tone: theme::ACCENT }
-}
+/// The head's search field's width.
+const SEARCH_W: f32 = 260.0;
 
 /// The list column's width in a page `width` wide.
 fn list_width(width: f32) -> f32 {
@@ -116,14 +114,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, dialogs: bool) {
     });
 }
 
-/// The page's head: the mark and **Imports**, the game's counts, the game,
-/// the search and the problems switch; Campaign Evolved's source pickers
-/// at the right. Whether a pick replaced the source (the page draws again
-/// next frame).
+/// The page's head (`controls::page_head`): the mark and **Imports**, then
+/// the game, the search, the problems switch and Campaign Evolved's source
+/// pickers at the right; the game's counts are the body's stat line under
+/// it, so the head never moves as they change. Whether a pick replaced the
+/// source (the page draws again next frame).
 fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) -> bool {
     let evolved = game == campaign_evolved_import::game();
-    let mark = mark(app);
-    let mut head = drawer::head(ui, "Imports", Some(&mark));
     let s = Summary::of(rows);
     let mut parts = vec![(format!("{} converted", s.converted), theme::DIM)];
     for (n, what, tone) in [
@@ -139,16 +136,12 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) -> b
     if evolved && app.campaign_evolved_scan().is_some() {
         parts = vec![("Source browser".into(), theme::DIM)];
     }
-    head.summary(&parts);
+    if let Some(share) = app.imports_share() {
+        parts.insert(0, (share, theme::ACCENT));
+    }
     let games = Game::all();
     let options: Vec<drawer::Segment<'_>> = games.iter().map(|g| (crate::app::store_levels::label(*g), None)).collect();
     let tab = app.imports.tab.min(games.len() - 1);
-    if let Some(i) = head.filter("Game", "imports-game", &options, tab) {
-        app.imports.tab = i;
-        app.imports.picked = None;
-        app.imports.log = None;
-    }
-    head.search("imports-search", if evolved { "Search maps and assets" } else { "Search maps" }, &mut app.imports.query, 260.0);
     let only = app.imports.only_problems;
     let no_picker = (!dialogs).then_some("File pickers open in the window only");
     let mut acts = vec![drawer::Act::Switch {
@@ -162,8 +155,18 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) -> b
         acts.push(drawer::Act::button("Open folder…", "imports-paks", ButtonKind::Secondary).off(no_picker));
         acts.push(drawer::Act::button("Definitions…", "imports-definitions", ButtonKind::Ghost).off(no_picker));
     }
-    let clicked = head.actions(&acts);
+    use controls::page_head::{acts_width, filter_width};
+    let right = filter_width(ui, &options) + SEARCH_W + acts_width(ui, &acts) + 2.0 * controls::page_head::GAP;
+    let mut head = controls::page_head(ui, (icon::PACKAGE, theme::DIM), "Imports", "", right);
+    if let Some(i) = head.filter("imports-game", &options, tab) {
+        app.imports.tab = i;
+        app.imports.picked = None;
+        app.imports.log = None;
+    }
+    head.search("imports-search", if evolved { "Search maps and assets" } else { "Search maps" }, &mut app.imports.query, SEARCH_W);
+    let clicked = head.acts(&acts);
     head.end();
+    controls::stat_line(ui, &parts);
     match clicked {
         Some(0) => app.imports.only_problems = !only,
         Some(1) => {

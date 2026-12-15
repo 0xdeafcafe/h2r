@@ -686,9 +686,16 @@ impl Studio {
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         let (workspace, fonts, dialogs, pose) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose);
         window.build(|| match page {
-            LinkPage::Session => super::engine_session::draw(ui, app),
-            LinkPage::Rendering => super::engine_rendering::draw(ui, app),
-            LinkPage::Objects => super::engine_objects::draw(ui, app),
+            // The Engine pages' head is the page's name alone; what the
+            // game reads is their body's.
+            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => {
+                controls::page_head(ui, theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
+                match page {
+                    LinkPage::Session => super::engine_session::draw(ui, app),
+                    LinkPage::Rendering => super::engine_rendering::draw(ui, app),
+                    _ => super::engine_objects::draw(ui, app),
+                }
+            }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
             LinkPage::Pose => super::pose_page::draw(ui, app, gpu, pose),
@@ -877,6 +884,10 @@ impl Studio {
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
+            // The bar places its parts with set_cursor_screen_pos; an
+            // item after the last one closes the window cleanly (ImGui's
+            // "SetCursorPos extends the window" check aborts otherwise).
+            ui.dummy([0.0, 0.0]);
         });
         if click == Some(super::tags::status::StatusClick::Live) {
             tag_header::select_lens(app, "live");

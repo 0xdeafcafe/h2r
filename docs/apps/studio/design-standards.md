@@ -84,14 +84,16 @@ layout. Give the field picker and its list clipper the same row pitch.
 When a picker opens inside a form, Escape dismisses just the picker.
 
 Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button. Every
-unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
+keep Cancel and Escape and omit the title bar close button.
+
+Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
 Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
 then the save. Enter alone runs the save, outside a text field, and the
 save button carries the focus ring so the key's target shows
 (`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
-save names the action ("Save and close"). While a new
-map builds, the dialog disables Cancel and stays open until the job ends.
+save names the action ("Save and close").
+
+While a new map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 
 `ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
@@ -319,6 +321,40 @@ visible.
 | A value cut with an ellipsis | `fact_row`, which wraps |
 | **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
 | A **Saved** word or badge of the view's own | The header's write chip |
+
+## Page head
+
+Every page of the strip that draws its own page (Session, Rendering,
+Objects, Devices, Imports, Pose, Extract and the tool pages) opens with
+one head, `controls::page_head` (`ui/controls/page_head.rs`):
+
+```text
+┌ band: control height + 2 × 8 pt ──────────────────────────────────────┐
+│ ◆ Title  subtitle                    [Filter|ing]  [Search]  [Action] │ ← centre line
+└───────────────────────────────────────────────────────────────────────┘
+───────────────────────────────────────────────────────────────────────── rule
+  12 converted · 2 failed                                       stat line
+```
+
+| Part | Where |
+|---|---|
+| Band | fixed height (`band_h`: one control and 8 pt above and below), the same on every page |
+| Glyph, title | the title face, their line box centred on the band's centre line |
+| Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
+| Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
+| Rule | under the band, then an 8 pt gap before the body |
+
+The head holds only what stays put while the page is open: its title,
+subtitle and actions. A count, a share or a state that changes (Imports'
+converted counts, Extract's tags and picks, Pose's last result, Devices'
+build state) is the body's stat line (`controls::stat_line`) at the top of
+the body, so nothing in the head moves when a number does. A filter's
+segments carry their words, not their counts.
+
+`controls::page_head::tests::page_heads_centre_every_part_on_one_line`
+opens each of these pages and holds every part's centre and both
+baselines to the line within 0.5 pt, and the band's line at the same
+height on every page.
 
 ## Drawer panels
 
@@ -624,8 +660,9 @@ Content and Engine use the same command ribbon
 (`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
 its heading, with a distinct icon tint. The groups and rows come from the
 command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
-which also gives their order in `shell.menus`. A row shows its one-line
-explanation, or why it is off; the page in front is marked current. An
+which also gives their order in `shell.menus`.
+
+A row explains the command or why it is off. The ribbon marks the current page. An
 explanation is at most 44 characters, the column's room (the catalogue's
 test holds it). When width runs short, the columns wrap as units.
 
@@ -677,7 +714,7 @@ that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a 
 
 A tool or an editor (Make, the image editor, the model editor, History,
 Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
-page layout: its page header, then its controls and body. Opening it again
+page layout: its [page head](#page-head), then its controls and body. Opening it again
 brings the same tab forward; its state is kept while another tab is in
 front. Nothing that is a place to work opens as a window over the frame
 ([frame.md](frame.md#tool-pages)).
@@ -779,7 +816,8 @@ a lone glyph in place of a picture.
 | Part | Rule | Tokens |
 |---|---|---|
 | Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt; else its poster. A 3 pt rail and the eyebrow in the poster's ink, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
+| Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
+| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
 | Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
 | Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
 | Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |

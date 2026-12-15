@@ -382,7 +382,8 @@ impl Panel {
         Plan { options, command, reason, sends, custom_refused: custom.is_err() }
     }
 
-    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
+    /// The page under its head; `refresh`: the head's Refresh was pressed.
+    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, refresh: bool) {
         app.device_build.scan.poll();
         // The first look starts when the page opens; tests never run xcrun.
         if !cfg!(test)
@@ -398,9 +399,8 @@ impl Panel {
         let width = ui.content_region_avail()[0];
         let rail_w = if width < 640.0 { (width * 0.4).floor() } else { (width * 0.24).clamp(250.0, 330.0).floor() };
         let mut pick = None;
-        let mut refresh = false;
         theme::panel_pane(ui, "##device-rail", rail_w, WindowFlags::empty(), || {
-            (pick, refresh) = self.rail(ui, app, fonts);
+            pick = self.rail(ui, app, fonts);
         });
         drawer::beside(ui);
         theme::panel_pane(ui, "##device-flow", 0.0, WindowFlags::ALWAYS_VERTICAL_SCROLLBAR, || {
@@ -419,7 +419,7 @@ impl Panel {
 
     fn flow(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         let target = self.target();
-        self.header(ui, app, fonts);
+        self.facts(ui, app);
         if let Some(Err(why)) = &self.checkout {
             states::failed(ui, "No checkout", why);
         }
@@ -458,27 +458,35 @@ impl Panel {
         }
     }
 
-    /// The device's name, what it is and what it builds, and the checkout.
-    fn header(&self, ui: &Ui, app: &App, fonts: &Fonts) {
+    /// The page's head (`controls::page_head`): the mark, **Devices**, the
+    /// device picked, and Refresh. Whether Refresh was pressed.
+    pub(in crate::ui) fn head(&self, ui: &Ui, app: &App) -> bool {
+        let scanning = app.device_build.scan.scanning();
+        let acts = [drawer::Act::button("Refresh", "device-refresh", theme::ButtonKind::Ghost)
+            .off(scanning.then_some("Looking for devices"))
+            .tip("Look again for paired devices, consoles and game content")];
+        let right = controls::page_head::acts_width(ui, &acts);
+        let mut band = controls::page_head(ui, (theme::icon::MONITOR_SMARTPHONE, theme::DIM), "Devices", LABELS[self.platform], right);
+        let refresh = band.acts(&acts).is_some();
+        band.end();
+        refresh
+    }
+
+    /// The stat line at the top of the device's steps: what it is, what it
+    /// builds and whether it is on the device, which change as jobs run.
+    fn facts(&self, ui: &Ui, app: &App) {
         let target = self.target();
-        {
-            let _font = ui.push_font(fonts.title);
-            ui.align_text_to_frame_padding();
-            ui.text(LABELS[self.platform]);
-        }
         let artifact = product(target);
         let name = artifact.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let mut line = format!("{}  ·  builds {name}", DETAILS[self.platform]);
-        let (on_it, _) = self.on_it(app, target);
-        line.push_str(&format!("  ·  {on_it}"));
-        ui.same_line();
-        let room = ui.content_region_avail()[0];
-        let shown = controls::fit_text(ui, &line, room);
-        ui.align_text_to_frame_padding();
-        controls::readout(ui, &shown, None);
+        let (on_it, tone) = self.on_it(app, target);
+        controls::stat_line(ui, &[
+            (DETAILS[self.platform].to_owned(), theme::DIM),
+            (format!("builds {name}"), theme::DIM),
+            (on_it, tone),
+        ]);
         if ui.is_item_hovered() {
             let checkout = self.root().map(|r| r.display().to_string()).unwrap_or_else(|| "no checkout".into());
-            ui.set_item_tooltip(format!("{line}\nOutput: {}\nCheckout: {checkout}", artifact.display()));
+            ui.set_item_tooltip(format!("Output: {}\nCheckout: {checkout}", artifact.display()));
         }
     }
 
