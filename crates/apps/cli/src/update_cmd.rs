@@ -887,7 +887,7 @@ mod tests {
     fn the_build_is_the_joint_play_build() {
         let a: Vec<String> = cargo_args(Path::new("/src/Cargo.toml")).iter().map(|s| s.to_string_lossy().into_owned()).collect();
         assert!(a.starts_with(&paths(&["build", "--profile", "play", "--locked"])));
-        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN]))));
+        assert!(a.ends_with(&paths(&["/src/Cargo.toml", "-p", "cli", "-p", "studio", "--bin", "h2", "--bin", EDITOR_BIN])));
     }
 
     #[test]
