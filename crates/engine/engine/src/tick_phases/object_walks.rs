@@ -1,7 +1,11 @@
 //! The object phases: the tick's rows 10, 12 and 13 ([`rows`], `World`
-//! rows that run the walks and the per-object updates as Rust) and the ABI
-//! entry points of the walks for the guest's other callers. The traversal
-//! and update order live in `sim_objects::object_walks`.
+//! rows that run the walks and the per-object updates as Rust), the type
+//! update's ABI entry `108c60` (`sim_bridge::sim_walks` installs it), and
+//! the walks' ABI entries over guest calls to `bc470` and `bc820`, which
+//! nothing installs: no guest code calls the walks but the tick, whose rows
+//! replace them, so they serve as the lifted differential's drivers
+//! (`sim_bridge::sim_walks` tests). The traversal and update order live in
+//! `sim_objects::object_walks`.
 
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::memory::GuestMemory;
@@ -28,11 +32,11 @@ const DELETE_TREE: u32 = 0x000b_83b0;
 const DELETE_FINISH: u32 = 0x000b_8460;
 const COLLECT: u32 = 0x000b_f380;
 
-/// Every guest function the ABI entries call; the type slots are indirect
-/// and are the type updates' own entries. The tick's rows call the walks'
-/// five of them (not `bc470` or `bc820`, whose kernels they run as Rust).
-pub const GUEST_CALLS: &[u32] =
-    &[PRE_OBJECT, EARLY_MOVER, POST_OBJECT, POST_VISIT, DEFERRED_FIRE, DELETE_TREE, DELETE_FINISH, COLLECT];
+/// The walks' guest callees the tick's rows call (the type slots are
+/// indirect and are the type updates' own entries). Not `bc470` or
+/// `bc820`: the rows run their kernels as Rust, and only the uninstalled
+/// ABI entries call them.
+pub const GUEST_CALLS: &[u32] = &[EARLY_MOVER, POST_VISIT, DEFERRED_FIRE, DELETE_TREE, DELETE_FINISH, COLLECT];
 
 /// Whether `entry` is one of the three object rows: the driver brackets
 /// them with the row's own seam (`sim_tick::run_world_row`).

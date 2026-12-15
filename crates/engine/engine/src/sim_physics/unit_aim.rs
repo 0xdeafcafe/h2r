@@ -374,8 +374,7 @@ pub(crate) fn aim(c:&mut CpuAbi,g:&mut impl Memory,pc:u32)->Result<TransferAbi> 
 }
 
 /// From the entry or a site to the next transfer, without making it:
-/// [`aim`] pushes the return address or pops it, and the object update's
-/// body (`crate::sim_objects::unit`) leaves that to its dispatcher.
+/// [`aim`] pushes the return address or pops it.
 pub(crate) fn step(c:&mut CpuAbi,g:&mut impl Memory,pc:u32)->Result<Exit> {
     let sp=c.esp;
     match pc {

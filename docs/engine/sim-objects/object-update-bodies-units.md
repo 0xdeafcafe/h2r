@@ -11,10 +11,8 @@ The scalar SSE path handles exceptional operands, out-of-range
 intermediates and float environments outside the packed path’s proof.
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (the four roots below, and the type
-dispatchers and walks, which reach `c6b30` through the unit types' `+40`
-slot). Field names are ours and **L**. `unit.rs`'s header records each
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names are ours and **L**. `unit.rs`'s header records each
 body's frame and the registers it keeps across calls.
 
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR
@@ -421,10 +419,8 @@ Approximations, until a kernel replaces them:
 ## Slice 6c bodies
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the unit
-dressing, the shell `c6b30` fusing its five slice 6c children, and the
-vehicle roots, which reach `111650`). Field names are ours and **L**.
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names are ours and **L**.
 The seat iterator, idle test, direction clamp and import fraction are
 typed entries (`sim_bridge::sim_units::leaves`). The header of
 `unit_anim.rs` records its body's frame, the registers it keeps across calls and the order of its calls;
@@ -569,12 +565,8 @@ actions. The high byte of saved ECX records whether any callback
 returned nonzero, and AL returns that result.
 
 **C** for the control flow and accesses: read at each entry with
-`h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the slice 11
-dressing plus a biped's fields, a parent of each type reached directly
-or through a link flagged bit 26, and the counters, flags and animation
-names the tests read; and the type update dispatcher over a biped), which
-compare the float state at every callout like every root. Field names
+`h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names
 are ours and **L**. The biped update `dd360` is typed
 (`sim_objects::biped::update` over `BipedHost`, entered through
 `sim_bridge::sim_biped::update`): the biped's body is an `ObjectRecord` the
@@ -730,16 +722,10 @@ lane's; the segments keep every frame slot and register they read.
 ## Slice 7b bodies
 
 **C** for the control flow and accesses: read at each entry with
-`h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the slice 7a
-dressing plus the post-update's fields: the state `+3dc`, the parent,
-the crouch, jump, probe and contact counters and flags, a physics
-component whose contact records (`+88`, `48` bytes each, `+8c` of them)
-take every kind the switch reads, the structure's surfaces and a contact
-object's model; and the type post-update dispatcher over a biped), which
-compare the float state at every callout like every root. Field and
-point names are ours and **L**. The module header
-(`engine::sim_objects::biped::post`) records `dd990`'s frame, the
+`h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field and
+point names are ours and **L**. The module doc
+(`sim_objects::biped::post`) records `dd990`'s frame, the
 registers kept across calls and the order of the calls; each body's doc
 comment records its own.
 

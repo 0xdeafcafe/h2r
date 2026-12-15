@@ -26,9 +26,6 @@
 //! The marks readers (`bb050` and the last five) take each object's
 //! mark from `sim_objects::marks::current()` (docs/engine/sim-objects/object-update.md,
 //! "Visit marks").
-//!
-//! The register-level bodies in `engine::sim_objects::callouts` serve the
-//! native walk table alone.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::{Datum, points};

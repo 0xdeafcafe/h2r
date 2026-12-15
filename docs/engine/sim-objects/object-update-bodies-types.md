@@ -70,10 +70,9 @@ then the `after`.
 ## Slice 11 bodies
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (the roots below, and the type
-dispatchers and walks, which reach every one of them through the
-descriptors' slots). Field names are ours and **L**. Each body file's
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`; the item update in
+`tests/sim_objects_differential.rs`). Field names are ours and **L**. Each body file's
 header records its frame, the registers it keeps across calls and the
 order of its calls; this section records what a caller or a later slice
 relies on.
@@ -153,18 +152,19 @@ those callees stubbed.
 `f8eb0` on that copy, and adds the displacement to body `+88` when
 `109a00` answered. Live it is a typed entry
 (`sim_objects::projectile::update`, object-update.md "Typed guest
-callouts"); the register-level body is its test oracle.
+callouts"); its step runs against the lifted `f8eb0` in
+`sim_bridge::sim_projectile::step_tests`; the update itself has no test
+against the lifted `f8de0` yet.
 
-**Projectile step `f8eb0`** (`projectile_step.rs`). Live it is typed:
+**Projectile step `f8eb0`**. Live it is typed:
 `sim_objects::projectile_step::step`, `async` over `StepHost`, on the
 object's `ObjectRecord` (`ObjectCore` and `ProjectilePart` accessors),
 with the live host in `sim_bridge::sim_projectile::step` (the registers
 each callee reads are its table) and the update calling it in its own
 entry. The x87 sequences run on the `x87` model under the control word
-`0x027f`; every other float is `f32` in retail's operand order. The
-register-level body described next is the kernel's test oracle
-(`sim_bridge::sim_projectile::step_tests`) and keeps `store_f32` for
-the effect update.
+`0x027f`; every other float is `f32` in retail's operand order. What
+follows is the lifted function's contract;
+`sim_bridge::sim_projectile::step_tests` holds the kernel to it.
 
 A projectile flies by velocity (world units a second) times the tick
 length: with the definition's initial (`+17c`) and final (`+180`)
@@ -239,8 +239,8 @@ guest precision flag is clear.
 
 Each is **C** for its control flow and accesses: read at its address
 with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (roots `c1400`, `c0c80`, `c0b00`,
-`c2d00`, `c3220` and `c3260`). Field names are ours and **L**. The module
+`tests/sim_objects_differential.rs` (the walk `c1400` and the record
+update `c0c80` as the `World` row runs them, reaching the rest). Field names are ours and **L**. The module
 header of `sim_objects/lights/mod.rs` names the element fields; each body
 file's header records its frame, the registers it keeps across calls and
 the order of its calls. This section records what a caller or a later
@@ -316,11 +316,9 @@ lights with `16bc00`), and frees the light (`16ba40`).
 ## Slice 6b bodies
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (the four roots below over the
-slice 6a dressing plus the fields they branch on, and the unit update
-root, which fuses the first three). Field names are ours and **L**. The
-body files' headers (`engine::sim_objects::unit_state`: `control.rs`,
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names are ours and **L**. The
+kernels' module docs (`sim_objects::unit_update`: `control.rs`,
 `state.rs`, `seats.rs`) record each frame, the registers kept across
 calls and what each function does.
 

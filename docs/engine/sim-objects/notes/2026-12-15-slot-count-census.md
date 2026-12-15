@@ -121,9 +121,7 @@ Ruled out besides:
   the gathered list and needs no count; no pass reads the scratch size.
 
 No reviewed site is open. The register-level `bf380` of the native walk
-table (`engine::sim_objects::callouts`) takes its frame, scratch size and
-thresholds from `ObjectLimits` too (`15cd948588`), so no Rust body keeps
-retail's `0x2a04`.
+table is deleted with that table, so no Rust body keeps retail's `0x2a04`.
 
 ## 2026-12-15: physics limit sites
 

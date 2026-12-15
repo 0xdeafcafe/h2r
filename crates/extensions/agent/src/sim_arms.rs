@@ -24,7 +24,6 @@ use engine::sim_anim::graph_walk as walk;
 use engine::sim_anim::manager::arm as manager;
 use sim_collision as world;
 use engine::sim_objects::functions::parity as objects;
-use engine::sim_objects::native_walk;
 use engine::sim_physics::parity as physics;
 use engine::sim_seats::aim::arm as aim;
 use engine::sim_seats::respawn;
@@ -48,11 +47,7 @@ fn read(switches: &Switches) -> SimArms {
     SimArms {
         subsystems: vec![
             checked_native("physics", physics_arms()),
-            subsystem(switches, "objects", {
-                let mut arms = vec![objects_wire(objects::status())];
-                arms.extend(walk_wire(native_walk::stats()));
-                arms
-            }),
+            subsystem(switches, "objects", vec![objects_wire(objects::status())]),
             subsystem(switches, "anim", anim_wire(&walk::stats(), manager::stats())),
             checked_native("collision", collision_arms(&world::stats())),
             native("seats", {
@@ -226,23 +221,6 @@ fn leaf_wire(l: leaf::Leaf, s: leaf::Status) -> Arm {
     Arm { name: format!("seats.leaf.{}", l.name()), answered: s.answered, ..Arm::default() }
 }
 
-/// The walks in Rust, one arm per body (`objects.walk.<entry>`): its
-/// segments answered, and its refused calls (every reason) declined.
-/// Nothing is compared.
-fn walk_wire(bodies: Vec<native_walk::Stats>) -> Vec<Arm> {
-    bodies
-        .into_iter()
-        .map(|s| Arm {
-            name: format!("objects.walk.{:08x}", s.entry),
-            checked: 0,
-            matched: 0,
-            mismatched: 0,
-            answered: s.segments,
-            declined: s.refused.iter().sum(),
-        })
-        .collect()
-}
-
 /// The graph walk compares nothing: its body answers every call (a
 /// decline panics), so neither it nor a manager segment declines.
 fn anim_wire(body: &walk::Stats, segments: Vec<(u32, manager::Stats)>) -> Vec<Arm> {
@@ -386,9 +364,6 @@ mod tests {
         let c = collision_arms(&stats);
         assert_eq!(c.len(), 7);
         assert_eq!((c[0].checked, c[6].checked, c[6].mismatched), (2, 1, 1));
-        let w = walk_wire(vec![native_walk::Stats { entry: 0xbd090, segments: 4, refused: [2], ..Default::default() }]);
-        assert_eq!(w[0].name, "objects.walk.000bd090");
-        assert_eq!((w[0].checked, w[0].mismatched, w[0].answered, w[0].declined), (0, 0, 4, 2));
         let e = effects_parts(EffectParts {
             returned: 4,
             other: 2,

@@ -102,9 +102,8 @@ that reaches the function's return writes its stores, in order.
   (`H2_XBE`): `Calls::graph_element` against the lifted `1c6440` over
   seeded graphs (own and parent graph, aliases, variant chains, streamed
   flags, resource bytes, gates on and off), each `1236f0` a stub.
-- `sim_physics_differential::object_node_matrices` and the
-  `sim_objects_differential` shells run `bd090` with the switch off: their
-  fixtures answer these callees as guest calls.
+- `sim_physics_differential::object_node_matrices` runs `bd090` with the
+  switch off: its fixtures answer these callees as guest calls.
 
 ## Not verified
 

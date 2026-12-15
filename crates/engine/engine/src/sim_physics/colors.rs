@@ -1,8 +1,8 @@
 //! Dynamic object change colours. Each channel starts from its base RGB,
 //! evaluates all permutation functions, then all scale functions, then
 //! clamps. The two function passes may read the object's live outputs.
-//! A test oracle (`ORACLES`): `crate::sim_objects::functions::colors` is
-//! the installed body.
+//! A test oracle (`ORACLES`): change colours `be8e0` is a typed entry
+//! (`sim_bridge::sim_function_values`).
 use super::spatial::{fp_error, scalar};
 use super::*;
 use guest_layout::datum::layout;

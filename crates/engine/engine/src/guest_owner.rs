@@ -170,9 +170,8 @@ const OVERRIDES: &[(u32, &str)] = &[
 ];
 
 /// The hot rows' callees and the type slots they reach, by address
-/// (`tick_phases::object_walks`, `havok_shell::GUEST_CALLS`,
-/// `sim_objects::native_walk`). Points not listed here are named by the
-/// point table.
+/// (`tick_phases::object_walks`, `havok_shell::GUEST_CALLS`, the object
+/// updates' kernels). Points not listed here are named by the point table.
 pub const TARGETS: &[(u32, &str)] = &[
     // The object walks' callees.
     (0x0b83b0, "delete tree"),
