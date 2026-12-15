@@ -432,7 +432,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     // The command bar's own.
     def("all", M::CommandBar, "", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
     def("check", M::CommandBar, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
-    def("save-playlist", M::CommandBar, "", i::SAVE, "Save playlist file", "Save the open playlist file where it was read", R::Command(MenuCommand::SavePlaylist)),
+    def("save-playlist", M::CommandBar, "", i::SAVE, "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
     def("rules-script", M::CommandBar, "", i::TERMINAL, "Rules script editor", "Write and check a .rules game type script", R::Page("rules")),
     def("firefight", M::CommandBar, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
     def("siege", M::CommandBar, "", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map", R::Act(siege)),

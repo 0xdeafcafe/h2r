@@ -187,6 +187,7 @@ pub mod props;
 pub mod world;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
+pub use doc_save::PlaylistPlace;
 pub use edit_target::{EditChoice, EditState, Picker};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
