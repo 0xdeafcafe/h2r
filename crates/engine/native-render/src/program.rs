@@ -1301,8 +1301,8 @@ pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
 
 thread_local! {
     /// The stages (bit `n` for stage `n`) of the passes this thread now
-    /// compiles whose fetch is the water's mirror, weighed by the angle it
-    /// is seen at ([`water_fresnel_scope`]).
+    /// compiles whose fetch is the ocean's projected mirror
+    /// ([`water_fresnel_scope`]).
     static FRESNEL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
@@ -1316,11 +1316,11 @@ impl Drop for FresnelScope {
 }
 
 /// Until the result is dropped, the passes this thread compiles take the
-/// stages in `mask` as the water's mirror, blended over the pass's own
-/// colour by Schlick's Fresnel term (`shaders::psh::PixelOptions::water_fresnel`,
-/// `shaders::psh::water_fresnel`): the ocean's Reflections Full program
+/// stages in `mask` as the ocean's mirror, read from the view's projected
+/// mirror at the fragment's pixel (`shaders::psh::PixelOptions::water_fresnel`,
+/// `shaders::psh::water_fresnel`): the ocean's Planar and Full program
 /// (`crate::ocean_gpu`, docs/engine/native-render/post/graphics-options.md,
-/// "The ocean's Fresnel").
+/// "The ocean's mirror").
 pub(crate) fn water_fresnel_scope(mask: u8) -> FresnelScope {
     FresnelScope(FRESNEL.replace(mask))
 }
@@ -1631,7 +1631,7 @@ fn translate_program(
         // An object's pass in the marching layer ([`probe_scope`]) falls
         // back to the live environment probe.
         ssr_probe: (MARCH.get() && PROBE.get()) || probe3 != 0,
-        // The ocean's Reflections Full program ([`water_fresnel_scope`]).
+        // The ocean's projected mirror program ([`water_fresnel_scope`]).
         water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),

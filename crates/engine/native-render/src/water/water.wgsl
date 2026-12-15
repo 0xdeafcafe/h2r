@@ -111,8 +111,9 @@ const WATER_PI: f32 = 3.14159265;
 // How far from a lake mirror's height a fragment reads it
 // (`water::MIRROR_REACH`).
 const WATER_MIRROR_REACH: f32 = 0.5;
-// The art-directed Fresnel of Reflections Full
-// (`shaders::psh::water_fresnel::{WATER_F0, WATER_K}`).
+// The art-directed Fresnel of Halo 3's water under Reflections Full
+// (`shaders::psh::water_fresnel::{WATER_F0, WATER_K}`). Halo 2's pass keeps
+// its ramp under every Reflections value.
 const WATER_FULL_F0: f32 = 0.04;
 const WATER_FULL_K: f32 = 2.0;
 // Halo 2's pass (`refraction` option 2): the Fresnel ramp's alpha weighs
@@ -497,7 +498,7 @@ fn fs_main(v: V) -> Out {
         nv_fresnel = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
         fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);
     }
-    if (look.modes.y > 1.5) {
+    if (look.modes.y > 1.5 && !refr_fixed) {
         fresnel = WATER_FULL_F0 + (1.0 - WATER_FULL_F0) * pow(1.0 - nv_fresnel, WATER_FULL_K);
     }
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
