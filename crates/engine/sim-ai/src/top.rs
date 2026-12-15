@@ -58,8 +58,8 @@ pub const PORTS: &[Port] = &[
 /// players' lifted functions (`14b5ea`, `14b612`) and the lifted object deletion (`1c9f30`, at `1ca11f`), so the slots past the
 /// guest's two are emptied and forget a deleted object as the guest's are. The other hooks are another lane's.
 pub const ENTRIES: &[Entry] = &[
-    Entry::new(0x1c7fe0, Sig::new(&[], 0, RetKind::None), thunk_1c7fe0).replaces_guest().reads_no_tags(),
-    Entry::new(0x1c8390, Sig::new(&[Reg::Edi], 0, RetKind::None), thunk_1c8390).replaces_guest().reads_no_tags(),
+    Entry::new(0x1c7fe0, Sig::new(&[], 0, RetKind::None), thunk_1c7fe0).replaces_guest().reads_no_tags().reads_no_game(),
+    Entry::new(0x1c8390, Sig::new(&[Reg::Edi], 0, RetKind::None), thunk_1c8390).replaces_guest().reads_no_tags().reads_no_game(),
 ];
 
 type Fut<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Ret> + Send + 'a>>;
