@@ -87,7 +87,12 @@ written span back from guest memory and puts it at its file offset in
 the loaded map, translated through the tag's own region in the map's
 index (`hot_glue::Spaces`: the ordinary metadata, or the region of the
 structure BSP or lightmap the tag is; map-format.md, "BSP and lightmap
-metadata"). A span with no file offset, as in a block moved into the
+metadata"). The index is read from the bytes the VFS serves at the path
+the current cache slot was copied from (`map_override::active_map_bytes`,
+where tag names come from too; `hot_glue::SpacesCache`): a disc map, an
+editor override's file (Studio's per-launch `store-*` directory), or a
+store level's image (a converted `halo1_` or `halo3_` level), which
+streams and has no host file. A span with no file offset, as in a block moved into the
 edit arena, is left out, so the native `Map` reads a moved block where
 the file has it. Metadata runs are served as raw runs are, and the guest
 reads them when it re-reads a BSP's region from its slot at a switch;
@@ -619,12 +624,14 @@ complete, edits queued meanwhile apply to the rebuilt world, and a
 rebuild that fails leaves the world drawn as it was and logs that the
 edit is not applied.
 
-A map whose file the hot-edit glue cannot find (a converted Halo 1
-level) holds no metadata edits in the overlay ("the loaded map's file is
-not found"; `native_edits::set_unbacked`). The world's refresh then
-leaves its `Tag` and `Shader` edits out (`native_world_glue::backed_edits`)
-and says so: a refresh or a rebuild from the file would read the old
-bytes. Raw edits still apply.
+A map the VFS serves no bytes for holds no metadata edits in the
+overlay ("the loaded map's file is not found";
+`native_edits::set_unbacked`). The world's refresh then leaves its `Tag`
+and `Shader` edits out (`native_world_glue::backed_edits`) and says so: a
+refresh or a rebuild from the file would read the old bytes. Raw edits
+still apply. `edit.batch` answers such a load with `unbacked` (the
+reason), and Studio shows it in the viewport at each batch and in its log
+once a load (`Play::unbacked`).
 
 A `Shader` edit refreshes what was compiled from the shader, read again
 through the metadata overlay ("The edit overlay"). A material is built

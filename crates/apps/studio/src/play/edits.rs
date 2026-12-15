@@ -104,6 +104,9 @@ pub(super) struct Edits {
     pub(super) opening_walk: Option<super::Vec3>,
     reverting: bool,
     pub(super) restore_after_batch: bool,
+    /// The epoch whose unbacked map (`edit.batch`'s `unbacked`) was said
+    /// in the log: the viewport says it at each batch, the log once.
+    unbacked_said: Option<u64>,
     taking: Option<u64>,
     tags: TagBaseline,
     /// The game's loaded BSP and the BSP regions it refused.
@@ -731,6 +734,9 @@ impl Play {
                     && v["moves"].as_array().map_or(0, Vec::len) == batch.moves.len()
                     && v["raw"].as_array().map_or(0, Vec::len) == runs =>
             {
+                if let Some(why) = v["unbacked"].as_str() {
+                    self.unbacked(app, why);
+                }
                 self.edits.tags.moved(&batch.moves, &v);
                 for w in batch.tags {
                     self.edits.tags.wrote(w.at, &w.value);
@@ -833,6 +839,20 @@ impl Play {
             && let Err(why) = self.apply_edits(app, Apply::Restore)
         {
             app.error(why);
+        }
+    }
+
+    /// The game took a batch on a map whose file holds no metadata edits
+    /// (`edit.batch`'s `unbacked`): its world does not redraw shader or
+    /// field edits. Said in the viewport at each batch, in the log once a
+    /// map load (docs/apps/studio/realtime-edits.md, "The edit overlay").
+    fn unbacked(&mut self, app: &mut App, why: &str) {
+        let text = unbacked_text(why);
+        if self.edits.unbacked_said.is_some() && self.edits.unbacked_said == self.edits.epoch {
+            self.feedback.toast(text, true, std::time::Instant::now());
+        } else {
+            self.edits.unbacked_said = self.edits.epoch;
+            self.feedback.problem(app, text);
         }
     }
 
@@ -1362,3 +1382,9 @@ fn observed_bytes(row: &Value) -> Result<Vec<u8>, String> {
 
 #[cfg(all(test, unix))]
 mod activation_tests;
+
+/// What Studio says of a batch the game took on a map whose file holds no
+/// metadata edits (`edit.batch`'s `unbacked`, the game's reason).
+pub(super) fn unbacked_text(why: &str) -> String {
+    format!("The game took the edit, but its world will not show shader or field edits on this map: {why}")
+}

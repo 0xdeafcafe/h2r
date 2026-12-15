@@ -441,6 +441,14 @@ pub fn add_edit_methods(
         for id in used {
             stages.bufs.remove(&id);
         }
+        // A map load whose file holds no metadata edits (the VFS serves no
+        // bytes for it): the guest took them, the native world cannot show
+        // them. The caller says so (docs/apps/studio/realtime-edits.md,
+        // "The edit overlay").
+        let mut reply = reply;
+        if let Some(why) = render_bridge::native_edits::unbacked() {
+            reply["unbacked"] = json!(why);
+        }
         Ok(reply)
     });
     let (ed, g, probe, st) = (lock(&editor), guest.clone(), session.clone(), Arc::clone(&stages));
