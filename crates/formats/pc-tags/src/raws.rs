@@ -87,6 +87,7 @@ impl LightmapPages {
 pub struct LightmapPage {
     /// The image index.
     pub image: u32,
+    /// What became of it.
     pub how: PageHow,
 }
 
@@ -96,7 +97,16 @@ pub enum PageHow {
     /// Made P8 through palette `index` of lightmap group `group`, each
     /// texel its nearest entry (`fit`, over every LOD); `others` more
     /// palettes (or palette `-1`) are named with the page and not used.
-    Palette { group: u32, index: u8, fit: PaletteFit, others: usize },
+    Palette {
+        /// The lightmap group.
+        group: u32,
+        /// The palette's index in the group.
+        index: u8,
+        /// How near the texels came to its entries.
+        fit: PaletteFit,
+        /// Other palettes named with the page, not used.
+        others: usize,
+    },
     /// Named with palette `-1` only: kept a colour page, as the Xbox reads one.
     Colour,
     /// No render info names it: kept a colour page, which nothing draws.

@@ -274,6 +274,10 @@ pub struct GroundPoints {
     pub suspension: Vec<GroundSuspension>,
     /// Its own wheel circumference; 0 keeps the donor's.
     pub wheel_circumference: f32,
+    /// Its points are its physics bodies' spheres, not contact points (a
+    /// flier with none of its own, Halo 2's Banshee): the mass points are
+    /// the donor's laid out about them ([`from_halo2_points`]).
+    pub bodies: bool,
 }
 
 /// The entry for a vehicle with Halo 2's drive under Halo 1's step, the
@@ -282,8 +286,9 @@ pub struct GroundPoints {
 ///
 /// | Part | From |
 /// |---|---|
-/// | `phys` root | the donor's, its mass the vehicle's, its centre of mass the points' middle, its moments and inertial matrices scaled by the mass ratio; its powered mass points the donor's |
+/// | `phys` root | the donor's, its mass the vehicle's, its centre of mass the points' middle (across the ground the lifting points' middle when every point lifts, [`balance_lift`]), its moments and inertial matrices scaled by the mass ratio; its powered mass points the donor's, an antigravity one's strength scaled by the donor's lifting points on it over the vehicle's |
 /// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point, its mass scaled by the mass ratio ([`matches`]); a lifting point rides an antigravity powered mass point (its match's, else the donor's first), a point with ground friction its match's powered mass point (else the one its half's points ride, else the donor's first), any other none |
+/// | `phys` mass points of a vehicle whose points are its bodies ([`GroundPoints::bodies`]) | each of the donor's, in its order, laid out about the bodies' middle as it lies about the donor's centre of mass, its radius and powered mass point the donor's, its mass scaled by the mass ratio |
 /// | `vehicle` | the donor's, the wheel circumference the vehicle's own when it has one (the step's wheel travel wraps on it and the vehicle's graph and functions divide by it) |
 /// | `unit`, `materials`, `player` | the donor's, whole |
 /// | `nodes` | the vehicle's node 0 |
@@ -318,18 +323,43 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     let mut root = donor.phys[..phys::ROOT_LEN].to_vec();
     put(&mut root, phys::MASS, body.mass);
     let n = body.points.len() as f32;
-    for a in 0..3 {
-        let mid = body.points.iter().map(|p| p.position[a]).sum::<f32>() / n;
-        put(&mut root, phys::CENTER_OF_MASS + 4 * a, mid);
+    let middle_of_points: [f32; 3] = std::array::from_fn(|a| body.points.iter().map(|p| p.position[a]).sum::<f32>() / n);
+    for (a, mid) in middle_of_points.iter().enumerate() {
+        put(&mut root, phys::CENTER_OF_MASS + 4 * a, *mid);
         let moment = get(&root, phys::MOMENTS + 4 * a) * by;
         put(&mut root, phys::MOMENTS + 4 * a, moment);
     }
-    root[phys::MASS_POINTS..phys::MASS_POINTS + 4].copy_from_slice(&(body.points.len() as u32).to_le_bytes());
+    let count = if body.bodies { read.points.len() } else { body.points.len() };
+    root[phys::MASS_POINTS..phys::MASS_POINTS + 4].copy_from_slice(&(count as u32).to_le_bytes());
     let mut matrices = blocks[0].to_vec();
     for w in matrices.chunks_exact_mut(4) {
         let v = f32::from_le_bytes([w[0], w[1], w[2], w[3]]) * by;
         w.copy_from_slice(&v.to_le_bytes());
     }
+
+    // Physics bodies are no contact points: one lifting point at a body's
+    // sphere is a ball the vehicle balances on in any pose, and with no
+    // driver's power to lift it (the flying routine scales its antigravity
+    // and torque by the power) it tips over and rolls. The donor's own
+    // mass points, a vehicle of the same type, are laid out about the
+    // bodies' middle as they lie about the donor's centre of mass, with
+    // their radii, riders and masses (scaled by the mass ratio).
+    let laid_out = body.bodies.then(|| {
+        let mut points = Vec::with_capacity(read.points.len() * phys::MASS_POINT_LEN);
+        for (d, from) in read.points.iter().enumerate() {
+            let mut m = blocks[2][d * phys::MASS_POINT_LEN..(d + 1) * phys::MASS_POINT_LEN].to_vec();
+            m[phys::point::NAME..phys::point::NAME + 32].fill(0);
+            let name = format!("point {d}");
+            m[phys::point::NAME..phys::point::NAME + name.len()].copy_from_slice(name.as_bytes());
+            m[phys::point::NODE..phys::point::NODE + 2].copy_from_slice(&0i16.to_le_bytes());
+            put(&mut m, phys::point::MASS, from.mass * by);
+            for a in 0..3 {
+                put(&mut m, phys::point::POSITION + 4 * a, middle_of_points[a] + (from.position[a] - read.center_of_mass[a]));
+            }
+            points.extend(m);
+        }
+        points
+    });
 
     // The donor's points in two pools, its lift points (those riding a
     // powered mass point with the antigravity flag) and the rest, each by
@@ -354,6 +384,8 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     let own_mid = middle(&mut body.points.iter().map(|p| p.position[0]));
     let mut taken = [[[0usize; 2]; 2]; 2];
     let mut points = Vec::with_capacity(body.points.len() * phys::MASS_POINT_LEN);
+    // The antigravity powered mass point each lifting point rides.
+    let mut lift_rides: Vec<(usize, i16)> = Vec::new();
     for (i, p) in body.points.iter().enumerate() {
         let (which, side) = (usize::from(p.lifts), usize::from(p.position[0] < own_mid));
         let half = &pools[which][side];
@@ -379,6 +411,9 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
             half_rides.unwrap_or(0)
         };
         m[phys::point::POWERED..phys::point::POWERED + 2].copy_from_slice(&powered.to_le_bytes());
+        if p.lifts && antigravity(powered) {
+            lift_rides.push((i, powered));
+        }
         m[phys::point::NODE..phys::point::NODE + 2].copy_from_slice(&0i16.to_le_bytes());
         put(&mut m, phys::point::MASS, from.mass * by);
         for a in 0..3 {
@@ -387,9 +422,14 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
         put(&mut m, phys::point::RADIUS, p.radius);
         points.extend(m);
     }
+    let mut powered_part = blocks[1].to_vec();
+    if !body.bodies {
+        balance_lift(&read, &mut powered_part, &mut root, body, &lift_rides);
+    }
+    let points = laid_out.unwrap_or(points);
     let mut phys_part = root;
     phys_part.extend(matrices);
-    phys_part.extend_from_slice(blocks[1]);
+    phys_part.extend(powered_part);
     phys_part.extend(points);
 
     let mut node = vec![0u8; nodes::NAME_LEN];
@@ -433,6 +473,56 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     };
     e.read()?;
     Ok(e)
+}
+
+/// Halo 1's antigravity lifts each point riding a powered mass point by
+/// that powered point's strength times the whole mass
+/// (`h1_sim::physics::forces::antigravity`, `0x84376`), whatever the
+/// point's own mass, so the donor's strengths hold its weight up on its
+/// own count of lifting points. A made vehicle with fewer would sag onto
+/// its hull, one with more float: each antigravity powered point's
+/// strength (`powered`, the donor's block) is scaled by the donor's points
+/// riding it over the vehicle's (`lift_rides`: each lifting point and the
+/// powered point it rides). When every point lifts (a hover vehicle or a
+/// flier with no ground point), the centre of mass (`root`) is moved
+/// across the ground to the lifting points' middle weighed by their
+/// strengths, where equal lifts balance and the vehicle hovers level
+/// rather than pitched onto its heavier end; its height stays the points'
+/// middle.
+fn balance_lift(read: &phys::Phys, powered: &mut [u8], root: &mut [u8], body: &GroundPoints, lift_rides: &[(usize, i16)]) {
+    if lift_rides.is_empty() {
+        return;
+    }
+    let strength_at = |q: usize| q * phys::POWERED_LEN + phys::powered::ANTIGRAVITY;
+    let get = |d: &[u8], at: usize| f32::from_le_bytes(d[at..at + 4].try_into().expect("4 bytes"));
+    let put = |d: &mut [u8], at: usize, v: f32| d[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    for q in 0..read.powered.len() {
+        let own = lift_rides.iter().filter(|r| usize::try_from(r.1).ok() == Some(q)).count();
+        let donor = read.points.iter().filter(|p| usize::try_from(p.powered).ok() == Some(q)).count();
+        if own == 0 || donor == 0 || strength_at(q) + 4 > powered.len() {
+            continue;
+        }
+        let s = get(powered, strength_at(q)) * donor as f32 / own as f32;
+        put(powered, strength_at(q), s);
+    }
+    if !body.points.iter().all(|p| p.lifts) {
+        return;
+    }
+    let (mut w, mut c) = (0.0f32, [0.0f32; 2]);
+    for &(i, q) in lift_rides {
+        let Some(at) = usize::try_from(q).ok().map(strength_at).filter(|at| at + 4 <= powered.len()) else { continue };
+        let s = get(powered, at);
+        let p = body.points[i].position;
+        w += s;
+        c[0] += s * p[0];
+        c[1] += s * p[1];
+    }
+    if !(w > 0.0 && w.is_finite()) {
+        return;
+    }
+    for (a, sum) in c.iter().enumerate() {
+        put(root, phys::CENTER_OF_MASS + 4 * a, sum / w);
+    }
 }
 
 /// Whether the donor's mass point `i` rides one of its powered mass points.

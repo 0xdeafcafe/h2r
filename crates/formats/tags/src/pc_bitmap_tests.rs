@@ -385,7 +385,7 @@ fn vista_lods_unpack_to_their_layout_length() {
 
 /// An invented lightmap palette: entry `i` is the opaque grey `i`.
 fn grey_palette() -> [u32; 256] {
-    std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101)
+    std::array::from_fn(|i| 0xff00_0000 | ((i as u32) * 0x0001_0101))
 }
 
 /// A Vista-style lightmap page, `A8R8G8B8`, flags as Vista holds them.

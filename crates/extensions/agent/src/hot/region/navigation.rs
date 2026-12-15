@@ -37,6 +37,8 @@ pub struct Walk {
     pub start: Point,
     pub deck: Point,
     pub below: Point,
+    pub crew: Point,
+    pub defender: Point,
 }
 
 // The physical publisher retires its snapshot on any standalone edit or
@@ -145,31 +147,6 @@ impl Loaded {
     }
 }
 
-// Clip the centre line against a hull expanded by the same upright body
-// Studio checks. Keep the 0.12 wu step allowance for the inset plates.
-fn blocked(hull: &Hull, from: Point, to: Point) -> bool {
-    let (mut lo, mut hi) = (0f32, 1f32);
-    for &[a, b, c, d] in &hull.planes {
-        let outside = |[x, y, z]: Point| {
-            a * x + b * y + c * (z + 0.12) + c.min(0.) * 1.6 - d - 0.55 * a.hypot(b)
-        };
-        let (u, v) = (outside(from), outside(to));
-        if u > 0. && v > 0. {
-            return false;
-        }
-        if u > 0. {
-            lo = lo.max(u / (u - v));
-        }
-        if v > 0. {
-            hi = hi.min(u / (u - v));
-        }
-        if lo > hi {
-            return false;
-        }
-    }
-    true
-}
-
 fn top(hull: &Hull, q: &Quad) -> Option<[f32; 4]> {
     let distance = |[a, b, c, d]: [f32; 4], [x, y, z]: Point| a * x + b * y + c * z - d;
     if hull.planes.len() < 4
@@ -235,10 +212,10 @@ fn bind(
     }
     let prefix = format!("live.{}.", req.index);
     for (i, h) in hulls.iter().enumerate() {
-        if blocked(h, below, below)
+        if incursion::blocks_walk(&h.planes, below, below)
             || q[..4]
                 .iter()
-                .any(|f| blocked(h, centre(f[0]), centre(f[1])))
+                .any(|f| incursion::blocks_walk(&h.planes, centre(f[0]), centre(f[1])))
         {
             return Err(format!("{} blocks flight clearance", names[i]));
         }
@@ -298,6 +275,15 @@ fn bind(
     sample(2, [(q[2][0][0] + q[2][1][0]) * 0.5, y, 5.75])?;
     let deck = sample(3, [deck_x, y, 7.5])?;
     let below = sample(4, below)?;
+    let [ramp, landing] = incursion::posts(&q);
+    let crew = sample(2, ramp)?;
+    let defender = sample(3, landing)?;
+    if hulls
+        .iter()
+        .any(|h| incursion::obscures_posts(&h.planes, [crew, defender]))
+    {
+        return Err("blocked native post sightline".into());
+    }
     Ok((
         Walk {
             index: req.index,
@@ -308,6 +294,8 @@ fn bind(
             start,
             deck,
             below,
+            crew,
+            defender,
         },
         floors,
     ))
@@ -567,6 +555,23 @@ mod tests {
         assert_eq!(before, after);
         assert!((after.start[2] - 4.051).abs() < EPS && (after.deck[2] - 7.518).abs() < EPS);
         assert!((after.below[2] - 4.03).abs() < EPS);
+        assert_eq!(after.crew[..2], [319., 23.]);
+        assert!((after.crew[2] - 6.625).abs() < EPS);
+        assert_eq!(after.defender, [330., 23., 7.5]);
+        assert!(
+            hulls
+                .iter()
+                .any(|h| incursion::obscures_posts(&h.planes, [after.start, after.deck]))
+        );
+        // A thin unbound plate can pass walking clearance but cannot
+        // replace a measured post on the ramp.
+        let mut plated = hulls.clone();
+        plated[0] = slab(318.9, 319.1, 6.66, 6.66);
+        assert!(
+            bind(req, flight, &ground, &plated, &names)
+                .unwrap_err()
+                .contains("unbound flight hit")
+        );
         let hit = live_floor::nearest(
             Some(&hulls[1..]),
             Some(&ground),

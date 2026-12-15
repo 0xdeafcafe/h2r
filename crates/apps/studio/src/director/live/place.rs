@@ -35,6 +35,9 @@ pub(super) struct Design {
     /// Outer span, inner bend, timing, elevation, relief, cut, crosslink, vault.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) shape: Option<[u8; 8]>,
+    /// Tunnel shoulder projection, skylight position and aperture width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) section: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -109,6 +112,11 @@ pub(super) fn canyon() -> Result<Place, String> {
 pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
     if !(1..=MAX_INDEX).contains(&index) {
         return Err(format!("destination index must be in 1..={MAX_INDEX}"));
+    }
+    if design.section.is_some()
+        && (design.shape.is_none() || design.exit != Exit::Tunnel || index == MAX_INDEX)
+    {
+        return Err("section requires shape and a nonterminal tunnel exit".into());
     }
     Layout::destination(index, *design).solve()
 }
@@ -242,6 +250,9 @@ impl Layout {
             "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
             "webs":result.webs,
         });
+        if let Some(predictions) = self.experimental_roof_finishes() {
+            result.report["experimental_roof_finishes"] = json!(predictions);
+        }
         Ok(result)
     }
 }

@@ -45,6 +45,7 @@ fn the_converter_without_a_halo3_disc_says_why_and_writes_nothing() {
         force: false,
         iso: None,
         loose: None,
+        defer: Defer::Nothing,
     };
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc"), "{why}");
@@ -73,6 +74,7 @@ fn a_disc_found_by_the_caller_is_used_where_it_lies() {
         force: false,
         iso: None,
         loose: None,
+        defer: Defer::Nothing,
     };
     // Not beside the game disc: not found by name...
     assert!(conv.input(&spec()).unwrap_err().contains("no Halo 3 disc"));
@@ -91,6 +93,7 @@ fn the_converter_has_a_unit_per_playable_map_and_takes_no_settings() {
         force: false,
         iso: None,
         loose: None,
+        defer: Defer::Nothing,
     };
     let input = Input {
         path: d.join("halo3.iso"),
@@ -136,7 +139,7 @@ fn loose_maps_beside_the_disc_are_units_and_part_of_the_input() {
     let h3x = d.join("h3x");
     std::fs::create_dir_all(&h3x).unwrap();
     std::fs::write(h3x.join("armory.map"), h3_header(1)).unwrap();
-    let conv = Halo3 { game_disc: game, data: d.join("data"), force: false, iso: None, loose: None };
+    let conv = Halo3 { game_disc: game, data: d.join("data"), force: false, iso: None, loose: None, defer: Defer::Nothing };
     assert_eq!(conv.loose_maps(), [h3x.join("armory.map")]);
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc") && why.contains("armory.map"), "{why}");
@@ -152,5 +155,29 @@ fn loose_maps_beside_the_disc_are_units_and_part_of_the_input() {
     std::fs::write(h3x.join("guardian.map"), h3_header(1)).unwrap();
     let e = conv.units(&input, &spec()).unwrap_err();
     assert!(e.contains("one name cannot be two maps"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Before boot a stale campaign level with its entry in place converts
+/// later; a multiplayer map, and a campaign level never imported (the menu
+/// could not list it), convert now. The later run converts only its own.
+#[test]
+fn the_start_leaves_stale_campaign_levels_for_later() {
+    let d = scratch("defer");
+    let entry = d.join("010_jungle.toml");
+    let mp = d.join("guardian.toml");
+    let start = Defer::StaleCampaign;
+    assert!(!start.defers("010_jungle", Some(&entry)), "never imported: converts now");
+    std::fs::write(&entry, b"level").unwrap();
+    std::fs::write(&mp, b"level").unwrap();
+    assert!(start.defers("010_jungle", Some(&entry)));
+    assert!(start.defers("010_JUNGLE", Some(&entry)), "stems in any case");
+    assert!(!start.defers("guardian", Some(&mp)), "multiplayer converts before boot");
+    assert!(!start.defers("010_jungle", None));
+    assert!(!Defer::Nothing.defers("010_jungle", Some(&entry)));
+    let later = Defer::AllBut(["020_base".to_owned()].into());
+    assert!(later.defers("010_jungle", Some(&entry)));
+    assert!(later.defers("guardian", Some(&mp)));
+    assert!(!later.defers("020_base", None));
     let _ = std::fs::remove_dir_all(&d);
 }

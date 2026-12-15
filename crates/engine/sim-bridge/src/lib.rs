@@ -64,6 +64,7 @@ pub mod sim_placement_respawn;
 pub mod sim_pool_setup;
 pub mod sim_physics_components;
 pub mod sim_damage_appliers;
+pub mod sim_damage_flash;
 pub mod sim_object_writers;
 pub mod typed_entries;
 // The typed object entries the port's lanes fill, one module each

@@ -323,6 +323,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [object-update-bodies-types.md](engine/sim-objects/object-update-bodies-types.md): the bodies of slices 8, 11, 5 and 6b (damage, small types, lights, unit state)
 - [object-update-bodies-units.md](engine/sim-objects/object-update-bodies-units.md): the bodies of the unit, weapon, vehicle and biped updates
 - [object-update-liveness.md](engine/sim-objects/object-update-liveness.md): register liveness over every object update entry and call site
+- [damage-flash.md](engine/sim-objects/damage-flash.md): what Halo 2's damage feedback takes from a `jpt!` (only the pick and the gate; teal or red presets), how the frame draws the tint, and a converted effect's own flash written as its tag says
 - [sim-review.md](engine/sim-review.md): typed simulation state and the experimental leaf compiler contract
 - [sim-tier-experiment.md](recompiler/emit/sim-tier-experiment.md): the sim-tier experiment: the tick's leaves compiled under a looser contract (`emit::sim`), checked against the interpreter and timed against the hand ports
 - [sim-tier-writes.md](recompiler/emit/sim-tier-writes.md): a static census of every store the game tick can make
