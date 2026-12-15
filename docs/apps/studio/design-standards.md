@@ -263,7 +263,7 @@ state.
  Checks 1 ─────────────────────────────────────────────────────────────────────────────
 ▌⚠  Image missing                                                        UI · screen/0
  ▸ ⚠  Bitmap too large                                       Checks · 4 occurrences
-    ✓  Sierra 117                                     Done · 1:01   [☑] [maps: 1] [Revert]
+    ✦  stage · Sun › Intensity: 1 → 2.5      spillway only · live   [Maps…] [Revert] [◯]
 ```
 
 | Part | Call | Rule |
@@ -273,17 +273,19 @@ state.
 | Summary | `Head::summary` | Passive counts, dot separated, each in its tone (`3 errors · 1 warning`) |
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
-| Section | `drawer::section` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline |
+| Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
 | Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron; the rows it folds are indented one glyph column. A running job's row sweeps a 2 pt bar along its foot |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
 | Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
 
 | Pattern | Rule | Examples |
 |---|---|---|
-| Two panes side by side | Both heads share a height, so their rules line up. The second pane's head may be bare: no title, only its filter | Console's Log and Terminal |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
+| Two panes side by side | Both heads share a height, so their rules line up. A pane that shows one of several views heads them as its title (`drawer::head_tabs`): the glyph, then the views, the current one Medium with the accent underline, its first word where a title starts | Console's Log and Terminal |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. Where the item is a page of its own, it takes the panel's place under a head whose **‹ Maps** goes back | Review and Jobs; Imports |
 | One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
-| Rows touch | Log rows have no gap between them, so a picked run is one band | Log, a job's output |
+| Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | Pending edits, Imports |
+| A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
 The footer's tab for an open panel has the accent glyph, the Medium label
 and the accent underline; its count is the head's pill. Code:

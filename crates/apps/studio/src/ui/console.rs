@@ -195,11 +195,17 @@ impl ConsoleUi {
 
     fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         let views = [View::Terminal, View::Agent, View::Director];
-        // The pane's head: the views as the drawer's one filter, level
-        // with the Log's head beside it.
-        let mut head = controls::drawer::head(ui, "", None);
-        let options = [("Terminal", None), ("Agent", None), ("Director", None)];
-        if let Some(i) = head.filter("View", "console-view", &options, self.view as usize) {
+        // The pane's head, the Log's shape and height beside it: the
+        // view's glyph, then the views as its title, the current one
+        // Medium and underlined.
+        let glyph = match self.view {
+            View::Terminal => icon::TERMINAL,
+            View::Agent => icon::SPARKLES,
+            View::Director => icon::CROSSHAIR,
+        };
+        let names = ["Terminal", "Agent", "Director"];
+        let (head, picked) = controls::drawer::head_tabs(ui, glyph, "console-view", &names, self.view as usize);
+        if let Some(i) = picked {
             self.view = views[i];
             if self.view == View::Agent {
                 self.chat.open();
@@ -208,8 +214,7 @@ impl ConsoleUi {
         head.end();
         match self.view {
             View::Terminal => {
-                let _font = ui.push_font(fonts.terminal);
-                self.terminal.draw(ui, app);
+                self.terminal.draw(ui, app, fonts);
                 self.shell_focused = self.terminal.focused();
             }
             View::Agent => {
@@ -304,7 +309,7 @@ impl ConsoleUi {
                     }
                 }
             });
-            ui.same_line();
+            drawer::beside(ui);
         }
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {

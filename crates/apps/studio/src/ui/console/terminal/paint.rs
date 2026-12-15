@@ -119,6 +119,12 @@ pub(super) fn draw(
             }
         }
     }
+    // An unfocused terminal keeps its cursor as a hollow box, so the
+    // prompt's place shows before a click gives it the keys.
+    if !focused && let Some((row, col)) = screen.cursor {
+        let (x, y) = (origin[0] + f32::from(col) * width, origin[1] + f32::from(row) * height);
+        list.add_rect([x + 0.5, y + 0.5], [x + cursor_width - 0.5, y + height - 0.5], theme::DIM).build();
+    }
 }
 
 /// Whether every scalar of a cell's text can be drawn. Control characters

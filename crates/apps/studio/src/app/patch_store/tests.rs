@@ -276,3 +276,20 @@ fn scratch_is_named_local_scratch_and_other_packages_by_their_id() {
     assert_eq!(super::package_label(super::SCRATCH), "Local scratch");
     assert_eq!(super::package_label("mine"), "mine");
 }
+
+/// A Pending edits row reads as words: the tag's name, the field's label
+/// path and the change, the old value first when the patch names it; the
+/// id stays out of the row.
+#[test]
+fn a_patch_row_names_the_tag_the_field_and_the_change() {
+    let p: Patch = serde_yaml_ng::from_str(
+        "id: p-0001\ntag: 'weap:objects\\weapons\\rifle\\battle_rifle'\nmaps: [spillway]\nset:\n  - {path: \"barrels[0].rounds_per_second.upper\", from: 8.0, value: 10.0}\n  - {path: \"magazines[0].rounds\", value: 36}\n",
+    )
+    .unwrap();
+    assert_eq!(super::tag_words(&p.tag), (Some(FourCC(*b"weap")), "battle_rifle".to_owned()));
+    assert_eq!(super::what_words(&p), "Barrels 0 \u{203a} Rounds per second \u{203a} Upper: 8.0 \u{2192} 10.0 and 1 more");
+    assert_eq!(super::reach_words(&p.maps), "spillway only");
+    assert_eq!(super::reach_words(&Maps::Scope(MapScope::Multiplayer)), "multiplayer maps");
+    // A tag with no readable name is named by its type.
+    assert_eq!(super::tag_words("736b7920:#12").1, "Sky");
+}
