@@ -320,6 +320,13 @@ pub enum Payload {
     Placements(Vec<(BlockKind, usize)>),
 }
 
+impl Payload {
+    /// A tag of the shader group (`tag:shad:<path>`).
+    pub fn is_shader(&self) -> bool {
+        matches!(self, Payload::Tag(a) if a.strip_prefix("tag:").unwrap_or(a).starts_with("shad:"))
+    }
+}
+
 /// What it is dropped on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
@@ -327,6 +334,10 @@ pub enum Target {
     Field { tag: TagId, path: String },
     /// The viewport, where the cursor met the level.
     Viewport { at: [f32; 3] },
+    /// The level's surface under the pointer's ray: a shader dropped
+    /// there changes the material of faces (`app::bsp_surface`). `narrow`
+    /// (Alt held) reaches the flat area under the pointer only.
+    Surface { origin: [f32; 3], dir: [f32; 3], narrow: bool },
     /// A list (a palette is one): the drop becomes a new element.
     List { tag: TagId, path: String },
     /// A list element: the dragged element takes its place.
@@ -582,7 +593,7 @@ pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry
 }
 
 /// The list field at `path`: its pair's address and its element's layout.
-fn list_at(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>), String> {
+pub(super) fn list_at(doc: &TagDoc, tag: TagId, path: &str) -> Result<(u32, Arc<Layout>), String> {
     let (at, _, f) = tag_api::resolve(doc, tag, path)?;
     match &f.kind {
         Kind::Block(child) => Ok((at + f.offset, child.clone())),
@@ -1589,6 +1600,9 @@ impl App {
                 );
                 Ok(self.with_sharing(does, asset))
             }
+            (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
+                self.surface_plan(asset, *origin, *dir, *narrow).map(|p| p.says)
+            }
             (Payload::Tag(_), _) => Err(
                 "a tag drops on a reference field, on a list of references or on the viewport"
                     .into(),
@@ -1691,6 +1705,9 @@ impl App {
                     "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
                     at[0], at[1], at[2]
                 ))
+            }
+            (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
+                self.surface_apply(asset, *origin, *dir, *narrow)
             }
             (Payload::Tag(asset), Target::List { tag, path }) => {
                 let t = asset_tag(&self.tags, asset)?;
