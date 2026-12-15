@@ -523,12 +523,21 @@ fn preview_fields(root: &campaign_evolved_tags::Struct) -> Value {
     use campaign_evolved_tags::Value as V;
     json!(root.fields.iter().take(256).map(|field| {
         let value = match &field.value {
+            V::Integer(value) => value.to_string(),
+            V::Real(value) => value.to_string(),
+            V::Flags(value) => format!("{value:#x}"),
+            V::StringId(value) => value.to_string(),
+            V::Color(value) => format!("{value:#010x}"),
+            V::TagGroup(value) => String::from_utf8_lossy(value).into_owned(),
+            V::Point2(value) | V::Euler2(value) | V::Bounds(value) => format!("{value:?}"),
+            V::Point3(value) | V::Plane2(value) | V::Euler3(value) | V::RealRgb(value) => format!("{value:?}"),
+            V::Plane3(value) | V::Quaternion(value) | V::RealArgb(value) => format!("{value:?}"),
+            V::Rectangle2(value) => format!("{value:?}"),
             V::Block(items) | V::Array(items) => format!("{} elements", items.len()),
             V::Struct(s) => format!("{} fields", s.fields.len()),
             V::Data(bytes) | V::Raw(bytes) => format!("{} bytes", bytes.len()),
             V::TagReference(r) => format!("{} {}", r.group, r.path),
             V::Str(s) => s.chars().take(512).collect(),
-            value => format!("{value:?}"),
         };
         json!({"name":field.name,"type":field.ty,"value":value})
     }).collect::<Vec<_>>())
