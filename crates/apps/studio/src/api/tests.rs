@@ -146,7 +146,7 @@ fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
 }
 
 #[test]
-fn campaign_campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
+fn campaign_evolved_open_returns_the_container_tree_and_decoded_e10_facts() {
     let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
     let paks = PathBuf::from(paks);
     let mut app = App::new();
