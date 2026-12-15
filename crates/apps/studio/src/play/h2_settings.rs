@@ -26,8 +26,7 @@ use std::time::{Duration, SystemTime};
 pub const OLDER_MARK: &str = "This h2 is older than Studio";
 
 /// The fix for an `h2` older than Studio, under the reason.
-pub const REBUILD: &str = "Rebuild it beside Studio (cargo build --release -p cli --bin h2) or reinstall it \
-(cargo install --path crates/apps/cli), or pick a newer one with Locate h2\u{2026}";
+pub const REBUILD: &str = "Rebuild or reinstall it (More copies the command), or pick a newer one with Locate h2\u{2026}";
 
 /// How long a start waits for the first probe of a binary.
 pub const PROBE_WAIT: Duration = Duration::from_millis(1500);
