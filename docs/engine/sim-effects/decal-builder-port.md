@@ -387,7 +387,7 @@ None of the lanes is scheduled (see Status). When they run, A goes first and fix
 ## Not verified
 
 - Everything above is read from disassembly; no function has run under a differential.
-- `sim_decal_build` has not been booted. Its differential reaches one link over a two-surface BSP with no matrix; it does not reach a chain, a flood that declines, an eviction from a full pool, the residency calls, the lifecycle entries or the shade's lightmap path.
+- `sim_decal_build` has not been booted, and its differentials have not run. They reach one link over a two-surface BSP with no matrix, an eviction from a full pool (`an_allocation_from_a_full_pool_evicts_as_the_lifted_island`), and the tick update, flush and map end over seeded stores (`the_lifecycle_entries_are_the_lifted_ones`). A unit test reaches the release of an allocation when emit's gather refuses the arena. Not reached: a chain, a flood that declines, the residency calls, the shade's lightmap path, and an eviction the locked test refuses.
 - `emit`, `pack_vertex_word`, the colour leaves, `surface_shade`, `lightmap_sample` and the store draw source have unit tests only; none has run against the lifted body.
 - That `0x17d5e0` is driven by cluster activation: it is an address-taken callback (world-teardown.md row 37) whose body compares two cluster bit vectors; its driver was not read.
 - The meaning of stack 4 beyond its two uses, and `emit`'s use of it.
