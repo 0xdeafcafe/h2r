@@ -468,7 +468,9 @@ a fresh socket with a delay of 250 ms to four seconds between attempts.
 
 The first unpaused gameplay report starts a two-minute readiness budget.
 An agent pause suspends the clock. Reconnection preserves the remaining
-time and the first verified map epoch. The Director waits for free control,
+time and the first verified map epoch.
+
+The Director waits for free control,
 the local player and a fresh native host. A wrong map, mismatched epoch,
 missing method or explicit host refusal fails startup.
 
