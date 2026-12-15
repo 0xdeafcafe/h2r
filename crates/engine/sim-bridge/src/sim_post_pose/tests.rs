@@ -555,6 +555,96 @@ fn the_typed_animate_with_the_type_pose_in_rust_matches_bdb60() {
     }
 }
 
+// `1c6440` with the preload on.
+
+const CHANNEL: u32 = 0x0066_5b00;
+const GRAPH_DEF: u32 = 0x0066_6800;
+const PARENT_DEF: u32 = 0x0066_6900;
+const ELEMENTS: u32 = 0x0066_6a00;
+const PARENT_ELEMENTS: u32 = 0x0066_7200;
+const SLOTS: u32 = 0x0066_6d00;
+const TABLE: u32 = 0x0066_6e00;
+const GRAPH_TAG: u32 = 0xe3e3_000c;
+const PARENT_TAG: u32 = 0xe3e3_000d;
+
+fn graph_entry(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let h = Calls::pose_under(&cx, true, harness_mxcsr());
+        let e = cx.entry();
+        let eax = h.graph_element(e.esp, e.ecx).await.expect("the dry pass reads");
+        let ret: guest_layout::entry::EntryResult = Ok(Ret::new(eax, 0));
+        ret
+    })
+}
+
+/// Six elements at `at`: the streamed flag `+16` bit 4, the resource index
+/// `+24`, an alias `+30` and the next variant `+32` (always later, so each
+/// chain ends).
+fn graph_elements(w: &mut Writes, r: &mut Rng, at: u32) {
+    fill(w, at, 6 * 0x6c, r);
+    for i in 0..6 {
+        let e = at + i * 0x6c;
+        byte(w, e + 0x16, (r.next() as u8 & !0x10) | r.pick(&[0, 0x10, 0x10]) as u8);
+        put(w, e + 0x24, r.pick(&[0, 1, 2, 3]));
+        let alias = r.next() % 6;
+        half(w, e + 0x30, r.pick(&[0xffff, 0xffff, alias]) as u16);
+        let next = if i < 5 { r.pick(&[0xffff, i + 1, 5]) } else { 0xffff };
+        half(w, e + 0x32, next as u16);
+    }
+}
+
+/// One seeded `1c6440` as the installed `bd090`'s host runs it when the
+/// leaf port declines: the element and the preload in Rust, each cache
+/// request `1236f0` a stub on both sides; `eax` the element.
+fn check_graph(seed: u32) -> bool {
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (GRAPH_TAG & 0xffff) * 16 + 8, GRAPH_DEF);
+    put(&mut w, TAGS + (PARENT_TAG & 0xffff) * 16 + 8, PARENT_DEF);
+    let index = r.pick(&[0, 1, 2, 0xffff]);
+    let slot = r.pick(&[0xffff, 0xffff, 0, 1]);
+    put(&mut w, CHANNEL, GRAPH_TAG);
+    put(&mut w, CHANNEL + 4, (index << 16) | slot);
+    for (def, elements) in [(GRAPH_DEF, ELEMENTS), (PARENT_DEF, PARENT_ELEMENTS)] {
+        fill(&mut w, def, 0xb4, &mut r);
+        put(&mut w, def + 0x30, elements);
+        put(&mut w, def + 0xb0, TABLE);
+        graph_elements(&mut w, &mut r, elements);
+    }
+    put(&mut w, GRAPH_DEF + 0x4c, 2);
+    put(&mut w, GRAPH_DEF + 0x50, SLOTS);
+    fill(&mut w, SLOTS, 0x40, &mut r);
+    put(&mut w, SLOTS + 4, PARENT_TAG);
+    put(&mut w, SLOTS + 0x24, r.pick(&[PARENT_TAG, PARENT_TAG]));
+    fill(&mut w, TABLE, 4 * 20, &mut r);
+    for k in 0..4 {
+        byte(&mut w, TABLE + 20 * k + 0x10, r.pick(&[0, 1, 0x80]) as u8);
+    }
+    for gate in callees::PRELOAD_ON {
+        byte(&mut w, gate, r.pick(&[0, 1, 1, 1]) as u8);
+    }
+    let stubs = [stub(a::RESOURCE_REQUEST, 0, r.next())];
+    let case = Case {
+        point: points::ANIMATION_CHANNEL_GRAPH.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: CHANNEL, edx: 0x3333, ebx: 0x4444, ebp: 0x5555, esi: 0x6666, edi: 0x7777, ..Default::default() },
+        stack: &[],
+        stubs: &stubs,
+        watch: &[(CHANNEL, 8)],
+    };
+    check_balanced(&format!("1c6440 seed {seed}"), &case, &graph_entry, u32::MAX)
+}
+
+#[test]
+fn the_installed_hosts_graph_element_matches_1c6440() {
+    for seed in 1..=600 {
+        if !check_graph(seed) {
+            return;
+        }
+    }
+}
+
 // `bef30`.
 
 fn attachments_fn(cx: Cx) -> EntryFuture {

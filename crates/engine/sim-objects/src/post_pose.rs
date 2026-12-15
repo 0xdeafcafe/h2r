@@ -98,6 +98,9 @@ pub mod addr {
     pub const ANIMATION_VALID: u32 = points::ANIMATION_VALID.base;
     /// `(ecx channel) -> eax`: the channel's graph entry.
     pub const ANIMATION_GRAPH: u32 = points::ANIMATION_CHANNEL_GRAPH.base;
+    /// `1236f0 (eax resource, cl 1)`: the cache request `1c6440`'s preload
+    /// makes for a streamed element.
+    pub const RESOURCE_REQUEST: u32 = points::ANIMATION_RESOURCE_REQUEST.base;
     /// `(ecx object, esi out) -> al`.
     pub const MOTION_POSITION: u32 = points::OBJECT_MOTION_POSITION.base;
     /// `(ecx object, esi up out, edi forward out) -> al`.

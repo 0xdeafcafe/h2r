@@ -23,8 +23,10 @@
 //! exact ports), and the animation callees `16d940`, `e1670`, `a98b0`,
 //! `a9940`, `1c6440` and `1d3920` through their leaf ports
 //! (`engine::sim_native::pose_callees`, `impl.sim.pose-callees`) where a
-//! port takes the call; a port that declines leaves the guest call. Each
-//! runs on a CPU of its own entered at the call's `ESP`, with the call's
+//! port takes the call; a port that declines leaves the guest call, but
+//! for `1c6440`, whose declined calls (the preload on) run
+//! [`Calls::graph_element`]: the element and the preload `1dd9d0` in Rust,
+//! each cache request `1236f0` a guest call. Each leaf runs on a CPU of its own entered at the call's `ESP`, with the call's
 //! registers and stack words and the return address below them, under the
 //! guest's MXCSR at the entry ([`Cx::mxcsr`]; one that unmasks an exception
 //! keeps every callee a guest call, a gap). The eight getters `b8bd0`,
@@ -73,7 +75,8 @@
 //! | `bff10`, `bfe80`, `bfed0` mask | `ecx` source; `eax` mask; `eax` count, `esi` mask |
 //! | `bdb60` animate (under [`Calls::new`]) | `eax` count, `ecx` mask, `edx` object; stack: skeleton, block, orientations |
 //! | `bfe20` set flag | `eax` body `+4`, `ecx` `1e`, `edx` set |
-//! | `b6780`, `1c6440` (port declined) | `eax` block; `ecx` block |
+//! | `b6780`, `1c6440` (port declined and its dry pass faulted) | `eax` block; `ecx` block |
+//! | `1236f0` request (`1c6440`'s preload) | `eax` resource, `ecx` table with `cl` 1, `ebx` clip, `esi` element, `edi` graph (`edx` graph until a request returns) |
 //! | `a98b0`, `a9940` motion (port declined) | `ecx` object, `esi` out (`edi` second out) |
 //! | `1090d0` after root | `ebx` object; stack: matrices |
 //! | `1daea0` element (`bdb60`) | `eax` tag index `<< 4`, `ecx` clip, `edx` graph, `ebx` object, `esi` count, `edi` mask; stack: clip |
@@ -158,6 +161,7 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::LAYERS,
     addr::TYPE_POSE,
     addr::BLEND,
+    addr::RESOURCE_REQUEST,
 ];
 
 /// The MXCSR a host runs its Rust leaves under when its entry carries none
@@ -345,6 +349,57 @@ impl Calls {
         Some(Regs { eax, ..Regs::default() })
     }
 
+    /// `1c6440(ecx channel) -> eax` entered at `entry` (its return
+    /// address), for the calls its leaf port declines because the preload
+    /// is on: the element `1daea0` and the preload `1dd9d0` (with `1dafc0`
+    /// and `1dd840`) in Rust, each cache request `1236f0` a guest call at
+    /// retail's `ESP` (`entry - 0x24`, below `1daea0`'s and `1dd9d0`'s pushes)
+    /// with retail's `eax`, `ecx`, `ebx`, `esi`, `edi` (and `edx` on the
+    /// first). A dry pass reads everything first: a fault there is a gap,
+    /// `None`, and the call goes to the guest. `eax` the element.
+    async fn graph_element(&self, entry: u32, channel: u32) -> Option<u32> {
+        let plan = match self.cx.read(|m| graph_plan(m, channel)) {
+            Ok(p) => p,
+            Err(PlanError::Fault(f)) => {
+                return logging::gap!(None, "node matrices bd090: 1c6440 faulted at {:#x} (channel {channel:#x}); it is a guest call", f.addr);
+            }
+            Err(PlanError::Chain(e)) => {
+                return logging::gap!(None, "node matrices bd090: element {e:#x}'s variants run past {CHAIN_MAX}; 1c6440 is a guest call");
+            }
+        };
+        let Some(preload) = plan.preload else {
+            return Some(plan.element);
+        };
+        // `1236f0` is entered at `entry - 0x24`, the return address its call
+        // (or `1dd840`'s tail jump) leaves.
+        let reserve = self.cx.entry().esp.wrapping_sub(entry).wrapping_add(0x20);
+        let mut made = false;
+        for (i, t) in preload.requests.iter().enumerate() {
+            let on = match self.cx.read(|m| m.u8(t.resource.wrapping_add(0x10))) {
+                Ok(v) => v,
+                Err(f) => return logging::gap!(Some(plan.element), "node matrices bd090: 1dd9d0's request {i} faulted at {:#x}", f.addr),
+            };
+            if on == 0 {
+                continue;
+            }
+            let mut c = GuestCall::new(addr::RESOURCE_REQUEST)
+                .eax(t.resource)
+                .ecx((t.table & !0xff) | 1)
+                .ebx(preload.clip)
+                .esi(t.esi)
+                .edi(preload.graph)
+                .reserve(reserve);
+            if !made {
+                // `edx` is the graph until a request returns; after, as it
+                // left it.
+                c.edx = Some(preload.graph);
+            }
+            made = true;
+            call(&self.cx, "node matrices: preload request 1236f0", c).await;
+        }
+        Some(plan.element)
+    }
+
     /// Runs `run` as the callee of `c`: a CPU with `c`'s registers (the
     /// rest zero), `ESP` at the return address the call pushes and `c`'s
     /// stack words above it, under the host's MXCSR. The registers it
@@ -383,6 +438,124 @@ impl Calls {
             Err(e) => logging::gap!(None, "node matrices bd090: the Rust leaf {:#x} faulted ({e}); the call goes to the guest", c.target),
         }
     }
+}
+
+/// What `1c6440` does for a channel: its element, and the preload's
+/// requests when the preload runs.
+struct GraphPlan {
+    element: u32,
+    preload: Option<Preload>,
+}
+
+/// `1dd9d0(edx graph; clip)` past its gates: `graph` the graph the clip's
+/// slot names (`edi`), and each element whose resource it may request, in
+/// retail's order.
+struct Preload {
+    clip: u32,
+    graph: u32,
+    requests: Vec<Request>,
+}
+
+/// One `1236f0` the preload makes when the resource's byte `+10` is set:
+/// `resource` the record (`table + 20 * [element + 24]`), `esi` as retail
+/// has it at the call.
+struct Request {
+    resource: u32,
+    table: u32,
+    esi: u32,
+}
+
+/// Why a dry pass of `1c6440` stops: a read that faults, or a variant
+/// chain (from the element) past [`CHAIN_MAX`].
+enum PlanError {
+    Fault(MemFault),
+    Chain(u32),
+}
+
+impl From<MemFault> for PlanError {
+    fn from(f: MemFault) -> Self {
+        PlanError::Fault(f)
+    }
+}
+
+/// The longest variant chain the preload walks; a longer one is a gap (the
+/// guest would not return).
+const CHAIN_MAX: u32 = 4096;
+
+/// A dry pass of `1c6440`, `1daea0`, `1dafc0`, `1dd9d0` and `1dd840`: every
+/// read the calls make, none of their writes (their pushes only).
+fn graph_plan(m: &dyn GuestMemory, channel: u32) -> Result<GraphPlan, PlanError> {
+    let none = GraphPlan { element: 0, preload: None };
+    if m.u16(channel.wrapping_add(6))? == 0xffff {
+        return Ok(none);
+    }
+    let def = |m: &dyn GuestMemory, tag: u32| -> Result<u32, MemFault> {
+        m.u32(m.u32(points::TAG_ENTRIES.base)?.wrapping_add((tag & 0xffff) << 4).wrapping_add(8))
+    };
+    let graph = def(m, m.u32(channel)?)?;
+    let clip = m.u32(channel.wrapping_add(4))?;
+    let index = clip >> 16;
+    if index as u16 == 0xffff {
+        return Ok(none);
+    }
+    let element_in = |m: &dyn GuestMemory, g: u32, i: u32| -> Result<u32, MemFault> {
+        Ok(m.u32(g.wrapping_add(0x30))?.wrapping_add(sx16(i).wrapping_mul(0x6c)))
+    };
+    // `1dafc0(edx graph, ecx slot)`: the slot's parent graph, or 0.
+    let parent = |m: &dyn GuestMemory, slot: u32| -> Result<u32, MemFault> {
+        let slot = sx16(slot);
+        if (slot as i32) >= (m.u32(graph.wrapping_add(0x4c))? as i32) {
+            return Ok(0);
+        }
+        let tag = m.u32(m.u32(graph.wrapping_add(0x50))?.wrapping_add(slot << 5).wrapping_add(4))?;
+        if tag == u32::MAX { Ok(0) } else { def(m, tag) }
+    };
+    let slot = clip & 0xffff;
+    let owner = if slot == 0xffff { graph } else { parent(m, slot)? };
+    let element = element_in(m, owner, index)?;
+    // `1dd9d0`'s gates, the second read only when the first is set.
+    let [first, second] = callees::PRELOAD_ON;
+    if element == 0 || m.u8(first)? == 0 || m.u8(second)? == 0 {
+        return Ok(GraphPlan { element, preload: None });
+    }
+    // `1dd9d0`: the graph again (`1dafc0` for a slot), the element and its
+    // alias.
+    let owner = if slot == 0xffff { graph } else { parent(m, slot)? };
+    let start = element_in(m, owner, index)?;
+    let alias = u32::from(m.u16(start.wrapping_add(0x30))?);
+    let mut esi = if alias == 0xffff { start } else { element_in(m, owner, alias)? };
+    let mut requests = Vec::new();
+    let streamed = |m: &dyn GuestMemory, e: u32, esi: u32, requests: &mut Vec<Request>| -> Result<(), MemFault> {
+        if m.u8(e.wrapping_add(0x16))? & 0x10 != 0 {
+            let table = m.u32(owner.wrapping_add(0xb0))?;
+            let resource = table.wrapping_add(m.u32(e.wrapping_add(0x24))?.wrapping_mul(20));
+            m.u8(resource.wrapping_add(0x10))?;
+            requests.push(Request { resource, table, esi });
+        }
+        Ok(())
+    };
+    // `1dd840(eax index, edx graph)`: the element itself.
+    streamed(m, start, esi, &mut requests)?;
+    // The variants from the alias on (`+32`).
+    let mut n = 0;
+    loop {
+        let next = u32::from(m.u16(esi.wrapping_add(0x32))?);
+        if next == 0xffff {
+            break;
+        }
+        n += 1;
+        if n > CHAIN_MAX {
+            return Err(PlanError::Chain(start));
+        }
+        let e = element_in(m, owner, next)?;
+        streamed(m, e, esi, &mut requests)?;
+        esi = e;
+    }
+    Ok(GraphPlan { element, preload: Some(Preload { clip, graph: owner, requests }) })
+}
+
+fn sx16(v: u32) -> u32 {
+    v as u16 as i16 as i32 as u32
 }
 
 /// The return address a Rust leaf is entered with. It returns to no guest
@@ -473,6 +646,12 @@ impl Callout for Calls {
             let rust = match c.target {
                 addr::AFTER_ROOT => self.dispatcher(&c).await,
                 addr::ANIMATE => self.animate(&c).await,
+                // The leaf port declined (the preload is on, or a fault).
+                addr::ANIMATION_GRAPH if self.leaves == (Leaves::Pose { ports: true }) => {
+                    let entry = c.esp(self.cx.entry().esp);
+                    let element = self.graph_element(entry, c.ecx.unwrap_or(0)).await;
+                    element.map(|eax| Regs { eax, ..Regs::default() })
+                }
                 _ => None,
             };
             if let Some(r) = rust {

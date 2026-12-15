@@ -1257,6 +1257,8 @@ points! { ALL;
     /// through the animation cache when needed and stamps the cache entry's
     /// use (`+0x14`). The tick requests (`0x001236f0`), the render gets.
     ANIMATION_RESOURCE_GET @ 0x0012_37e0: [opaque], Optional, Hot; "docs/retail/engine-map/README.md";
+    /// The animation cache's request for a graph's resource record (`eax`, `cl` 1), from the clip preload `0x1dd9d0` and its `0x1dd840`.
+    ANIMATION_RESOURCE_REQUEST @ 0x0012_36f0: [fn(resource: eax, request: ecx) ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The animation cache turned on for a new map (`0x18ec60`, after the
     /// map's tags load and before `0x12c1e0` hands the arena's free pages
     /// to the pool); the cache is sized to the map after it.
