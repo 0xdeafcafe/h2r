@@ -100,7 +100,10 @@ The disc's per-type defaults in the `goof` tag play no part, so a script
 gives the same record offline, on Live and in the game. A script that
 wants a value the menu's Create New would have given states it.
 `h2 rules check <file.rules>` reports the engine index of the generated
-record. `h2 rules settings <file.rules>` lists the settings available on
+record, then one line for each preset: what it sets and its record's
+engine (`preset "Pro": 3 settings, 1 option, record engine 2 (Slayer)`),
+or the refusal of a preset whose record the game would not keep
+([rules-presets.md](../rules/rules-presets.md)). `h2 rules settings <file.rules>` lists the settings available on
 that index and marks the value of each as `script` or `stock`.
 
 **Checks, in three places.** No check falls back to another value.

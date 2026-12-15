@@ -628,7 +628,8 @@ pub fn check_text(label: &str, src: &str) -> Result<String, String> {
             let _ = writeln!(s, "  {} ({})", caps::spelled(e), unhostable_words(e));
         }
     }
-    for d in rules::diagnose_files(&root_name(label), src, &module_reader(label)).warnings() {
+    let full = rules::diagnose_files(&root_name(label), src, &module_reader(label));
+    for d in full.warnings() {
         let _ = writeln!(s, "{}", diagnostic_line(label, d));
     }
     // Over the budget or the IR cap: the report, then the refusal.
@@ -647,7 +648,34 @@ pub fn check_text(label: &str, src: &str) -> Result<String, String> {
             return Err(s);
         }
     }
+    // Each preset's variant (docs/formats/rules/rules-presets.md): the
+    // record a playlist or Live makes of it.
+    for p in &full.presets {
+        match variants::game_type::record_for_preset(&ir, p) {
+            Ok(record) => {
+                let ty = record.game_type();
+                let _ = writeln!(
+                    s,
+                    "preset \"{}\": {}, {}, record engine {} ({})",
+                    p.name,
+                    counted(p.settings.len() + p.raw.len(), "setting"),
+                    counted(p.options.len(), "option"),
+                    ty.engine(),
+                    ty.label()
+                );
+            }
+            Err(e) => {
+                let _ = writeln!(s, "{label}: refused: preset \"{}\": {e}", p.name);
+                return Err(s);
+            }
+        }
+    }
     Ok(s)
+}
+
+/// `1 option`, `3 options`.
+fn counted(n: usize, word: &str) -> String {
+    if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
 
 /// What `h2 rules settings` prints: the record of the script's own
@@ -1163,6 +1191,35 @@ settings {
         let err = settings_text("x.rules", "rules \"A\" 1\ntype slayer\nuses slayer\nsettings { nope = 1 }\n")
             .unwrap_err();
         assert!(err.starts_with("x.rules:4:"), "{err}");
+    }
+
+    #[test]
+    fn check_prints_each_preset_and_refuses_one_the_game_would_not_keep() {
+        let src = "rules \"Count\" 1\ntype slayer\noption kill_points: int 1..5 = 1\n\
+                   on kill(victim, killer) {\n    if let k = killer {\n        score(k, kill_points)\n    }\n}\n\
+                   preset \"Pro\" {\n    score_limit = 50\n    motion_sensor = false\n    setting_15 = 1\n    kill_points = 2\n}\n\
+                   preset \"Plain\" {\n    score_limit = 10\n}\n";
+        let text = check_text("c.rules", src).unwrap();
+        let record = text.lines().position(|l| l.starts_with("record engine: ")).unwrap_or_else(|| panic!("{text}"));
+        let engine = text.lines().nth(record).unwrap().trim_start_matches("record engine: ").to_string();
+        let lines: Vec<&str> = text.lines().skip(record + 1).collect();
+        assert_eq!(
+            lines,
+            [
+                format!("preset \"Pro\": 3 settings, 1 option, record engine {engine}"),
+                format!("preset \"Plain\": 1 setting, 0 options, record engine {engine}"),
+            ],
+            "{text}"
+        );
+        // A preset whose record the game would not keep is refused, named.
+        let jugg = "rules \"J\" 1\ntype juggernaut\nuses juggernaut\npreset \"Teams\" {\n    team_play = true\n}\n";
+        let err = check_text("j.rules", jugg).unwrap_err();
+        assert!(
+            err.ends_with(
+                "j.rules: refused: preset \"Teams\": the game would not keep the record: Juggernaut is never team play\n"
+            ),
+            "{err}"
+        );
     }
 
     #[test]
