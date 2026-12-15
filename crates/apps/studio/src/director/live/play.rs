@@ -79,8 +79,9 @@ struct NativeEncounter {
 // Alternate full banks only after confirmed retirement of the previous party.
 const NATIVE_SLOTS: u32 = pathfind::incursion::MAX_DEFENDERS as u32 + 1;
 
-fn approaching_post(pos: Option<[f32; 3]>, dead: bool, [x, _, _]: [f32; 3]) -> bool {
-    !dead && pos.is_some_and(|[a, _, _]| a >= x - 80.)
+fn approaching_post(pos: Option<[f32; 3]>, dead: bool, riding: bool, [x, _, _]: [f32; 3]) -> bool {
+    let lead = if riding { 80. } else { 44. };
+    !dead && pos.is_some_and(|[a, _, _]| a >= x - lead)
 }
 
 fn defenders(
@@ -1105,7 +1106,7 @@ impl Run {
         let Some((owned, _)) = &self.awaiting_crew else { return Ok(()) };
         // Stage both groups as the player enters the destination, before
         // either fork reaches the foot of the ramp. No lateral penalty.
-        if !approaching_post(sample.pos, sample.dead, owned.landings[0]) {
+        if !approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0]) {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
@@ -1359,12 +1360,14 @@ mod tests {
     #[test]
     fn crew_waits_for_a_live_approach_on_either_fork() {
         let post = [319., 23., 4.];
-        assert!(!approaching_post(None, false, post));
-        assert!(!approaching_post(Some([209., 23., 1.]), false, post));
-        assert!(!approaching_post(Some([303., 23., 1.]), true, post));
-        assert!(approaching_post(Some([239., 23., 1.]), false, post));
-        assert!(approaching_post(Some([239., -34., 1.]), false, post));
-        assert!(approaching_post(Some([320., -34., 1.]), false, post));
+        assert!(!approaching_post(Some([239., 23., 1.]), false, false, post));
+        assert!(approaching_post(Some([275., -34., 1.]), false, false, post));
+        assert!(!approaching_post(None, false, true, post));
+        assert!(!approaching_post(Some([209., 23., 1.]), false, true, post));
+        assert!(!approaching_post(Some([303., 23., 1.]), true, true, post));
+        assert!(approaching_post(Some([239., 23., 1.]), false, true, post));
+        assert!(approaching_post(Some([239., -34., 1.]), false, true, post));
+        assert!(approaching_post(Some([320., -34., 1.]), false, true, post));
         use place::Scale::{Compact, Wide};
         assert_eq!(defenders(Wide, true, true, None), 3);
         assert_eq!(defenders(Compact, false, false, None), 5);

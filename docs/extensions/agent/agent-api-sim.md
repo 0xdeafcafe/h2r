@@ -286,7 +286,7 @@ placement into a unit or crate.
 The Marine uses slot `8 * ((index - 1) % 2)`, followed by the defenders
 in order. Up to three face the Marine
 from the landing at 2, 5 and 8 world units before the control along X.
-Up to four more face uphill from 24, 30, 36 and 42 units before the
+Up to four more face the arriving player at deployment from 24, 30, 36 and 42 units before the
 control. Each group starts with an Elite followed by Grunts.
 
 Incursion disables random major upgrades on

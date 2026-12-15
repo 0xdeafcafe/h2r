@@ -156,6 +156,9 @@ impl Job {
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
         let zone = zone_for(self.intent.deck, &k.zones)?;
+        // Face the arriving fork once. Native perception owns all later turns.
+        let approach = cx.read(|m| body(m, None).map(|b| b.at))
+            .ok_or("missing native player at approach")?;
         let slots = slots(self.index);
         let away = if self.home == 0 { 1 } else { 0 };
         if opposed(cx, self.home, self.home).await?
@@ -182,12 +185,7 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                // The climbing patrol approaches the crest from the west.
-                Some(if (1..=LANDING_GUARDS).contains(&i) {
-                    std::f32::consts::PI
-                } else {
-                    0.
-                }),
+                Some(post_yaw(i, point, approach)),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {

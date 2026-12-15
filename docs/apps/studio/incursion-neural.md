@@ -70,13 +70,14 @@ runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first. A living player
-on either fork activates the encounter 80 world units before the Marine
+on either fork activates the encounter 44 world units before the Marine
+on foot or 80 in a vehicle. Both distances are measured
 along the route's X axis.
 
 The host checks each post against the live floor binding, classes and teams.
 An Elite and two Grunts guard the upper landing, with the Elite inside
-the deck control radius. A second Elite leads a group uphill toward the
-landing from below the Marine on the ramp.
+the deck control radius. A second Elite and the ramp sentries face the arrival fork at spawn.
+Native perception controls their subsequent turns.
 
 The Director places five defenders for compact layouts and six for wide
 layouts. Driving at reveal or clearing the previous group with the Marine
