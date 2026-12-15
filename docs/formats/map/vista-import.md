@@ -42,6 +42,7 @@ Xbox tag store (base) --> shared keys, spas / vrtx / stem ----------------------
 | Rule | Meaning |
 |---|---|
 | Vista resources | a resource of a converted tag that neither step made (in the Vista map or a Vista shared cache) becomes `Origin::Local`: its bytes are copied into the new map, never left as a pointer into an Xbox cache |
+| Structure BSPs | a Vista map holds an `sbsp` and its `ltmp` as ordinary tags, and its scenario's descriptor (`scnr +0x210`, 12 bytes) as zeros. The Xbox game loads a BSP as a region the descriptor names and returns to the menu on a zero one. `region_bsps` marks both tags `Region::Bsp` and gives each scenario element that names an `sbsp` its descriptor back (`Value::Bsp`); the builder lays the region and fills the descriptor ([map-builder.md](map-builder.md)) |
 | `shad` the base lacks | converted, then refitted onto the base's template ([Shaders](#shaders)) and listed in `vista_shaders`; a shader no rule fits is refused |
 | A failed conversion | an error naming the tag, recorded in `refused` |
 

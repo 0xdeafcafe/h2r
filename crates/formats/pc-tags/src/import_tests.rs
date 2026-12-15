@@ -2,7 +2,7 @@
 //! tags under real group names, laid out with [`to_pc_set`] and read with
 //! invented layouts; the base is an in-memory Xbox store.
 use crate::disc_tests::{maps, source};
-use crate::import::{VistaImport, from_base, to_xbox_map_from, to_xbox_map_over_store};
+use crate::import::{VistaImport, from_base, region_bsps, to_xbox_map_from, to_xbox_map_over_store};
 use crate::import_shaders::How;
 use crate::lay::{PcOptions, to_pc_set};
 use crate::source::PcSource;
@@ -313,6 +313,40 @@ fn a_tag_in_neither_the_map_nor_the_base_is_left_out_and_reported() {
     assert_ne!(data[4..8], [0xff; 4], "the reference to the shader is kept");
 }
 
+/// Vista holds a structure BSP as an ordinary tag under a zeroed
+/// descriptor. The import marks the BSP and its lightmap as a region's and
+/// gives each scenario element that names a BSP its descriptor back, for
+/// the builder to fill; an element naming none keeps its zeros.
+#[test]
+fn a_structure_bsp_goes_back_into_a_region_the_scenario_names() {
+    let (bsp, lightmap) = (key("sbsp", "invented\\structure"), key("ltmp", "invented\\lightmap"));
+    for k in [&bsp, &lightmap] {
+        let mut tag = one(k.clone(), vec![0; 0x10], Vec::new(), Vec::new());
+        region_bsps(&mut tag);
+        assert_eq!(tag.tree().unwrap().region, Region::Bsp, "{k}");
+    }
+    let mut shader = one(shader_key(), vec![0; 0x10], Vec::new(), Vec::new());
+    region_bsps(&mut shader);
+    assert_eq!(shader.tree().unwrap().region, Region::Metadata);
+
+    // The Xbox scenario: its descriptors are the 0x44-byte elements at
+    // +0x210, the references at +0x10 and +0x18 of each.
+    let mut scenario = with_block(one(scenario_key(), vec![0; 0x3e0], Vec::new(), Vec::new()), 0x210, 2 * 0x44);
+    {
+        let Body::Tree(t) = &mut scenario.body else { unreachable!() };
+        put(&mut t.nodes[0].bytes, 0x210, 2);
+        t.nodes[1].count = 2;
+        t.nodes[1].size = 0x44;
+        t.nodes[1].fields = vec![(0x14, Value::Ref(bsp.clone())), (0x1c, Value::Ref(lightmap.clone()))];
+    }
+    region_bsps(&mut scenario);
+    let fields = &scenario.tree().unwrap().nodes[1].fields;
+    assert_eq!(*fields, [(0, Value::Bsp), (0x14, Value::Ref(bsp)), (0x1c, Value::Ref(lightmap))]);
+    let once = scenario.clone();
+    region_bsps(&mut scenario);
+    assert_eq!(scenario, once, "a descriptor already there is left alone");
+}
+
 #[test]
 fn mcsr_is_dropped() {
     let map = vista_map();
@@ -446,8 +480,24 @@ fn the_owners_multiplayer_maps_build_over_the_store() {
                 continue;
             }
         };
-        let xbox = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+        let mut xbox = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
         assert!(xbox.scenario().is_some() && xbox.globals().is_some(), "{stem}");
+        // The level's structure BSP is a region its scenario names: the
+        // game stops the level on a zero descriptor.
+        let scenario = xbox.scenario().unwrap();
+        let (id, base) = (scenario.id, scenario.location.unwrap().address);
+        let root = xbox.read_tag_bytes(id).unwrap();
+        let word = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let (count, at) = (word(&root, 0x210), (word(&root, 0x214) - base) as usize);
+        assert!(count > 0, "{stem}: no structure BSP");
+        for i in 0..count as usize {
+            let e = at + i * 0x44;
+            assert!(
+                (0..3).all(|k| word(&root, e + k * 4) != 0),
+                "{stem}: BSP descriptor {i} is {:x?}",
+                &root[e..e + 12]
+            );
+        }
         let mut how: BTreeMap<String, usize> = BTreeMap::new();
         for (_, h) in &report.vista_shaders {
             *how.entry(format!("{h:?}")).or_default() += 1;
