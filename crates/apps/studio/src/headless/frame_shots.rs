@@ -419,9 +419,10 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "###outliner").is_none());
     h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
-    // The picker's own tree (the popup over the side panel's): a fold
-    // row's label is its title and key (`tree::Line::label`), its count
-    // ("\u{d7}2") the faint meta; a fold is only made of two or more.
+    // The picker's own tree (the popup over the side panel's). Only
+    // unnamed placements of one tag fold (frame.md, "Folds"; 4c720d44c7):
+    // the fixture's object names call both blasters "nm", so each keeps its
+    // row, `{title}###{Kind}-{i}` (`tree::Line::label`).
     let picker: Vec<(&str, &str)> = h
         .scene
         .items
@@ -429,11 +430,10 @@ fn the_frame_screens_render_with_one_shape() {
         .filter(|i| i.window.contains("viewport-placement-picker") && i.label.contains("Weapons"))
         .map(|i| (i.label.as_str(), i.window.as_str()))
         .collect();
-    assert!(
-        picker.iter().any(|(l, _)| l.contains("###fold-Weapons-") && l.to_ascii_lowercase().starts_with("blaster")),
-        "the two blasters fold in the picker: its Weapons rows {picker:?}; every Weapons row {:?}",
-        h.scene.items.iter().filter(|i| i.label.contains("Weapons")).map(|i| (&i.label, &i.window)).collect::<Vec<_>>()
-    );
+    for row in ["nm###Weapons-0", "nm###Weapons-1"] {
+        assert!(picker.iter().any(|(l, _)| *l == row), "the named blaster {row} keeps its row: {picker:?}");
+    }
+    assert!(!picker.iter().any(|(l, _)| l.contains("###fold-Weapons-")), "named blasters do not fold: {picker:?}");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
