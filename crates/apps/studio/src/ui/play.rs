@@ -114,6 +114,72 @@ pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> Stri
     }
 }
 
+/// The World's card for a view with no level the game can run
+/// (`PlayUi::world_note`): its glyph, words and the one action, as
+/// (label, id).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NoLevelCard {
+    pub glyph: &'static str,
+    pub title: String,
+    pub hint: String,
+    pub action: Option<(&'static str, &'static str)>,
+}
+
+/// The card for an open Halo 1 map read from its source and the way to
+/// its live view (`App::halo1_way`), or for a view with neither
+/// (docs/apps/studio/frame-world.md, "A Halo 1 map read from its source").
+pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>) -> NoLevelCard {
+    use crate::app::world::Halo1Way;
+    let Some((stem, way)) = way else {
+        return NoLevelCard {
+            glyph: icon::MAP,
+            title: "No level to show".into(),
+            hint: "This view holds no level the game can run. Open a level to see it here.".into(),
+            action: None,
+        };
+    };
+    let name = crate::app::imports_titles::title_of(h1_store::key::Game::Halo1, stem);
+    let card = |title: String, hint: &str, action| NoLevelCard { glyph: icon::DISC, title, hint: hint.into(), action };
+    match way {
+        Halo1Way::Open => card(
+            format!("{name}: read only"),
+            "Halo 1 maps are read from the disc here. The live view plays the imported level, where the map edits too.",
+            Some(("Open imported level", "world-h1-open")),
+        ),
+        Halo1Way::Importing => card(
+            format!("{name}: importing"),
+            "The live view plays the imported level. Open it from here when the import ends.",
+            Some(("Show Imports", "world-h1-imports")),
+        ),
+        Halo1Way::Import => card(
+            format!("{name}: read only"),
+            "Halo 1 maps are read from the disc here. Import Halo 1 to see this map in the live view and edit it.",
+            Some(("Import Halo 1", "world-h1-import")),
+        ),
+        Halo1Way::NoSource => card(
+            format!("{name}: read only"),
+            "The live view plays imported Halo 1 levels. Put the Halo 1 disc in the content folder to import it.",
+            None,
+        ),
+    }
+}
+
+/// The card's action for the open Halo 1 map: open its imported level,
+/// show the import under way, or start the import.
+fn follow_halo1_way(app: &mut App, stem: &str, way: &crate::app::world::Halo1Way) {
+    use crate::app::world::Halo1Way;
+    use h1_store::key::Game;
+    match way {
+        Halo1Way::Open => app.dispatch(crate::app::Action::OpenStoreLevel { game: Game::Halo1, map: stem.to_owned() }),
+        Halo1Way::Importing => app.imports_show(true, Some(Game::Halo1)),
+        Halo1Way::Import => match app.imports_convert(Game::Halo1, None, Some(stem), false) {
+            Ok(_) => app.imports_show(true, Some(Game::Halo1)),
+            Err(why) => app.error(why),
+        },
+        Halo1Way::NoSource => {}
+    }
+}
+
 pub struct PlayUi {
     pub play: Play,
     step_ticks: i32,
@@ -976,11 +1042,8 @@ impl PlayUi {
     fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
         use super::controls::{EmptyAction, empty_view};
 
-        if app.frame.world.asked != Source::Game || self.show_engine_picture(app) {
-            return;
-        }
-        let Some(level) = app.session.map_name() else { return };
-        let link = self.play.displayed_link(app);
+        // Every state draws a card, a loading line or the game's picture:
+        // the World is never blank (docs/apps/studio/frame-world.md, "One World").
         let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
             let back = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x, y]);
@@ -988,6 +1051,31 @@ impl PlayUi {
             ui.set_cursor_screen_pos(back);
             clicked
         };
+        if app.frame.world.asked == Source::Draft {
+            // `world.source draft` (tests): no picture, said so.
+            let cmd = EmptyAction { label: "Show the game", id: "world-show-game", off: None };
+            if card(icon::EYE, "The World is set to draft", "world.source asked for no picture of the level.", Some(cmd)) {
+                app.frame.world.asked = Source::Game;
+            }
+            return;
+        }
+        if self.show_engine_picture(app) {
+            return;
+        }
+        let Some(level) = app.session.map_name() else {
+            // A Halo 1 map read from its source: the game cannot run it, so
+            // the card names the level it can, or its import.
+            let way = app.halo1_way();
+            let shown = no_level_card(way.as_ref());
+            let cmd = shown.action.map(|(label, id)| EmptyAction { label, id, off: None });
+            if card(shown.glyph, &shown.title, &shown.hint, cmd)
+                && let Some((stem, way)) = way
+            {
+                follow_halo1_way(app, &stem, &way);
+            }
+            return;
+        };
+        let link = self.play.displayed_link(app);
         let failed = app.pairing.start_failure.is_some();
         if !failed && link.paired && app.game_window.popped() {
             let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", off: None };
