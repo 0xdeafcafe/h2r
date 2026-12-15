@@ -444,6 +444,7 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 | `H2_UPDATE_GOLDEN` | `1` rewrites the committed golden files of the Live protocol tests. |
 | `H2_S3_TEST_ENDPOINT`, `H2_S3_TEST_ACCESS_KEY`, `H2_S3_TEST_SECRET_KEY`, `H2_S3_TEST_BUCKET`, `H2_S3_TEST_REGION` | An S3-compatible bucket for `crates/live/live-server/tests/s3_server.rs`; the test skips without the first four. Region defaults to `auto`. |
 | `H2_LEAK`, `H2_TEST_FLAT_FAULT_CHILD` | Sentinels that the lab and flat-RAM tests set to check that the environment does or does not reach a child. |
+| `EVOLVED_PAKS`, `EVOLVED_DEFINITIONS` | Campaign Evolved install's `Meteorite/Content/Paks` directory and the external `haloce_evolved` JSON directory. The typed E10 tag test runs when both are set. [Campaign Evolved tags](../games/evolved/tags.md) |
 
 ## Web mock server
 
