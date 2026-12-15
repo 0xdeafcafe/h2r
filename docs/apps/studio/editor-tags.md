@@ -319,6 +319,16 @@ tag library**.
 | Index failed | **Tags are unavailable** · the reason | Set up tag library |
 | Listed, no tag open | **Pick a tag** · the five recent tags as rows (`App::saved_tags`) | a row opens its tag |
 
+
+Over and in place of a tag's form:
+
+| State | Where | Says | Actions |
+|---|---|---|---|
+| First tag ever opened | one line over the form | `⌘F finds a field · ⌘[ goes back · ⌘S saves` (`tags_side::FIRST_TAG_HINT`) | **Got it**, which leaves `<data root>/studio/hints/first-tag` so it never shows again |
+| Read only | a blue band over the form | the whole reason, never cut (`ui/tags.rs` `access_band`) | **Edit in a map** where a map can write it |
+| No layout for the group | the form | **Studio has no field names for this tag** · Bytes shows it raw. A structure BSP keeps its own dump | **Open Bytes** |
+| Lost tag | a Fields or Bytes tab whose tag the open map does not hold | **This tag is not in ascension** · Its map was closed, or it was never in this one. (`ui/frame.rs` `lost_tag`) | **Close tab** · **Find by name**, the command bar on its name |
+
 #### Previews
 
 A preview in a well (the stacked sheet, the aside) says under the picture
@@ -328,7 +338,12 @@ animation. A preview that cannot draw shows **No preview** and the reason
 as a sentence inside the well, never an empty box (`tag_preview::no_preview`);
 a shader's failed render is a Failed band with the reason where the picture
 goes, and its textures, colours and vectors stay under it
-(`fields/shader.rs` `preview`).
+(`fields/shader.rs` `preview`). A count of what draws the tag names its
+scope (`tag_preview::drawn_by`: **Drawn by 3 objects in ascension**), so
+it is not read as a count of placements or references. While the draft
+holds a list grown since the last save, which the edited map cannot place
+yet, a Stale band **Behind the draft** stands over the picture
+(`tag_preview::behind_draft`); every other edit is drawn at once.
 
 ### The windows and the panel
 

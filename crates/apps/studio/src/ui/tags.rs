@@ -37,6 +37,9 @@ pub(crate) mod layout;
 pub(crate) mod outline;
 mod path_bar;
 
+/// The form of a tag whose group has no layout here: what it says, once.
+const NO_LAYOUT: (&str, &str) = ("Studio has no field names for this tag", "Bytes shows it raw.");
+
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
 
@@ -1006,6 +1009,33 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
     }
 }
 
+/// Whether this run has seen the first-tag line dismissed (read from the
+/// data root once).
+static FIRST_TAG_SEEN: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+
+/// The one line over the first tag form ever opened (`tags_side::FIRST_TAG_HINT`),
+/// until **Got it** (docs/apps/studio/editor-tags.md, "Empty and first-run states").
+fn first_tag_line(ui: &Ui, app: &mut App) {
+    use std::sync::atomic::Ordering;
+    // Tests open many first tags under fresh data roots: the line would
+    // shift every form they measure. Its rule is `tags_side`'s, tested there.
+    if cfg!(test) {
+        return;
+    }
+    let seen = FIRST_TAG_SEEN.get_or_init(|| crate::app::tags_side::first_tag_seen(&app.data_root()).into());
+    if seen.load(Ordering::Relaxed) {
+        return;
+    }
+    super::controls::readout(ui, crate::app::tags_side::FIRST_TAG_HINT, None);
+    super::controls::same_line_if_fits(ui, "Got it");
+    if super::controls::ghost(ui, "Got it", "tags-first-tag-ok") {
+        seen.store(true, Ordering::Relaxed);
+        if let Err(e) = crate::app::tags_side::dismiss_first_tag(&app.data_root()) {
+            app.error(format!("Remember the tip: {e}"));
+        }
+    }
+}
+
 fn tag_fields(
     ui: &Ui,
     fonts: &Fonts,
@@ -1034,14 +1064,26 @@ fn tag_fields(
         return;
     }
     st.panel.follow(app);
+    first_tag_line(ui, app);
+    let doc = app.shown_tags();
+    let Some(t) = doc.tag(id) else { return };
     if coverage(doc, id).is_none() {
-        // No layout: the bytes only.
+        // No layout: a structure BSP keeps its own dump; any other tag says
+        // so once and offers Bytes, which shows it raw.
         if t.bsp.is_some() {
             if let Some(bytes) = doc.read_source(id, t.address, t.size) {
                 theme::panel_body(ui, "##bsp-bytes", || bsp_hex(ui, fonts, bytes));
             }
-        } else if let Some(b) = doc.read(id, t.address, t.size.min(4096)) {
-            ui.text(fields::hex_lines(&b));
+        } else if super::controls::view_state(
+            ui,
+            super::controls::ViewState::NoSource,
+            NO_LAYOUT.0,
+            NO_LAYOUT.1,
+            Some(("Open Bytes", "tag-open-bytes")),
+        ) && let Some(c) = app.frame.chain.cursor
+            && let Some(link) = app.frame.chain.links.get_mut(c)
+        {
+            link.lens = "bytes".into();
         }
         return;
     }

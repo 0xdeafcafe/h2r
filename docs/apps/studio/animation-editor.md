@@ -30,7 +30,10 @@ and every edit is a step of the graph's tab (Cmd+Z, `doc.undo`).
    suspension            ◆───────────│───────────────────◆
 ```
 
-**Clip** searches the graph and open drafts. **Create** holds Name,
+**Clip** searches the graph and open drafts. The clip and the Animations
+table's element follow each other: picking a source clip makes the
+navigation name `animations[n]` (`NavAction::Go`), and an element the
+navigation names there picks its clip (`ui/anim.rs` `clip_of_path`). **Create** holds Name,
 Length, New animation, Duplicate and Retarget. **Preview** chooses a model
 or an overlay base when available. Drafts have a **Placement** menu.
 
