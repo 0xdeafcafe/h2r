@@ -422,7 +422,7 @@ in `ebx`.
 **Component transform `bc5e0`** (`post.rs`). Callees: `1d1c10` (`esi`
 record, `ret`), `1d1ca0` (`edi` record, `ret`), `1d4360` (`edi` record,
 `ret 4`), `b91d0` (`eax`, `esi`, `edi`; `ret`), `b7430` and `b7740`
-(bodies, fused), `1d09d0` and `1d0ad0` (`eax` 0, `edx` record, `ecx`
+(typed entries, called out), `1d09d0` and `1d0ad0` (`eax` 0, `edx` record, `ecx`
 out, kept: `bc5e0` passes it on to `b7740`; `ret`), `1d96d0` (`eax` handle, `ret`). The network mode test is a
 byte `cmp al, 4`.
 
@@ -432,6 +432,14 @@ local (`push ecx`) whose byte 3 is the result; its position check is six
 (`ret 8`), `1c4a80` (`ret 8`), `bd020` (`ret 4`), `b8600`. `b7740`
 calls `b58c0`; `ba1d0` calls `1d09d0` and `1d0ad0`. `b9dd0` and `b9fc0`
 call nothing.
+
+The six run as typed entries (`sim_bridge::sim_transforms`, `replaces_guest`)
+over `sim_objects::transforms` and `sim_objects::bounds::update`: the same
+scalar SSE operations in the same order and the same callouts, but only
+`eax` (or `al`) and the pop are answered; ECX, EDX, the `xmm` registers,
+the flags and MXCSR are the callees' or the runtime's. These bodies stay
+as the oracle of `sim_transforms/tests.rs`, the differential against the
+typed entries and the lifted originals.
 
 ### Not verified for slice 4
 

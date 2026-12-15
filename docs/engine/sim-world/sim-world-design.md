@@ -493,6 +493,16 @@ label, the guest call lists it declares and its installer.
 call lists and runs its installer in `ALL`'s order. A slice fills its
 own module's row and edits no shared function.
 
+The object core's entries install the same way. `sim_bridge::sim_transforms`
+replaces the transform setters and getters (`b7430`, `b7740`, `b9dd0`,
+`b9fc0`, `ba1d0`) and the bounds update `bdef0` with kernels in
+`sim_objects::transforms` and `sim_objects::bounds::update` over a host
+trait (`TransformHost`). The live host reads and writes the guest bodies
+in place and awaits the partition, replication, physics and pose callees.
+A Rust caller whose host lends its `Cx` (the creature, the sound follow
+and listener updates) calls the kernels with its own stack reserve
+instead of the guest entry.
+
 ## Migration order
 
 Each slice is one lane: a few hundred to two thousand lines, one crate plus
