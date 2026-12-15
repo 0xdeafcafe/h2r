@@ -275,12 +275,13 @@ fn stepper(ui: &Ui, s: &Setup, w: f32, now: Instant) {
 fn running(ui: &Ui, app: &App, s: &Setup, job: Option<&JobView>, name: &str, w: f32, now: Instant) -> Option<Act> {
     let n = s.step.number();
     let headline = match &s.step {
-        Step::Queued | Step::Dataset => format!("Gathering {name}'s lines"),
+        Step::Queued | Step::Dataset(_) => format!("Gathering {name}'s lines"),
         Step::Transcribe(_) => format!("Listening to {name}'s clips"),
         Step::Install(_) => "Preparing the voice model".to_owned(),
         _ => format!("Teaching the model {name}'s voice"),
     };
     let cancel_off = match &s.step {
+        Step::Dataset(Some(_)) => Some("Stops before the next map is read"),
         Step::Install(Some(_)) => Some("Stops the setup here. The shared model's install finishes on its own"),
         _ => None,
     };
@@ -295,8 +296,20 @@ fn running(ui: &Ui, app: &App, s: &Setup, job: Option<&JobView>, name: &str, w: 
     };
     let (rate, eta) = job.map(|j| rate_eta(j, now)).unwrap_or((None, None));
     let status = match (&s.step, job) {
-        (Step::Queued | Step::Dataset, _) if app.voices.is_busy() => "Waiting for the voice job before it to end".to_owned(),
-        (Step::Queued | Step::Dataset, _) => "Reading the maps on your disc: nothing leaves this Mac".to_owned(),
+        (Step::Dataset(Some(_)), Some(j)) if j.progress.total > 0 => {
+            let mut t = format!(
+                "{} of {} maps read · {} clips found",
+                thousands(j.progress.done),
+                thousands(j.progress.total),
+                thousands(j.feed.found)
+            );
+            if let Some(e) = eta {
+                t.push_str(&format!(" · {}", eta_words(e)));
+            }
+            t
+        }
+        (Step::Queued | Step::Dataset(None), _) if app.voices.is_busy() => "Waiting for the voice job before it to end".to_owned(),
+        (Step::Queued | Step::Dataset(_), _) => "Reading the maps on your disc: nothing leaves this Mac".to_owned(),
         (Step::Transcribe(_), Some(j)) if j.progress.total > 0 => {
             let mut t = format!("{} of {} clips written out", thousands(j.progress.done), thousands(j.progress.total));
             if let Some(r) = rate {
@@ -324,7 +337,8 @@ fn running(ui: &Ui, app: &App, s: &Setup, job: Option<&JobView>, name: &str, w: 
     match (&s.step, job) {
         (Step::Transcribe(_), Some(j)) => clips(ui, &j.feed.clips, w, now),
         (Step::Train(_), Some(j)) => training(ui, &s.character, j, rate, eta, w, now),
-        (Step::Install(_), Some(j)) => log(ui, &j.log, w),
+        // The maps as they are read, and the install's lines.
+        (Step::Dataset(_) | Step::Install(_), Some(j)) => log(ui, &j.log, w),
         _ => {}
     }
     act

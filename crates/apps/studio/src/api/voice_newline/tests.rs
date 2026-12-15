@@ -492,3 +492,63 @@ fn a_training_view_cancel_stops_the_fine_tune_where_it_is() {
     let r = call(&mut api, &mut app, m::VOICE_NEWLINE_SETUP, json!({"character": "cortana", "min_minutes": 0, "wait": true}));
     assert_eq!(r["setup"]["step"], "ready", "{r}");
 }
+
+#[test]
+fn a_setups_dataset_is_read_on_a_worker_and_a_cancel_stops_it_between_maps() {
+    use crate::voice::dataset::{self, Decoded, DialogueSound, LineSource, Options, Rules};
+    use crate::voice::fake::FakeLines;
+
+    let t = Temp::new("dataset-job");
+    let mut app = test_app(&t);
+    let mut api = Api::new();
+    // Installed, nothing built: the chain's first step builds the dataset.
+    test_setup(&mut app, true, false);
+    let r = call(
+        &mut api,
+        &mut app,
+        m::VOICE_NEWLINE_SETUP,
+        json!({"character": "cortana", "min_minutes": 0, "wait": true}),
+    );
+    assert_eq!(r["setup"]["step"], "ready", "{r}");
+    // It ran as a job: its progress is the maps read of all, its feed
+    // the clips it kept.
+    let status = call(&mut api, &mut app, m::VOICE_DATASET_STATUS, json!({}));
+    let job = status["jobs"].as_array().unwrap().iter().find(|j| j["kind"] == "dataset").expect("the dataset job");
+    assert_eq!(job["state"], "done", "{job}");
+    assert_eq!(job["stage"], "dataset");
+    assert!(job["total"].as_u64().unwrap() > 0 && job["done"] == job["total"], "{job}");
+    assert!(job["result"]["kept"].as_u64().unwrap() > 0, "{job}");
+    let view = app.voices.job_view(job["id"].as_u64().unwrap()).expect("the job");
+    assert_eq!(view.feed.found, job["result"]["kept"].as_u64().unwrap());
+    assert!(app.voices_dir().join("cortana").join(dataset::MANIFEST).exists());
+
+    // A cancelled source stops the build before its next map, and the old
+    // manifest (its clips are cleared) goes with it.
+    struct Stopped(FakeLines);
+    impl LineSource for Stopped {
+        fn maps(&mut self) -> Vec<String> {
+            self.0.maps()
+        }
+        fn dialogue(&mut self, map: &str) -> Result<Vec<DialogueSound>, String> {
+            self.0.dialogue(map)
+        }
+        fn subtitles(&mut self, map: &str) -> Result<Vec<(String, String)>, String> {
+            self.0.subtitles(map)
+        }
+        fn permutations(&mut self, map: &str, s: &DialogueSound) -> Result<usize, String> {
+            self.0.permutations(map, s)
+        }
+        fn decode(&mut self, map: &str, s: &DialogueSound, p: usize) -> Result<Decoded, String> {
+            self.0.decode(map, s, p)
+        }
+        fn cancelled(&self) -> bool {
+            true
+        }
+    }
+    let dir = t.0.join("stopped");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(dataset::MANIFEST), b"").unwrap();
+    let e = dataset::build(&mut Stopped(FakeLines::sample()), "cortana", &Rules::default(), &Options::default(), &dir);
+    assert!(e.is_err());
+    assert!(!dir.join(dataset::MANIFEST).exists());
+}

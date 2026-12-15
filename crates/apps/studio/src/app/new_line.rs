@@ -98,8 +98,9 @@ pub enum Asked {
 pub enum Step {
     /// Asked, not started.
     Queued,
-    /// Building the dataset from the disc.
-    Dataset,
+    /// Building the dataset from the disc; the job (on a worker) when
+    /// one runs.
+    Dataset(Option<u64>),
     /// The local Whisper writes the text of the clips with none (a job).
     Transcribe(u64),
     /// Installing the local model; the job when one runs.
@@ -125,7 +126,7 @@ impl Step {
     /// 1 to 4: where the chain is.
     pub fn number(&self) -> usize {
         match self {
-            Step::Queued | Step::Dataset => 1,
+            Step::Queued | Step::Dataset(_) => 1,
             Step::Transcribe(_) => 2,
             Step::Install(_) => 3,
             Step::Train(_) => 4,
@@ -137,7 +138,7 @@ impl Step {
     pub fn job(&self) -> Option<u64> {
         match self {
             Step::Transcribe(j) => Some(*j),
-            Step::Install(j) | Step::Train(j) => *j,
+            Step::Dataset(j) | Step::Install(j) | Step::Train(j) => *j,
             _ => None,
         }
     }
@@ -145,7 +146,7 @@ impl Step {
     pub fn name(&self) -> &'static str {
         match self {
             Step::Queued => "queued",
-            Step::Dataset => "dataset",
+            Step::Dataset(_) => "dataset",
             Step::Transcribe(_) => "transcribe",
             Step::Install(_) => "install",
             Step::Train(_) => "train",
@@ -719,8 +720,18 @@ impl App {
             }
         };
         match step {
-            Step::Queued => set(self, Step::Dataset),
-            Step::Dataset => {
+            Step::Queued => set(self, Step::Dataset(None)),
+            Step::Dataset(Some(job)) => match ended(self, job) {
+                None => {}
+                Some(Err(why)) => set(self, Step::Failed(why)),
+                // Built: the clips with no subtitle are transcribed next.
+                Some(Ok(())) => match self.start_asr_if_pending(&character) {
+                    Ok(Some(job)) => set(self, Step::Transcribe(job)),
+                    Ok(None) => set(self, Step::Install(None)),
+                    Err(e) => fail(self, e),
+                },
+            },
+            Step::Dataset(None) => {
                 if self.voices.is_busy() {
                     return;
                 }
@@ -733,20 +744,26 @@ impl App {
                         Ok(job) => set(self, Step::Transcribe(job)),
                         Err(e) => fail(self, e),
                     },
-                    _ => {
-                        let r = self.voice_dataset_build(super::voices::BuildParams {
-                            character: character.clone(),
-                            asr: true,
-                            ..Default::default()
-                        });
-                        match r {
-                            Ok(v) => match v["asr_job"].as_u64() {
-                                Some(job) => set(self, Step::Transcribe(job)),
-                                None => set(self, Step::Install(None)),
-                            },
-                            Err(e) => fail(self, e),
+                    _ => match self.start_dataset(&character) {
+                        Ok(Some(job)) => set(self, Step::Dataset(Some(job))),
+                        Err(e) => fail(self, e),
+                        // No source to read on a worker (a lone open
+                        // scenario): read it here.
+                        Ok(None) => {
+                            let r = self.voice_dataset_build(super::voices::BuildParams {
+                                character: character.clone(),
+                                asr: true,
+                                ..Default::default()
+                            });
+                            match r {
+                                Ok(v) => match v["asr_job"].as_u64() {
+                                    Some(job) => set(self, Step::Transcribe(job)),
+                                    None => set(self, Step::Install(None)),
+                                },
+                                Err(e) => fail(self, e),
+                            }
                         }
-                    }
+                    },
                 }
             }
             Step::Transcribe(job) => match ended(self, job) {

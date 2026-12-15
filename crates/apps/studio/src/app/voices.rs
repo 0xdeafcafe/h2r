@@ -65,6 +65,8 @@ pub struct Feed {
     pub losses: Vec<(u64, f32)>,
     /// The lines one pass of a fine-tune trains on: an epoch's steps.
     pub per_epoch: u64,
+    /// The clips a dataset build has kept so far.
+    pub found: u64,
     /// The first count of this stage and when it came: the rate's start.
     pub first: Option<(Instant, u64)>,
 }
@@ -137,6 +139,11 @@ impl JobCtl {
 
     pub(crate) fn per_epoch(&self, lines: u64) {
         self.with(|s| s.feed.per_epoch = lines);
+    }
+
+    /// The clips a dataset build has kept so far.
+    pub(crate) fn found(&self, clips: u64) {
+        self.with(|s| s.feed.found = clips);
     }
 
     /// What kills the job's sidecar on a cancel.
@@ -345,7 +352,7 @@ pub struct Voices {
     pub clone: CloneVoice,
     /// Where the dataset builder reads from instead of the source's maps
     /// (the tests' invented maps).
-    pub lines: Option<Box<dyn LineSource>>,
+    pub lines: Option<Arc<Mutex<dyn LineSource + Send>>>,
     jobs: Vec<Job>,
     next_job: u64,
     /// The lines of the Voices window's batch ([`super::voice_batch`]).
@@ -692,6 +699,162 @@ impl LineSource for AppLines<'_> {
     }
 }
 
+/// The source's maps read on a worker (the setup's dataset step): each
+/// map opened from its file in turn, its sounds' headers, subtitles and
+/// permutations read and decoded there, as [`AppLines`] reads them
+/// through the Tags tool. Nothing of the App is touched: the window
+/// draws on while it reads.
+struct MapLines {
+    locator: super::tag_browse::Locator,
+    /// The source's path, for the codec tables a WMA sound needs.
+    source: Option<PathBuf>,
+    tables: Option<Option<Arc<wma::Tables>>>,
+    open: Option<OpenMap>,
+}
+
+/// The map [`MapLines`] reads now.
+struct OpenMap {
+    name: String,
+    map: super::tag_browse::AnyMap,
+    files: crate::app::assets::ResourceFiles,
+    gestalt: Option<tags::sound::Gestalt>,
+    sounds: BTreeMap<u32, (tags::sound::SoundHeader, tags::sound::Sound)>,
+}
+
+impl MapLines {
+    fn at(&mut self, name: &str) -> Result<&mut OpenMap, String> {
+        if !self.open.as_ref().is_some_and(|o| o.name.eq_ignore_ascii_case(name)) {
+            let (map, files) = self.locator.open_map(name)?;
+            self.open = Some(OpenMap { name: name.to_owned(), map, files, gestalt: None, sounds: BTreeMap::new() });
+        }
+        Ok(self.open.as_mut().expect("open"))
+    }
+
+    /// Sound `id` of map `name`: its header and its resolved ranges.
+    fn sound(&mut self, name: &str, id: u32) -> Result<(), String> {
+        let o = self.at(name)?;
+        if o.sounds.contains_key(&id) {
+            return Ok(());
+        }
+        if o.gestalt.is_none() {
+            o.gestalt = Some(tags::sound::Gestalt::read(&mut o.map).map_err(|e| format!("{name}: {e}"))?);
+        }
+        let header = tags::sound::read_header(&mut o.map, TagId(id)).map_err(|e| e.to_string())?;
+        let sound = o.gestalt.as_ref().expect("gestalt").resolve(&header).map_err(|e| e.to_string())?;
+        o.sounds.insert(id, (header, sound));
+        Ok(())
+    }
+
+    /// The codec tables, read once from the source's executable.
+    fn tables(&mut self) -> Option<Arc<wma::Tables>> {
+        if self.tables.is_none() {
+            let t = self.source.as_ref().and_then(|path| {
+                let source = editor_core::MapSource::open(path).ok()?;
+                let (_, xbe) = source.executable().ok()?;
+                super::audition::load_tables(&xbe).ok().map(Arc::new)
+            });
+            self.tables = Some(t);
+        }
+        self.tables.clone().flatten()
+    }
+}
+
+impl LineSource for MapLines {
+    fn maps(&mut self) -> Vec<String> {
+        self.locator.names()
+    }
+
+    fn dialogue(&mut self, map: &str) -> Result<Vec<DialogueSound>, String> {
+        let o = self.at(map)?;
+        let ids: Vec<(TagId, String)> = o
+            .map
+            .tags()
+            .iter()
+            .filter(|t| t.group.0 == *b"snd!")
+            .filter_map(|t| Some((t.id, t.name.clone()?)))
+            .filter(|(_, n)| dataset::is_dialogue(n))
+            .collect();
+        Ok(ids
+            .into_iter()
+            .filter_map(|(id, name)| {
+                let h = tags::sound::read_header(&mut o.map, id).ok()?;
+                Some(DialogueSound { id: id.0, name, class: h.class })
+            })
+            .collect())
+    }
+
+    fn subtitles(&mut self, map: &str) -> Result<Vec<(String, String)>, String> {
+        dataset::subtitles_of(&mut self.at(map)?.map)
+    }
+
+    fn permutations(&mut self, map: &str, s: &DialogueSound) -> Result<usize, String> {
+        self.sound(map, s.id)?;
+        let o = self.open.as_ref().expect("open");
+        Ok(o.sounds[&s.id].1.ranges.first().map_or(0, |r| r.permutations.len()))
+    }
+
+    fn decode(&mut self, map: &str, s: &DialogueSound, p: usize) -> Result<Decoded, String> {
+        self.sound(map, s.id)?;
+        let wants = {
+            let o = self.open.as_ref().expect("open");
+            super::audition::needs_executable(&o.sounds[&s.id].0)
+        };
+        let tables = if wants { self.tables() } else { None };
+        let o = self.open.as_mut().expect("open");
+        let (header, sound) = &o.sounds[&s.id];
+        let perm = sound
+            .ranges
+            .first()
+            .and_then(|r| r.permutations.get(p))
+            .ok_or_else(|| format!("no permutation {p}"))?;
+        let c = super::audition::decode_permutation(
+            header,
+            o.gestalt.as_ref().expect("gestalt"),
+            perm,
+            &mut super::audition::Raw(&mut o.files),
+            tables.as_deref(),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Decoded { rate: c.rate, channels: c.channels, pcm: c.pcm.to_vec() })
+    }
+}
+
+/// A line source as a job reads it: the build's place as the job's
+/// progress (`dataset`, maps read of all, the map read next as its text)
+/// and its clips found in the feed, and the job's cancel between maps.
+struct Watched<'a> {
+    inner: &'a mut dyn LineSource,
+    ctl: &'a JobCtl,
+    on: &'a mut dyn FnMut(&Progress),
+}
+
+impl LineSource for Watched<'_> {
+    fn maps(&mut self) -> Vec<String> {
+        self.inner.maps()
+    }
+    fn dialogue(&mut self, map: &str) -> Result<Vec<DialogueSound>, String> {
+        self.inner.dialogue(map)
+    }
+    fn subtitles(&mut self, map: &str) -> Result<Vec<(String, String)>, String> {
+        self.inner.subtitles(map)
+    }
+    fn permutations(&mut self, map: &str, s: &DialogueSound) -> Result<usize, String> {
+        self.inner.permutations(map, s)
+    }
+    fn decode(&mut self, map: &str, s: &DialogueSound, p: usize) -> Result<Decoded, String> {
+        self.inner.decode(map, s, p)
+    }
+    fn cancelled(&self) -> bool {
+        self.ctl.cancelled()
+    }
+    fn reading(&mut self, done: usize, maps: usize, clips: usize, map: &str) {
+        self.ctl.found(clips as u64);
+        let mut p = Progress::new("dataset", done as u64, maps as u64);
+        p.text = (!map.is_empty()).then(|| format!("reading {map}"));
+        (self.on)(&p);
+    }
+}
+
 /// What `voice.dataset.build` is asked for.
 #[derive(Clone, Debug, Default)]
 pub struct BuildParams {
@@ -860,10 +1023,9 @@ impl App {
     /// Runs `f` over the dataset source: the tests' invented maps, else
     /// the source's maps through the Tags tool.
     fn with_lines<T>(&mut self, f: impl FnOnce(&mut dyn LineSource) -> T) -> T {
-        if let Some(mut l) = self.voices.lines.take() {
-            let r = f(l.as_mut());
-            self.voices.lines = Some(l);
-            return r;
+        if let Some(l) = self.voices.lines.clone() {
+            let mut l = l.lock().expect("the line source");
+            return f(&mut *l);
         }
         let mut lines = AppLines::new(self);
         f(&mut lines)
@@ -977,6 +1139,65 @@ impl App {
             "dataset": summary.json(),
             "asr_job": asr_job,
         }))
+    }
+
+    /// Starts the job that builds `character`'s dataset off the UI thread
+    /// (the setup's first step): every map of the open source read on the
+    /// job's thread ([`MapLines`], or the tests' line source), its
+    /// progress the maps read of all and the clips kept, cancelled between
+    /// maps. `None` when there is no source to read on a worker (a lone
+    /// open scenario): [`App::voice_dataset_build`] reads it here instead.
+    pub(crate) fn start_dataset(&mut self, character: &str) -> Result<Option<u64>, VoiceError> {
+        let rules = App::voice_rules(character, None)?;
+        let dir = self.voices_dir().join(character);
+        let fake = self.voices.lines.clone();
+        let locator = match (&fake, self.source.as_ref()) {
+            (Some(_), _) => None,
+            (None, Some(source)) => {
+                let names = self.maps().to_vec();
+                Some((super::tag_browse::Locator::new(source, &names), source.path().to_path_buf()))
+            }
+            (None, None) => return Ok(None),
+        };
+        let c = character.to_owned();
+        self.voices
+            .start("dataset", Some(character), move |on, ctl| {
+                let opts = Options::default();
+                let report = match (fake, locator) {
+                    (Some(l), _) => {
+                        let mut l = l.lock().map_err(|_| VoiceError::Io("the line source".into()))?;
+                        let mut w = Watched { inner: &mut *l, ctl, on };
+                        dataset::build(&mut w, &c, &rules, &opts, &dir)?
+                    }
+                    (None, Some((locator, source))) => {
+                        let mut m = MapLines { locator, source: Some(source), tables: None, open: None };
+                        let mut w = Watched { inner: &mut m, ctl, on };
+                        dataset::build(&mut w, &c, &rules, &opts, &dir)?
+                    }
+                    (None, None) => unreachable!("a source is checked before the job"),
+                };
+                if report.maps_read == 0 {
+                    return Err(VoiceError::Setup("no map was read: open a disc or a folder of maps first".into()));
+                }
+                Ok(json!({
+                    "kept": report.lines.len(),
+                    "tags": report.tags,
+                    "maps_read": report.maps_read,
+                    "dataset": dataset::summarize(&report.lines).json(),
+                }))
+            })
+            .map(Some)
+    }
+
+    /// Starts the transcription of `character`'s clips that have no text,
+    /// when there are any.
+    pub(crate) fn start_asr_if_pending(&mut self, character: &str) -> Result<Option<u64>, VoiceError> {
+        let manifest = self.voices_dir().join(character).join(dataset::MANIFEST);
+        let lines = dataset::read_manifest(&manifest)?;
+        if dataset::summarize(&lines).pending_asr == 0 {
+            return Ok(None);
+        }
+        self.start_asr(character).map(Some)
     }
 
     /// Starts the job that transcribes `character`'s clips with no text.

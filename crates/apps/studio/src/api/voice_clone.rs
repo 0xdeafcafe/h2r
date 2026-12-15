@@ -429,7 +429,7 @@ pub(crate) fn test_setup(
         FakeLauncher::default()
     };
     app.voices.set_launcher(std::sync::Arc::new(fake.clone()));
-    app.voices.lines = Some(Box::new(FakeLines::sample()));
+    app.voices.lines = Some(std::sync::Arc::new(std::sync::Mutex::new(FakeLines::sample())));
     app.audition.headless = true;
     if build {
         app.voice_dataset_build(BuildParams {

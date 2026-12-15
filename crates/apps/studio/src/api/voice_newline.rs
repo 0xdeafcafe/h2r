@@ -42,7 +42,7 @@ const SETUP: MethodDef = def(
 );
 const CANCEL: MethodDef = def(
     m::VOICE_NEWLINE_CANCEL,
-    "Cancel a voice's running one-time setup: a transcription stops before its next batch of clips (the clips already written out are kept), a fine-tune at once (its sidecar is killed; no weights are written). An install of the shared local model is not stopped and runs to its end. The chain's step becomes `cancelled` with `reached`, the step it stopped at; voice.newline.setup starts it again",
+    "Cancel a voice's running one-time setup: the dataset build stops before its next map, a transcription stops before its next batch of clips (the clips already written out are kept), a fine-tune at once (its sidecar is killed; no weights are written). An install of the shared local model is not stopped and runs to its end. The chain's step becomes `cancelled` with `reached`, the step it stopped at; voice.newline.setup starts it again",
     r#"{"character":"string"}"#,
     r#"{"character":"string","cancelled":"boolean (false: no setup of it was running)","setup":"{step,number,of,line,reached?}|null"}"#,
     r#"{"character":"cortana"}"#,

@@ -206,8 +206,16 @@ sound, or a character's voice) or from the Chat
    dataset, an installed model, a fine-tune) is passed at once. A
    failure stops the chain with why and **Try again** starts it from the
    top; the fine-tune's refusal for too little speech (under 10 minutes)
-   is one such stop, and `min_minutes` lowers it. **Cancel**
-   (`App::new_line_cancel`, `voice.newline.cancel`) stops a
+   is one such stop, and `min_minutes` lowers it. Step 1 is a job too
+   (`App::start_dataset`): every map of the source is read on its thread
+   (`MapLines`: each map opened from its file, its sounds decoded there),
+   never through the Tags tool, so the window draws on and the Tags list
+   keeps its map and selection; its progress is the maps read of all and
+   the clips kept. With no source (a lone open scenario) it reads on the
+   UI thread as `voice.dataset.build` does (`AppLines`, which puts the
+   browsed map back as it was, its selected tag with it). **Cancel**
+   (`App::new_line_cancel`, `voice.newline.cancel`) stops the dataset
+   build before its next map (its half-built manifest is removed), a
    transcription before its next batch and a fine-tune at once (its
    sidecar is killed, `Sidecar::stopper`); the shared model's install
    runs on to its end. A chain that did work ends by saying a first line
@@ -273,7 +281,7 @@ green ready, amber stopped).
 
 | Step | Headline and status | Feed |
 |---|---|---|
-| Dataset | Gathering `<name>`'s lines; reading the maps on the disc | none (the build is one call) |
+| Dataset | Gathering `<name>`'s lines; `n of m maps read · clips found · ETA` | the maps as they are read (`reading <map>`) |
 | Transcribe | Listening to `<name>`'s clips; `n of m clips written out · rate · ETA` | each clip as the Whisper writes it out, newest on top: its envelope, its length, its text typing in (`heard nothing: left out` for an empty one) |
 | Model | Preparing the voice model; the install stage, one time, shared by every voice | the install's last three lines |
 | Fine-tune | Teaching the model `<name>`'s voice; the lines it learns from | tiles for step, epoch (`step / lines + 1`), rate and time left, and the loss curve: x the step over all steps, the area under it washed, the newest point pulsing once |
@@ -284,7 +292,8 @@ Every number is a job event: the job's `Progress`, and its `Feed`
 (`app/voices.rs`): the clips a transcription wrote out (`JobCtl::heard`,
 after each batch of 16, with the clip's envelope read from its WAV), the
 fine-tune's mean loss parsed from the sidecar's `loss 0.4123` progress
-text (`loss_of`, `JobCtl::loss`) and the lines per epoch, and the first
+text (`loss_of`, `JobCtl::loss`) and the lines per epoch, the clips a dataset
+build has kept (`JobCtl::found`, its `LineSource::reading` each map), and the first
 count of the stage, which the rate and ETA run from (none for two
 seconds). A batch of clips lands at once, so each shows 90 ms after the
 one before (at most 1.5 s late). The job's `voice.dataset.status` entry
