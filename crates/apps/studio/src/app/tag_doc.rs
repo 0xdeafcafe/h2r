@@ -91,6 +91,10 @@ pub const NESTED_GROWTH: &str = "the block lies in elements that were grown and 
 /// Why an element with child arrays is not duplicated.
 pub const SHARED_CHILDREN: &str = "the element has nonempty child blocks or data: a copy would \
      share those arrays with it";
+/// How a refusal of a write into data another tag shares begins: the tab
+/// answers **Edit both** once ([`TagDoc::allow_shared`]) and the write goes
+/// through, filed under every owner.
+pub const SHARED_PREFIX: &str = "shared:";
 /// Why a structural field is shown only: a count, address or resource
 /// pointer, which by hand would corrupt the map.
 pub const STRUCTURAL: &str = "Set by the editor. Add or remove list items to change it.";
@@ -183,6 +187,23 @@ struct Origins {
     /// Bytes per element.
     size: u32,
     from: Vec<Option<u32>>,
+}
+
+/// The draft's state of one tag's own bytes and its lists' origins
+/// ([`TagDoc::snapshot`]): what a checkpoint holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TagSnapshot {
+    pub tag: TagId,
+    /// The draft's bytes that differ from Saved, by address.
+    pub bytes: BTreeMap<u32, u8>,
+    origins: BTreeMap<(TagId, u32), Origins>,
+}
+
+impl TagSnapshot {
+    /// How many bytes of the tag differ from Saved.
+    pub fn changed(&self) -> usize {
+        self.bytes.len()
+    }
 }
 
 /// A change of one block's [`Origins`] by a step: the tag and the block's
@@ -355,8 +376,13 @@ struct Loaded {
     /// Source BSP regions, keyed by file offset. Virtual addresses can
     /// repeat in different regions.
     bsp_regions: Arc<HashMap<u64, Vec<u8>>>,
-    /// Changed bytes by region and address.
+    /// Changed bytes by region and address: the draft over the Saved
+    /// source.
     overlay: BTreeMap<Region, BTreeMap<u32, u8>>,
+    /// The disc's byte at each address the Saved layer changed
+    /// ([`TagDoc::fold_base`], [`TagDoc::settle`]): the source buffers hold
+    /// Saved (disc and enabled packages), and these say the disc.
+    disc: BTreeMap<Region, BTreeMap<u32, u8>>,
     /// The scenario payload `[lo, hi)`.
     scenario: Option<(u32, u32)>,
     /// Provisional address of grown elements (past the metadata's end,
@@ -387,6 +413,91 @@ impl Loaded {
         };
         let at = address.checked_sub(start)? as usize;
         buf.get(at..at.checked_add(len as usize)?)
+    }
+
+    /// The source buffer's byte at `address`, to write: what a fold of the
+    /// draft into Saved changes ([`TagDoc::fold_base`]).
+    fn src_byte_mut(&mut self, region: Region, address: u32) -> Option<&mut u8> {
+        if let Region::Bsp(space) = region {
+            let offset = (space.translate(address, 1).ok()? - space.file_offset) as usize;
+            return Arc::make_mut(&mut self.bsp_regions)
+                .get_mut(&space.file_offset)?
+                .get_mut(offset);
+        }
+        if address >= self.ext_base {
+            return self.ext.get_mut((address - self.ext_base) as usize);
+        }
+        let at = address.checked_sub(self.base)? as usize;
+        Arc::make_mut(&mut self.meta).get_mut(at)
+    }
+
+    /// Make the draft's bytes at `addresses` of `region` the source's
+    /// (Saved), keeping each one's disc byte the first time it changes.
+    fn fold(&mut self, region: Region, addresses: &[u32]) {
+        let Some(mut over) = self.overlay.remove(&region) else {
+            return;
+        };
+        let mut disc = self.disc.remove(&region).unwrap_or_default();
+        for &a in addresses {
+            let Some(b) = over.remove(&a) else { continue };
+            let Some(src) = self.src_byte_mut(region, a) else {
+                // Not a source byte: it stays in the draft.
+                over.insert(a, b);
+                continue;
+            };
+            let was = std::mem::replace(src, b);
+            match disc.get(&a) {
+                Some(&d) if d == b => {
+                    disc.remove(&a);
+                }
+                Some(_) => {}
+                None => {
+                    disc.insert(a, was);
+                }
+            }
+        }
+        if !over.is_empty() {
+            self.overlay.insert(region, over);
+        }
+        if !disc.is_empty() {
+            self.disc.insert(region, disc);
+        }
+    }
+
+    /// The disc's byte at `address` (the source's where Saved left it).
+    fn disc_byte(&self, region: Region, address: u32) -> Option<u8> {
+        if let Some(&d) = self.disc.get(&region).and_then(|m| m.get(&address)) {
+            return Some(d);
+        }
+        self.src_range(region, address, 1).map(|b| b[0])
+    }
+
+    /// The bytes of `region` that differ from the disc, Saved and draft
+    /// together: what the map's file save writes.
+    fn disc_diff(&self, region: Region) -> BTreeMap<u32, u8> {
+        let mut out = BTreeMap::new();
+        if let Some(disc) = self.disc.get(&region) {
+            for (&a, &d) in disc {
+                let now = self
+                    .overlay
+                    .get(&region)
+                    .and_then(|o| o.get(&a).copied())
+                    .or_else(|| self.src_range(region, a, 1).map(|b| b[0]));
+                if let Some(now) = now
+                    && now != d
+                {
+                    out.insert(a, now);
+                }
+            }
+        }
+        if let Some(over) = self.overlay.get(&region) {
+            for (&a, &b) in over {
+                if self.disc_byte(region, a) != Some(b) {
+                    out.insert(a, b);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -432,6 +543,9 @@ pub struct TagDoc {
     /// ([`Self::element_origin`]). A block with no entry has its file's
     /// elements where they were.
     origins: BTreeMap<(TagId, u32), Origins>,
+    /// The tabs that answered **Edit both** for shared data
+    /// ([`Self::allow_shared`]), asked once per tab.
+    shared_ok: std::collections::BTreeSet<TagId>,
 }
 
 impl Default for TagDoc {
@@ -476,6 +590,7 @@ impl TagDoc {
             changes: Vec::new(),
             block_ops: std::collections::VecDeque::new(),
             origins: BTreeMap::new(),
+            shared_ok: Default::default(),
         }
     }
 
@@ -698,6 +813,7 @@ impl TagDoc {
             meta: Arc::new(meta),
             bsp_regions: Arc::new(bsp_regions),
             overlay: BTreeMap::new(),
+            disc: BTreeMap::new(),
             scenario,
             ext_base,
             ext: Vec::new(),
@@ -719,6 +835,7 @@ impl TagDoc {
         self.origins.clear();
         self.sealed = true;
         self.error = None;
+        self.shared_ok.clear();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -940,10 +1057,13 @@ impl TagDoc {
                 {
                     return Err(SCENARIO_OWNED.into());
                 }
-                if let Some(other) = self.sharer(tag, address, len) {
+                let others: Vec<&TagEntry> = self.sharers(tag, address, len);
+                if !others.is_empty() && !self.shared_ok.contains(&tag) {
+                    let names: Vec<&str> = others.iter().map(|t| t.name.as_str()).collect();
                     return Err(format!(
-                        "{address:#x} is in {}'s data, which this tag shares: an edit here would change {} too, so it is refused",
-                        other.name, other.name
+                        "{SHARED_PREFIX} {address:#x} is in data this tag shares with {}: an edit here changes {} too. Answer Edit both for this tab (tag.set shared: \"both\") to edit them together",
+                        names.join(", "),
+                        if names.len() == 1 { "it" } else { "them" }
                     ));
                 }
             }
@@ -955,26 +1075,30 @@ impl TagDoc {
         Ok(region)
     }
 
-    /// Another tag whose own payload holds bytes of `address..address+len`
-    /// when they lie outside `tag`'s: a block or data the map stores once
-    /// and points two tags at (two shaders' parameters). A write there
-    /// would land in the other tag's bytes, be its change in the dirty
-    /// marks, the diff and the package, and reach both in the game.
-    fn sharer(&self, tag: TagId, address: u32, len: u32) -> Option<&TagEntry> {
+    /// The other tags whose own payload holds bytes of
+    /// `address..address+len` when they lie outside `tag`'s: a block or data
+    /// the map stores once and points two tags at (two shaders'
+    /// parameters). A write there lands in their bytes, is their change in
+    /// the dirty marks, the diff and the package too, and reaches all of
+    /// them in the game.
+    fn sharers(&self, tag: TagId, address: u32, len: u32) -> Vec<&TagEntry> {
         let end = u64::from(address) + u64::from(len);
         let within = |t: &TagEntry| {
             u64::from(t.address) <= u64::from(address) && end <= u64::from(t.address) + u64::from(t.size)
         };
         if self.tag(tag).is_some_and(within) {
-            return None;
+            return Vec::new();
         }
-        self.tags().iter().find(|t| {
-            t.id != tag
-                && t.bsp.is_none()
-                && t.size > 0
-                && u64::from(t.address) < end
-                && u64::from(address) < u64::from(t.address) + u64::from(t.size)
-        })
+        self.tags()
+            .iter()
+            .filter(|t| {
+                t.id != tag
+                    && t.bsp.is_none()
+                    && t.size > 0
+                    && u64::from(t.address) < end
+                    && u64::from(address) < u64::from(t.address) + u64::from(t.size)
+            })
+            .collect()
     }
 
     fn put(&mut self, (region, address): (Region, u32), bytes: &[u8]) {
@@ -1808,18 +1932,13 @@ impl TagDoc {
                 skip.insert(p, (n == 0).then_some([0; 8]));
             }
         }
-        let mut bytes = l
-            .overlay
-            .get(&Region::Metadata)
-            .cloned()
-            .unwrap_or_default();
+        // Against the disc: Saved (folded into the source) and the draft.
+        let mut bytes = l.disc_diff(Region::Metadata);
         for (p, empty) in &skip {
             for k in 0..8u32 {
                 bytes.remove(&(p + k));
                 if let Some(e) = empty
-                    && l.src_range(Region::Metadata, p + k, 1)
-                        .and_then(|b| b.first())
-                        != Some(&e[k as usize])
+                    && l.disc_byte(Region::Metadata, p + k) != Some(e[k as usize])
                 {
                     bytes.insert(p + k, e[k as usize]);
                 }
@@ -1834,10 +1953,13 @@ impl TagDoc {
             return Vec::new();
         };
         let mut patches = Vec::new();
-        for (&region, bytes) in &l.overlay {
+        let regions: std::collections::BTreeSet<Region> =
+            l.overlay.keys().chain(l.disc.keys()).copied().collect();
+        for region in regions {
             if let Region::Bsp(space) = region {
+                let bytes = l.disc_diff(region);
                 patches.extend(
-                    changed_runs(bytes)
+                    changed_runs(&bytes)
                         .into_iter()
                         .map(|(address, bytes)| BspPatch {
                             space,
@@ -1901,11 +2023,341 @@ impl TagDoc {
         })
     }
     /// Whether `id` is in the project. A tag the disc ships comes in with
-    /// its first edit, with nothing asked (its edit lines are written as
-    /// every edit's are, `app/edit_target.rs`), and goes back out when an
-    /// undo returns it to the disc's bytes, its lines going with it.
+    /// its first edit, with nothing asked, and goes back out when it holds
+    /// the disc's bytes again (draft and Saved alike).
     pub fn in_project(&self, id: TagId) -> bool {
-        self.is_changed(id)
+        self.is_changed(id) || self.is_edited(id)
+    }
+
+    /// Whether Saved differs from the disc in the tag's own payload: an
+    /// enabled package changes it ([`Self::fold_base`]).
+    pub fn is_edited(&self, id: TagId) -> bool {
+        let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
+            return false;
+        };
+        l.disc.get(&t.region()).is_some_and(|bytes| {
+            bytes
+                .range(t.address..)
+                .next()
+                .is_some_and(|(&a, _)| a - t.address < t.size)
+        })
+    }
+
+    /// The disc's bytes at `address` of `tag`'s region: the map as shipped,
+    /// under Saved and the draft.
+    pub fn read_disc(&self, tag: TagId, address: u32, len: u32) -> Option<Vec<u8>> {
+        let l = self.loaded.as_ref()?;
+        let region = self.tag(tag)?.region();
+        let mut out = l.src_range(region, address, len)?.to_vec();
+        if let Some(disc) = l.disc.get(&region) {
+            for (&a, &d) in disc.range(address..).take_while(|&(&a, _)| a - address < len) {
+                out[(a - address) as usize] = d;
+            }
+        }
+        Some(out)
+    }
+
+    /// Make the draft Saved: every change folds into the source the
+    /// document compares against, the disc's bytes kept beside it, and the
+    /// undo history, the element origins and the changes not yet taken
+    /// start again. What the enabled packages' patches applied on open
+    /// become (docs/apps/studio/editor-tags.md, "The document"): the base
+    /// layer, never undo steps.
+    pub fn fold_base(&mut self) {
+        let Some(l) = self.loaded.as_mut() else {
+            return;
+        };
+        let regions: Vec<Region> = l.overlay.keys().copied().collect();
+        for region in regions {
+            let addresses: Vec<u32> = l.overlay[&region].keys().copied().collect();
+            l.fold(region, &addresses);
+        }
+        self.undo.clear();
+        self.redo.clear();
+        self.origins.clear();
+        self.block_ops.clear();
+        self.changes.clear();
+        self.sealed = true;
+        self.rev += 1;
+        self.shape_rev += 1;
+    }
+
+    /// Make the draft's bytes of `tag` Saved (a Save the package's build
+    /// applied, `App::save_tags`): its own payload, and the grown room its
+    /// lists and data point into. Its elements are where Saved has them, so
+    /// its origins start again. Undo still reaches the steps before.
+    pub fn settle_tag(&mut self, tag: TagId) {
+        let Some(t) = self.tag(tag).cloned() else {
+            return;
+        };
+        let region = t.region();
+        let Some(l) = self.loaded.as_ref() else {
+            return;
+        };
+        let mut addresses: Vec<u32> = l
+            .overlay
+            .get(&region)
+            .map(|o| {
+                o.range(t.address..)
+                    .take_while(|&(&a, _)| a - t.address < t.size)
+                    .map(|(&a, _)| a)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if region == Region::Metadata {
+            for (&pair, &size) in &l.grown {
+                if pair.checked_sub(t.address).is_none_or(|o| o >= t.size) {
+                    continue;
+                }
+                if let Some((n, a)) = self.pair_in(region, pair)
+                    && a >= l.ext_base
+                    && let Some(o) = l.overlay.get(&region)
+                {
+                    let end = u64::from(a) + u64::from(n) * u64::from(size);
+                    addresses.extend(o.range(a..).take_while(|&(&x, _)| u64::from(x) < end).map(|(&x, _)| x));
+                }
+            }
+        }
+        if let Some(l) = self.loaded.as_mut() {
+            l.fold(region, &addresses);
+        }
+        self.origins.retain(|(k, _), _| *k != tag);
+        for s in self.undo.iter_mut().chain(self.redo.iter_mut()) {
+            s.origins.retain(|((k, _), _, _)| *k != tag);
+        }
+        self.rev += 1;
+        self.shape_rev += 1;
+    }
+
+    /// Make the draft's `len` bytes at `address` of `tag`'s region Saved: a
+    /// field whose line the package's build applied.
+    pub fn settle(&mut self, tag: TagId, address: u32, len: u32) {
+        let Some(region) = self.tag(tag).map(TagEntry::region) else {
+            return;
+        };
+        if let Some(l) = self.loaded.as_mut() {
+            let addresses: Vec<u32> = (address..address.saturating_add(len)).collect();
+            l.fold(region, &addresses);
+        }
+        self.rev += 1;
+    }
+
+    /// The region of `tag`'s bytes, as a [`FieldAddr`](super::field_addr::FieldAddr) names it.
+    pub fn region_of(&self, tag: TagId) -> Option<super::field_addr::Region> {
+        Some(match self.tag(tag)?.region() {
+            Region::Metadata => super::field_addr::Region::Metadata,
+            Region::Bsp(space) => super::field_addr::Region::Bsp(space.file_offset),
+        })
+    }
+
+    /// The storage owners of `len` bytes at `address` written from `tag`'s
+    /// tab (docs/apps/studio/editor-tags.md, "Who owns an edit"): `tag`,
+    /// and every other tag whose own payload holds some of them (a block
+    /// or data the map stores once for two tags). The scenario's bytes are
+    /// the World's.
+    pub fn owners(&self, tag: TagId, address: u32, len: u32) -> super::tag_changes::Owners {
+        let mut out = super::tag_changes::Owners::default();
+        let Some(t) = self.tag(tag) else {
+            return out;
+        };
+        out.read_only = self.refusal(tag);
+        out.tags.push(tag);
+        let region = t.region();
+        let end = u64::from(address) + u64::from(len);
+        if let Some((lo, hi)) = self.loaded.as_ref().and_then(|l| l.scenario)
+            && region == Region::Metadata
+            && address < hi
+            && u64::from(lo) < end
+        {
+            out.world = true;
+        }
+        for other in self.sharers(tag, address, len) {
+            if !out.tags.contains(&other.id) {
+                out.tags.push(other.id);
+            }
+        }
+        out
+    }
+
+    /// Edit shared data from `tag`'s tab (the answer **Edit both**, asked
+    /// once per tab): its writes into another tag's bytes are no longer
+    /// refused, and are that tag's change too.
+    pub fn allow_shared(&mut self, tag: TagId) {
+        self.shared_ok.insert(tag);
+    }
+
+    /// Whether `tag`'s tab answered **Edit both**.
+    pub fn shares_allowed(&self, tag: TagId) -> bool {
+        self.shared_ok.contains(&tag)
+    }
+
+    /// The element origins of the block whose elements lie at `elements`
+    /// of `tag`: per element, its source (Saved) address, `None` for one
+    /// the draft made. `None` when no block operation changed the block:
+    /// its elements are where Saved has them.
+    pub(crate) fn origins_at(&self, tag: TagId, elements: u32) -> Option<&[Option<u32>]> {
+        self.origins.get(&(tag, elements)).map(|o| o.from.as_slice())
+    }
+
+    /// Element `from` of the block at `pair` takes slot `to`, the elements
+    /// between shifting one: one write of their bytes and one undo step,
+    /// the elements keeping their origins (a Save says it as a `move`
+    /// line).
+    pub fn move_element(
+        &mut self,
+        tag: TagId,
+        pair: u32,
+        layout: &Layout,
+        from: u32,
+        to: u32,
+        label: &str,
+    ) -> Result<(), String> {
+        if let Some(why) = self.refusal(tag) {
+            return Err(why.into());
+        }
+        let (n, first) = self.block(tag, pair, layout).ok_or("the list is outside the tag's address space")?;
+        if from >= n || to >= n {
+            return Err(format!("the list has {n} elements"));
+        }
+        if from == to {
+            return Err("it is already there".into());
+        }
+        let size = layout.size;
+        let (lo, hi) = (from.min(to), from.max(to));
+        let at = first + lo * size;
+        let len = (hi - lo + 1) * size;
+        let before = self.read(tag, at, len).ok_or("the list is unreadable")?;
+        let mut chunks: Vec<&[u8]> = before.chunks(size as usize).collect();
+        let moved = chunks.remove((from - lo) as usize);
+        chunks.insert((to - lo) as usize, moved);
+        let after: Vec<u8> = chunks.concat();
+        let region = self.check(tag, at, len)?;
+        let old = self.origins.get(&(tag, first)).cloned();
+        let mut list = match &old {
+            Some(o) => o.from.clone(),
+            None => (0..n).map(|j| self.element_origin(tag, first + j * size).ok()).collect(),
+        };
+        list.resize(n as usize, None);
+        let e = list.remove(from as usize);
+        list.insert(to as usize, e);
+        let new = Origins { size, from: list };
+        self.put((region, at), &after);
+        self.origins.insert((tag, first), new.clone());
+        let step = Step {
+            label: format!("move {label} {from} to {to}"),
+            writes: vec![((region, at), before, after)],
+            origins: vec![((tag, first), old, Some(new))],
+            ..Step::default()
+        };
+        self.changed_tag_step(tag, &step);
+        self.push_step(tag, step);
+        self.sealed = true;
+        self.shape_rev += 1;
+        Ok(())
+    }
+
+    /// The draft's state of `tag`'s own bytes, for a checkpoint
+    /// (`app/tag_checkpoint.rs`): its changed bytes and its lists' origins.
+    pub(crate) fn snapshot(&self, tag: TagId) -> Option<TagSnapshot> {
+        let l = self.loaded.as_ref()?;
+        let t = self.tag(tag)?;
+        let bytes = l
+            .overlay
+            .get(&t.region())
+            .map(|o| {
+                o.range(t.address..)
+                    .take_while(|&(&a, _)| a - t.address < t.size)
+                    .map(|(&a, &b)| (a, b))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let origins = self
+            .origins
+            .iter()
+            .filter(|((k, _), _)| *k == tag)
+            .map(|(k, o)| (*k, o.clone()))
+            .collect();
+        Some(TagSnapshot { tag, bytes, origins })
+    }
+
+    /// Put `tag`'s own bytes and origins back as `snap` had them, as one
+    /// undo step named `label` (a checkpoint's **Restore**). `Ok(false)`
+    /// when they are already so.
+    pub(crate) fn restore(&mut self, snap: &TagSnapshot, label: &str) -> Result<bool, String> {
+        let tag = snap.tag;
+        let t = self.tag(tag).cloned().ok_or("no such tag")?;
+        if let Some(why) = self.refusal(tag) {
+            return Err(why.into());
+        }
+        let region = t.region();
+        let l = self.loaded.as_ref().ok_or("no map is open")?;
+        let now: BTreeMap<u32, u8> = l
+            .overlay
+            .get(&region)
+            .map(|o| {
+                o.range(t.address..)
+                    .take_while(|&(&a, _)| a - t.address < t.size)
+                    .map(|(&a, &b)| (a, b))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut differ: Vec<u32> = now
+            .keys()
+            .chain(snap.bytes.keys())
+            .copied()
+            .filter(|a| now.get(a) != snap.bytes.get(a))
+            .collect();
+        differ.sort_unstable();
+        differ.dedup();
+        let mut step = Step {
+            label: format!("restore {label}"),
+            shape: true,
+            ..Step::default()
+        };
+        let mut runs: Vec<(u32, u32)> = Vec::new();
+        for a in differ {
+            match runs.last_mut() {
+                Some((s, n)) if *s + *n == a => *n += 1,
+                _ => runs.push((a, 1)),
+            }
+        }
+        for (a, n) in runs {
+            let before = self.read_in(region, a, n).ok_or("unreadable")?;
+            let mut after = self.read_source(tag, a, n).ok_or("unreadable")?.to_vec();
+            for (k, b) in after.iter_mut().enumerate() {
+                if let Some(&s) = snap.bytes.get(&(a + k as u32)) {
+                    *b = s;
+                }
+            }
+            step.writes.push(((region, a), before, after));
+        }
+        let keys: std::collections::BTreeSet<(TagId, u32)> = self
+            .origins
+            .keys()
+            .filter(|(k, _)| *k == tag)
+            .chain(snap.origins.keys())
+            .copied()
+            .collect();
+        for key in keys {
+            let (old, new) = (self.origins.get(&key).cloned(), snap.origins.get(&key).cloned());
+            if old != new {
+                step.origins.push((key, old, new));
+            }
+        }
+        if step.writes.is_empty() && step.origins.is_empty() {
+            return Ok(false);
+        }
+        for (at, _, after) in &step.writes {
+            self.put(*at, after);
+        }
+        for (key, _, after) in &step.origins {
+            self.set_origins(*key, after.clone());
+        }
+        self.changed_tag_step(tag, &step);
+        self.push_step(tag, step);
+        self.sealed = true;
+        self.shape_rev += 1;
+        Ok(true)
     }
     /// Whether anything differs from the source.
     pub fn has_edits(&self) -> bool {
