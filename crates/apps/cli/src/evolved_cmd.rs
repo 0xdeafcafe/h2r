@@ -1,10 +1,12 @@
 //! `h2 evolved`: list a Halo: Campaign Evolved container's files and extract
-//! one, or list a legacy `.pak`'s entries.
+//! one, dump a typed tag, or list a legacy `.pak`'s entries.
 
 use anyhow::{Context, Result, bail};
 use cli_common::safe_out;
 use cli_help::Help;
 use evolved_map::{Container, Pak};
+use evolved_tags::{Definitions, Struct, Value};
+use std::io::{self, Write};
 
 static HELP: Help = Help {
     name: "h2 evolved",
@@ -12,11 +14,16 @@ static HELP: Help = Help {
         "h2 evolved list <CONTAINER>",
         "h2 evolved list <PAKS-DIR>",
         "h2 evolved extract <CONTAINER> <NAME> --out FILE",
+        "h2 evolved dump <CONTAINER> <NAME> --definitions <DIR>",
     ],
-    summary: "List a Halo: Campaign Evolved container's packages and extract one.",
+    summary: "List and extract Halo: Campaign Evolved packages, or decode a tag.",
     commands: &[],
     options: &[
         ("--out <FILE>", "extract: the file to write (required)"),
+        (
+            "--definitions <DIR>",
+            "dump: the haloce_evolved definitions folder (required)",
+        ),
         ("--force", "replace an existing output file"),
         ("--help", "show this help"),
     ],
@@ -33,12 +40,16 @@ static HELP: Help = Help {
         "h2 evolved list '/Meteorite/Content/Paks'",
         "h2 evolved extract pakchunk340-Windows.utoc 'm08_TB-cin01_intro/LS_m08_TB-cin01_intro-audio.uasset' --out /tmp/audio.uasset",
     ],
-    see: &["docs/games/evolved/containers.md"],
+    see: &[
+        "docs/games/evolved/containers.md",
+        "docs/games/evolved/tags.md",
+    ],
 };
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut positional = Vec::new();
     let mut out: Option<String> = None;
+    let mut definitions: Option<String> = None;
     let mut force = false;
     let mut help = false;
     let mut i = 0;
@@ -47,6 +58,10 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--out" => {
                 i += 1;
                 out = Some(args.get(i).context("--out needs a file")?.clone());
+            }
+            "--definitions" => {
+                i += 1;
+                definitions = Some(args.get(i).context("--definitions needs a folder")?.clone());
             }
             "--force" => force = true,
             "--help" => help = true,
@@ -62,16 +77,27 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         HELP.exit();
     };
     let path = std::path::PathBuf::from(
-        positional.get(1).context("expected a container or Paks folder")?,
+        positional
+            .get(1)
+            .context("expected a container or Paks folder")?,
     );
     match command.as_str() {
         "list" => list(&path),
         "extract" => {
-            let name = positional.get(2).context("extract needs a NAME (see `list`)")?;
+            let name = positional
+                .get(2)
+                .context("extract needs a NAME (see `list`)")?;
             let out = out.context("extract needs --out FILE")?;
             extract(&path, name, std::path::Path::new(&out), force)
         }
-        _ => bail!("unknown command {command}: expected `list` or `extract`"),
+        "dump" => {
+            let name = positional
+                .get(2)
+                .context("dump needs a NAME (see `list`)")?;
+            let definitions = definitions.context("dump needs --definitions <DIR>")?;
+            dump(&path, name, std::path::Path::new(&definitions))
+        }
+        _ => bail!("unknown command {command}: expected `list`, `extract` or `dump`"),
     }
 }
 
@@ -124,12 +150,7 @@ fn list(path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-fn extract(
-    path: &std::path::Path,
-    name: &str,
-    out: &std::path::Path,
-    force: bool,
-) -> Result<()> {
+fn extract(path: &std::path::Path, name: &str, out: &std::path::Path, force: bool) -> Result<()> {
     safe_out::guard_target(out, Some(path))?;
     let bytes = match path.extension().and_then(|e| e.to_str()) {
         Some("utoc") => {
@@ -145,7 +166,10 @@ fn extract(
         }
         _ => bail!("expected a .utoc or a .pak"),
     };
-    let parent = out.parent().unwrap_or(std::path::Path::new(".")).to_path_buf();
+    let parent = out
+        .parent()
+        .unwrap_or(std::path::Path::new("."))
+        .to_path_buf();
     let file_name = out
         .file_name()
         .and_then(|n| n.to_str())
@@ -155,4 +179,104 @@ fn extract(
     let written = dir.write(&[file_name], &bytes)?;
     println!("{}: {} bytes", written.display(), bytes.len());
     Ok(())
+}
+
+fn dump(path: &std::path::Path, name: &str, definitions: &std::path::Path) -> Result<()> {
+    let defs = Definitions::load_dir(definitions)
+        .with_context(|| format!("load tag definitions from {}", definitions.display()))?;
+    let mut container = Container::open(path)?;
+    let tag = evolved_tags::read_tag(&mut container, name, &defs)
+        .with_context(|| format!("decode tag {name} in {}", path.display()))?;
+    let stdout = io::stdout();
+    let mut output = io::BufWriter::new(stdout.lock());
+    writeln!(
+        output,
+        "Tag {:?} version {}",
+        preview(&tag.group),
+        tag.version
+    )?;
+    let mut lines = 800;
+    dump_struct(&mut output, &tag.root, 0, &mut lines)?;
+    if lines == 0 {
+        writeln!(output, "... output limit reached")?;
+    }
+    output.flush()?;
+    Ok(())
+}
+
+const MAX_DEPTH: usize = 6;
+const MAX_ELEMENTS: usize = 3;
+
+fn dump_struct(
+    output: &mut impl Write,
+    structure: &Struct,
+    depth: usize,
+    lines: &mut usize,
+) -> io::Result<()> {
+    for field in &structure.fields {
+        if *lines == 0 {
+            break;
+        }
+        *lines -= 1;
+        write!(
+            output,
+            "{:indent$}{:?} ({:?}): ",
+            "",
+            preview(&field.name),
+            preview(&field.ty),
+            indent = depth * 2,
+        )?;
+        let visible = depth + 1 < MAX_DEPTH;
+        match &field.value {
+            Value::Struct(nested) => {
+                writeln!(output, "{} fields", nested.fields.len())?;
+                if visible {
+                    dump_struct(output, nested, depth + 1, lines)?;
+                }
+            }
+            Value::Block(elements) | Value::Array(elements) => {
+                writeln!(output, "{} elements", elements.len())?;
+                if visible {
+                    for (index, element) in elements.iter().take(MAX_ELEMENTS).enumerate() {
+                        if *lines == 0 {
+                            break;
+                        }
+                        *lines -= 1;
+                        writeln!(
+                            output,
+                            "{:indent$}[{index}] ({} fields)",
+                            "",
+                            element.fields.len(),
+                            indent = (depth + 1) * 2,
+                        )?;
+                        if depth + 2 < MAX_DEPTH {
+                            dump_struct(output, element, depth + 2, lines)?;
+                        }
+                    }
+                }
+            }
+            Value::Data(bytes) => writeln!(output, "{} bytes", bytes.len())?,
+            Value::Raw(bytes) => writeln!(output, "{} raw bytes", bytes.len())?,
+            Value::Str(value) => writeln!(output, "{:?}", preview(value))?,
+            Value::TagReference(reference) => {
+                writeln!(
+                    output,
+                    "{:?} {:?}",
+                    preview(&reference.group),
+                    preview(&reference.path),
+                )?;
+            }
+            scalar => writeln!(output, "{scalar:?}")?,
+        }
+    }
+    Ok(())
+}
+
+fn preview(text: &str) -> String {
+    let mut chars = text.chars();
+    let mut preview: String = chars.by_ref().take(128).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    preview
 }
