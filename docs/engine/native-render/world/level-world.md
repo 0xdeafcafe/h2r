@@ -124,8 +124,8 @@ differs.
 | Test | What it holds |
 |---|---|
 | `studios_view_draws_the_games_picture_of_the_level` | an unlit invented floor, game and Studio within 1/1000 |
-| `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour, under Dynamic the same sky light with two different baked ambient colours. Game and Studio agree within 1/1000 |
-| `dynamic_follows_the_sun_with_the_cascades_shadow` | Dynamic on the no-bake path (a sky sun, no bundle) with a roof over the floor: a high sun shadows the floor under the roof, a low one from the side does not; game and Studio within 1/1000 at both |
+| `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour; under Dynamic at the authored daylight the page's share (`dynamic.detail`, [dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)), and with that share at 0 the sky light, each the same with two different baked ambient colours. Game and Studio agree within 1/1000 |
+| `dynamic_follows_the_sun_with_the_cascades_shadow` | Dynamic on the no-bake path (a sky sun, no bundle) with a roof over the floor and `dynamic.detail` at 0 (the invented page carries no shade of the roof): a high sun shadows the floor under the roof, a low one from the side does not; game and Studio within 1/1000 at both |
 | `the_3d_sky_draws_its_planet_and_the_planet_hides_the_sun` | the 3D sky's bodies in force (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`): the sky stage draws them over the sky, and a sun behind the planet lights the floor less than the same sun under the original sky |
 | `the_sky_models_pixels_survive_dynamic` | Studio's sky stage (`Pass::Sky`, after lights) with an invented red box sky under Dynamic: the top of the frame stays the sky's, the floor stays the floor |
 
