@@ -77,6 +77,7 @@ workspace_binary(
     deps = [
         "//build/third-party/rust:ab_glyph",
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:dhat",
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:iced-x86",
@@ -172,12 +173,16 @@ workspace_binary(
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:macos": [
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-graphics",
             "//build/third-party/rust:objc2-foundation",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows-sys",
@@ -204,6 +209,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:ab_glyph",
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:dhat",
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:gltf",
@@ -303,12 +309,16 @@ workspace_test(
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:macos": [
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-graphics",
             "//build/third-party/rust:objc2-foundation",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows-sys",
@@ -338,6 +348,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:ab_glyph",
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:dhat",
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:gltf",
@@ -437,12 +448,16 @@ workspace_test(
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:macos": [
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-graphics",
             "//build/third-party/rust:objc2-foundation",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows-sys",
@@ -472,6 +487,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:ab_glyph",
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:bytemuck",
         "//build/third-party/rust:dhat",
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:gltf",
@@ -571,12 +587,16 @@ workspace_test(
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:macos": [
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-app-kit",
+            "//build/third-party/rust:objc2-core-foundation",
+            "//build/third-party/rust:objc2-core-graphics",
             "//build/third-party/rust:objc2-foundation",
+            "//build/third-party/rust:rustix",
         ],
         "config//os:windows": [
             "//build/third-party/rust:windows-sys",
