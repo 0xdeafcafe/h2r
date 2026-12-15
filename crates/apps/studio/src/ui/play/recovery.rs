@@ -670,8 +670,8 @@ fn technical(ui: &Ui, s: &Screen<'_>) {
         return;
     }
     let reason = s.recovery.reason();
-    let crash = match s.recovery {
-        Recovery::Crashed(c) => Some(c.as_ref()),
+    let crash: Option<&Crashed> = match s.recovery {
+        Recovery::Crashed(c) => Some(&**c),
         _ => None,
     };
     let first = s.run.first_failure.as_ref();
