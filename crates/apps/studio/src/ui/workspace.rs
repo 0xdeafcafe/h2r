@@ -77,6 +77,12 @@ impl WorkspaceUi {
         self.page = Page::Home;
         self.opening_map = None;
     }
+
+    /// Home opens on Set up Tags: the empty bench's action with no tags
+    /// tree to list.
+    pub(super) fn set_up_tags(&mut self) {
+        self.page = Page::Extract;
+    }
 }
 
 /// A Map Pack image beside the disc, if one is there.

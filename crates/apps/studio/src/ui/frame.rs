@@ -207,6 +207,14 @@ fn active_drawer(app: &App) -> Option<Drawer> {
     app.frame.drawer
 }
 
+/// The one action an empty bench offers.
+#[derive(Clone, Copy)]
+enum EmptyBench {
+    OpenScenario,
+    /// Home's Set up Tags page: no tags tree to list.
+    SetUpTags,
+}
+
 /// The workspace uses the repository layout when the global browser is
 /// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
@@ -1014,7 +1022,11 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 let no_map = app.loaded_map().is_none();
-                let open_one = window
+                // The prompt follows what the sidebar shows: the art
+                // bible's list, tags not there yet, or the tag tree.
+                let bible = self.library.showing_bible();
+                let missing = self.library.tags_missing();
+                let pressed = window
                     .build(|| {
                         if no_map && !repository(app) {
                             theme::empty_state_action(
@@ -1024,6 +1036,22 @@ impl Studio {
                                 "Open a scenario to see its level and tags.",
                                 "Open a scenario\u{2026}",
                             )
+                            .then_some(EmptyBench::OpenScenario)
+                        } else if bible {
+                            theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
+                            None
+                        } else if missing == Some(true) {
+                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            None
+                        } else if missing == Some(false) {
+                            theme::empty_state_action(
+                                ui,
+                                theme::icon::FILE,
+                                "No tags yet",
+                                "Extract the tags from a Halo 2 source to browse them here.",
+                                "Set up Tags\u{2026}",
+                            )
+                            .then_some(EmptyBench::SetUpTags)
                         } else {
                             theme::empty_state(
                                 ui,
@@ -1031,13 +1059,20 @@ impl Studio {
                                 "No tag open",
                                 "Select a folder to browse its contents or a tag to inspect it.",
                             );
-                            false
+                            None
                         }
                     })
-                    .unwrap_or(false);
-                if open_one {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    .flatten();
+                match pressed {
+                    Some(EmptyBench::OpenScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::QuickOpen, app, actions);
+                    }
+                    Some(EmptyBench::SetUpTags) => {
+                        self.workspace.set_up_tags();
+                        actions.push(Action::ShowHome);
+                    }
+                    None => {}
                 }
             }
             // The level outside the Map home's column (`level_panel`).
