@@ -144,7 +144,9 @@ each map's `title` and `group`.
 | the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
 
 `imports.view {game: "campaign-evolved"}` selects the Campaign Evolved tab
-([Campaign Evolved](#campaign-evolved)).
+([Campaign Evolved](#campaign-evolved)). `log: true` is refused there: the
+game has no conversion log, and an import's progress is
+`campaign-evolved.import.progress`.
 
 `imports.view {open: false}` puts the drawer away when Imports is the tab in
 front. `chain.layout {drawer: "imports"}` and View → Panels → Imports
