@@ -343,7 +343,7 @@ from `tags::object` (editor.md, "What the viewport shows").
 
 ### Tool options
 
-Open **Placement tool** in the **Scenario** tab beside the map, or **Options** on its toolbar. One set, held by the
+Open **Options** on the World toolbar. One set, held by the
 app (`App::tool_options`, `viewport/placing.rs`), is read by the pointer
 (`viewport/tools.rs`), the nudge keys (`ui/tool_options.rs`) and the
 `tool.*` methods ([agent API](../../apps/studio/agent-api/agent-api-methods.md)), and the Game panel's

@@ -1,69 +1,114 @@
-//! The Map home's Outliner (the scenario's placements, then the
-//! selection's Properties) and the placement list shared with Find placements.
-//! The level sits on top as a compact card (a thumbnail, the name, one
-//! summary line and the description's first lines) with every fact in the
-//! **Level details** fold under it, so the placement search stays in reach
-//! (docs/apps/studio/editor-scenario.md, "The level card").
+//! The Map home's Outliner (docs/apps/studio/frame.md, "The Outliner"):
+//! the level's card, the filter, then one pane that scrolls the **Level
+//! details** and the placement tree (`outliner/tree.rs`). With something
+//! selected, its Properties take the panel's lower part, a grip between
+//! them; neither scrolls the panel itself. The placement list here is the
+//! one Find placements shows (docs/apps/studio/editor-scenario.md, "The
+//! level card").
 use scenario_edit::{BlockKind, Scenario};
 
 pub(super) use crate::app::{commands::placement_matches as matches, tag_api::placement_label as label};
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+pub(super) mod tree;
+
+use dear_imgui_rs::{MouseCursor, StyleVar, Ui};
+use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
-use crate::theme;
-use crate::ui::controls;
+use crate::theme::{self, icon};
+use crate::ui::controls::{self, drawer};
 use crate::viewport::Gpu;
+
+/// The tree's share of the room it shares with Properties, until the grip
+/// is dragged.
+const TREE_SHARE: f32 = 0.38;
+/// The least Properties keep, so its sliders and fields stay readable.
+const PROPS_MIN: f32 = 280.0;
+/// The least rows the tree keeps beside Properties.
+const TREE_MIN_ROWS: f32 = 5.0;
+/// The grip between the tree and Properties.
+const GRIP: f32 = 8.0;
+/// The gap between the card, the filter and the tree.
+const GAP: f32 = 6.0;
+
+/// The tree's height in `avail` points shared with Properties: `share`
+/// of it, never under `tree_min`, and leaving Properties `props_min`
+/// where there is room for both.
+pub fn split_height(avail: f32, share: f32, tree_min: f32, props_min: f32) -> f32 {
+    let most = (avail - props_min).max(tree_min);
+    (avail * share).clamp(tree_min, most).round()
+}
 
 impl super::Studio {
     /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let _compact = theme::density(ui, theme::Density::Compact);
-        if app.halo1_view().is_some() {
-            self.placement_picker(ui, app, actions, true);
-            if let Some(view) = app.halo1_view() && app.session.selected().is_some() {
-                theme::group_header(ui, "Properties");
-                self.halo1_inspector(ui, app, view);
+        if app.halo1_view().is_none() {
+            if let Some(c) = app.compare() {
+                super::compare_banner(ui, c);
             }
-            return;
-        }
-        if let Some(c) = app.compare() {
-            super::compare_banner(ui, c);
-        }
-        // The card stays a few lines high, so the placement filter is in
-        // reach; what reads more (the map's header, the scripts, the
-        // cutscenes, the bounds) waits in the details.
-        if app.session.scenario().is_some() {
-            self.level_card(ui, app, gpu);
+            if app.session.scenario().is_some() {
+                self.level_card(ui, app, gpu);
+                ui.dummy([0.0, GAP]);
+            }
+            if !super::states::panel(ui, app, Panel::Scene) {
+                return;
+            }
+            super::placement_filter(ui, app);
+            ui.dummy([0.0, GAP * 0.5]);
         }
         // The inspector's own check, so a sky, clouds or sun pick (which
         // clears the placement selection) still shows its Properties.
         let selected = super::inspector::has_scene_pick(app);
-        if selected {
-            super::interact::panel(ui, super::interact::Panel::Fields);
-        }
-        self.placement_picker(ui, app, actions, true);
+        let avail = ui.content_region_avail()[1];
+        let tree_min = TREE_MIN_ROWS * theme::row_h();
+        let tree_h = if selected {
+            split_height(avail - GRIP, self.outline[1].split.unwrap_or(TREE_SHARE), tree_min, PROPS_MIN)
+        } else {
+            avail.max(tree_min)
+        };
+        theme::inset_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
+            super::interact::panel(ui, super::interact::Panel::Outliner);
+            if app.halo1_view().is_none() && app.session.scenario().is_some() {
+                self.level_details_fold(ui, app, gpu);
+            }
+            self.placement_picker(ui, app, actions, true);
+        });
         if !selected {
-            self.placement_tools(ui, app, gpu, actions);
             return;
         }
-        // Properties scroll on their own under the Hierarchy, their
-        // heading pinned: the two scroll regions stack, so no scrollbar
-        // sits beside another and the panel itself does not scroll.
-        theme::group_header(ui, "Properties");
+        split_grip(ui, &mut self.outline[1], avail - GRIP);
         let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
-        theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
+        theme::inset_pane(ui, "##outliner-properties", [0.0, height], || {
             super::interact::panel(ui, super::interact::Panel::Fields);
-            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
-            self.placement_tools(ui, app, gpu, actions);
+            drawer::section(ui, "Properties", None);
+            if let Some(view) = app.halo1_view() {
+                self.halo1_inspector(ui, app, view);
+            } else {
+                super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+            }
         });
     }
+}
 
-    /// The placing options, place tools and modeling under the Outliner.
-    fn placement_tools(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
-        super::tool_options::placement_group(ui, app, &mut self.viewport);
-        super::place_tools::section(ui, app);
-        super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
+/// The grip between the tree and Properties: a dragged grip moves the
+/// split, kept for the session.
+fn split_grip(ui: &Ui, state: &mut tree::TreeState, room: f32) {
+    let w = ui.content_region_avail()[0].max(1.0);
+    let [x, y] = ui.cursor_screen_pos();
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    ui.invisible_button("##outliner-split", [w, GRIP]);
+    let active = ui.is_item_active();
+    let hot = active || ui.is_item_hovered();
+    if hot {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
+        ui.set_item_tooltip("Drag to share the panel between the tree and Properties");
     }
+    if active && room > 1.0 {
+        let share = state.split.unwrap_or(TREE_SHARE);
+        state.split = Some((share + ui.io().mouse_delta()[1] / room).clamp(0.1, 0.9));
+    }
+    let mid = (y + GRIP * 0.5).round() + 0.5;
+    theme::splitter_line(&ui.get_window_draw_list(), [x, mid], [x + w, mid], hot, active);
 }
 
 /// The card's text keeps this much beside the thumbnail; a row narrower
@@ -111,31 +156,36 @@ fn fit_picture(avail: f32, [pw, ph]: [u32; 2], h_max: f32) -> [f32; 2] {
     [(pw * scale).round(), (ph * scale).round()]
 }
 
+/// A fact's words with its unit after the value (`204.0 MB`,
+/// `1200 x 1200 x 630 wu`); a fact not read keeps its reason alone.
+fn with_unit(value: Result<String, String>, unit: &str) -> Result<String, String> {
+    value.map(|v| if unit.is_empty() { v } else { format!("{v} {unit}") })
+}
+
 impl super::Studio {
     /// The level's card: the thumbnail, the name in bold, one summary
     /// line (BSPs and faces) and the description's first
-    /// [`CARD_LINES`] lines, whole on hover; then the **Level details**
-    /// fold. A narrow row keeps the text and leaves the thumbnail to the
-    /// details.
+    /// [`CARD_LINES`] lines, whole on hover. A narrow row keeps the text
+    /// and leaves the thumbnail to the details.
     fn level_card(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         let Some(map) = app.loaded_map().map(str::to_owned) else { return };
         let card = app.level_card().map(|c| (c.name.clone(), c.description.clone(), c.picture.clone()));
         let (name, description, picture) = card.unwrap_or_else(|| (map.clone(), String::new(), None));
         let summary = app.level_outline().summary();
-        let gap = theme::space().item_spacing[0];
+        let gap = 2.0 * GAP;
         let avail = ui.content_region_avail()[0].max(1.0);
         let thumb = thumb_size(avail, picture.as_ref().map(|p| [p.width, p.height]), gap);
         let tex = match (thumb, &picture) {
             (Some(_), Some(pic)) => self.map_list.picture(gpu, "outliner-level", pic),
             _ => None,
         };
-        let has_thumb = thumb.is_some() && tex.is_some();
         if let (Some(size), Some(tex)) = (thumb, tex) {
             ui.image(tex, size);
             ui.set_item_tooltip(&name);
             ui.same_line_with_spacing(0.0, gap);
         }
         let mut cut = false;
+        let _lines = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 1.0]));
         ui.group(|| {
             let room = ui.content_region_avail()[0].max(1.0);
             {
@@ -148,6 +198,7 @@ impl super::Studio {
             }
             theme::caption_label(ui, &controls::fit_text(ui, &summary, room));
             if !description.is_empty() {
+                ui.dummy([0.0, 2.0]);
                 let lines = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
                 let (lines, more) = clip_lines(lines, CARD_LINES);
                 cut = more;
@@ -161,80 +212,87 @@ impl super::Studio {
         if cut {
             ui.set_item_tooltip(&description);
         }
-        if controls::page_section(ui, "outliner-level-details", "Level details", None, false) {
-            let picture = picture.filter(|_| !has_thumb);
-            self.level_details(ui, app, gpu, &map, picture, cut.then_some(description.as_str()));
-        }
     }
 
-    /// The details under the card: the picture when the card had no room
-    /// for it, the whole description when the card cut it, then the map's
-    /// facts in one label column, each value wrapped. The map's header is
-    /// read once a level and edit (`app.session.world_rev`).
-    fn level_details(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        map: &str,
-        picture: Option<std::sync::Arc<crate::app::map_pack::Picture>>,
-        description: Option<&str>,
-    ) {
-        if let Some(pic) = picture
+    /// The **Level details** fold, the tree's first row: the picture when
+    /// the card had no room for it, the whole description when the card
+    /// cut it, the map's facts with their units after the values, and the
+    /// file's facts (scenario path, checksum, game types) folded under them.
+    fn level_details_fold(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        let Some(map) = app.loaded_map().map(str::to_owned) else { return };
+        let open = self.outline_details;
+        let hit = {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 0.0]));
+            drawer::Row::new("Level details###outliner-level-details", "Level details")
+                .glyph(icon::MAP, theme::DIM)
+                .fold(open)
+                .meta(if open { "" } else { "size, scripts, file" }, theme::FAINT)
+                .draw(ui)
+        };
+        if hit.clicked {
+            self.outline_details = !open;
+        }
+        if !open {
+            return;
+        }
+        let indent = 22.0;
+        ui.indent_by(indent);
+        let card = app.level_card().map(|c| (c.description.clone(), c.picture.clone()));
+        let (description, picture) = card.unwrap_or_default();
+        let avail = ui.content_region_avail()[0].max(1.0);
+        let had_thumb = thumb_size(avail + indent, picture.as_ref().map(|p| [p.width, p.height]), 2.0 * GAP).is_some();
+        if let Some(pic) = picture.filter(|_| !had_thumb)
             && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
         {
-            ui.image(tex, fit_picture(ui.content_region_avail()[0], [pic.width, pic.height], PICTURE_H_MAX));
+            ui.image(tex, fit_picture(avail, [pic.width, pic.height], PICTURE_H_MAX));
         }
-        if let Some(description) = description {
+        let room = avail;
+        let wrapped = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
+        if wrapped.len() > CARD_LINES {
             let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-            ui.text_wrapped(description);
+            ui.text_wrapped(&description);
         }
         let rev = app.session.world_rev();
-        if self.map_facts.as_ref().is_none_or(|(m, r, _)| m != map || *r != rev) {
-            self.map_facts = Some((map.to_owned(), rev, app.map_facts()));
+        if self.map_facts.as_ref().is_none_or(|(m, r, _)| m != &map || *r != rev) {
+            self.map_facts = Some((map.clone(), rev, app.map_facts()));
         }
         let counts = app.level_counts();
         let facts = self.map_facts.as_ref().and_then(|(_, _, f)| f.as_ref());
         // A value not read is dim, and says why.
         let header = |read: Option<String>| read.ok_or_else(|| "Not read: the map file did not open".to_owned());
-        let rows: [(&str, &str, Result<String, String>); 9] = [
-            ("Scenario", "", header(facts.map(|f| f.scenario_path.clone()))),
-            ("Size", "MB", header(facts.map(|f| f.megabytes()))),
-            ("Checksum", "", header(facts.map(|f| f.checksum_hex()))),
-            ("Game types", "", header(facts.map(|f| match f.game_types.as_slice() {
+        let rows: [(&str, Result<String, String>); 6] = [
+            ("Size", with_unit(header(facts.map(|f| f.megabytes())), "MB")),
+            ("Dimensions", with_unit(counts.size.map(|_| counts.size_words()).ok_or_else(|| counts.size_words()), "wu")),
+            ("BSPs", Ok(counts.bsps.to_string())),
+            ("Faces", Ok(theme::thousands(counts.faces))),
+            ("Scripts", counts.scripts.map(|_| counts.scripts_words()).ok_or_else(|| counts.scripts_words())),
+            ("Cinematics", counts.cinematics.map(|_| counts.cinematics_words()).ok_or_else(|| counts.cinematics_words())),
+        ];
+        let file: [(&str, Result<String, String>); 3] = [
+            ("Scenario", header(facts.map(|f| f.scenario_path.clone()))),
+            ("Checksum", header(facts.map(|f| f.checksum_hex()))),
+            ("Game types", header(facts.map(|f| match f.game_types.as_slice() {
                 [] => "None: no game type's markers are placed".to_owned(),
                 types => types.join(", "),
             }))),
-            ("Dimensions", "wu", counts.size.map(|_| counts.size_words()).ok_or_else(|| counts.size_words())),
-            ("BSPs", "", Ok(counts.bsps.to_string())),
-            ("Faces", "", Ok(theme::thousands(counts.faces))),
-            ("Scripts", "", counts.scripts.map(|_| counts.scripts_words()).ok_or_else(|| counts.scripts_words())),
-            ("Cinematics", "", counts.cinematics.map(|_| counts.cinematics_words()).ok_or_else(|| counts.cinematics_words())),
         ];
-        let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
+        let labels: Vec<(&str, &str)> = rows.iter().chain(&file).map(|(l, _)| (*l, "")).collect();
         let column = controls::section_column(ui, &labels);
-        for (label, unit, value) in &rows {
-            match value {
-                Ok(v) => controls::fact_row(ui, label, unit, v, column, None),
-                Err(why) => controls::fact_row(ui, label, "", why, column, Some(theme::DIM)),
+        let fact = |label: &str, value: &Result<String, String>| match value {
+            Ok(v) => controls::fact_row(ui, label, "", v, column, None),
+            Err(why) => controls::fact_row(ui, label, "", why, column, Some(theme::DIM)),
+        };
+        for (label, value) in &rows {
+            fact(label, value);
+        }
+        if theme::fold(ui, "File###outliner-level-file", false) {
+            for (label, value) in &file {
+                fact(label, value);
             }
         }
+        ui.unindent_by(indent);
+        ui.dummy([0.0, GAP * 0.5]);
     }
-}
-
-/// Fit short trees to their contents, and scroll long trees above Properties.
-pub(super) fn hierarchy_body(ui: &Ui, selected: bool, body: impl FnOnce()) {
-    bounded_body(ui, "##placement-hierarchy", selected, body);
-}
-
-/// The Outliner's list pane `id`: it
-/// fits a short list and scrolls a long one, a third of the panel while
-/// something is selected so its Properties stay close.
-pub(super) fn bounded_body(ui: &Ui, id: &str, selected: bool, body: impl FnOnce()) {
-    let fraction = if selected { 0.32 } else { 0.72 };
-    let height = (ui.window_size()[1] * fraction).max(4.0 * theme::row_h());
-    super::controls::next_popup_size([0.0, 0.0], [f32::MAX, height]);
-    theme::content_height_pane(ui, id, body);
 }
 
 /// The height of a scrolling table showing a `theme::table_head` head and
@@ -245,49 +303,6 @@ pub(super) fn table_height(ui: &Ui, rows: usize) -> f32 {
     let pad = ui.clone_style().cell_padding()[1];
     let row = ui.text_line_height() + 2.0 * pad;
     theme::row_h().max(row) + rows as f32 * row + 2.0 * pad
-}
-
-/// Fit a block label before its count. The tree reserves 20 pt for its
-/// chevron, 4 after the glyph and 4 at the trailing edge.
-pub(super) fn block_heading(ui: &Ui, label: &str, count: &str, glyph: &str) -> String {
-    let suffix = format!("  ({count})");
-    let available = ui.content_region_avail()[0] - 28.0 - ui.calc_text_size(glyph)[0];
-    let room = available - ui.calc_text_size(&suffix)[0];
-    if room < ui.calc_text_size(theme::ELLIPSIS)[0] {
-        return format!("({count})");
-    }
-    format!("{}{suffix}", theme::fit(ui, label, room))
-}
-
-/// Keep the name and index readable. Teams apply only to blocks with a
-/// team field. At narrow widths the type travels with the name on hover.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Columns {
-    pub ty: bool,
-    pub team: bool,
-}
-
-impl Columns {
-    pub fn for_width(width: f32, team: bool) -> Self {
-        Self { ty: width >= if team { 270.0 } else { 218.0 }, team }
-    }
-}
-
-/// A block's placements as a table with no scroll of its own: the
-/// Hierarchy pane is the one scroll region around every block, so a long
-/// block never puts a second scrollbar beside the pane's.
-pub(super) fn instance_table(ui: &Ui, cols: Columns) -> Option<impl Drop + '_> {
-    let n = 1 + usize::from(cols.ty) + usize::from(cols.team);
-    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::NONE, [0.0, 0.0], 0.0)?;
-    ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.3)));
-    if cols.ty {
-        ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-    }
-    if cols.team {
-        ui.table_setup_column("Team", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])));
-    }
-    theme::table_head(ui, &[]);
-    Some(table)
 }
 
 fn instance_int(scene: &Scenario, kind: BlockKind, index: usize, field: &str) -> Option<i64> {
@@ -319,15 +334,6 @@ pub(super) fn instance_columns(scene: &Scenario, kind: BlockKind, index: usize) 
         None => "—".into(),
     };
     (ty, team)
-}
-
-pub(super) fn instance_name<'a>(scene: &'a Scenario, kind: BlockKind, index: usize, ty: &'a str) -> (&'a str, Option<String>) {
-    if let Some(name) = crate::app::tag_api::placement_name(scene, kind, index) {
-        (name, None)
-    } else {
-        let name = if ty == "—" { scene.block(kind).def.label } else { ty };
-        (name, Some(format!("#{index}")))
-    }
 }
 
 /// Fit the name and its index inside the Name cell. The suffix is painted
@@ -367,13 +373,6 @@ pub(crate) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, 
     let palette = scene.object_tag(kind, index).and_then(|r| scene.tag_name(r.id)).unwrap_or("");
     let ty = instance_type(scene, kind, index).unwrap_or_default();
     matches(query, block, &format!("{name} {palette} {ty}"), index)
-}
-
-/// The tag group every row shares, if they share one: the type a block's
-/// rows stand for, which their chips then leave out.
-pub fn common_group<G: PartialEq>(mut rows: impl Iterator<Item = Option<G>>) -> Option<G> {
-    let first = rows.next()??;
-    rows.all(|g| g.as_ref() == Some(&first)).then_some(first)
 }
 
 /// The shown rows folded by the tag each places, in first-seen order:
@@ -469,31 +468,41 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_block_keeps_its_whole_match_count() {
+    fn a_long_tag_keeps_its_distinctive_end_when_cut() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let (mut ctx, _fonts) = crate::context(None);
         ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
         ctx.io_mut().set_display_size([640.0, 480.0]);
         ctx.io_mut().set_delta_time(1.0 / 60.0);
         let ui = ctx.frame();
-        ui.window("Outliner")
-            .size([170.0, 220.0], dear_imgui_rs::Condition::Always)
-            .build(|| {
-                let glyph = theme::type_glyph::placement(BlockKind::NetgameEquipment).0;
-                let label = block_heading(ui, "Netgame equipment", "19 of 75", glyph);
-                assert!(label.ends_with("(19 of 75)"));
-                assert!(ui.calc_text_size(&label)[0] + 28.0 + ui.calc_text_size(glyph)[0] <= ui.content_region_avail()[0]);
-            });
+        ui.window("Outliner").size([300.0, 200.0], dear_imgui_rs::Condition::Always).build(|| {
+            // The meta of a tree row is cut by `theme::fit_key`: two tags
+            // that differ only at their end still differ when cut.
+            let (a, b) = ("cov_fleet_ships_rest_delta_a", "cov_fleet_ships_rest_delta_b");
+            let room = ui.calc_text_size(a)[0] * 0.6;
+            let (ca, cb) = (theme::fit_key(ui, a, room), theme::fit_key(ui, b, room));
+            assert!(ca.contains(theme::ELLIPSIS), "{ca}");
+            assert!(ca.ends_with("_a") && cb.ends_with("_b"), "{ca} {cb}");
+            assert!(ui.calc_text_size(&ca)[0] <= room);
+            // The plain cut loses the end, which is why rows do not use it.
+            assert_eq!(theme::fit(ui, a, room), theme::fit(ui, b, room));
+            assert_eq!(theme::fit_key(ui, "bubbles", 400.0), "bubbles");
+        });
         let _ = ctx.render_legacy();
     }
 
     #[test]
-    fn a_narrow_instance_table_preserves_names_and_applicable_teams() {
-        assert_eq!(Columns::for_width(162.0, false), Columns { ty: false, team: false });
-        assert_eq!(Columns::for_width(162.0, true), Columns { ty: false, team: true });
-        assert_eq!(Columns::for_width(232.0, false), Columns { ty: true, team: false });
-        assert_eq!(Columns::for_width(232.0, true), Columns { ty: false, team: true });
-        assert_eq!(Columns::for_width(270.0, true), Columns { ty: true, team: true });
+    fn properties_keep_a_readable_height_and_the_tree_its_rows() {
+        // The default share, with room for both.
+        assert_eq!(split_height(1000.0, 0.38, 110.0, 280.0), 380.0);
+        // Dragged down: Properties keep their least.
+        assert_eq!(split_height(1000.0, 0.9, 110.0, 280.0), 720.0);
+        // Dragged up: the tree keeps its rows.
+        assert_eq!(split_height(1000.0, 0.05, 110.0, 280.0), 110.0);
+        // A short panel: the share, short of Properties' least.
+        assert_eq!(split_height(500.0, 0.38, 110.0, 280.0), 190.0);
+        // No room for both: the tree keeps its rows, Properties the rest.
+        assert_eq!(split_height(300.0, 0.38, 110.0, 280.0), 110.0);
     }
 
     #[test]
@@ -503,7 +512,6 @@ mod tests {
         let flags = BlockKind::NetgameFlags;
         let (ty, team) = instance_columns(s, flags, 0);
         assert_eq!((ty.as_str(), team.as_str()), ("Bomb spawn", "1"));
-        assert_eq!(instance_name(s, flags, 0, &ty), ("Bomb spawn", Some("#0".into())));
         assert!(placement_matches("bomb spawn #0", s, flags, 0));
 
         let weapons = BlockKind::Weapons;
@@ -511,11 +519,6 @@ mod tests {
         let tag = s.object_tag(weapons, 0).unwrap();
         assert_eq!(Some(ty.as_str()), s.tag_name(tag.id).and_then(crate::app::tag_api::path_leaf));
         assert_eq!(team, "—");
-        assert_eq!(instance_name(s, weapons, 0, &ty), ("nm", None));
-
-        let equipment = BlockKind::NetgameEquipment;
-        let (ty, _) = instance_columns(s, equipment, 0);
-        assert_eq!(instance_name(s, equipment, 0, &ty), ("kit", Some("#0".into())));
     }
 
     #[test]
@@ -529,14 +532,17 @@ mod tests {
     }
 
     #[test]
-    fn one_tag_placed_many_times_folds_and_a_shared_type_is_the_blocks() {
+    fn one_tag_placed_many_times_folds_and_a_named_placement_keeps_its_row() {
         let tags = [Some(7), Some(7), None, Some(3), Some(7)];
         let f = folds(&[0, 1, 2, 3, 4], |i| tags[i]);
         assert_eq!(f, vec![(Some(7), vec![0, 1, 4]), (None, vec![2]), (Some(3), vec![3])]);
-        assert_eq!(common_group([Some("eqip"), Some("eqip")].into_iter()), Some("eqip"));
-        assert_eq!(common_group([Some("eqip"), Some("weap")].into_iter()), None);
-        assert_eq!(common_group([Some("eqip"), None].into_iter()), None);
-        assert_eq!(common_group(std::iter::empty::<Option<&str>>()), None);
+        // The tree folds only unnamed placements (a named one has no key),
+        // so fleet01 and fleet02 keep their rows beside the fold.
+        let named = [false, true, false, false, false];
+        let f = folds(&[0, 1, 2, 3, 4], |i| tags[i].filter(|_| !named[i]));
+        assert_eq!(f, vec![(Some(7), vec![0, 4]), (None, vec![1]), (None, vec![2]), (Some(3), vec![3])]);
+        // A filter folds what it shows: one match left is a row alone.
+        assert_eq!(folds(&[4], |i| tags[i]), vec![(Some(7), vec![4])]);
     }
 
     #[test]

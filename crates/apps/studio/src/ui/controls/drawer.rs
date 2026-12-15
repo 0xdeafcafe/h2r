@@ -551,6 +551,8 @@ pub struct Row<'a> {
     progress: Option<Option<f32>>,
     fold: Option<bool>,
     indent: u8,
+    meta_fit: fn(&Ui, &str, f32) -> String,
+    marks: &'a [(usize, usize)],
 }
 
 /// What a [`Row`] did this frame, and where it is.
@@ -579,6 +581,8 @@ impl<'a> Row<'a> {
             progress: None,
             fold: None,
             indent: 0,
+            meta_fit: theme::fit,
+            marks: &[],
         }
     }
 
@@ -636,6 +640,20 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// How the meta is cut where it does not fit: [`theme::fit`] (its end
+    /// goes) by default; [`theme::fit_key`] keeps a name's distinctive end.
+    pub fn meta_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
+        self.meta_fit = fit;
+        self
+    }
+
+    /// Byte ranges of the title a filter matched, marked behind the words
+    /// where the shown title still holds them.
+    pub fn marks(mut self, ranges: &'a [(usize, usize)]) -> Self {
+        self.marks = ranges;
+        self
+    }
+
     pub fn draw(self, ui: &Ui) -> RowHit {
         let h = theme::row_h();
         let [x, y] = ui.cursor_screen_pos();
@@ -680,9 +698,10 @@ impl<'a> Row<'a> {
         }
         let right = x + hit_w - inset;
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
-        let meta = if meta_w > 0.0 { theme::fit(ui, self.meta, meta_w) } else { String::new() };
+        let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
         let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
         let title = theme::fit(ui, self.title, title_room);
+        mark_matches(ui, &dl, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];
@@ -715,6 +734,28 @@ impl<'a> Row<'a> {
             }
         }
         RowHit { clicked, double, hovered: over, min, max, trailing: self.trailing }
+    }
+}
+
+/// Mark `ranges` (bytes of the whole title) behind `shown`, the title as
+/// cut, drawn at `[left, top]` in a row `h` high: a cut title keeps the
+/// marks in the part it still shows.
+fn mark_matches(ui: &Ui, dl: &theme::Paint, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
+    if ranges.is_empty() {
+        return;
+    }
+    let kept = shown.strip_suffix(theme::ELLIPSIS).unwrap_or(shown).len();
+    for &(a, b) in ranges {
+        let b = b.min(kept);
+        if a >= b || !shown.is_char_boundary(a) || !shown.is_char_boundary(b) {
+            continue;
+        }
+        let x0 = left + ui.calc_text_size(&shown[..a])[0];
+        let x1 = left + ui.calc_text_size(&shown[..b])[0];
+        dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], theme::FILTER_MARK)
+            .rounding(2.0)
+            .filled(true)
+            .build();
     }
 }
 

@@ -1,6 +1,6 @@
-//! The Scenario lens's Scatter and Launcher sections
-//! (docs/apps/studio/editor-scenario.md, "Scatter" and "Launchers"),
-//! under the Placement tool, laid out as icon strips, bars and badges
+//! The Scatter and Launcher sections of the World toolbar's Add placement
+//! list (docs/apps/studio/editor-scenario.md, "Scatter" and "Launchers"),
+//! under the placeable kinds, laid out as icon strips, bars and badges
 //! (docs/apps/studio/design-standards.md, "Visual tools"): a number is set
 //! by dragging a bar, or on the level. The state and the writes are
 //! `app::place_tools`; the viewport draws the area, the points and the arc

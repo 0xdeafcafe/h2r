@@ -135,6 +135,12 @@ fn tag_scope<'a>(access: &Access, elsewhere: Option<&'a str>) -> TagScope<'a> {
     }
 }
 
+/// An issue's mark for a row drawn by hand (the Outliner's tree): the
+/// words after its title and the title's ink.
+pub(super) fn issue_mark(issue: Option<&Issue>) -> Option<(&'static str, [f32; 4])> {
+    issue.and_then(|i| field_mark(i.kind)).map(|(tone, mark)| (mark, theme::link_colour(tone)))
+}
+
 pub(super) fn marked_row<T>(
     ui: &Ui,
     label: String,

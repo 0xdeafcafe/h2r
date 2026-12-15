@@ -118,19 +118,20 @@ no menu bar of its own: the menus are the system's
 - **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the view row with the one search, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
-- **Scene** (`ui/outliner.rs`): the placement blocks as
-  a tree, a filter (every word must match the block, the tag name or
-  `#<index>`; blocks with no match hide, the rest open, with "x of y"
-  counts), Duplicate and Delete. Click selects one entry, Cmd/Ctrl+click
+- **Scene** (`ui/outliner.rs`, `ui/outliner/tree.rs`): the placement
+  blocks as a tree of drawer rows ([frame.md](frame.md#the-outliner)), a
+  filter (every word must match the block, the tag name or `#<index>`;
+  blocks with no match hide, the rest open, with "x of y" counts and the
+  matched words marked), Duplicate and Delete in Find placements. Click selects one entry, Cmd/Ctrl+click
   adds or removes one, Shift+click takes the shown run from the selected
   entry. Right-click an entry for Duplicate, Delete, Add and "Place a
   copy with the mouse"; right-click a block for Add and "Place new with
   the mouse" (the next click in the viewport puts it where the cursor
   meets the level). A button is disabled, with the reason as its
   tooltip, when the editor refuses (scenario-editor.md §6). Double-click
-  an entry to frame the camera on it. The filter and the Duplicate and
-  Delete row stay pinned at the top; the tree scrolls in one body
-  (`theme::panel_body`).
+  an entry in Find placements to frame the camera on it; in the Outliner
+  one click selects and frames. The arrow keys walk the tree. The filter
+  stays pinned at the top; the tree scrolls in one pane.
 - **Panels on short windows.** A panel scrolls as a whole: its lists
   and trees draw into the one body, and two lists in a panel are two
   folding headers. Only a panel with rows pinned above its list (the

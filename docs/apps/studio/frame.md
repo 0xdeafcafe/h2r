@@ -36,11 +36,12 @@ The words, one each across the window and the guide:
  +-------------------------------------+-------------------------------------+
  | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Level size · BSPs · faces           |
- |                                     | Scripts · cinematics                |
- |                                     |   ▸ Weapons                      12 |
- |                                     | Properties                          |
- | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
+ |          Scenario viewport          | ▣ Regret  5 BSPs · 93,509 faces     |
+ |                                     | [ Filter placements             ]   |
+ |                                     | ▸ ⌖ Level details                   |
+ |                                     | ▸ ⚔ Weapons                     54  |
+ |                                     | ─── Properties ──────────────────── |
+ | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | Wind y ▬▬▬▬▬▬▬○▬▬                   |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
  | Console   Problems   Jobs   Pending edits   Imports   Review                                        |
@@ -448,8 +449,8 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom. Each tab shows its panel's mark (`controls::drawer::mark`): the open tab's glyph takes the accent and its label the Medium face, and its count is the same pill the panel's head shows ([Drawer panels](design-standards.md#drawer-panels)). The read-out is the current document's state only (`App::status_bar`): a line logged with another tab in front, or an information line older than 12 s, is left to the Console |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
-| Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Library with a Type chosen and command-bar results of one kind leave it out; the Outliner's rows carry their tag as faint meta instead |
+| Folded rows | unnamed placements of one tag are one row, `cooke_cutter_1x1 ×11` (`outliner::folds`); its chevron opens it to the numbered placements, and a click on it selects them all ([The Outliner](#the-outliner)) |
 
 The UI gate and frame shots run `controls::check` and `controls::check_chips`.
 They check that labelled chrome uses a control kind, follows that kind's
@@ -612,7 +613,7 @@ each level in the session.
 
 | Tool | In the column |
 |---|---|
-| Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Counts stay visible beside shortened names. Expand a kind for instances and applicable teams. In a narrow table, hover a named instance for its type. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Outliner | The level's card, the filter, then the tree: **Level details**, then the placements by kind, volumes, block-out brushes and AI labels. Pick a row to select and frame it. **Properties** edits the selection below a grip ([The Outliner](#the-outliner)) |
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
@@ -628,6 +629,52 @@ build status while you work.
 Opening a tag from Scenario tags or a reference brings its editor to
 the Bench. Selecting a block-out brush or plan mark in the viewport
 shows its properties in the column until the selection changes.
+
+### The Outliner
+
+The Outliner (`ui/outliner.rs`, the tree in `ui/outliner/tree.rs`, the
+lines built by `ui.rs::placement_tree`) is one designed column: the
+level's card, the filter, then one pane that scrolls. With something
+selected, Properties take the lower part under a grip. The panel itself
+never scrolls, so no two scrollbars stand side by side.
+
+```text
+ ▣ Regret                     5 BSPs · 93,509 faces
+   You heard the lady. Locate the Prophet, take…
+ [⌕ Filter placements                          ]
+ ▸ ⌖  Level details               size, scripts, file
+ ▾ ⛰  Scenery                                    312     ← pinned while its rows scroll
+     ⛰  fleet01                cov_fleet_shi…_delta
+   ▸ ⛰  cooke_cutter_1x1                         ×11
+     ⛰  ancient_sculpture                       #295
+ ▸ ⚔  Weapons                                  54   ◉
+ ════════════════════ grip ═══════════════════════
+ Properties ────────────────────────────────────────
+ (the selection's fields, full width, scrolling here)
+```
+
+| Part | Rule |
+|---|---|
+| Card | Thumbnail, the name in bold, BSPs and faces, the description's first two lines (whole on hover). A narrow column drops the thumbnail |
+| Filter | Matches names, tag paths, types, kind names and `#index`. Groups and folds with a hit open; a closed one stays closed until the words change. The matched words are marked in each row (`tree::match_ranges`, `drawer::Row::marks`) |
+| Level details | The tree's first row. Size, dimensions, BSPs, faces, scripts and cinematics, each unit after its value (`204.0 MB`, `1200 x 1200 x 630 wu`); scenario path, checksum and game types under **File** |
+| Rows | Every row is a `drawer::Row` ([Drawer panels](design-standards.md#drawer-panels)): one height, one indent step, the drawer's hover and selection. A group shows its glyph, name and count; a placement its kind glyph, its script name (else its type, dim, with `#index`) and its tag faint at the right, cut by `theme::fit_key` so the distinctive end shows. The whole tag path and team are on hover |
+| Folds | Unnamed placements of one tag fold under one row with `×n` (`outliner::folds`); named ones keep their rows. The chevron opens a fold; a click selects all it holds |
+| Pinned head | While a group's rows scroll, its head stays at the pane's top; a click closes the group (`tree::sticky`) |
+| Keys | Up and Down move along the rows and select a placement; Right opens a fold or steps in; Left closes it or goes to its head (`tree::step`) |
+| Eye | A group's eye shows or hides the kind in the World (`LayerId::Placement`, the volume layers, the block-out layer). Single placements have no eye or lock: the World hides by kind |
+| Properties | A split under the tree: the tree keeps 38 % until the grip is dragged, never under five rows; Properties keep at least 280 points (`outliner::split_height`) |
+| Elsewhere | The placing options are the toolbar's **Options**; **Scatter** and **Launcher** are in the toolbar's **Add placement** list; **Modeling** is in the Place inspector and the Geometry tool |
+
+Agent-API labels: a group is `{name}###block-{Kind}` (`Volumes###block-volumes`,
+`###block-blockout`, `###block-ground`), a fold `###fold-{Kind}-{tag id}`, a
+placement `{title}###{Kind}-{index}`, a volume `###volume-{i}`, a brush
+`###brush-{id}`, a label `###label-{i}`; the tree's pane is
+`##placement-hierarchy`, Properties `##outliner-properties`, the grip
+`##outliner-split`, the details row `###outliner-level-details`. The
+selection stays `app.session` (`Action::Select`, `SelectMany`,
+`ToggleSelect`): a selection made in the World opens its group and fold
+and scrolls its row into view.
 
 ### Map tags
 
@@ -710,7 +757,6 @@ without editable geometry expose their tag fields.
 The viewport status line shows the pointer's world hit, camera coordinates,
 fly speed, selection count and viewport dimensions. An absent hit shows a dash.
 Narrow viewports omit whole fields. Hover over the line for all readings.
-**Placement tool** and the toolbar options share the same settings.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
 In the selected volume's Inspector, use **Link BSPs** to choose the source
