@@ -10,7 +10,7 @@ use studio_proto::method as m;
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::app::{Action, App};
-use crate::app::edit_target::slug_of;
+use crate::app::edit_target::{NewPackage, new_package as new_package_check};
 
 /// The widest the items table grows, and its Kind column.
 const ITEMS_MAX_W: f32 = 760.0;
@@ -78,17 +78,34 @@ fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
     actions.push(Action::PackageCommand { method, params });
 }
 
-pub(super) fn new_package(ui: &Ui, name: &mut String, actions: &mut Vec<Action>) {
+/// **New package…**: the name takes the keyboard, the id it makes is
+/// checked as it is typed (`edit_target::new_package`), and Enter or
+/// Create makes it only when that id is free.
+pub(super) fn new_package(ui: &Ui, app: &App, name: &mut String, actions: &mut Vec<Action>) {
     if crate::theme::ButtonKind::Secondary.draw(ui, "New package…") {
         name.clear();
         ui.open_popup("##new-package");
     }
     if let Some(_popup) = ui.begin_popup("##new-package") {
-        ui.input_text("Name", name).build();
-        let trimmed = name.trim();
-        let _disabled = ui.begin_disabled_with_cond(trimmed.is_empty());
-        if crate::theme::ButtonKind::Primary.draw(ui, "Create") {
-            command(actions, m::PACKAGE_NEW, json!({"id": slug_of(trimmed), "name": trimmed}));
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        let enter = ui.input_text("Name", name).enter_returns_true(true).build();
+        let check = new_package_check(name, &app.known_packages());
+        let off = check.refusal();
+        match &check {
+            NewPackage::Free(id) => controls::note(ui, &format!("Package ID {id}"), None),
+            NewPackage::Taken { .. } => controls::note(ui, off.as_deref().unwrap_or_default(), Some(theme::ERROR)),
+            NewPackage::Empty => {}
+        }
+        let create = {
+            let _disabled = ui.begin_disabled_with_cond(off.is_some());
+            crate::theme::ButtonKind::Primary.draw(ui, "Create")
+        };
+        if let NewPackage::Free(id) = &check
+            && (create || enter)
+        {
+            command(actions, m::PACKAGE_NEW, json!({"id": id, "name": name.trim()}));
             ui.close_current_popup();
         }
     }
@@ -204,7 +221,7 @@ pub(super) fn window(
             }
         }
         ui.same_line();
-        new_package(ui, &mut st.new_name, actions);
+        new_package(ui, app, &mut st.new_name, actions);
 
         // The items: aligned Name and Kind columns at a readable width.
         if controls::page_section(ui, "package-items", "Items", Some(items.len()), true) {
