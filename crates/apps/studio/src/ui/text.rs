@@ -609,9 +609,10 @@ fn draw_list(ui: &Ui, app: &App, rows: &[Value], ctx: &ListCtx<'_>, sheet: Optio
     let mut pick = ListPick::default();
     if rows.is_empty() {
         if ctx.query.is_empty() {
-            controls::view_state(
+            controls::view_state_marked(
                 ui,
                 ViewState::Empty,
+                theme::type_glyph::strings_page().0,
                 &format!("No strings in {}", language_name(ctx.language)),
                 "This map's unic tags hold no text in this language. Pick another language.",
                 None,
@@ -712,7 +713,7 @@ impl TextUi {
         // The page owns its one title, as Fonts does: the bench above it
         // has no head of its own.
         controls::page_header(ui, &PageHead {
-            glyph: theme::type_glyph::tag(FourCC(*b"unic")),
+            glyph: theme::type_glyph::strings_page(),
             title: "Strings",
             kind: "",
             path: "",
@@ -828,9 +829,10 @@ impl TextUi {
         }
         self.draw_prompt(ui, app);
         if self.source.is_none() {
-            controls::view_state(
+            controls::view_state_marked(
                 ui,
                 ViewState::NoSource,
+                theme::type_glyph::strings_page().0,
                 "No map open",
                 "Open a scenario, or browse a map from Content, to search its text.",
                 None,

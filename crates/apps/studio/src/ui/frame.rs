@@ -1043,12 +1043,12 @@ impl Studio {
                             theme::empty_state(ui, theme::icon::IMAGE, "No card open", "Click a card or an article in the list to read it.");
                             None
                         } else if missing == Some(true) {
-                            theme::empty_state(ui, theme::icon::FILE, "Building the tag index", "Tags open here once it is read.");
+                            theme::empty_state(ui, theme::type_glyph::tags_home().0, "Building the tag index", "Tags open here once it is read.");
                             None
                         } else if missing == Some(false) {
                             theme::empty_state_action(
                                 ui,
-                                theme::icon::FILE,
+                                theme::type_glyph::tags_home().0,
                                 "No tags yet",
                                 "Extract the tags from a Halo 2 source to browse them here.",
                                 "Set up Tags\u{2026}",

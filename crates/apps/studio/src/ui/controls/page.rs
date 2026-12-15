@@ -375,9 +375,16 @@ impl ViewState {
 /// is the next valid step (its text and stable id). Whether the action
 /// was pressed.
 pub fn view_state(ui: &Ui, state: ViewState, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
+    view_state_marked(ui, state, state.glyph(), title, detail, action)
+}
+
+/// [`view_state`] under the page's own mark (`theme::type_glyph::fonts_page`),
+/// so a page with no source or nothing in it shows the shape its tab and
+/// header show rather than the generic file. A band keeps its state's glyph.
+pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
-        Look::Centred => theme::empty_inline(ui, state.glyph(), title, detail, label.as_deref()),
+        Look::Centred => theme::empty_inline(ui, mark, title, detail, label.as_deref()),
         Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
     }
 }

@@ -207,7 +207,9 @@ fn panel_glyph(window: &str) -> &'static str {
         Some(Panel::Log) => icon::LOG,
         Some(Panel::Browser | Panel::Levels | Panel::TextureList | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
         Some(Panel::Scene) => icon::TREE,
-        Some(Panel::Scripts | Panel::GameScript) => icon::FILE,
+        // The Scripts tool's own mark (`type_glyph::level_tab`), so its
+        // empty list matches its tab.
+        Some(Panel::Scripts | Panel::GameScript) => icon::SCROLL,
         Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview | Panel::TextureCanvas) => icon::EYE,
         Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
         Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
