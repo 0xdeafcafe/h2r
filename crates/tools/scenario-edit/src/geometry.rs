@@ -8,6 +8,7 @@
 use crate::layout::{BlockKind, Role};
 use crate::save::MapSource;
 use crate::scenario::{Scenario, Value};
+use level_geo::store::StructureSections;
 use map::{Map, RawPointer, ResourceFile, TagId};
 use std::io::{Read, Seek};
 use std::path::Path;
@@ -385,9 +386,15 @@ pub fn world_parts_lit<R: Read + Seek>(
     let mut out = LitWorld::default();
     for (id, lightmap) in scenario_bsp_lightmaps(map)? {
         let shaders = bsp_shaders(map, id).unwrap_or_default();
-        let bsp = match StructureRender::read(map, id) {
-            Ok(bsp) => bsp,
-            Err(_) => {
+        // A wide twin keeps the sections in the structure's `wgeo` tag
+        // (docs/engine/wide-geometry.md, "What the guest keeps").
+        let read = StructureRender::read(map, id).ok().and_then(|bsp| {
+            let sections = StructureSections::read(map, raw, id).ok()?;
+            Some((bsp, sections))
+        });
+        let (bsp, sections) = match read {
+            Some(read) => read,
+            None => {
                 out.failed += 1;
                 out.bsps.push(BspLit {
                     bsp: id,
@@ -416,7 +423,7 @@ pub fn world_parts_lit<R: Read + Seek>(
             buckets: &buckets,
         };
         let first = out.parts.len();
-        out.failed += bsp_parts(&bsp, &shaders, &lit, raw, &mut out.parts);
+        out.failed += bsp_parts(&bsp, &sections, &shaders, &lit, raw, &mut out.parts);
         out.bsp_parts.push((id, first..out.parts.len()));
     }
     Ok(out)
@@ -569,6 +576,7 @@ pub fn vertex_normals(positions: &[Vec3], tris: &[[u32; 3]]) -> Vec<Vec3> {
 
 fn bsp_parts(
     bsp: &StructureRender,
+    sections: &StructureSections,
     shaders: &[TagId],
     lit: &Lit<'_>,
     raw: &mut dyn RawSource,
@@ -587,7 +595,7 @@ fn bsp_parts(
     };
     for (ci, c) in bsp.clusters.iter().enumerate() {
         let lm = lit.cluster(ci);
-        match c.geometry.load(raw, materials) {
+        match sections.cluster(ci, &c.geometry, raw, materials) {
             Ok(Some(s)) => failed += usize::from(push(&s, lm, None, &|p| p, &|n| n)),
             Ok(None) => {}
             Err(_) => failed += 1,
@@ -596,8 +604,9 @@ fn bsp_parts(
     let defs: Vec<Option<Section>> = bsp
         .instance_definitions
         .iter()
-        .map(|d| {
-            d.geometry.load(raw, materials).unwrap_or_else(|_| {
+        .enumerate()
+        .map(|(di, d)| {
+            sections.definition(di, &d.geometry, raw, materials).unwrap_or_else(|_| {
                 failed += 1;
                 None
             })

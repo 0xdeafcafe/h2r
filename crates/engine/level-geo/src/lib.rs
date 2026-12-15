@@ -13,6 +13,10 @@
 //! - [`render`]: render sections with `u32` indices and ranges.
 //! - [`wgeo`]: the `wgeo` tag's root and its `render` block (the
 //!   `collision` block's codec is `sim_collision::bsp::wide`).
+//! - [`store`]: a structure's `wgeo` tag read from its map file, held to
+//!   the `sbsp`'s part table, and the sections a map-file reader takes.
+//! - [`twin`]: a map's wide twin written: its structures' sections moved
+//!   into `wgeo` tags.
 
 pub mod ids;
 pub mod limits;
@@ -20,6 +24,10 @@ pub mod limits;
 pub mod render;
 #[cfg(feature = "sections")]
 pub mod wgeo;
+#[cfg(feature = "sections")]
+pub mod store;
+#[cfg(feature = "sections")]
+pub mod twin;
 
 // The tag definitions for `wgeo`'s test of the `wgeo` file.
 #[cfg(all(test, feature = "sections"))]

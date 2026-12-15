@@ -103,6 +103,7 @@ dependencies = [
  "hs",
  "image",
  "input",
+ "level-geo",
  "libc",
  "live-proto",
  "live-telemetry",
@@ -1747,6 +1748,7 @@ dependencies = [
  "hs",
  "input",
  "kernel",
+ "level-geo",
  "level-packs",
  "level-store",
  "light-bake",
@@ -4151,6 +4153,7 @@ dependencies = [
  "collision-build",
  "editor-core",
  "h1-convert",
+ "level-geo",
  "map",
  "mesh-edit",
  "mopp",
@@ -4773,6 +4776,7 @@ dependencies = [
  "forge-doc",
  "hs",
  "hud-kit",
+ "level-geo",
  "lsp-server",
  "lsp-types",
  "map",
@@ -6068,6 +6072,7 @@ dependencies = [
 name = "level-geo"
 version = "0.1.0"
 dependencies = [
+ "map",
  "tag-defs-data",
  "tags",
 ]
@@ -9494,6 +9499,7 @@ dependencies = [
  "frame-scene",
  "game-markers",
  "gfx",
+ "level-geo",
  "level-light",
  "map",
  "mopp",
@@ -10793,6 +10799,7 @@ dependencies = [
  "collision-build",
  "content",
  "content-kit",
+ "level-geo",
  "map",
  "mesh-edit",
  "png 0.18.1",
