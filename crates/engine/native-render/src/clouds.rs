@@ -88,6 +88,29 @@ pub const STEP_OD: f32 = 0.5;
 /// Passes a frame records: march, resolve, shaft source, shafts, composite.
 pub const PASSES: u64 = 5;
 
+/// The passes [`Clouds::apply`] records each frame after the noise, in
+/// order, as `render.frame` lists them under the `clouds` stage
+/// (docs/engine/native-render/post/clouds.md, "The passes"): each one's
+/// label and the size and format of the colour it draws, for a scene of
+/// `scene` texels marched at `scale` ([`march_scale`]). The march, the
+/// shaft source and the shafts draw at a quarter of the history, the
+/// resolve the history; the composite (`None`) draws the scene's colour.
+pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u32, u32), wgpu::TextureFormat)>); PASSES as usize] {
+    let history = march_size(scene, scale);
+    let quarter = sparse_size(history);
+    [
+        ("Clouds march", Some((quarter, CLOUD_FORMAT))),
+        ("Clouds resolve", Some((history, CLOUD_FORMAT))),
+        ("Clouds shaft source", Some((quarter, CLOUD_FORMAT))),
+        ("Clouds shafts", Some((quarter, SHAFT_FORMAT))),
+        ("Clouds composite", None),
+    ]
+}
+
+/// The label of the noise's passes ([`Clouds::make_noise`]), recorded
+/// once, ahead of the first frame's.
+pub const NOISE_LABEL: &str = "Clouds noise";
+
 /// The march target's size for a history of `march` texels: one texel of
 /// each 2x2 a frame (`clouds.wgsl`'s `march_phase`).
 pub fn sparse_size(march: (u32, u32)) -> (u32, u32) {
