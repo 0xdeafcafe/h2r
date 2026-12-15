@@ -12,8 +12,10 @@
 //! reason, and the action waits. A row's Save saves that row alone; once
 //! nothing is left the action goes on. A list with one dirty tool alone
 //! keeps the tool's own question, which offers Save, Export map or Save
-//! as; a UI screen or the bitmaps alone, whose question has no save, get
-//! the list and its row Save.
+//! as; the bitmaps alone, whose question has no save, get the list and
+//! its row Save. Our UI screens are a row a file ([`Item::UiScreen`]),
+//! at an exit and as the UI Screens tab closes: each saved or dropped
+//! alone.
 //!
 //! Each row keeps where its draft is edited and which draft it is
 //! ([`Draft`], the string group's map, language and package, the layout's
@@ -128,6 +130,9 @@ pub enum Item {
     /// by its map and script: saved here as package source, reviewed on
     /// the map's Cinematics page.
     Authored { map: String, name: String },
+    /// One of our UI screens with unsaved edits, by name: its own file
+    /// (`content/ui/screens/<screen>.yaml`), saved and dropped alone.
+    UiScreen { screen: String },
 }
 
 impl PendingEdit {
@@ -159,6 +164,13 @@ impl PendingEdit {
         }
     }
 
+    /// A tool's row: a tool's document, or one of our UI screens (the
+    /// UI Screens tool's edits, a row a file). The tool question of the
+    /// agent API covers these.
+    pub fn is_tool(&self) -> bool {
+        matches!(self, Self::Tool(_) | Self::Draft(Draft { item: Item::UiScreen { .. }, .. }))
+    }
+
     /// Save all and the row's Save can write it here; the rest are saved
     /// in their editors.
     pub fn saves_here(&self) -> bool {
@@ -171,6 +183,7 @@ impl PendingEdit {
                     | Item::Tab(Doc::Skulls | Doc::Campaigns)
                     | Item::Pixels { .. }
                     | Item::Authored { .. }
+                    | Item::UiScreen { .. }
             ),
             Self::Script(_) => false,
             _ => true,
@@ -279,11 +292,21 @@ pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
         Action::Quit | Action::RestartStudio => Some(Scope::Exit),
         Action::OpenFont(name) if app.font_switch_drops(name) => Some(Scope::Font),
         a if leaves_map(app, a) => Some(Scope::Map),
-        Action::CloseDoc(doc) if !app.doc_edits(*doc).is_empty() || closes_changed_playlists(app, *doc) => {
+        Action::CloseDoc(doc)
+            if !app.doc_edits(*doc).is_empty()
+                || closes_changed_playlists(app, *doc)
+                || closes_changed_screens(app, *doc) =>
+        {
             Some(Scope::Doc(*doc))
         }
         _ => None,
     }
+}
+
+/// Closing the UI Screens tab drops every screen of ours with unsaved
+/// edits: the list asks about each file by name, with its own Save.
+fn closes_changed_screens(app: &App, doc: Doc) -> bool {
+    doc == Doc::Ui && app.ui_screens.edit.dirty()
 }
 
 /// Closing the Playlists tab drops the open playlist file's unsaved
@@ -305,6 +328,8 @@ impl App {
             Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
             // The game type page: its script and its variant, a row each.
             Scope::Doc(Doc::Rules) => return self.game_type_close_rows(),
+            // Each screen of ours a row, by its file.
+            Scope::Doc(Doc::Ui) => return self.ui_screen_rows(),
             Scope::Doc(doc) => {
                 if !self.doc_edits(doc).is_empty() || closes_changed_playlists(self, doc) {
                     out.push(PendingEdit::Doc(doc));
@@ -312,7 +337,18 @@ impl App {
                 return out;
             }
         };
-        out.extend(tools.iter().copied().filter(|t| self.tool_dirty(*t)).map(PendingEdit::Tool));
+        // Our UI screens are a row each, not one row for the tool: each is
+        // its own file, saved and dropped alone.
+        out.extend(
+            tools
+                .iter()
+                .copied()
+                .filter(|t| *t != ToolKind::UiScreens && self.tool_dirty(*t))
+                .map(PendingEdit::Tool),
+        );
+        if tools.contains(&ToolKind::UiScreens) {
+            out.extend(self.ui_screen_rows());
+        }
         let map = self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned);
         for (key, count) in self.string_drafts.groups() {
             if scope == Scope::Map && map.as_deref() != Some(key.map.as_str()) {
@@ -350,6 +386,23 @@ impl App {
             out.extend(self.unsaved_script_drafts().into_iter().map(PendingEdit::Script));
         }
         out
+    }
+
+    /// Our UI screens with unsaved edits, typed text counted: a row each,
+    /// named by its file.
+    pub(super) fn ui_screen_rows(&self) -> Vec<PendingEdit> {
+        self.ui_screens
+            .edit
+            .dirty_screens()
+            .into_iter()
+            .map(|screen| {
+                PendingEdit::Draft(Draft {
+                    label: format!("UI screen · {screen}.yaml"),
+                    page: Some(self.doc_key(Doc::Ui)),
+                    item: Item::UiScreen { screen },
+                })
+            })
+            .collect()
     }
 
     /// What closing the game type page asks about ([`App::doc_edits`]):
@@ -659,6 +712,7 @@ impl App {
             Item::Shader { .. } => Err(SHADER_SAVE.into()),
             Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),
             Item::Authored { name, .. } => self.cinematic_save(Some(name)).map(drop).map_err(|e| e.message().to_owned()),
+            Item::UiScreen { screen } => self.ui_save_screen(screen).map(drop),
             Item::Tab(_) | Item::Animation { .. } => Err("its own editor saves it: Review opens it".into()),
         }
     }
@@ -738,6 +792,7 @@ impl App {
             PendingEdit::Draft(Draft { item: Item::Authored { name, .. }, .. }) => {
                 self.cinematic_authored_revert(name);
             }
+            PendingEdit::Draft(Draft { item: Item::UiScreen { screen }, .. }) => self.ui_discard_screen(screen),
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
@@ -863,6 +918,21 @@ impl App {
                 return Ok(());
             }
             Item::Tab(_) => {}
+            // The UI Screens tab on the screen, its first state unless it
+            // is shown already.
+            Item::UiScreen { screen } => {
+                let shown = matches!(&self.ui_screens.pick, Some(super::Pick::Native { screen: s, .. }) if s == screen);
+                if !shown {
+                    let state = super::UiScreens::tree()
+                        .into_iter()
+                        .find(|(n, _)| *n == screen.as_str())
+                        .and_then(|(_, s)| s.first().cloned())
+                        .ok_or_else(|| format!("{screen} is not one of our screens"))?;
+                    self.dispatch(super::Action::UiPick(super::Pick::Native { screen: screen.clone(), state }));
+                }
+                self.bring_tool_forward(ToolKind::UiScreens);
+                return Ok(());
+            }
             // The bitmap's page in the open map: its primary bench is
             // Pixels, with the draft brought in front.
             Item::Pixels { tag } => {
@@ -944,7 +1014,7 @@ impl App {
             return Vec::new();
         };
         let rows: Vec<PendingEdit> =
-            self.pending_edits(scope).into_iter().filter(|e| !matches!(e, PendingEdit::Tool(_))).collect();
+            self.pending_edits(scope).into_iter().filter(|e| !e.is_tool()).collect();
         if discard {
             for edit in &rows {
                 self.discard_pending(edit);

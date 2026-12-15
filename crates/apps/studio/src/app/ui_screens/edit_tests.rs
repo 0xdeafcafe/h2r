@@ -432,7 +432,6 @@ fn template_slots_are_found() {
 
 #[test]
 fn quitting_with_one_unsaved_screen_lists_it_with_its_own_save() {
-    use crate::app::pending_edits::PendingEdit;
     let t = Temp::new("quit-save");
     let path = t.0.join("content/ui/screens/kit.example.yaml");
     std::fs::write(&path, include_str!("../../../../../../content/ui/screens/kit.example.yaml")).unwrap();
@@ -440,9 +439,12 @@ fn quitting_with_one_unsaved_screen_lists_it_with_its_own_save() {
     edit(&mut app, EditAction::SetText { id: "title".into(), text: "Quit title".into() }).unwrap();
     app.dispatch(Action::Quit);
     assert!(!app.should_quit());
-    // The screen's own question has no Save, so it is the list's row.
-    let row = PendingEdit::Tool(ToolKind::UiScreens);
-    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![row.clone()]));
+    // The screen's own question has no Save, so it is the list's row,
+    // named by its file.
+    let rows = app.pending_list().map(|l| l.edits.clone()).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = rows[0].clone();
+    assert_eq!(row.label(&app), format!("UI screen · {SCREEN}.yaml"));
     assert!(row.saves_here());
     app.save_pending_row(&row);
     assert!(std::fs::read_to_string(&path).unwrap().contains("Quit title"));
@@ -582,4 +584,40 @@ fn revert_after_a_change_on_disk_takes_the_disks() {
     edit(&mut app, EditAction::Save).unwrap();
     let saved = std::fs::read_to_string(&path).unwrap();
     assert!(saved.contains("External") && !saved.contains("Local draft"), "{saved}");
+}
+
+/// Closing UI Screens with two edited screens asks about each file, with
+/// its own Save; Discard then drops only what is left (finding 6).
+#[test]
+fn closing_ui_screens_asks_about_each_edited_file() {
+    use crate::app::Answer;
+    use crate::app::pending_edits::{Item, PendingEdit};
+    let t = Temp::new("close-two");
+    let first = shipped(&t, SCREEN);
+    let second = shipped(&t, "account");
+    let mut app = app(&t);
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
+    show(&mut app, "account");
+    edit(&mut app, EditAction::SetText { id: "title".into(), text: "Live accountX".into() }).unwrap();
+    app.dispatch(Action::CloseDoc(crate::app::Doc::Ui));
+    let rows = app.pending_list().map(|l| l.edits.clone()).expect("held on the list");
+    let screens: Vec<&str> = rows
+        .iter()
+        .filter_map(|e| match e {
+            PendingEdit::Draft(d) => match &d.item {
+                Item::UiScreen { screen } => Some(screen.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(screens, ["account", SCREEN]);
+    app.save_pending_row(&rows[1]);
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
+    assert!(!std::fs::read_to_string(&second).unwrap().contains("Live accountX"));
+    assert_eq!(app.ui_screens.edit.dirty_screens(), ["account"]);
+    assert_eq!(app.pending_list().map(|l| l.edits.len()), Some(1), "account is still asked about");
+    app.resolve(Answer::Discard);
+    assert!(!app.tool_dirty(ToolKind::UiScreens));
+    assert!(std::fs::read_to_string(&first).unwrap().contains("Example One"));
 }

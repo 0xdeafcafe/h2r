@@ -557,6 +557,18 @@ impl Ours {
         self.sealed = true;
     }
 
+    /// Drops `screen`'s unsaved edits and its steps; the other screens'
+    /// stay.
+    pub fn discard_screen(&mut self, screen: &str) {
+        if let Some(base) = self.base.get(screen) {
+            self.docs.insert(screen.to_owned(), base.clone());
+        }
+        self.undo.retain(|s| s.screen != screen);
+        self.redo.retain(|s| s.screen != screen);
+        self.changed.remove(screen);
+        self.sealed = true;
+    }
+
     /// Screens whose doc differs from the one last read or saved.
     pub fn dirty_screens(&self) -> Vec<String> {
         self.docs
@@ -583,6 +595,16 @@ impl Ours {
     /// Writes each edited screen into the checkout's UI package.
     pub fn save(&mut self) -> Result<Vec<PathBuf>, String> {
         let dirty = self.dirty_screens();
+        self.save_these(dirty)
+    }
+
+    /// Writes `screen` alone, when it is edited.
+    pub fn save_screen(&mut self, screen: &str) -> Result<Vec<PathBuf>, String> {
+        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen).collect();
+        self.save_these(dirty)
+    }
+
+    fn save_these(&mut self, dirty: Vec<String>) -> Result<Vec<PathBuf>, String> {
         if dirty.is_empty() {
             return Ok(Vec::new());
         }

@@ -470,6 +470,35 @@ impl App {
         Ok(written)
     }
 
+    /// The screen the typed text is of, while text is typed into a field
+    /// of one of ours.
+    fn typed_screen(&self) -> Option<&str> {
+        match self.ui_screens.edit.pending_text().map(|d| &d.pick) {
+            Some(Pick::Native { screen, .. }) => Some(screen.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Writes `screen`'s edits alone (the unsaved-edits list's row), its
+    /// typed text made one first.
+    pub(crate) fn ui_save_screen(&mut self, screen: &str) -> Result<Vec<std::path::PathBuf>, String> {
+        if self.typed_screen() == Some(screen) {
+            self.ui_commit_text()?;
+        }
+        let written = self.ui_screens.edit.ours.save_screen(screen)?;
+        self.ui_screens.redraw();
+        Ok(written)
+    }
+
+    /// Drops `screen`'s edits alone, its typed text with them.
+    pub(crate) fn ui_discard_screen(&mut self, screen: &str) {
+        if self.typed_screen() == Some(screen) {
+            self.ui_screens.edit.drop_text();
+        }
+        self.ui_screens.edit.ours.discard_screen(screen);
+        self.ui_screens.redraw();
+    }
+
     fn ui_edit(&mut self, a: EditAction) -> Result<Option<String>, String> {
         let pick = self
             .ui_screens
