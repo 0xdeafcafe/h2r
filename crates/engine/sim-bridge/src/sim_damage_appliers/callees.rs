@@ -109,6 +109,11 @@ impl Rt {
         Rt { cx: cx.clone(), low }
     }
 
+    /// The entry's context, for the typed leaves run as functions.
+    pub(crate) fn cx(&self) -> &Cx {
+        &self.cx
+    }
+
     pub(crate) async fn go(&mut self, what: &str, c: GuestCall) -> Regs {
         let reserve = self.cx.entry().esp.wrapping_sub(self.low);
         call(&self.cx, what, c.reserve(reserve)).await

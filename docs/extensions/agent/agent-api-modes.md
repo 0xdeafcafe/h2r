@@ -202,7 +202,10 @@ The running game's agent registers these methods through
 **Capacity and kit.** `headroom_bytes` is the difference between the
 two physical arena cursors at the stamp's tick. It includes space
 that cache pools may need. Each block reports `count`, the known
-`limit` or `null`, and `kit_left`. The candidate spare count is
+`limit` or `null`, and `kit_left`. A placement block's limit is its
+object type's entry in `map::limits::Limits::ENGINE`
+([object placement limits](../../tools/scenario-edit/scenario-editor.md#object-placement-limits)).
+The candidate spare count is
 the contiguous marked tail of a block. The markers are palette index
 `-1` for placements, placement index `-1` for object names, player
 type `-1` for starting locations, flag type `0xffff` for netgame flags

@@ -76,7 +76,7 @@ fn descriptor_at(m: &dyn GuestMemory, kind: u32) -> Result<u32, Fault> {
 }
 
 /// `d58a0` over the record, with `base` as its stack argument.
-fn section_of(cx: &Cx, what: &str, record: u32, base: u32) -> u32 {
+pub(crate) fn section_of(cx: &Cx, what: &str, record: u32, base: u32) -> u32 {
     let (index, kind) = read(cx, what, |m| Ok((m.u16(record)?, m.u8(record.wrapping_add(0x2e))? as i8)));
     leaves::section(
         index,
@@ -88,7 +88,7 @@ fn section_of(cx: &Cx, what: &str, record: u32, base: u32) -> u32 {
 }
 
 /// `d59f0` over the record.
-fn ready_of(cx: &Cx, record: u32) -> u32 {
+pub(crate) fn ready_of(cx: &Cx, record: u32) -> u32 {
     let what = "d59f0";
     let (flags, word_2, kind) = read(cx, what, |m| {
         Ok((m.u8(record.wrapping_add(4))?, m.u16(record.wrapping_add(2))?, m.u8(record.wrapping_add(0x2e))?))
@@ -110,7 +110,7 @@ fn ready_of(cx: &Cx, record: u32) -> u32 {
 }
 
 /// `d5990`'s chain: the tag's definition, its link, and the link's count.
-fn kind_live_of(cx: &Cx, what: &str, eax_in: u32, kind: u8, tag: u32) -> u32 {
+pub(crate) fn kind_live_of(cx: &Cx, what: &str, eax_in: u32, kind: u8, tag: u32) -> u32 {
     leaves::kind_live(eax_in, kind, || {
         read(cx, what, |m| {
             let entries = m.u32(points::TAG_ENTRIES.base)?;

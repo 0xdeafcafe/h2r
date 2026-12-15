@@ -40,7 +40,7 @@ retail map with nothing of ours exports as the same file (**Test**
 | References to those tags | tag references, datums, mark-and-datum pairs | nulled (below) |
 | Engine extension areas ([tag-definitions.md](../tags/tag-definitions.md), "Engine extensions") | past the retail root of a group with `retail=` | removed (below) |
 | Index tables moved into the metadata ([map-builder.md](map-builder.md), "Adding tags to a pinned map") | the end of the ordinary metadata | dropped; the builder writes the index in the index region when it fits there again |
-| Raised bounds: file size, tag memory, netgame equipment | `map::writer`, `map::limits` | retail's set on the `TagSet`; an entry count over retail's is a refusal |
+| Raised bounds: file size, tag memory, netgame equipment, object placements per type | `map::writer`, `map::limits` | retail's set on the `TagSet`; an entry count over retail's is a refusal |
 | Records after the map's end (areas, the Forge record) | after the declared file | not carried: the builder writes the declared file only |
 
 A group is retail's when it is one of the 119 records of a retail group

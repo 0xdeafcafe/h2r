@@ -60,6 +60,7 @@ pub mod lights;
 pub mod mover_record;
 pub mod movement;
 pub mod phase;
+pub mod placement_respawn;
 pub mod projectile;
 pub mod projectile_collide;
 pub mod projectile_detonate;
