@@ -708,6 +708,17 @@ points! { ALL;
     /// A player took a vehicle seat: the player's AI slot notes it, and the actors of the units the vehicle
     /// carries face the player.
     AI_PLAYER_SEAT_NOTICE @ 0x001b_bcc0: [fn(object: eax, player: ecx, seat: stack 0) ret 4]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// The index of a player's AI slot; `0x0000ffff` (AX -1) when it has none.
+    AI_PLAYER_SLOT_INDEX @ 0x001c_8150: [fn(player: edx) -> eax ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// The guest address of a player's AI slot; 0 when it has none.
+    AI_PLAYER_SLOT_OF @ 0x001c_8180: [fn(player: ebx) -> eax ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// The players' delete (EAX the salted player datum): in the campaign the AI's player slots that
+    /// hold it are emptied first (`0x14c554`), then the player's records and its datum go.
+    PLAYERS_DELETE @ 0x0014_c540: [fn(player: eax) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    /// The game engine's players-swapped notice (EAX the new datum, EBX the old), which only the
+    /// players' swap `0x14c320` calls, once a side, just before it empties the AI player slots that
+    /// hold the old datum (`0x14c4ca`, `0x14c50f`) and gives the new one a slot (`0x1c80f0`).
+    ENGINE_PLAYERS_SWAPPED @ 0x0015_8000: [fn(new: eax, old: ebx) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
     /// Row 58's dispose map: the AI's arrays stop being valid and the AI is disabled.
     AI_MAP_DISPOSE @ 0x001c_7b20: [fn() ret 0]; "docs/engine/engine/world-teardown.md";
     /// Row 55's new map: the recorded animation's array is made valid and emptied.

@@ -3,7 +3,8 @@
 //! The guest's block holds two slots, the count retail's player functions repeat. The store holds
 //! `Limits::player_slots` (one a player of the players array in the game): slots 0 and 1 are this
 //! block, the rest are the store's own (`Ai::more_player_slots`), read and written through
-//! `Ai::player_slot` and `Ai::set_player_slot`.
+//! `Ai::player_slot` and `Ai::set_player_slot`, and mirrored to their home in guest memory
+//! (`guest::home_slot_at`) for the lifted callers of `1c8180`.
 
 use guest_layout::RecordImage;
 

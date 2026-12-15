@@ -22,6 +22,8 @@ use crate::tags::AiTags;
 use crate::x::{Host, HostFuture, Stores};
 
 const NONE: u32 = u32::MAX;
+/// Where the probe's guest keeps its block of two slots (`[0x4f55cc]`).
+const GUEST_BLOCK: u32 = 0x0062_4000;
 
 /// A host that records the calls and walks the units a vehicle carries (`d0620`, `d0690`) over `riders`.
 #[derive(Default)]
@@ -49,8 +51,12 @@ impl Host for Probe {
         Box::pin(async move { ret })
     }
 
-    fn read_mem(&mut self, _addr: u32, out: &mut [u8]) {
+    fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
         out.fill(0);
+        // `[0x4f55cc]`: the guest's block of two slots.
+        if addr == crate::guest::at::PLAYER_SLOTS && out.len() == 4 {
+            out.copy_from_slice(&GUEST_BLOCK.to_le_bytes());
+        }
     }
 
     fn write_mem(&mut self, _addr: u32, _bytes: &[u8]) {}
@@ -340,6 +346,194 @@ fn the_store_saves_and_restores_the_slots_past_the_guests_two() {
     assert_eq!(back.slot_players_of(), players);
     // A store of another count refuses the section.
     assert!(Ai::with_limits(Limits { player_slots: 3, ..Limits::RETAIL }).decode(crate::guest::VERSION, &bytes).is_err());
+}
+
+/// The entry of `sim-ai` at `addr` in `notices`.
+fn notices_entry(addr: u32) -> crate::entry::Entry {
+    *crate::notices::ENTRIES.iter().find(|e| e.addr == addr).expect("an entry")
+}
+
+#[test]
+fn the_slot_index_entry_answers_any_of_sixteen_players() {
+    let mut w = World::new(16);
+    let players = w.players(16);
+    with_cx!(w, cx, f1c8010(&mut cx));
+    let entry = notices_entry(0x1c8150);
+    for (i, &p) in players.iter().enumerate() {
+        let args = Args::none().with_reg(crate::entry::Reg::Edx, p);
+        let ret = with_cx!(w, cx, (entry.call)(&mut cx, &args).await);
+        assert_eq!(ret.eax, i as u32, "player {}", i + 1);
+    }
+    // None: `mov ax, si` over the loop's count leaves `0x0000ffff`.
+    let args = Args::none().with_reg(crate::entry::Reg::Edx, 0x1234_0042);
+    assert_eq!(with_cx!(w, cx, (entry.call)(&mut cx, &args).await).eax, 0x0000_ffff);
+}
+
+#[test]
+fn the_slot_address_entry_answers_the_guests_block_for_the_first_two_players() {
+    let mut w = World::new(16);
+    let players = w.players(2);
+    with_cx!(w, cx, f1c8010(&mut cx));
+    let entry = notices_entry(0x1c8180);
+    for (i, &p) in players.iter().enumerate() {
+        let args = Args::none().with_reg(crate::entry::Reg::Ebx, p);
+        let ret = with_cx!(w, cx, (entry.call)(&mut cx, &args).await);
+        assert_eq!(ret.eax, GUEST_BLOCK + 0x1c * i as u32, "player {}", i + 1);
+    }
+    let args = Args::none().with_reg(crate::entry::Reg::Ebx, 0x1234_0042);
+    assert_eq!(with_cx!(w, cx, (entry.call)(&mut cx, &args).await).eax, 0, "no slot");
+}
+
+/// Where the home of the slots past the guest's two sits in [`home_ram`], and the engine globals.
+const HOME: u32 = 0x0010_0000;
+const ENGINE: u32 = 0x0010_1000;
+
+/// A flat memory holding the engine globals (`[0x4e6948]`) in engine mode `mode` and a zeroed home at [`HOME`].
+fn home_ram(mode: u32) -> guest_layout::FlatRam {
+    use guest_layout::MemMut;
+    let mut ram = guest_layout::FlatRam::new(0x0010_0000, 0x0040_0000);
+    ram.write_bytes(0x004e_6948, &ENGINE.to_le_bytes()).expect("the engine pointer");
+    ram.write_bytes(ENGINE + 8, &mode.to_le_bytes()).expect("the mode word");
+    ram
+}
+
+/// The home's slots, slot 2 first: `players` at their slots (2 to 15), the rest empty, each noticed near object 7.
+fn home_slots(players: &[(usize, u32)]) -> Vec<crate::records::PlayerSlot> {
+    let mut slots = vec![crate::records::PlayerSlot::empty(); crate::guest::HOME_SLOTS];
+    for &(i, p) in players {
+        slots[i - 2].set_player(p);
+        slots[i - 2].set_near_object(7);
+    }
+    slots
+}
+
+#[test]
+fn players_three_to_sixteen_have_a_slot_address_in_the_home() {
+    use crate::guest::{HOME_BYTES, HOME_SLOTS, home_slot_at};
+    assert_eq!(HOME_SLOTS, 14);
+    assert_eq!(HOME_BYTES, 4 + 14 * 0x1c);
+    assert_eq!(home_slot_at(HOME, 0), None, "the guest's block");
+    assert_eq!(home_slot_at(HOME, 1), None, "the guest's block");
+    assert_eq!(home_slot_at(HOME, 2), Some(HOME + 4));
+    assert_eq!(home_slot_at(HOME, 15), Some(HOME + 4 + 13 * 0x1c));
+    assert_eq!(home_slot_at(HOME, 16), None, "past sixteen");
+    assert_eq!(home_slot_at(0, 5), None, "no home");
+    // The entry's answer for each of players 3 to 16, over a store of sixteen slots.
+    let mut w = World::new(16);
+    let players = w.players(16);
+    with_cx!(w, cx, f1c8010(&mut cx));
+    for (i, &p) in players.iter().enumerate().skip(2) {
+        let at = with_cx!(w, cx, {
+            let slot = f1c8180(&mut cx, p);
+            crate::notices::slot_address_at(&mut cx, slot, HOME)
+        });
+        assert_eq!(at, HOME + 4 + 0x1c * (i as u32 - 2), "player {}", i + 1);
+    }
+}
+
+#[test]
+fn the_home_mirrors_the_stores_own_slots_both_ways() {
+    use crate::guest::{HOME_MAGIC, home_slot_at, read_home, write_home};
+    use guest_layout::{Mem, MemMut, RecordImage};
+    let mut ram = home_ram(1);
+    let mut slots = home_slots(&[(3, 0x8000_0003), (15, 0x8000_000f)]);
+    // A zeroed home is no slots yet: the store keeps its own.
+    let held = slots.clone();
+    assert!(!read_home(&ram, HOME, &mut slots));
+    assert_eq!(slots, held);
+    write_home(&mut ram, HOME, &slots);
+    let mut magic = [0u8; 4];
+    ram.read_bytes(HOME, &mut magic).expect("the magic word");
+    assert_eq!(u32::from_le_bytes(magic), HOME_MAGIC);
+    let at = home_slot_at(HOME, 15).expect("slot 15");
+    let mut bytes = vec![0u8; 0x1c];
+    ram.read_bytes(at, &mut bytes).expect("slot 15");
+    assert_eq!(bytes, slots[13].to_retail());
+    // A lifted caller of `1c8180` writes the tick at `+0xc` through the address (`1fbac0`); the next crossing
+    // in reads it.
+    ram.write_bytes(at + 0xc, &1234u32.to_le_bytes()).expect("the tick");
+    let mut back = home_slots(&[]);
+    assert!(read_home(&ram, HOME, &mut back));
+    assert_eq!((back[13].player(), back[13].near_object(), back[13].o0c()), (0x8000_000f, 7, 1234));
+    assert_eq!(back[1].player(), 0x8000_0003);
+    // A store of four slots mirrors its two past the guest's.
+    let mut four = home_slots(&[]);
+    four.truncate(2);
+    assert!(read_home(&ram, HOME, &mut four));
+    assert_eq!(four[1].player(), 0x8000_0003);
+}
+
+#[test]
+fn the_players_delete_and_swap_empty_a_slot_past_the_guests_two_in_the_campaign() {
+    use crate::guest::{forget_player_at_home, read_home, write_home};
+    for (i, p) in [(2usize, 0x8000_0002u32), (9, 0x8000_0009), (15, 0x8000_000f)] {
+        let mut ram = home_ram(1);
+        let slots = home_slots(&[(2, 0x8000_0002), (9, 0x8000_0009), (15, 0x8000_000f)]);
+        write_home(&mut ram, HOME, &slots);
+        forget_player_at_home(&mut ram, HOME, p);
+        let mut back = home_slots(&[]);
+        assert!(read_home(&ram, HOME, &mut back));
+        let mut want = slots.clone();
+        // Only the player word: what it was last noticed near stays, as `mov dword [eax], -1` leaves it.
+        want[i - 2].set_player(NONE);
+        assert_eq!(back, want, "player {}", i + 1);
+        assert_eq!(back[i - 2].near_object(), 7);
+    }
+    // Outside the campaign retail leaves the slots alone.
+    let mut ram = home_ram(2);
+    let slots = home_slots(&[(4, 0x8000_0004)]);
+    write_home(&mut ram, HOME, &slots);
+    forget_player_at_home(&mut ram, HOME, 0x8000_0004);
+    let mut back = home_slots(&[]);
+    assert!(read_home(&ram, HOME, &mut back));
+    assert_eq!(back, slots);
+    // Before any crossing wrote the home there is nothing to empty.
+    let mut ram = home_ram(1);
+    forget_player_at_home(&mut ram, HOME, 0x8000_0004);
+    assert!(!read_home(&ram, HOME, &mut back));
+}
+
+#[test]
+fn forgetting_a_player_empties_each_slot_that_holds_it() {
+    use crate::notices::forget_player;
+    let mut slots = home_slots(&[(2, 0x8000_0002), (5, 0x8000_0005), (6, 0x8000_0005)]);
+    assert!(forget_player(&mut slots, 0x8000_0005));
+    assert_eq!(slots.iter().map(|s| s.player()).filter(|&p| p != NONE).collect::<Vec<_>>(), vec![0x8000_0002]);
+    assert!(!forget_player(&mut slots, 0x8000_0005), "nothing left to empty");
+}
+
+/// The players' swap of the second and fourth players (`14c320`) as the hooks, the lifted body and `1c80f0`
+/// leave the store's sixteen slots: each side's hook runs over the home and the store reads it back, the guest's
+/// slot is emptied as the lifted body empties it, and each new datum takes the slot its old one held.
+#[test]
+fn a_swap_of_players_two_and_four_gives_each_new_datum_a_slot() {
+    use crate::guest::{forget_player_at_home, read_home, write_home};
+    let mut w = World::new(16);
+    let players = w.players(4);
+    with_cx!(w, cx, f1c8010(&mut cx));
+    // The swap: both old data go and two new ones come at the swapped indices (`16ba40`, `16b990`).
+    let (old_a, old_b) = (players[1], players[3]);
+    w.players.players.free(Handle::from_raw(old_a)).expect("live");
+    w.players.players.free(Handle::from_raw(old_b)).expect("live");
+    let new_a = w.players(1)[0];
+    let new_b = w.players(1)[0];
+    let mut ram = home_ram(1);
+    write_home(&mut ram, HOME, &w.ai.more_player_slots);
+    // Side A: `158000`'s hook (nothing past the two holds `old_a`), the lifted body empties slot 1, then `1c80f0`.
+    forget_player_at_home(&mut ram, HOME, old_a);
+    assert!(read_home(&ram, HOME, &mut w.ai.more_player_slots));
+    let mut s = w.ai.player_slot(1);
+    s.set_player(NONE);
+    w.ai.set_player_slot(1, &s);
+    with_cx!(w, cx, f1c80f0(&mut cx, new_a));
+    // Side B: the hook empties slot 3, then `1c80f0`.
+    write_home(&mut ram, HOME, &w.ai.more_player_slots);
+    forget_player_at_home(&mut ram, HOME, old_b);
+    assert!(read_home(&ram, HOME, &mut w.ai.more_player_slots));
+    with_cx!(w, cx, f1c80f0(&mut cx, new_b));
+    let mut want = vec![players[0], new_a, players[2], new_b];
+    want.resize(16, NONE);
+    assert_eq!(w.slot_players(), want);
 }
 
 impl Ai {
