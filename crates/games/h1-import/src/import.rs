@@ -535,9 +535,10 @@ fn text_donors(
 
 /// What Halo 1's own menu says of each level (`ui.map` on the Xbox disc,
 /// [`h1_convert::ui`]): the English name and description the map list shows
-/// a level by, by stem. A level the disc's lists lack (Halo PC's own) has
-/// none and is listed by its stem; no disc, no cards. A `ui.map` that does
-/// not read is said.
+/// a level by, by stem, and each level's menu picture, kept in the store
+/// ([`write_menu_picture`]). A level the disc's lists lack (Halo PC's own)
+/// has none and is listed by its stem; no disc, no cards. A `ui.map` that
+/// does not read is said.
 fn menu_cards(
     game_dir: &Path,
     disc: Option<&mut DiscSource>,
@@ -561,13 +562,12 @@ fn menu_cards(
     };
     for stem in stems {
         let lower = stem.to_ascii_lowercase();
-        // This runs before source memoization, so a warm tag store can
-        // acquire missing previews without rebuilding the level. Studio
-        // cards and user-supplied previews always take precedence.
-        if h1_store::preview_path(game_dir, &lower).is_none()
-            && let Err(e) = write_campaign_preview(&ui, game_dir, &lower)
-        {
-            say(format!("{lower}: no campaign preview: {e:#}"));
+        // This runs before source memoization, so a warm tag store gets
+        // the picture without rebuilding the level. The menu's own picture
+        // is the level's picture; a rendered card (`preview.png`) stands in
+        // only where the menu has none (docs/games/h1/level-cards.md).
+        if let Err(e) = write_menu_picture(&ui, game_dir, &lower) {
+            say(format!("{lower}: no menu picture: {e:#}"));
         }
         let card = match h1_convert::ui::mp_card(&ui, &lower) {
             Ok(Some(c)) => Some(c),
@@ -613,14 +613,17 @@ pub fn campaign_options(scripts: Option<&h1_campaign::Scripting>) -> h1_campaign
     }
 }
 
-fn write_campaign_preview(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
-    let Some(rgba) = h1_convert::ui::campaign_preview(ui, stem)? else {
+/// The picture Halo 1's menu shows for `stem` (`h1_convert::ui::menu_preview`),
+/// kept as the level's [`h1_store::MENU_PICTURE`]; nothing for a map the
+/// menu lists do not name.
+fn write_menu_picture(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
+    let Some(png) = h1_convert::ui::menu_preview_png(ui, stem)? else {
         return Ok(());
     };
-    let [w, h] = h1_convert::ui::PREVIEW_SIZE;
-    let mut png = Vec::new();
-    assets::png::write_rgba(&mut png, w, h, &rgba)?;
-    let path = h1_store::level_dir(game_dir, stem).join("preview.png");
+    let path = h1_store::level_dir(game_dir, stem).join(h1_store::MENU_PICTURE);
+    if hostfs::read(&path).is_ok_and(|old| old == png) {
+        return Ok(());
+    }
     content::store::write_atomic(&path, &png).with_context(|| path.display().to_string())
 }
 

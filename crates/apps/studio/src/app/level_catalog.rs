@@ -473,7 +473,13 @@ impl App {
                             what,
                             current: self.level_is_current(kind, &f.path, &l.stem),
                             card,
-                            picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
+                            // Its game's own picture: read from the source's
+                            // files (`level_picture`), the open source's card,
+                            // or the installed Map Pack record.
+                            picture: self
+                                .level_picture(&f.path, &l.stem)
+                                .or(card.and_then(|c| c.picture.as_ref()))
+                                .or_else(|| self.pack_map_named(&l.stem).filter(|_| kind == Kind::MapPack)?.picture.as_ref()),
                             package_dir: None,
                             tip,
                             edition: f.edition.to_owned(),

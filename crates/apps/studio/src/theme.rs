@@ -3398,10 +3398,14 @@ pub(crate) fn map_card_h(ui: &Ui) -> f32 {
 }
 
 /// What a level card shows: its picture (a texture and the UVs that crop
-/// it to the thumbnail) or a tinted glyph, its name, the small line and
-/// whether it is the level open.
+/// it to the thumbnail), else a level's poster (`poster`, the one
+/// placeholder of a level with no picture, `welcome::poster`), else a
+/// tinted glyph; its name, the small line and whether it is the level open.
 pub(crate) struct MapCardLook<'a> {
     pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
+    /// The placeholder's tone when the card is a level's (`welcome::poster_of`);
+    /// `None` draws the glyph on a plain well (a tag, a source to import).
+    pub poster: Option<welcome::Poster>,
     pub glyph: (&'a str, [f32; 4]),
     pub title: &'a str,
     pub line: &'a str,
@@ -3417,11 +3421,12 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let dl = paint();
     paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
     let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
-    match card.picture {
-        Some((texture, uv0, uv1)) => {
+    match (card.picture, card.poster) {
+        (Some((texture, uv0, uv1)), _) => {
             ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
         }
-        None => {
+        (None, Some(p)) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, 0.0),
+        (None, None) => {
             dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
             let _icon = icon_size(ui, 28.0);
             let size = ui.calc_text_size(card.glyph.0);

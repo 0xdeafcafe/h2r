@@ -1026,6 +1026,9 @@ pub struct App {
     /// The store level shown (`halo3_guardian`), when the open level came from
     /// the tag store (`app::store_levels`).
     store_loaded: Option<String>,
+    /// The store level's card: its entry's name and description and its
+    /// game's picture (`map_cards`, `App::store_level_card`).
+    store_card: Option<map_cards::Card>,
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,
     pub layers: Layers,
@@ -1338,6 +1341,7 @@ impl App {
             h1_view: None,
             h1_loaded: None,
             store_loaded: None,
+            store_card: None,
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),

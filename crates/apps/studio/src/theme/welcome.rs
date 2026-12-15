@@ -106,6 +106,25 @@ pub const POSTER_H3_MULTIPLAYER: Poster =
     Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
 pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
 
+/// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
+/// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,
+/// a package or any other game. Every surface that shows a level with no
+/// picture draws [`poster`] in this tone: Get Started's hero and cards and
+/// the Open level picker's cards (`theme::map_card`).
+pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
+    use level_sources::Mode;
+    match (game, mode) {
+        (_, Mode::Shared) => POSTER_OTHER,
+        ("halo2", Mode::Campaign) => POSTER_H2_CAMPAIGN,
+        ("halo2", Mode::Multiplayer) => POSTER_H2_MULTIPLAYER,
+        ("halo1", Mode::Campaign) => POSTER_H1_CAMPAIGN,
+        ("halo1", Mode::Multiplayer) => POSTER_H1_MULTIPLAYER,
+        ("halo3", Mode::Campaign) => POSTER_H3_CAMPAIGN,
+        ("halo3", Mode::Multiplayer) => POSTER_H3_MULTIPLAYER,
+        _ => POSTER_OTHER,
+    }
+}
+
 /// The UVs that crop a picture of `size` pixels to fill a box of `room`
 /// points: centred, cut on its long side, never stretched.
 pub fn cover(size: [u32; 2], room: [f32; 2]) -> ([f32; 2], [f32; 2]) {
@@ -277,11 +296,13 @@ pub fn heading(ui: &Ui, text: &str, link: Option<&str>) -> bool {
     clicked
 }
 
-/// A designed poster over `a`..`b`: its tone's wash from lit at the top to
-/// deep at the foot, a sheen at the top left, a ring's arc on the horizon
-/// and `glyph` faint at the top right. `round_top` rounds its top corners
-/// (a card's picture); the hero's is square.
-fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
+/// A designed poster over `a`..`b`, the one placeholder for a level with no
+/// picture wherever a level is shown ([`poster_of`] gives its tone): its
+/// tone's wash from lit at the top to deep at the foot, a sheen at the top
+/// left, a ring's arc on the horizon and `glyph` faint at the top right.
+/// `round_top` rounds its top corners (a card's picture); the hero's is
+/// square.
+pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if round_top > 0.0 {
         dl.add_rect(a, [b[0], a[1] + round_top * 2.0], ink(p.lit)).rounding(round_top).filled(true).build();

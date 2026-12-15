@@ -87,18 +87,11 @@ impl Level {
     }
 }
 
-/// A level's poster tone: its game's hue, cool for a campaign, warm for
+/// A level's poster tone, as every surface draws a level with no picture
+/// (`welcome::poster_of`): its game's hue, cool for a campaign, warm for
 /// multiplayer, slate for a shared map.
 fn poster(game: Game, mode: Mode) -> Poster {
-    match (game, mode) {
-        (_, Mode::Shared) => welcome::POSTER_OTHER,
-        (Game::Halo2, Mode::Campaign) => welcome::POSTER_H2_CAMPAIGN,
-        (Game::Halo2, Mode::Multiplayer) => welcome::POSTER_H2_MULTIPLAYER,
-        (Game::Halo1, Mode::Campaign) => welcome::POSTER_H1_CAMPAIGN,
-        (Game::Halo1, Mode::Multiplayer) => welcome::POSTER_H1_MULTIPLAYER,
-        (Game::Halo3, Mode::Campaign) => welcome::POSTER_H3_CAMPAIGN,
-        (Game::Halo3, Mode::Multiplayer) => welcome::POSTER_H3_MULTIPLAYER,
-    }
+    welcome::poster_of(game.key(), mode)
 }
 
 fn mode_label(mode: Mode) -> Option<&'static str> {
