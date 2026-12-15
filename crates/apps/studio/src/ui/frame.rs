@@ -219,6 +219,46 @@ enum EmptyBench {
     OpenTag(map::TagId),
 }
 
+/// A Fields or Bytes tab whose tag the open map does not hold: one state
+/// in place of the form (`tags_side::lost_tag`), **Close tab** first and
+/// **Find by name**, which opens the command bar on the tag's name.
+/// Whether it drew. A browsed map, a Halo 1 level and no level at all
+/// keep their own views.
+fn lost_tag(ui: &Ui, app: &mut App) -> bool {
+    use crate::app::tags_side::{LOST_ACTIONS, lost_query};
+    let Some(Address::Tag { key, .. }) = app.frame.chain.current().map(|l| l.address.clone()) else {
+        return false;
+    };
+    if app.browsing().is_some() || app.loaded_halo1().is_some() {
+        return false;
+    }
+    let Some(map) = app.loaded_map().map(str::to_owned) else {
+        return false;
+    };
+    if crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key)).is_some() {
+        return false;
+    }
+    let (title, hint) = crate::app::tags_side::lost_tag(&map);
+    let height = ui.content_region_avail()[1];
+    match theme::empty_state_actions(ui, theme::icon::FILE, &title, &hint, &LOST_ACTIONS, Some(height)) {
+        Some(0) => {
+            if let Some(c) = app.frame.chain.cursor {
+                let _ = app.frame.chain.close(c);
+            }
+        }
+        Some(_) => {
+            let query = serde_json::json!({ "query": lost_query(&key.path), "mode": "open" });
+            if let Err(crate::app::dialogs::DialogError::Unknown(e) | crate::app::dialogs::DialogError::Refused(e) | crate::app::dialogs::DialogError::Invalid(e)) =
+                app.dialog_set("command-bar", true, &query, true)
+            {
+                app.error(format!("Find by name: {e}"));
+            }
+        }
+        None => {}
+    }
+    true
+}
+
 /// Recent tags Pick a tag lists at most.
 const RECENT_SHOWN: usize = 5;
 
@@ -1095,6 +1135,9 @@ impl Studio {
                 let _dense = theme::density(ui, theme::Density::Compact);
                 let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
                 window.build(|| {
+                    if lost_tag(ui, app) {
+                        return;
+                    }
                     super::tags::hex(ui, app, &mut self.tags, &self.fonts, gpu, &mut self.map_list, actions);
                 });
             }
@@ -1249,6 +1292,9 @@ impl Studio {
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
+            if lost_tag(ui, app) {
+                return;
+            }
             super::tags::fields(ui, app, &mut self.tags, &self.fonts, self.dialogs, gpu, &mut self.map_list, actions);
         });
     }
