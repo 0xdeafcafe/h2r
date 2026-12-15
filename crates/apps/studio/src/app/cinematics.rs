@@ -563,6 +563,42 @@ pub fn pose_at(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Option
     })
 }
 
+/// The lens `timeline` has at `tick`, in the game's measure (horizontal
+/// degrees across 4:3, [`crate::play::camera::DEFAULT_FOV`]): the angle of the
+/// last `camera_set_field_of_view`, or the straight line to it from the
+/// lens before while its ticks run. Before the first, and past a call
+/// whose angle is not a number (a global, an expression), the lens stays
+/// as it was; the first lens is the game's default.
+pub fn lens_at(timeline: &Timeline, tick: u32) -> f32 {
+    // (from, to, start, ticks): the lens moving from `from` to `to` over
+    // `ticks` from `start`.
+    let at = |(from, to, start, ticks): (f32, f32, u32, u32), t: u32| {
+        let gone = t.saturating_sub(start);
+        if ticks == 0 || gone >= ticks {
+            to
+        } else {
+            from + (to - from) * gone as f32 / ticks as f32
+        }
+    };
+    let default = crate::play::camera::DEFAULT_FOV;
+    let mut run = (default, default, 0, 0);
+    for e in timeline
+        .events
+        .iter()
+        .filter(|e| e.call.eq_ignore_ascii_case("camera_set_field_of_view") && e.tick <= tick)
+    {
+        let Some(to) = e
+            .subject()
+            .and_then(|a| a.trim().parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0 && *v < 180.0)
+        else {
+            continue;
+        };
+        run = (at(run, e.tick), to, e.tick, e.ticks.unwrap_or(0));
+    }
+    at(run, tick)
+}
+
 /// The points the shown cutscene's camera visits, in order, for the
 /// viewport's path: each `camera_set` whose point the map has.
 pub fn path(timeline: &Timeline, points: &[CameraPoint]) -> Vec<usize> {

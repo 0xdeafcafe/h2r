@@ -977,6 +977,9 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
+    /// A recording played in the paired game against the open map's stream
+    /// (docs/apps/studio/cinematics.md, "Checks against the game").
+    pub const RECORDING_CHECK: &str = "recording.check";
     // The Cinematics panel (docs/apps/studio/cinematics.md).
     pub const CINEMATIC_LIST: &str = "cinematic.list";
     pub const CINEMATIC_READ: &str = "cinematic.read";

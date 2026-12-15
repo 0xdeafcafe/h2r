@@ -1,6 +1,6 @@
 //! [`to_xbox_shader`] and [`nearest_template`] on invented templates and
 //! shaders: one test per [`How`] and per refusal.
-use crate::import_shaders::{How, STEM, nearest_template, template, to_xbox_shader};
+use crate::import_shaders::{How, Refit, Role, STEM, Usual, nearest_template, template, to_xbox_shader};
 use map::FourCC;
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagSource, Tree, Value};
 
@@ -24,6 +24,11 @@ fn vista_key() -> TagKey {
 }
 fn xbox_key() -> TagKey {
     key("stem", "invented\\xbox template")
+}
+
+/// [`to_xbox_shader`] with the Vista template and no store to learn from.
+fn fit(shad: &LooseTag, vista: &LooseTag, xbox: &LooseTag) -> tags::repo::Result<Refit> {
+    to_xbox_shader(shad, Some(vista), xbox, &mut |_| Ok(None))
 }
 
 /// A binding: target, lane, source.
@@ -142,6 +147,9 @@ struct Shad {
     anims: Vec<[u8; 4]>,
     /// Parameter bitmaps: the bitmap index.
     params: Vec<i16>,
+    /// Runtime-properties maps: base, self-illumination, alpha test,
+    /// specular.
+    runtime: [Option<TagKey>; 4],
 }
 
 /// A shader on `template`, Xbox layout.
@@ -180,6 +188,14 @@ fn shader(template: &TagKey, s: &Shad) -> LooseTag {
         4,
         Vec::new(),
     );
+    if s.runtime.iter().any(Option::is_some) {
+        let fields = [4u32, 0xc, 0x30, 0x38]
+            .iter()
+            .zip(&s.runtime)
+            .filter_map(|(at, k)| k.clone().map(|k| (*at, Value::Ref(k))))
+            .collect();
+        n.block(r, 0xc, vec![0; 0x50], 0x50, fields);
+    }
     n.tag(shader_key())
 }
 
@@ -250,7 +266,7 @@ fn equal_templates_copy_the_shader() {
         ..Default::default()
     };
     let shad = shader(&vista_key(), &s);
-    let got = to_xbox_shader(&shad, &stem(vista_key(), &passes), &stem(xbox_key(), &passes)).unwrap();
+    let got = fit(&shad, &stem(vista_key(), &passes), &stem(xbox_key(), &passes)).unwrap();
     assert_eq!(got.how, How::Copied);
     names_template(&got.tag, &xbox_key());
     assert_eq!(bitmaps(&got.tag), [Some(bitmap("a"))]);
@@ -278,7 +294,7 @@ fn other_colour_bindings_permute_the_colours_and_retarget_their_animations() {
         ..Default::default()
     };
     let shad = shader(&vista_key(), &s);
-    let got = to_xbox_shader(
+    let got = fit(
         &shad,
         &stem(vista_key(), &[(spas("p"), vec![vista])]),
         &stem(xbox_key(), &[(spas("p"), vec![xbox])]),
@@ -330,9 +346,10 @@ fn other_templates_reslot_the_shader_and_drop_its_animations() {
         imps: vec![[0, 0, 0, packed(0, 1), 0]],
         anims: vec![[0x83, 0, 0, 0]],
         params: vec![0, 1, -1],
+        ..Default::default()
     };
     let shad = shader(&vista_key(), &s);
-    let got = to_xbox_shader(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox)).unwrap();
+    let got = fit(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox)).unwrap();
     assert_eq!(got.how, How::Reslotted { dropped_animations: 1 });
     names_template(&got.tag, &xbox_key());
     assert_eq!(bitmaps(&got.tag), [Some(bitmap("b")), Some(bitmap("a"))]);
@@ -395,7 +412,7 @@ fn a_slot_no_vista_binding_feeds_is_refused() {
             ..Default::default()
         },
     );
-    let err = to_xbox_shader(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
+    let err = fit(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
         .unwrap_err()
         .to_string();
     assert!(err.contains("does not refit onto"), "{err}");
@@ -437,7 +454,7 @@ fn a_slot_two_vista_slots_feed_is_refused() {
             ..Default::default()
         },
     );
-    let err = to_xbox_shader(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
+    let err = fit(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
         .unwrap_err()
         .to_string();
     assert!(err.contains("Xbox slots fed by two Vista slots: vector 0 from [0, 1]"), "{err}");
@@ -466,7 +483,7 @@ fn a_vista_slot_past_the_shaders_arrays_is_refused() {
             ..Default::default()
         },
     );
-    let err = to_xbox_shader(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
+    let err = fit(&shad, &stem(vista_key(), &vista), &stem(xbox_key(), &xbox))
         .unwrap_err()
         .to_string();
     assert!(err.contains("Vista slots past the shader's arrays: bitmap 3 of 1"), "{err}");
@@ -478,7 +495,7 @@ fn a_template_without_a_compiled_part_is_refused() {
     let mut bare = Nodes::default();
     bare.add(vec![0; 0x60], 0x60, Vec::new());
     let passes = [(spas("p"), vec![Imp::default()])];
-    let err = to_xbox_shader(&shad, &stem(vista_key(), &passes), &bare.tag(xbox_key()))
+    let err = fit(&shad, &stem(vista_key(), &passes), &bare.tag(xbox_key()))
         .unwrap_err()
         .to_string();
     assert!(err.contains("no compiled part"), "{err}");
@@ -488,7 +505,7 @@ fn a_template_without_a_compiled_part_is_refused() {
 fn a_shader_on_another_template_is_refused() {
     let shad = shader(&xbox_key(), &Shad::default());
     let passes = [(spas("p"), vec![Imp::default()])];
-    let err = to_xbox_shader(&shad, &stem(vista_key(), &passes), &stem(xbox_key(), &passes))
+    let err = fit(&shad, &stem(vista_key(), &passes), &stem(xbox_key(), &passes))
         .unwrap_err()
         .to_string();
     assert!(err.contains("names template"), "{err}");
@@ -503,15 +520,190 @@ fn nearest_templates_are_the_researched_ones() {
     assert_eq!(nearest_template(&key("shad", &t("tex_bump_no_alpha").path)), None);
 }
 
+/// Store shaders on the Xbox template: bitmap 1 is the base map in both
+/// that have one; colour and vector 0 mostly `0xc0` and 5.
+fn store() -> Vec<LooseTag> {
+    let one = |m: &str, base: bool, colour: u32, vector: u32| {
+        shader(
+            &xbox_key(),
+            &Shad {
+                bitmaps: vec![Some(bitmap("x0")), Some(bitmap(m))],
+                colours: vec![colour],
+                vectors: vec![vector],
+                runtime: [base.then(|| bitmap(m)), None, None, None],
+                ..Default::default()
+            },
+        )
+    };
+    vec![one("m1", true, 0xc0, 5), one("m2", true, 0xc0, 5), one("u", false, 0xc1, 6)]
+}
+
+/// [`to_xbox_shader`] with what [`store`] usually holds.
+fn fit_over_store(shad: &LooseTag, vista: Option<&LooseTag>, xbox: &LooseTag) -> tags::repo::Result<Refit> {
+    let usual = Usual::from_shaders(&store());
+    to_xbox_shader(shad, vista, xbox, &mut |k| Ok(usual.learned(k).cloned()))
+}
+
+/// The Xbox template: pass `p` as Vista has it, and a pass Vista lacks
+/// binding bitmap 1, colour 0 and vector 0.
+fn xbox_with_extra_pass() -> LooseTag {
+    let p = Imp {
+        b: vec![bind(0, 0, 0)],
+        ..Default::default()
+    };
+    stem(
+        xbox_key(),
+        &[
+            (spas("p"), vec![p]),
+            (
+                spas("xbox only"),
+                vec![Imp {
+                    b: vec![bind(1, 0, 1)],
+                    c: vec![bind(0x0080, 4, 0)],
+                    v: vec![bind(0x1b2, 0, 0)],
+                }],
+            ),
+        ],
+    )
+}
+
+fn vista_p() -> LooseTag {
+    stem(
+        vista_key(),
+        &[(
+            spas("p"),
+            vec![Imp {
+                b: vec![bind(0, 0, 0)],
+                ..Default::default()
+            }],
+        )],
+    )
+}
+
+#[test]
+fn usual_learns_the_commonest_values_and_the_roles() {
+    let usual = Usual::from_shaders(&store());
+    let l = usual.learned(&xbox_key()).unwrap();
+    assert_eq!(l.shaders, 3);
+    assert_eq!(l.bitmaps[0].bitmap, Some(bitmap("x0")));
+    assert_eq!(l.bitmaps[0].role, None, "never the base map");
+    assert_eq!(l.bitmaps[1].role, Some(Role::Base), "the base map in 2 of the 2 that have one");
+    assert_eq!(l.colours, [0xc0_u32.to_le_bytes()]);
+    let five: [u8; 16] = [5_u32; 4].map(u32::to_le_bytes).concat().try_into().unwrap();
+    assert_eq!(l.vectors, [five]);
+    assert!(usual.learned(&vista_key()).is_none());
+}
+
+#[test]
+fn unfed_slots_take_the_shaders_own_map_of_their_role_and_the_usual_values() {
+    let shad = shader(
+        &vista_key(),
+        &Shad {
+            bitmaps: vec![Some(bitmap("a"))],
+            runtime: [Some(bitmap("own base")), None, None, None],
+            ..Default::default()
+        },
+    );
+    let got = fit_over_store(&shad, Some(&vista_p()), &xbox_with_extra_pass()).unwrap();
+    assert_eq!(
+        got.how,
+        How::Approximated {
+            resolved: 1,
+            by_role: 1,
+            defaulted: 2,
+            dropped_animations: 0
+        }
+    );
+    names_template(&got.tag, &xbox_key());
+    assert_eq!(bitmaps(&got.tag), [Some(bitmap("a")), Some(bitmap("own base"))]);
+    assert_eq!(words(pp_block(&got.tag, 0xc)), [0xc0_u32]);
+    assert_eq!(words(pp_block(&got.tag, 0x14)), [5_u32; 4]);
+}
+
+#[test]
+fn an_unfed_bitmap_with_no_own_map_takes_the_usual_bitmap() {
+    let shad = shader(
+        &vista_key(),
+        &Shad {
+            bitmaps: vec![Some(bitmap("a"))],
+            ..Default::default()
+        },
+    );
+    let got = fit_over_store(&shad, Some(&vista_p()), &xbox_with_extra_pass()).unwrap();
+    assert!(matches!(got.how, How::Approximated { by_role: 0, defaulted: 3, .. }), "{:?}", got.how);
+    let usual = Usual::from_shaders(&store());
+    let want = usual.learned(&xbox_key()).unwrap().bitmaps[1].bitmap.clone();
+    assert!(want.is_some());
+    assert_eq!(bitmaps(&got.tag), [Some(bitmap("a")), want]);
+}
+
+#[test]
+fn with_no_vista_template_every_slot_is_approximated() {
+    let shad = shader(
+        &vista_key(),
+        &Shad {
+            bitmaps: vec![Some(bitmap("a"))],
+            imps: vec![[0, 0, 0, packed(0, 1), 0]],
+            anims: vec![[0x83, 0, 0, 0]],
+            ..Default::default()
+        },
+    );
+    let got = fit_over_store(&shad, None, &xbox_with_extra_pass()).unwrap();
+    assert_eq!(
+        got.how,
+        How::Approximated {
+            resolved: 0,
+            by_role: 0,
+            defaulted: 4,
+            dropped_animations: 1
+        }
+    );
+    assert_eq!(bitmaps(&got.tag)[0], Some(bitmap("x0")));
+    for at in [0x1c, 0x34, 0x54] {
+        assert!(pp_block(&got.tag, at).is_none(), "postprocess block {at:#x} left empty");
+    }
+}
+
+#[test]
+fn a_template_no_store_shader_names_is_refused() {
+    let shad = shader(&vista_key(), &Shad::default());
+    let err = to_xbox_shader(&shad, None, &xbox_with_extra_pass(), &mut |_| Ok(None))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("no Vista template at hand, and no store shader on the template to learn from"), "{err}");
+    let err = fit(&shad, &vista_p(), &xbox_with_extra_pass()).unwrap_err().to_string();
+    assert!(err.contains("Xbox slots no Vista binding feeds: bitmap 1"), "{err}");
+    assert!(err.contains("no store shader on the template to learn from"), "{err}");
+}
+
+#[test]
+fn a_slot_no_store_shader_holds_is_refused() {
+    let xbox = stem(
+        xbox_key(),
+        &[(
+            spas("xbox only"),
+            vec![Imp {
+                v: vec![bind(0x1b2, 0, 3)],
+                ..Default::default()
+            }],
+        )],
+    );
+    let shad = shader(&vista_key(), &Shad::default());
+    let err = fit_over_store(&shad, None, &xbox).unwrap_err().to_string();
+    assert!(err.contains("slots no store shader on the template holds: vector 3"), "{err}");
+}
+
 /// One own shader of the map read by `src`: converted, then refitted onto
-/// the store's template of its template's name (or the nearest).
+/// the store's template of its template's name (or the nearest), and
+/// whether a map at hand holds the Vista template.
 fn refit_one(
     src: &mut crate::source::PcSource<'_>,
     donors: &mut [crate::source::PcSource<'_>],
     repo: &mut dyn tags::repo::TagSource,
+    usual: &mut Usual,
     kind: map_pc::PcKind,
     key: &TagKey,
-) -> std::result::Result<crate::import_shaders::Refit, String> {
+) -> std::result::Result<(Refit, bool), String> {
     let tag = src
         .read(key)
         .map_err(|e| format!("read: {e}"))?
@@ -526,22 +718,24 @@ fn refit_one(
             vista = donor.read(&named).map_err(|e| format!("Vista template: {e}"))?;
         }
     }
-    let vista = vista.ok_or_else(|| format!("the Vista template is in no map given: {}", named.path))?;
     let theirs = match repo.read(&named).map_err(|e| format!("store template: {e}"))? {
         Some(s) => s,
         None => nearest_template(&named)
             .and_then(|n| repo.read(&n).ok().flatten())
             .ok_or_else(|| "the store has no template of the name, nor a nearest".to_string())?,
     };
-    to_xbox_shader(&xbox, &vista, &theirs).map_err(|e| {
-        // The rule's reason: `<shad>: does not refit onto <stem>: <reason>: ...`.
-        let e = e.to_string();
-        let parts: Vec<&str> = e.split(": ").collect();
-        match parts.iter().position(|p| p.starts_with("does not refit onto")) {
-            Some(i) => parts.get(i + 1).copied().unwrap_or_default().to_string(),
-            None => parts.get(1).or(parts.first()).copied().unwrap_or_default().to_string(),
-        }
-    })
+    let had = vista.is_some();
+    to_xbox_shader(&xbox, vista.as_ref(), &theirs, &mut |k| Ok(usual.of(&mut *repo, k)?.cloned()))
+        .map(|r| (r, had))
+        .map_err(|e| {
+            // The rule's reason: `<shad>: does not refit onto <stem>: <reason>: ...`.
+            let e = e.to_string();
+            let parts: Vec<&str> = e.split(": ").collect();
+            match parts.iter().position(|p| p.starts_with("does not refit onto")) {
+                Some(i) => parts.get(i + 1).copied().unwrap_or_default().to_string(),
+                None => parts.get(1).or(parts.first()).copied().unwrap_or_default().to_string(),
+            }
+        })
 }
 
 /// The owner's Vista maps: every own `shad` refitted onto the Xbox tag
@@ -569,17 +763,29 @@ fn the_owners_shaders_refit() {
         let keys: Vec<TagKey> = src.keys().into_iter().filter(|k| k.group == four("shad")).collect();
         // Per rule: shaders, held by the store, equal whole, equal postprocess.
         let mut hows: BTreeMap<&str, [usize; 4]> = BTreeMap::new();
-        let mut dropped = 0;
+        let (mut dropped, mut by_role, mut defaulted) = (0, 0, 0);
+        let mut usual = Usual::new();
         let mut reasons: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
         for key in &keys {
-            match refit_one(&mut src, &mut donors, &mut repo, map.kind(), key) {
-                Ok(refit) => {
+            match refit_one(&mut src, &mut donors, &mut repo, &mut usual, map.kind(), key) {
+                Ok((refit, had)) => {
                     let rule = match refit.how {
                         How::Copied => "copied",
                         How::Recoloured => "recoloured",
                         How::Reslotted { dropped_animations } => {
                             dropped += dropped_animations;
                             "reslotted"
+                        }
+                        How::Approximated {
+                            by_role: r,
+                            defaulted: d,
+                            dropped_animations,
+                            ..
+                        } => {
+                            dropped += dropped_animations;
+                            by_role += r;
+                            defaulted += d;
+                            if had { "approximated" } else { "no template" }
                         }
                     };
                     let row = hows.entry(rule).or_default();
@@ -604,7 +810,7 @@ fn the_owners_shaders_refit() {
         for (rule, [n, held, whole, post]) in &hows {
             println!("{rule:<11} {n:>7} {held:>13} {whole:>6} {post:>18}");
         }
-        println!("animation entries dropped by re-slotting: {dropped}");
+        println!("animation entries dropped: {dropped}; approximated slots: {by_role} by role, {defaulted} usual");
         println!("refused  reason (first shaders)");
         for (why, (n, some)) in &reasons {
             println!("{n:>7}  {why} ({})", some.join(", "));

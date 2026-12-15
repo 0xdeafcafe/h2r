@@ -1,9 +1,12 @@
 //! The Cinematics panel's camera points in the viewport
 //! (docs/apps/studio/cinematics.md, slice 2): each point with the way it
-//! looks, the shown cutscene's camera path through them, the playhead's
-//! camera, and the gizmo's matrix for the picked point. The set piece's
-//! actors stand where [`crate::app::cinematics::set_piece::Actor::stand_at`]
-//! puts them at the playhead: a diamond and their name, schematic.
+//! looks, the shown cutscene's camera path through them and the frustum
+//! of the playhead's camera at the script's lens ([`shot`]), and the
+//! gizmo's matrix for the picked point. Studio draws them over its own
+//! view of the stage with no game, and gives them to the game as world
+//! marks once it draws them ([`world`]). The set piece's actors stand
+//! where [`crate::app::cinematics::set_piece::Actor::stand_at`] puts them
+//! at the playhead: a diamond and their name, schematic.
 //!
 //! A package cinematic (docs/apps/studio/cinematics.md, "Package
 //! cinematics") shows its own points and cutscene flags ([`shown`]): a
@@ -13,6 +16,7 @@
 use std::cell::Cell;
 
 use dear_imgui_rs::{MouseButton, Ui};
+use hs::cinematic::Timeline;
 use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
 use ::workspace::cinematic::Cinematic;
@@ -21,7 +25,7 @@ use super::{GizmoOp, ViewportView};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::camera_keys::CameraKeys;
-use crate::app::cinematics::{Placed, path};
+use crate::app::cinematics::{lens_at, path, pose_at};
 use crate::app::{Action, App, CinematicAction};
 use crate::theme;
 
@@ -49,36 +53,123 @@ pub fn moved(op: GizmoOp, position: Vec3, orientation: Vec3, model: &[f32; 16]) 
     }
 }
 
-/// What is drawn: the path's segments in order, and each point's look
-/// line.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Lines {
-    pub path: Vec<[Vec3; 2]>,
-    pub looks: Vec<[Vec3; 2]>,
+/// The positions the camera path goes through: each of `visits` (indices
+/// into `points`, as [`path`] gives) in order. A visit to a point that is
+/// not there is left out, and a visit to the point the camera is already
+/// at adds nothing.
+pub fn polyline(points: &[CameraPoint], visits: &[usize]) -> Vec<Vec3> {
+    let mut out = Vec::new();
+    let mut last = None;
+    for &i in visits {
+        if let Some(p) = points.get(i)
+            && last != Some(i)
+        {
+            out.push(p.position);
+            last = Some(i);
+        }
+    }
+    out
 }
 
-/// The lines for `points`, with the camera path through `visits` (indices
-/// into them, as [`path`] gives). A visit to the point the camera is
-/// already at draws nothing.
-pub fn lines(points: &[CameraPoint], visits: &[usize]) -> Lines {
-    let at = |i: usize| points.get(i).map(|p| p.position);
-    Lines {
-        path: visits
-            .windows(2)
-            .filter(|w| w[0] != w[1])
-            .filter_map(|w| Some([at(w[0])?, at(w[1])?]))
-            .collect(),
-        looks: points
-            .iter()
-            .map(|p| {
-                let forward = geometry::rotation(p.orientation)[0];
-                [
-                    p.position,
-                    geometry::add(p.position, geometry::scale(forward, LOOK)),
-                ]
-            })
-            .collect(),
+/// Each point's look line: [`LOOK`] along the way it faces.
+pub fn looks(points: &[CameraPoint]) -> Vec<[Vec3; 2]> {
+    points
+        .iter()
+        .map(|p| {
+            let forward = geometry::rotation(p.orientation)[0];
+            [p.position, geometry::add(p.position, geometry::scale(forward, LOOK))]
+        })
+        .collect()
+}
+
+/// The shape of the picture the shot's frustum is drawn for: the
+/// cutscene's letterboxed 16:9.
+pub const SHOT_ASPECT: f32 = 16.0 / 9.0;
+/// How far the playhead camera's near face stands from its eye, world
+/// units.
+pub const NEAR: f32 = LOOK * 0.25;
+/// How far its far face stands.
+pub const FAR: f32 = LOOK * 2.0;
+
+/// A camera's view between two depths: its eye and the corners of its near
+/// and far faces, each top left, top right, bottom right, bottom left as
+/// seen through it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frustum {
+    pub eye: Vec3,
+    pub near: [Vec3; 4],
+    pub far: [Vec3; 4],
+}
+
+impl Frustum {
+    /// The frustum of a camera at `position` looking along `orientation`
+    /// (yaw, pitch, roll) through lens `fov` (the game's measure:
+    /// horizontal degrees across 4:3, [`crate::camera::vertical_of`]), in a
+    /// picture `aspect` wide over high (the game's widescreen rule,
+    /// [`crate::camera::drawn_vertical`]), from `near` to `far` world units.
+    pub fn new(position: Vec3, orientation: Vec3, fov: f32, aspect: f32, near: f32, far: f32) -> Self {
+        let [forward, left, up] = geometry::rotation(orientation);
+        let vertical = crate::camera::drawn_vertical(crate::camera::vertical_of(fov), aspect);
+        let face = |depth: f32| {
+            let half_h = depth * (vertical * 0.5).tan();
+            let half_w = half_h * aspect;
+            let centre = geometry::add(position, geometry::scale(forward, depth));
+            let corner = |l: f32, u: f32| {
+                geometry::add(centre, geometry::add(geometry::scale(left, l * half_w), geometry::scale(up, u * half_h)))
+            };
+            [corner(1.0, 1.0), corner(-1.0, 1.0), corner(-1.0, -1.0), corner(1.0, -1.0)]
+        };
+        Self { eye: position, near: face(near), far: face(far) }
     }
+
+    /// The short line up from the middle of the far face's top edge, so
+    /// the frustum shows which way is up.
+    pub fn tick(&self) -> [Vec3; 2] {
+        let mid = |a: Vec3, b: Vec3| geometry::scale(geometry::add(a, b), 0.5);
+        let top = mid(self.far[0], self.far[1]);
+        let bottom = mid(self.far[3], self.far[2]);
+        [top, geometry::add(top, geometry::scale(geometry::sub(top, bottom), 0.175))]
+    }
+
+    /// Every edge drawn: the eye to each far corner (through the near
+    /// one), the near and far faces' edges, and the [`Self::tick`].
+    pub fn edges(&self) -> Vec<[Vec3; 2]> {
+        let mut out = Vec::with_capacity(13);
+        for k in 0..4 {
+            out.push([self.eye, self.far[k]]);
+            out.push([self.near[k], self.near[(k + 1) % 4]]);
+            out.push([self.far[k], self.far[(k + 1) % 4]]);
+        }
+        out.push(self.tick());
+        out
+    }
+}
+
+/// The shown cutscene's camera as the viewport draws it: the path through
+/// the points its `camera_set`s visit, and the frustum at the playhead.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shot {
+    pub path: Vec<Vec3>,
+    pub frustum: Option<Frustum>,
+}
+
+/// The shot of `timeline` over `points` at `tick`: the [`polyline`]
+/// through the visits [`path`] gives, and the frustum of the camera
+/// [`pose_at`] places there, with the lens [`lens_at`] reads, at
+/// [`SHOT_ASPECT`] from [`NEAR`] to [`FAR`].
+pub fn shot(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Shot {
+    Shot {
+        path: polyline(points, &path(timeline, points)),
+        frustum: pose_at(timeline, points, tick)
+            .map(|c| Frustum::new(c.position, c.orientation, lens_at(timeline, tick), SHOT_ASPECT, NEAR, FAR)),
+    }
+}
+
+/// The shown cutscene's shot over its `points` at the playhead; empty with
+/// no cutscene shown.
+fn shot_shown(app: &App, points: &[CameraPoint]) -> Shot {
+    let tool = &app.cinematics;
+    tool.row().map(|r| shot(&r.timeline, points, tool.playhead)).unwrap_or_default()
 }
 
 /// Each actor of the shown set piece that stands somewhere at the
@@ -103,8 +194,9 @@ pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
 /// (`super::world_marks`): each camera point a small frustum facing the
 /// way it looks, in the colour [`overlay`] gives its look line (the picked
 /// one white, one the path visits in the accent, the rest dim), the camera
-/// path between them, the playhead's camera as a longer green frustum,
-/// and the set piece's actors as diamonds. The names stay Studio's.
+/// path between them, the playhead's camera as a green frustum with its
+/// near face ([`shot`]), and the set piece's actors as diamonds. The
+/// names stay Studio's.
 pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     let tool = &app.cinematics;
     if tool.hide_points {
@@ -128,10 +220,8 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         .row()
         .map(|r| path(&r.timeline, &shown.points))
         .unwrap_or_default();
-    let all = lines(&shown.points, &visits);
-    for [a, b] in &all.path {
-        marks.line(*a, *b, theme::ACCENT, 2.0);
-    }
+    let shot = shot_shown(app, &shown.points);
+    marks.polyline(&shot.path, false, theme::ACCENT, 2.0);
     for (i, p) in shown.points.iter().enumerate() {
         let picked = shown.point == Some(i);
         let colour = if picked {
@@ -144,12 +234,12 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         marks.camera(p.position, p.orientation, LOOK, colour, if picked { SELECTED_WIDTH } else { MARK_WIDTH });
         marks.dot(p.position, if picked { 0.06 } else { 0.04 }, colour);
     }
-    if let Some(Placed {
-        position,
-        orientation,
-    }) = tool.camera()
-    {
-        marks.camera(position, orientation, LOOK * 2.0, theme::OK, SELECTED_WIDTH);
+    if let Some(f) = shot.frustum {
+        let [a, b, c, d] = f.far;
+        marks.pyramid([f.eye, a, b, c, d], theme::OK, SELECTED_WIDTH);
+        marks.polyline(&f.near, true, theme::OK, SELECTED_WIDTH);
+        let [a, b] = f.tick();
+        marks.line(a, b, theme::OK, SELECTED_WIDTH);
     }
 }
 
@@ -361,14 +451,24 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         .row()
         .map(|r| path(&r.timeline, &shown.points))
         .unwrap_or_default();
-    let all = lines(&shown.points, &visits);
-    for [a, b] in all.path.iter().filter(|_| !by_game) {
-        if let (Some(a), Some(b)) = (screen(*a), screen(*b)) {
-            dl.add_line(a, b, theme::ACCENT).thickness(2.0).build();
+    // The path and the playhead's frustum are Studio's lines until the game
+    // draws the world marks (`world`).
+    let shot = shot_shown(app, &shown.points);
+    let segment = |a: Vec3, b: Vec3, colour: [f32; 4]| {
+        if let (Some(a), Some(b)) = (screen(a), screen(b)) {
+            dl.add_line(a, b, colour).thickness(2.0).build();
+        }
+    };
+    if !by_game {
+        for w in shot.path.windows(2) {
+            segment(w[0], w[1], theme::ACCENT);
+        }
+        for [a, b] in shot.frustum.iter().flat_map(Frustum::edges) {
+            segment(a, b, theme::OK);
         }
     }
-    for (i, (p, [a, b])) in shown.points.iter().zip(&all.looks).enumerate() {
-        let Some(a) = screen(*a) else {
+    for (i, (p, [a, b])) in shown.points.iter().zip(looks(&shown.points)).enumerate() {
+        let Some(a) = screen(a) else {
             continue;
         };
         let picked = shown.point == Some(i);
@@ -379,7 +479,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         } else {
             theme::DIM
         };
-        if let Some(b) = screen(*b).filter(|_| !by_game) {
+        if let Some(b) = screen(b).filter(|_| !by_game) {
             dl.add_line(a, b, colour)
                 .thickness(if picked { 2.0 } else { 1.0 })
                 .build();
@@ -392,25 +492,6 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         }
         if picked || visits.contains(&i) {
             dl.add_text([a[0] + 8.0, a[1] - 7.0], colour, &p.name);
-        }
-    }
-    if let Some(Placed {
-        position,
-        orientation,
-    }) = tool.camera()
-    {
-        let forward = geometry::rotation(orientation)[0];
-        let tip = geometry::add(position, geometry::scale(forward, LOOK * 2.0));
-        if let (Some(a), Some(b)) = (screen(position), screen(tip))
-            && !by_game
-        {
-            dl.add_line(a, b, theme::OK).thickness(2.0).build();
-            dl.add_rect(
-                [a[0] - 4.0, a[1] - 4.0],
-                [a[0] + 4.0, a[1] + 4.0],
-                theme::OK,
-            )
-            .build();
         }
     }
 }
@@ -524,40 +605,98 @@ mod tests {
         assert!(AuthoredKey::of(&doc, Pick::Point(9), GizmoOp::Translate).is_none());
     }
 
+    fn point(name: &str, position: Vec3, orientation: Vec3) -> CameraPoint {
+        CameraPoint { name: name.into(), position, orientation }
+    }
+
     #[test]
     fn the_path_joins_the_visited_points_and_each_point_shows_its_look() {
-        let point = |name: &str, position, orientation| CameraPoint {
-            name: name.into(),
-            position,
-            orientation,
-        };
         let points = vec![
             point("a", [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
-            point(
-                "b",
-                [10.0, 0.0, 0.0],
-                [std::f32::consts::FRAC_PI_2, 0.0, 0.0],
-            ),
+            point("b", [10.0, 0.0, 0.0], [std::f32::consts::FRAC_PI_2, 0.0, 0.0]),
             point("c", [10.0, 10.0, 0.0], [0.0, 0.0, 0.0]),
         ];
-        let l = lines(&points, &[0, 1, 1, 0, 9]);
-        // The repeat draws nothing; the visit to a point that is not
-        // there is left out.
+        // The repeat adds nothing; the visit to a point that is not there
+        // is left out, and the path goes on past it.
         assert_eq!(
-            l.path,
-            [
-                [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
-                [[10.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
-            ]
+            polyline(&points, &[0, 1, 1, 0, 9, 2]),
+            [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 0.0, 0.0], [10.0, 10.0, 0.0]]
         );
-        assert_eq!(l.looks.len(), 3);
-        assert!(near(l.looks[0][1], [LOOK, 0.0, 0.0]));
+        assert!(polyline(&points, &[]).is_empty());
+        let l = looks(&points);
+        assert_eq!(l.len(), 3);
+        assert!(near(l[0][1], [LOOK, 0.0, 0.0]));
         // Yaw turns from +x towards +y.
-        assert!(
-            near(l.looks[1][1], [10.0, LOOK, 0.0]),
-            "{:?}",
-            l.looks[1][1]
-        );
-        assert!(lines(&points, &[]).path.is_empty());
+        assert!(near(l[1][1], [10.0, LOOK, 0.0]), "{:?}", l[1][1]);
+    }
+
+    #[test]
+    fn the_frustum_opens_at_the_lens_and_widens_with_the_picture() {
+        let lens = crate::play::camera::DEFAULT_FOV;
+        let half = (lens.to_radians() * 0.5).tan();
+        // Looking along +x from the origin: left is +y, up is +z.
+        let square = Frustum::new([0.0; 3], [0.0; 3], lens, 4.0 / 3.0, 1.0, 2.0);
+        assert_eq!(square.eye, [0.0; 3]);
+        // At 4:3 the lens is the horizontal angle, and the height is 3/4
+        // of the width.
+        assert!(near(square.far[0], [2.0, 2.0 * half, 1.5 * half]), "{:?}", square.far[0]);
+        assert!(near(square.far[2], [2.0, -2.0 * half, -1.5 * half]), "{:?}", square.far[2]);
+        // The near face is the far one scaled to its depth.
+        for k in 0..4 {
+            assert!(near(square.near[k], geometry::scale(square.far[k], 0.5)), "{k}");
+        }
+        // Wider than 4:3 keeps the height and grows the width (Hor+).
+        let wide = Frustum::new([0.0; 3], [0.0; 3], lens, 16.0 / 9.0, 1.0, 2.0);
+        assert!(near(wide.far[0], [2.0, 2.0 * half * 4.0 / 3.0, 1.5 * half]), "{:?}", wide.far[0]);
+        // A narrower lens narrows it.
+        let narrow = Frustum::new([0.0; 3], [0.0; 3], 40.0, 4.0 / 3.0, 1.0, 2.0);
+        assert!(narrow.far[0][1] < square.far[0][1]);
+        // Twelve edges and the tick, which stands up over the far face.
+        assert_eq!(square.edges().len(), 13);
+        let [a, b] = square.tick();
+        assert!(near(a, [2.0, 0.0, 1.5 * half]), "{a:?}");
+        assert!(b[2] > a[2] && near([b[0], b[1], 0.0], [2.0, 0.0, 0.0]), "{b:?}");
+        // The frustum turns with the camera: yawed a quarter, it looks
+        // along +y.
+        let turned = Frustum::new([1.0, 2.0, 3.0], [std::f32::consts::FRAC_PI_2, 0.0, 0.0], lens, 4.0 / 3.0, 1.0, 2.0);
+        let centre = geometry::scale(turned.far.iter().fold([0.0; 3], |s, c| geometry::add(s, *c)), 0.25);
+        assert!(near(centre, [1.0, 4.0, 3.0]), "{centre:?}");
+    }
+
+    #[test]
+    fn the_shot_draws_the_path_and_the_playheads_frustum_at_the_scripts_lens() {
+        let source = "(script static void intro\n  (cinematic_start)\n  (camera_set a 0)\n  (sleep 30)\n  \
+                      (camera_set_field_of_view 40 0)\n  (camera_set b 0)\n  (sleep 30))";
+        let timeline = hs::cinematic::timeline(source, "intro", &|_| false).unwrap();
+        let points = vec![point("a", [0.0; 3], [0.0; 3]), point("b", [10.0, 0.0, 0.0], [1.0, 0.0, 0.0])];
+        let first = shot(&timeline, &points, 0);
+        assert_eq!(first.path, [[0.0; 3], [10.0, 0.0, 0.0]]);
+        let lens = crate::play::camera::DEFAULT_FOV;
+        assert_eq!(first.frustum, Some(Frustum::new([0.0; 3], [0.0; 3], lens, SHOT_ASPECT, NEAR, FAR)));
+        let cut = shot(&timeline, &points, 30);
+        assert_eq!(cut.path, first.path);
+        assert_eq!(cut.frustum, Some(Frustum::new([10.0, 0.0, 0.0], [1.0, 0.0, 0.0], 40.0, SHOT_ASPECT, NEAR, FAR)));
+        // No camera_set run yet, or a point the map does not have: the
+        // path stays and there is no frustum.
+        assert_eq!(shot(&timeline, &points[1..], 0).frustum, None);
+        assert_eq!(shot(&hs::cinematic::Timeline::default(), &points, 0), Shot::default());
+    }
+
+    #[test]
+    fn the_lens_follows_the_scripts_field_of_view_calls() {
+        let source = "(script static void intro\n  (camera_set_field_of_view 50 20)\n  (sleep 10)\n  \
+                      (camera_set_field_of_view 80 10)\n  (sleep 20)\n  (camera_set_field_of_view my_lens 0)\n  (sleep 5))";
+        let timeline = hs::cinematic::timeline(source, "intro", &|_| false).unwrap();
+        let lens = |tick| lens_at(&timeline, tick);
+        // From the game's default, 70, towards 50 over 20 ticks.
+        assert_eq!(lens(0), crate::play::camera::DEFAULT_FOV);
+        assert!((lens(5) - 65.0).abs() < 1e-4, "{}", lens(5));
+        // The second call starts from where the first had got to (60).
+        assert!((lens(10) - 60.0).abs() < 1e-4, "{}", lens(10));
+        assert!((lens(15) - 70.0).abs() < 1e-4, "{}", lens(15));
+        assert_eq!(lens(20), 80.0);
+        // An angle that is not a number leaves the lens as it was.
+        assert_eq!(lens(32), 80.0);
+        assert_eq!(lens_at(&hs::cinematic::Timeline::default(), 7), crate::play::camera::DEFAULT_FOV);
     }
 }

@@ -1222,7 +1222,8 @@ describes.
   one unit each) and converts the ones it is given, saying each as it
   finishes. Its own lines go through the run's `say`, never to stdout or
   stderr, since `h2 import`'s screen may own the terminal. The converters
-  include Halo 1, Halo 3 and the Map Pack.
+  include Halo 1, Halo 3, the Map Pack and the Halo 2 Vista maps
+  (`halo2-vista`, [vista-import.md](../../formats/map/vista-import.md#in-the-product)).
 - **Stamps.** `<data>/packages/stamps/<package>.toml` records each unit's
   key or failure after conversion so an interrupted run can resume.
   `workspace::unit_key` covers the converter version, disc size and

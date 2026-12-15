@@ -35,6 +35,22 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
     true
 }
 
+/// What the Cinematics page's stage shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
+    /// The game's picture, once it has a frame in this level
+    /// (`PlayUi::show_engine_picture`), with Studio's overlays over it.
+    Game,
+    /// Studio's own view: the World camera's overlays over an empty pane.
+    Studio,
+}
+
+impl Stage {
+    pub(super) fn of(play: &super::play::PlayUi, app: &App) -> Self {
+        if play.show_engine_picture(app) { Stage::Game } else { Stage::Studio }
+    }
+}
+
 impl Studio {
     /// The Encounters editor (docs/apps/studio/encounters.md).
     pub(super) fn level_encounters(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -45,7 +61,10 @@ impl Studio {
     }
 
     /// Cinematics owns the space above the drawer. The upper pane is the
-    /// same running game as World, never a second scene or camera.
+    /// same running game as World, never a second scene or camera, once
+    /// its picture has a frame here; until then, or with no game, it is
+    /// Studio's own view from the World camera, so the cutscene's camera
+    /// path and the playhead's frustum show without a game ([`Stage`]).
     pub(super) fn cinematics_document(
         &mut self,
         ui: &Ui,
@@ -71,13 +90,28 @@ impl Studio {
                             picture.show(now);
                             picture.poll(now);
                         }
-                        if self.play.show_engine_picture(app) {
-                            self.play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint,
-                                false, &mut stage_actions);
-                        } else {
-                            self.viewport.hide_surface();
-                            ui.dummy([w, h]);
-                            self.play.overlay(ui, app, Some(stage));
+                        match Stage::of(&self.play, app) {
+                            Stage::Game => self.play.level_game(ui, app, gpu, &mut self.viewport,
+                                &mut self.hint, false, &mut stage_actions),
+                            Stage::Studio => {
+                                // Studio's own view from the World camera: no
+                                // picture of the level, the overlays Studio
+                                // draws while no game does (the cutscene's
+                                // path and the playhead's frustum among them,
+                                // `viewport::cinematics::overlay`), and the
+                                // camera flies as over the game's picture.
+                                let origin = ui.cursor_screen_pos();
+                                ui.invisible_button("##cine-studio-view", [w, h]);
+                                let world = crate::viewport::World {
+                                    origin,
+                                    size: [w, h],
+                                    camera: *app.session.camera(),
+                                    steer: true,
+                                    cancel: false,
+                                };
+                                self.viewport.draw(ui, app, gpu, &world, &mut stage_actions);
+                                self.play.overlay(ui, app, Some(stage));
+                            }
                         }
                         theme::settle_cursor(ui);
                     });
@@ -125,5 +159,26 @@ impl Studio {
         pinned(ui.window(&key), rect, WindowFlags::empty()).build(|| {
             reference_tags(ui, app, "Camera tracks", &[b"trak"]);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no game the Cinematics stage is Studio's own view, so the
+    /// cutscene's camera path and frustum are seen; asking for the game
+    /// does not change that until its picture has a frame here.
+    #[test]
+    fn the_cinematics_stage_is_studios_own_view_with_no_game() {
+        let mut app = App::new();
+        let mut play = super::super::play::PlayUi::default();
+        assert_eq!(Stage::of(&play, &app), Stage::Studio);
+        // World asks for the game: the stage waits for a frame of it, and
+        // shows Studio's view meanwhile.
+        app.frame.world.asked = crate::app::world::Source::Game;
+        play.prepare_world(&mut app);
+        assert!(play.level_game_visible());
+        assert_eq!(Stage::of(&play, &app), Stage::Studio);
     }
 }

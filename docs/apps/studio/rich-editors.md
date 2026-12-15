@@ -1348,6 +1348,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `recording.undo` | `{redo?}` | `{changed}` |
 | `recording.play` | `{name, unit?: "player.<n>", mode?: play\|delete\|hover}` | the game's answer `{player, recording, index, unit}` and `path`; `REFUSED` without a paired, running game that lists it, with the game's reason when it refuses |
 | `recording.path` | `{clear?, limit?}` | `{recording, player, count, points, truncated}`: the unit positions kept since the last play |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: the game captures the unit (`unit.capture.start`) and plays the recording on it (`started: {capture, played}`); stop: the capture against the open map's stream, `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}` ([cinematics.md](cinematics.md#checks-against-the-game)) |
 | `recording.capture` | `{name, unit, start?, stop?}` (K4) | forwarded to the paired game; `REFUSED` without one |
 
 ### The game's agent API

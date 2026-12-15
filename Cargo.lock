@@ -443,6 +443,9 @@ dependencies = [
  "h3-map",
  "level-sources",
  "map",
+ "map-pc",
+ "pc-tags",
+ "tags",
  "tempfile",
  "workspace",
 ]

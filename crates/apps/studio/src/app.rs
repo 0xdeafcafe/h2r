@@ -110,6 +110,7 @@ pub mod cinematics;
 pub mod encounters;
 pub mod game_setup;
 pub mod encounters_live;
+pub mod recording_check;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;

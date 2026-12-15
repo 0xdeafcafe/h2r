@@ -64,8 +64,15 @@ impl Kind {
     /// Whether the installer takes it.
     pub fn status(self) -> Status {
         match self {
-            Kind::Halo2Pc => Status::Unsupported,
-            _ => Status::Supported,
+            Kind::Halo2Xbox
+            | Kind::MapPack
+            | Kind::Halo2XboxDlc
+            | Kind::Halo2Pc
+            | Kind::Halo1Xbox
+            | Kind::Halo1Pc
+            | Kind::Halo1Ce
+            | Kind::Halo3Xbox
+            | Kind::Halo3XboxDlc => Status::Supported,
         }
     }
 

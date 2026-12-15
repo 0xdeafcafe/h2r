@@ -1193,10 +1193,12 @@ impl Play {
         // A game booted at rest (held) has no player to place: its launch
         // is done when the level is up, not when a Spartan reaches a spawn
         // (which a held or H3 level may never give). Play places him.
-        let spawn = if document && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
+        // The main menu has no player either: its menu is the level.
+        let menu = launch::is_main_menu(&l.level);
+        let spawn = if document && !menu && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if document && !menu && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -1221,6 +1223,7 @@ impl Play {
                 }
                 self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
+                self.world_cut.expect_menu(menu);
                 self.own_lobby = l.bots.is_some();
                 app.pairing.bots_seated = l.bots.is_some();
                 app.pairing.sim_speed = l.sim_speed;
@@ -1292,7 +1295,7 @@ impl Play {
             return;
         }
         let Some(at) = self.status.as_ref().map(|s| &s.at) else { return };
-        if world_cut::in_level(at) {
+        if self.world_cut.reached(at) {
             self.own_reached = true;
             if std::mem::take(&mut self.menu_failure) {
                 app.pairing.start_failure = None;
