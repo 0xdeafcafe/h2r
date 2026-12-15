@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{MouseButton, Ui};
 
-use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, User};
+use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, StripImage, Subject, User, image_path, strip_of};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::Orbit;
 use crate::app::pixels::{Pen, tag_text};
@@ -126,6 +126,12 @@ pub struct PixelsUi {
     image: Option<((u64, usize, Channels), Arc<Picture>)>,
     /// The mip chain's pictures at a revision.
     mips: Option<(u64, Vec<Arc<Picture>>)>,
+    /// The bitmap's images for the strip, read for the open map's tag,
+    /// and their thumbnails as they are decoded.
+    strip: Option<(map::TagId, Result<Vec<StripImage>, String>)>,
+    thumbs: Vec<Option<Arc<Picture>>>,
+    /// The strip's picked image.
+    picked: usize,
     /// The zoom was set by hand: otherwise the image keeps its open zoom
     /// (or its fit, after **Fit**) as the pane resizes.
     manual_zoom: bool,
@@ -175,6 +181,9 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         st.find.clear();
         st.image = None;
         st.mips = None;
+        st.strip = None;
+        st.thumbs.clear();
+        st.picked = 0;
     }
     if app.pixels.doc.is_none() {
         empty(ui, app, &want);
@@ -182,6 +191,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
     }
     // The panes start on a row of their own, so they get the whole width.
     tools(ui, app);
+    strip(ui, app, gpu, st);
     let gap = ui.clone_style().item_spacing()[0];
     let panes = layout(ui.content_region_avail(), gap);
     theme::fixed_pane(ui, "##px-left", panes.image, || canvas(ui, app, gpu, st));
@@ -197,6 +207,82 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
     }
     // Room under the last fold, so the status row never cuts it.
     ui.dummy([0.0, 12.0]);
+}
+
+/// A strip thumbnail's height, points, and the pixel edge it is shrunk to.
+const STRIP: f32 = 48.0;
+const STRIP_PX: u32 = 96;
+
+/// The bitmap's images as a strip of thumbnails, each with its index, size
+/// and format (`StripImage::caption`); a pick selects `images[n]` in Fields
+/// and Bytes. Shown for a bitmap of the open map with more than one image.
+/// One thumbnail is decoded a frame, so a bitmap of 59 images never stalls.
+fn strip(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
+    let Some((id, _)) = app.pixels.live else {
+        return;
+    };
+    if st.strip.as_ref().is_none_or(|(t, _)| *t != id) {
+        let read = app.tag_media(id).map(|m| strip_of(&m));
+        st.thumbs = vec![None; read.as_ref().map_or(0, Vec::len)];
+        st.pictures.forget(gpu, "pixels-strip-");
+        st.strip = Some((id, read));
+    }
+    let Some((_, Ok(images))) = &st.strip else {
+        return;
+    };
+    if images.len() < 2 {
+        return;
+    }
+    let images = images.clone();
+    if let Some(k) = st.thumbs.iter().position(Option::is_none) {
+        // A thumbnail that cannot be read is a blank cell, not a stall.
+        let blank = || Picture { width: 1, height: 1, rgba: vec![0; 4] };
+        let pic = app.bitmap_picture(id, k).map(|p| crate::app::assets::shrink(&p, STRIP_PX)).unwrap_or_else(|_| blank());
+        st.thumbs[k] = Some(Arc::new(pic));
+        crate::perf::keep_drawing("pixels image strip");
+    }
+    controls::readout(ui, &format!("{} images", images.len()), None);
+    let line = ui.text_line_height_with_spacing();
+    let bar = ui.clone_style().scrollbar_size();
+    let mut picked = None;
+    ui.child_window("##px-strip")
+        .size([0.0, STRIP + line + bar + 8.0])
+        .flags(dear_imgui_rs::WindowFlags::HORIZONTAL_SCROLLBAR)
+        .build(ui, || {
+            for (k, image) in images.iter().enumerate() {
+                if k > 0 {
+                    ui.same_line();
+                }
+                let w = (STRIP * image.width as f32 / image.height.max(1) as f32).clamp(16.0, STRIP * 2.0);
+                let caption = image.caption();
+                let cell = w.max(ui.calc_text_size(&caption)[0]);
+                let at = ui.cursor_screen_pos();
+                if ui.invisible_button(format!("##px-strip-{k}"), [cell, STRIP + line]) {
+                    picked = Some(k);
+                }
+                ui.set_item_tooltip(format!("Image {}: {} x {}, {}", k, image.width, image.height, image.format));
+                let dl = ui.get_window_draw_list();
+                let x = at[0] + ((cell - w) * 0.5).round();
+                if let Some(Some(pic)) = st.thumbs.get(k)
+                    && let Some(tex) = st.pictures.picture(gpu, &format!("pixels-strip-{k}"), pic)
+                {
+                    dl.add_image(tex, [x, at[1]], [x + w, at[1] + STRIP], [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+                }
+                let on = st.picked == k;
+                dl.add_rect([x, at[1]], [x + w, at[1] + STRIP], if on { theme::ACCENT } else { theme::HAIRLINE })
+                    .thickness(if on { 2.0 } else { 1.0 })
+                    .build();
+                dl.add_text([at[0], at[1] + STRIP + 2.0], if on { theme::TEXT } else { theme::DIM }, &caption);
+            }
+        });
+    if let Some(k) = picked {
+        st.picked = k;
+        app.dispatch(Action::Navigate(crate::app::NavAction::Go {
+            tag: id,
+            path: Some(image_path(k)),
+            element: None,
+        }));
+    }
 }
 
 /// No image yet: import one.

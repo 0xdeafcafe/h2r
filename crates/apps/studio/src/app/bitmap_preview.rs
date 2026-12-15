@@ -911,6 +911,50 @@ impl App {
     }
 }
 
+// ---- The image strip (docs/apps/studio/pixels.md, "The bench") ----
+
+/// One image of a bitmap, as the Pixels strip shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StripImage {
+    pub index: usize,
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+}
+
+impl StripImage {
+    /// `12 · 64 x 32 · A8R8G8B8`: the index, size and format under a
+    /// thumbnail.
+    pub fn caption(&self) -> String {
+        format!("{} \u{b7} {} x {} \u{b7} {}", self.index, self.width, self.height, self.format)
+    }
+}
+
+/// The images of a bitmap from `App::tag_media`'s answer, in order.
+pub fn strip_of(media: &serde_json::Value) -> Vec<StripImage> {
+    let word = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as u32;
+    media["bitmap"]
+        .as_array()
+        .map(|images| {
+            images
+                .iter()
+                .enumerate()
+                .map(|(index, i)| StripImage {
+                    index,
+                    width: word(&i["width"]),
+                    height: word(&i["height"]),
+                    format: i["format"].as_str().unwrap_or("?").to_owned(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The Fields and Bytes path of a bitmap's image `n`: `images[n]`.
+pub fn image_path(n: usize) -> String {
+    format!("images[{n}]")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1222,5 +1266,21 @@ mod tests {
             .filter(|p| p[1] > 60 && p[0] < 20)
             .count();
         assert!(reds > 20 && greens > 20, "reds {reds}, greens {greens}");
+    }
+
+    /// The strip reads every image's size and format in order, and a pick
+    /// of image n names `images[n]`.
+    #[test]
+    fn the_strip_lists_every_image_and_a_pick_names_its_element() {
+        let media = serde_json::json!({ "bitmap": [
+            { "width": 64, "height": 32, "format": "A8R8G8B8" },
+            { "width": 16, "height": 16, "format": "Dxt1" },
+        ] });
+        let strip = strip_of(&media);
+        assert_eq!(strip.len(), 2);
+        assert_eq!(strip[1], StripImage { index: 1, width: 16, height: 16, format: "Dxt1".into() });
+        assert_eq!(strip[0].caption(), "0 \u{b7} 64 x 32 \u{b7} A8R8G8B8");
+        assert_eq!(image_path(12), "images[12]");
+        assert!(strip_of(&serde_json::Value::Null).is_empty());
     }
 }
