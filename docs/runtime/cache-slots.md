@@ -1,7 +1,7 @@
 # Campaign cache integration gate
 
 Status: Built.
-Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/engine/engine/src/map_status.rs`, `crates/engine/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/engine/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
+Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/engine/engine/src/map_status.rs`, `crates/engine/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/runtime/vfs/src/slot_view.rs`, `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/engine/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
 Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `map-copy.menu` (the same section, on by default), `map-copy.direct` ([The payload, copied by the host](cache-slots-host-copy.md#the-payload-copied-by-the-host), on by default), `map-copy.keep` ([N: kept across launches](cache-slots-host-copy.md#n-kept-across-launches), on by default for a player's boot), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
 
 `crates/runtime/kernel/tests/cache_slots.rs` is an opt-in retail integration test.
@@ -351,6 +351,55 @@ Known gaps:
   can reuse its current slot. The multiplayer
   lobby runs on the main menu (slot 2), so between games slot 3 is not
   current. That is expected, not checked.
+
+## Slot views
+
+A slot file can be served as a view of its source map, so nothing is
+copied and the slot takes no disk. `Vfs::bind_slot_view(slot, source,
+capacity)` binds the slot file open as `slot` to the file open as `source`
+(`crates/runtime/vfs/src/slot_view.rs`, `SlotView`). Nothing binds a slot
+yet: the copy machine keeps copying.
+
+```
+offset   0 ......... 0x800 .................. source end ........ capacity
+         | header    | source bytes            | zeros            | EOF
+         | overlay   | (read from the source)  |                  |
+```
+
+| Operation on a bound slot | Answer |
+|---|---|
+| Read `0..0x800` | the header overlay, zeros when bound |
+| Read past `0x800` | the source's bytes, then zeros up to the capacity |
+| Length (`query_information`, `query_path`, directory listings) | the capacity |
+| Write inside `0..0x800` | kept in the overlay, in memory |
+| Write past `0x800`, bytes equal to what the view serves | accepted and discarded |
+| Any other write past `0x800`, or one past the capacity | refused whole, nothing applied: `SlotViewError` names the slot and offset on stderr, the guest gets `STATUS_MEDIA_WRITE_PROTECTED` |
+| `set_end_of_file` | the capacity is accepted; any other length is refused the same way |
+| `flush` | nothing to do |
+| `host_file`, `file_source`, `identity`, mapped guest reads | none: the slot's host file is not its bytes |
+
+Rules:
+
+- The binding belongs to the slot's path, not its handle: every later open
+  sees the view. It ends with `Vfs::unbind_slot_view` (which returns the
+  view and its header), an overwrite or deletion of the slot file, or a
+  format of its volume. Binding again replaces it.
+- The source is opened once, at the bind, and held, so a replacement of
+  its path does not reach the view. Its identity (`Backend::identity`: path,
+  region, length, modified time, inode, as in the slot-sources records of
+  [N: kept across launches](cache-slots-host-copy.md#n-kept-across-launches))
+  is recorded. `Vfs::check_slot_views` names each source again and returns
+  `SlotViewError::SourceChanged` for every view whose identity differs; a
+  changed view keeps serving its held source and reports the change until
+  the caller binds it again. A source with no identity never reports one.
+- The bind fails, binding nothing, when the source or the header is longer
+  than the capacity (`STATUS_FILE_TOO_LARGE`), when the source's backend
+  gives no `FileSource`, when the raw overlay edits the source, or when the
+  source changes while it is opened.
+- Bindings live in the `Vfs` only: snapshots and a relaunch do not carry
+  them.
+
+Tests: `crates/runtime/vfs/tests/slot_view.rs`, `slot_view::tests`.
 
 ## Copy speed on the loading screen
 
