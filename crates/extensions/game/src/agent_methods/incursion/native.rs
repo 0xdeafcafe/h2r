@@ -1,13 +1,15 @@
 //! A Marine holds the crest between landing guards and approach sentries.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
-use agent::hot::region::{LANDING_GUARDS, MAX_DEFENDERS, defenders};
+use agent::hot::region::{LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, defenders};
 use calls::IncursionRegion;
 use guest_layout::entry::Cx;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "rules")]
 mod flyover;
+#[cfg(feature = "rules")]
+mod pickups;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -36,7 +38,7 @@ impl Intent {
             || !p.arrivals.is_empty()
         {
             return Err(invalid(
-                "native needs a committed destination, 1..7 defenders and no bot arrivals",
+                "native needs a committed destination, 1..13 defenders and no bot arrivals",
             ));
         }
         let x = 224. + 256. * (p.index - 1) as f32;
@@ -74,10 +76,14 @@ struct Job {
     home: u8,
     cancelled: Arc<AtomicBool>,
     owned: Arc<Mutex<Roster>>,
+    #[cfg(feature = "rules")]
+    reward_room: bool,
 }
 
 #[derive(Clone, Default)]
 struct Roster {
+    #[cfg(feature = "rules")]
+    pickups: Vec<pickups::Pickup>,
     // A placement may have run even if its roster read failed.
     attempted: Vec<(u8, u16)>,
     members: Vec<Member>,
@@ -150,7 +156,7 @@ fn class_row(i: usize) -> u16 {
     match i {
         0 => 1,
         1 => 2,
-        _ if i == LANDING_GUARDS + 1 => 2,
+        _ if i == LANDING_GUARDS + 1 || i == RAMP_START + 1 => 2,
         _ => 3,
     }
 }
@@ -329,6 +335,8 @@ fn post_yaw(i: usize, [x, y, _]: Point, approach: Point) -> f32 {
     match i {
         0 => 0.,
         1..=LANDING_GUARDS => std::f32::consts::PI,
+        // Face the two doorways toward the yard.
+        _ if i <= RAMP_START => -y.signum() * std::f32::consts::FRAC_PI_2,
         _ => (approach[1] - y).atan2(approach[0] - x),
     }
 }
@@ -340,7 +348,7 @@ fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
         let approach = [280., y, 4.];
         assert_eq!(post_yaw(0, post, approach), 0.);
         assert_eq!(post_yaw(LANDING_GUARDS, post, approach), std::f32::consts::PI);
-        let yaw = post_yaw(LANDING_GUARDS + 1, post, approach);
+        let yaw = post_yaw(RAMP_START + 1, post, approach);
         assert!(yaw.cos() < 0.);
         assert_eq!(yaw.sin().signum(), y.signum());
     }
@@ -576,13 +584,15 @@ impl Native {
             home,
             cancelled: Arc::default(),
             owned: Arc::default(),
+            #[cfg(feature = "rules")]
+            reward_room: p.reward_room,
         };
         job.binding().map_err(unavailable)?;
         let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
         Ok(Self {
             job,
             #[cfg(feature = "rules")]
-            flight: flyover::Pass::new(p.flyover),
+            flight: flyover::Pass::new(p.flyover, p.flyover_role, p.flyover_variant),
             pending: Some(pending),
             retirement: Retirement::Open,
             activated: false,
@@ -705,8 +715,12 @@ impl Native {
         let flyover = self.flight.view();
         #[cfg(not(feature = "rules"))]
         let flyover = Value::Null;
+        #[cfg(feature = "rules")]
+        let pickups = &roster.pickups;
+        #[cfg(not(feature = "rules"))]
+        let pickups = Value::Null;
         json!({"phase":phase,"commit":self.commit(),"generation":self.job.intent.generation,
-            "flyover":flyover,
+            "flyover":flyover,"pickups":pickups,
             "placement":roster.placement.as_ref(),
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
@@ -737,6 +751,22 @@ mod tests {
     }
 
     #[test]
+    fn relay_binds_the_pickup_to_the_stores_floor() {
+        let mut p = plan();
+        p.intel = Some([346., 26.5, 4.03]);
+        assert!(p.check().is_err());
+        p.sequence = Sequence::Relay;
+        p.check().unwrap();
+        p.intel = Some(p.deck);
+        assert!(p.check().is_err());
+        p.intel = None;
+        p.reward_room = true;
+        p.check().unwrap();
+        p.native = None;
+        assert!(p.check().is_err());
+    }
+
+    #[test]
     fn flyover_defaults_off_and_needs_native_authority_and_a_direction() {
         let mut p = plan();
         assert_eq!(p.flyover, 0);
@@ -744,6 +774,14 @@ mod tests {
             p.flyover = dir;
             p.check().unwrap();
         }
+        p.flyover_role = Some(FlyoverRole::None);
+        assert!(p.check().is_err());
+        p.flyover = 0;
+        p.check().unwrap();
+        p.flyover_role = Some(FlyoverRole::Support);
+        assert!(p.check().is_err());
+        p.flyover = -1;
+        p.check().unwrap();
         p.flyover = 2;
         assert!(p.check().is_err());
         p.flyover = -1;
@@ -758,11 +796,11 @@ mod tests {
         assert!(Encounter::new(p, 1, 1).pilot.is_none());
         assert_eq!(
             (1..=2).flat_map(slots).collect::<Vec<_>>(),
-            (0..16).collect::<Vec<_>>()
+            (0..28).collect::<Vec<_>>()
         );
         assert_eq!(slots(3), slots(1));
         assert_eq!(slots(4), slots(2));
-        for count in 1..=7 {
+        for count in 1..=13 {
             let mut p = plan();
             p.squad_size = count;
             p.check().unwrap();
@@ -777,7 +815,7 @@ mod tests {
             |p| p.native.as_mut().unwrap().start[1] = -23.,
             |p| p.to_deck.clear(),
             |p| p.squad_size = 0,
-            |p| p.squad_size = 8,
+            |p| p.squad_size = 14,
             |p| p.arrivals.push([1.; 3]),
             |p| p.traversal = false,
         ] {
@@ -823,8 +861,8 @@ mod tests {
 
     fn active_roster<const N: usize>() -> (FakeGuest, Datums<Actor>, Datums<Header>, [Member; N]) {
         let mut m = FakeGuest::new();
-        let pool = fake::datums::<Actor>(&mut m, 0x1_0000, 8);
-        let units = fake::datums::<Header>(&mut m, 0x2_0000, 8);
+        let pool = fake::datums::<Actor>(&mut m, 0x1_0000, 16);
+        let units = fake::datums::<Header>(&mut m, 0x2_0000, 16);
         m.put_u32(global::ACTORS.base, pool.array.addr)
             .put_u32(global::OBJECTS.base, units.array.addr);
         let intent = plan().native.unwrap();
@@ -869,21 +907,22 @@ mod tests {
     }
 
     #[test]
-    fn both_patrol_leaders_and_all_seven_defenders_must_settle() {
-        let (m, _, _, members) = active_roster::<8>();
+    fn all_three_groups_must_settle_including_stores_below_dispatch() {
+        let (m, _, _, members) = active_roster::<14>();
         let intent = plan().native.unwrap();
         let mut roster = Roster {
             attempted: members.iter().map(|a| (a.slot, a.squad)).collect(),
             members: members.to_vec(),
-            placement: None,
+            ..Default::default()
         };
-        assert_eq!(members.each_ref().map(|a| a.class_row), [1, 2, 3, 3, 2, 3, 3, 3]);
-        assert!(intent.post(7)[2] < intent.post(4)[2]);
-        assert!(intent.post(4)[2] < intent.start[2]);
-        roster.sample(&m, intent, 1, 0, 7).unwrap();
-        assert_eq!(roster.placement.as_ref().unwrap().len(), 8);
-        roster.members[4].character = members[5].character;
-        assert!(roster.verify_placement(1, 0, 7).is_err());
+        assert_eq!(members.each_ref().map(|a| a.class_row), [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 3, 3, 3]);
+        assert_eq!(intent.post(7), [340., 23., 4.03]);
+        assert!(intent.post(13)[2] < intent.post(8)[2]);
+        assert!(intent.post(8)[2] < intent.start[2]);
+        roster.sample(&m, intent, 1, 0, 13).unwrap();
+        assert_eq!(roster.placement.as_ref().unwrap().len(), 14);
+        roster.members[8].character = members[13].character;
+        assert!(roster.verify_placement(1, 0, 13).is_err());
     }
 
     #[test]
@@ -893,7 +932,7 @@ mod tests {
         let mut roster = Roster {
             attempted: members.iter().map(|a| (a.slot, a.squad)).collect(),
             members: members.to_vec(),
-            placement: None,
+            ..Default::default()
         };
         assert!(distance2(intent.post(1), plan().deck) < CAPTURE_RADIUS.powi(2));
         assert_eq!(intent.post(2), [335., 23., 7.5]);
@@ -941,7 +980,7 @@ mod tests {
         let mut roster = Roster {
             attempted: vec![(0, 7), (1, 8)],
             members: pair.to_vec(),
-            placement: None,
+            ..Default::default()
         };
         roster.verify_placement(1, 0, 1).unwrap();
         roster.members[1].character = pair[0].character;
@@ -969,7 +1008,7 @@ mod tests {
         let mut roster = Roster {
             attempted: vec![(0, 7), (1, 8)],
             members: pair.to_vec(),
-            placement: None,
+            ..Default::default()
         };
         let crew = Object::at(0x3_0000);
         let mut moved = intent.start;

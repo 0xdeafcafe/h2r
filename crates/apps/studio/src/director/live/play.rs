@@ -17,6 +17,8 @@ use crate::director::{
 use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
+mod exploration;
+
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
@@ -84,21 +86,43 @@ fn approaching_post(pos: Option<[f32; 3]>, dead: bool, riding: bool, [x, _, _]: 
     !dead && pos.is_some_and(|[a, _, _]| a >= x - lead)
 }
 
-fn defenders(
-    scale: place::Scale,
-    in_vehicle: bool,
-    died: bool,
-    previous: Option<&NativeEncounter>,
-) -> u8 {
-    if died {
-        return 3;
+#[derive(Debug, Default, PartialEq, Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Pacing {
+    #[default]
+    Hold,
+    Pressure,
+    Reward,
+    Relief,
+}
+
+impl Pacing {
+    fn choose(self, died: bool, clean: bool, riding: bool, explored: bool) -> Self {
+        if died {
+            Self::Relief
+        } else if clean || explored {
+            Self::Reward
+        } else if riding && !self.pressure() {
+            Self::Pressure
+        } else {
+            Self::Hold
+        }
     }
-    let cleared = previous
-        .and_then(|e| e.roster.as_deref()?.split_first())
-        .is_some_and(|(crew, enemies)| {
-            crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
-        });
-    5 + u8::from(scale == place::Scale::Wide) + u8::from(in_vehicle || cleared)
+
+    fn support(self) -> bool {
+        matches!(self, Self::Reward | Self::Relief)
+    }
+
+    fn pressure(self) -> bool {
+        self == Self::Pressure
+    }
+}
+
+fn defenders(scale: place::Scale, pacing: Pacing) -> u8 {
+    if pacing == Pacing::Relief {
+        return 6;
+    }
+    10 + 2 * u8::from(scale == place::Scale::Wide) + u8::from(pacing.pressure())
 }
 
 impl NativeEncounter {
@@ -147,7 +171,8 @@ impl NativeEncounter {
                 let class_row = match i {
                     0 => 1,
                     1 => 2,
-                    _ if i == pathfind::incursion::LANDING_GUARDS + 1 => 2,
+                    _ if i == pathfind::incursion::LANDING_GUARDS + 1
+                        || i == pathfind::incursion::RAMP_START + 1 => 2,
                     _ => 3,
                 };
                 u32::from(a.id.slot) != first + i as u32
@@ -246,7 +271,7 @@ fn native_intent(
     count: u8,
 ) -> Result<NativeEncounter, String> {
     if !(1..=pathfind::incursion::MAX_DEFENDERS).contains(&usize::from(count)) {
-        return Err("native encounter needs one to seven defenders".into());
+        return Err("native encounter needs one to thirteen defenders".into());
     }
     let corridor = &place.report["checks"]["native_corridor"];
     let walk = &counts["walk"];
@@ -455,6 +480,8 @@ fn open_portal(
 
 struct Run {
     epoch: u64,
+    pacing: Pacing,
+    reward_room: bool,
     traversal: bool,
     native: bool,
     // The host can still own the previous squad after self.index advances.
@@ -489,6 +516,8 @@ impl Run {
         };
         Ok(Self {
             epoch,
+            pacing: Pacing::Hold,
+            reward_room: false,
             traversal: config.traversal,
             native: config.native,
             native_encounter: None,
@@ -1000,14 +1029,21 @@ impl Run {
             decision,
             source,
         } = next;
+        let signals = self.director.as_ref().map(Director::signals).unwrap_or_default();
+        let clean = why == "earned_exit" && self.native_encounter.as_ref()
+            .and_then(|e| e.roster.as_deref()?.split_first())
+            .is_some_and(|(crew, enemies)| {
+                crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
+            });
+        let died = std::mem::take(&mut self.died_since_reveal);
         if self.native {
-            plan.squad_size = defenders(
-                plan.design.scale,
-                sample.in_vehicle,
-                std::mem::take(&mut self.died_since_reveal),
-                self.native_encounter.as_ref(),
-            );
+            self.pacing = self.pacing.choose(died, clean, sample.in_vehicle,
+                signals[2] >= 0.6 && why != "bypass_exit");
+            plan.squad_size = defenders(plan.design.scale, self.pacing);
+            self.reward_room = place.side_room.is_some() && (self.pacing.support()
+                || (why == "canyon_exit" && !sample.in_vehicle));
         }
+        let pacing = self.pacing;
         self.revision += 1;
         self.index = index;
         self.journey_counts = total;
@@ -1022,8 +1058,10 @@ impl Run {
             state.record(
                 json!({"kind":"reveal","tick":tick,"index":index,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,
+                "pacing":pacing,"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
+            state.info["pacing"] = json!(pacing);
             state.info["previous_geometry"] = self.place.report.take();
             state.info["geometry"] = place.report.clone();
             state.info["index"] = json!(index);
@@ -1086,14 +1124,24 @@ impl Run {
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
         if let Some(owned) = native {
-            // Use the proposed span and cut to select an open flyby and its direction.
-            if let Some([span, _, _, _, _, cut, ..]) = plan.design.shape
-                && span >= 128
-            {
+            // Pacing decides whose aircraft crosses. The shape's span and
+            // cut select a local variant and the direction of approach.
+            if pacing.support() || pacing.pressure() {
+                let [span, _, _, _, _, cut, ..] = plan.design.shape.unwrap_or_default();
+                request["flyover_role"] = json!(if pacing.support() { "support" } else { "pressure" });
+                request["flyover_variant"] = json!(span);
                 request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
+            } else {
+                request["flyover_role"] = json!("none");
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1]});
+            if plan.sequence == super::gate::Sequence::Relay {
+                request["intel"] = json!(self.place.stores_point());
+            }
+            if self.reward_room {
+                request["reward_room"] = json!(true);
+            }
             self.awaiting_crew = Some((owned, request));
             self.encounter = json!({"phase":"approach","index":index,
                 "objective":plan.objective,"sequence":plan.sequence,"objective_complete":false});
@@ -1311,6 +1359,12 @@ impl Run {
                     self.approach(link, shared, &sample)?;
                 } else {
                     self.update(link, shared, tick)?;
+                    if let Err(error) = self.explore(link, shared, &sample) {
+                        // A refused optional cache cannot close the main exit.
+                        shared.lock().unwrap().record(json!({
+                            "kind":"side_room_error","index":self.index,"tick":tick,"error":error,
+                        }));
+                    }
                 }
             }
             self.track(&sample, config.observe_only);
@@ -1369,10 +1423,10 @@ mod tests {
         assert!(approaching_post(Some([239., -34., 1.]), false, true, post));
         assert!(approaching_post(Some([320., -34., 1.]), false, true, post));
         use place::Scale::{Compact, Wide};
-        assert_eq!(defenders(Wide, true, true, None), 3);
-        assert_eq!(defenders(Compact, false, false, None), 5);
-        assert_eq!(defenders(Wide, false, false, None), 6);
-        assert_eq!(defenders(Wide, true, false, None), 7);
+        assert_eq!(defenders(Wide, Pacing::Relief), 6);
+        assert_eq!(defenders(Compact, Pacing::Hold), 10);
+        assert_eq!(defenders(Wide, Pacing::Hold), 12);
+        assert_eq!(defenders(Wide, Pacing::Pressure), 13);
     }
 
     #[test]
@@ -1531,4 +1585,15 @@ mod tests {
         assert!(!run.at_exit([gate, 0., floor + 8.]));
         assert!(!run.at_exit([gate - 1., 0., floor]));
     }
+}
+
+#[test]
+fn pace_recovers_and_rewards_before_pressing_again() {
+    use Pacing::*;
+    assert_eq!(Hold.choose(false, false, true, false), Pressure);
+    assert_eq!(Pressure.choose(false, false, true, false), Hold);
+    assert_eq!(Pressure.choose(false, true, true, false), Reward);
+    assert_eq!(Hold.choose(false, false, false, true), Reward);
+    assert_eq!(Reward.choose(true, true, true, true), Relief);
+    assert_eq!(Relief.choose(false, false, false, false), Hold);
 }

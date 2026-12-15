@@ -5,7 +5,7 @@ Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion)
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces a campaign Elite and up to two Grunts guarding the dispatch control. No manual Studio start or Rush login is needed.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces campaign Elites and Grunts defending the ramp, landing and stores. No manual Studio start or Rush login is needed.
 
 On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for native squads on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 
@@ -71,7 +71,7 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 
 For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
 
-At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
+The stores approach and return are checked in `report.checks.stores_walk`. At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
 
 The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
 

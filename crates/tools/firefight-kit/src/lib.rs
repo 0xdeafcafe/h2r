@@ -778,6 +778,12 @@ fn assemble(
     let authored = {
         let tags: Vec<(ShipKind, TagId)> = ship_tags.iter().map(|(k, t, _)| (*k, *t)).collect();
         match park {
+            // Incursion launches each pass from the edge of the live region.
+            // Keep the tags without placing any ships over the player spawn.
+            Some(_) if body.incursion => (!tags.is_empty()).then_some(ship::Authored {
+                fields: Vec::new(),
+                paths: 0,
+            }),
             // An open kit parks its ships over the park, with no paths.
             Some(ground) => ship::park(&mut map, &tags, ground)?,
             None => ship::author(&mut map, &tags, &shared_runs, ship_bsp, &kept_sizes)?,

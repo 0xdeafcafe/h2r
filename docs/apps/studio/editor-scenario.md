@@ -488,8 +488,8 @@ campaign Marine, Elite and Grunt classes and checks each class's biped
 after packing and on cache hits. Missing classes or an over-budget kit
 stop launch.
 
-The Marine joins the player's team. The first defender is
-a campaign Elite and the remaining defenders are Grunts. The generic
+The Marine joins the player's team. Campaign Elites lead Grunts
+on the landing, in the stores and along the ramp. The generic
 kit's multiplayer Elite stays parked.
 
 The [desktop menu](../../../crates/apps/cli/src/play_cmd/incursion_menu.rs)
@@ -558,7 +558,7 @@ This runs the same map preparation and validation without importing tags,
 building the game image, starting a game or requiring an editor. The kit
 root defaults to `--data`. Repeat the command with the same paths to check
 for `verified cached` and the same input digest. A hit checks the served
-file digest, map checksum, installed class and all 16 slots. A missing or
+file digest, map checksum, installed class and all 28 slots. A missing or
 damaged native output triggers a rebuild. Host readiness and actual actor
 placement require a running game.
 

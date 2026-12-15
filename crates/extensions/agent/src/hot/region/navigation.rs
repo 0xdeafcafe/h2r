@@ -194,7 +194,7 @@ fn bind(
     names: &[&str],
 ) -> Result<(Walk, Vec<Floor>), String> {
     let q = flight.quads;
-    foundation(grids, q[0][0], q[3][2])?;
+    foundation(grids, q[0][0], q[4][2])?;
     let y = req.y as f32;
     let centre = |[x, _, z]: Point| [x, y, z];
     let deck_x = q[3][1][0] - 1.;
@@ -212,7 +212,7 @@ fn bind(
     }
     let prefix = format!("live.{}.", req.index);
     for (i, h) in hulls.iter().enumerate() {
-        if incursion::blocks_walk(&h.planes, below, below)
+        if incursion::blocks_walk(&h.planes, centre(q[4][0]), centre(q[4][1]))
             || q[..4]
                 .iter()
                 .any(|f| incursion::blocks_walk(&h.planes, centre(f[0]), centre(f[1])))
@@ -280,9 +280,10 @@ fn bind(
     let mut posts = incursion::defenders(landing);
     for (i, post) in posts.iter_mut().enumerate() {
         *post = sample(incursion::defender_surface(i), *post)?;
+        let from = if incursion::defender_surface(i) == 4 { below } else { crew };
         if hulls
             .iter()
-            .any(|h| incursion::obscures_posts(&h.planes, [crew, *post]))
+            .any(|h| incursion::obscures_posts(&h.planes, [from, *post]))
         {
             return Err("blocked native post sightline".into());
         }
@@ -582,6 +583,8 @@ mod tests {
                 .unwrap_err()
                 .contains("unbound flight hit")
         );
+        plated[0] = slab(344.9, 345.1, 4.08, 4.08);
+        assert!(bind(req, flight, &ground, &plated, &names).unwrap_err().contains("unbound flight hit"));
         let hit = live_floor::nearest(
             Some(&hulls[1..]),
             Some(&ground),

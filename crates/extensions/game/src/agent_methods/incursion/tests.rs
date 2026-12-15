@@ -522,3 +522,24 @@ fn adviser_transitions_are_stable_across_status_reads_and_prioritize_completion(
     e.advise(6, false, true, false, true);
     assert_eq!(json!(e.advice)["event"], "expedition_complete");
 }
+
+#[test]
+fn stores_relay_requires_entry_and_the_same_carrier() {
+    let mut p = plan();
+    p.sequence = Sequence::Relay;
+    p.objective = Zone::Deck;
+    let stores = [p.deck[0] + 6., p.deck[1] + 3.5, p.yard[2] + 0.03];
+    p.intel = Some(stores);
+    let mut goal = Objective::new(p.objective);
+    let mut visit = |id, at, guards: &[Point]| {
+        goal.advance_native(&p, Some((id, at)), guards, || Ok(())).unwrap()
+    };
+    assert_eq!(visit(1, p.deck, &[]), None);
+    assert_eq!(visit(1, stores, &[stores]), None);
+    assert_eq!(visit(1, stores, &[p.deck]), Some(Zone::Deck));
+    assert_eq!(visit(1, p.yard, &[p.deck]), None);
+    assert_eq!(visit(2, p.yard, &[]), None);
+    assert_eq!(visit(2, stores, &[]), Some(Zone::Deck));
+    assert_eq!(visit(2, p.yard, &[]), Some(Zone::Yard));
+    assert!(goal.complete());
+}

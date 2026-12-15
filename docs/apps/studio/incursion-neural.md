@@ -35,11 +35,11 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
 
-In native play the waypoint tracks the nearest surviving defender.
-Sweep requires clearing the defenders and reaching the upper deck.
-Recover also marks the intel when its control is unguarded. A player can
-take it during combat and deliver it at the other control after clearance.
-Losing the carrier resets the pickup.
+In native play Sweep requires clearing the defenders and reaching the upper deck.
+Recover marks the stores while the garrison is strong. Once its guards
+move away, enter the room to take the intel even during combat. Clear
+the remaining defenders and deliver to the marked control. Losing the
+carrier resets the pickup.
 
 Extract accepts either marker after
 clearance. Director selects the task. Exits can require tunnels or open passes after
@@ -75,14 +75,22 @@ on foot or 80 in a vehicle. Both distances are measured
 along the route's X axis.
 
 The host checks each post against the live floor binding, classes and teams.
-An Elite and two Grunts guard the upper landing, with the Elite inside
-the deck control radius. A second Elite and the ramp sentries face the arrival fork at spawn.
-Native perception controls their subsequent turns.
+Four guards defend the landing, three occupy the stores and up to six
+cover the approach. Each group has an Elite leader. Native perception
+controls their turns after placement.
 
-The Director places five defenders for compact layouts and six for wide
-layouts. Driving at reveal or clearing the previous group with the Marine
-alive adds one defender. A player death takes precedence and leaves only
-the three landing guards at the next encounter.
+The Director selects ten defenders for compact layouts and twelve for
+wide ones. A vehicle rush can add one defender and hostile traffic.
+Two successive sites cannot both escalate. A death reduces the next
+garrison to six. Finishing with the Marine alive earns support. The
+layout network proposes the site and rules choose the response from
+travel evidence, the previous roster and the objective receipt.
+
+On a first foot approach or a support site, exploring the side passage
+on foot opens a stocked cache once. The Director checks the pickup handle
+before removing the shutter. A missing item leaves the shutter closed.
+The trace records the choice in `reveal.pacing` and the successful
+opening in `side_room_open`.
 
 An ally can transfer squads when boarding. The host verifies the seat
 and actor identity, then leaves the receiving squad intact on retirement.
@@ -98,7 +106,7 @@ The encounter's `native.actors` list identifies the roster. Studio requires
 `area_orders: true` on activation.
 
 The Marine holds the crest and defenders
-contest the landing on the checked strip. `mobile: false` excludes patrols
+contest the ramp, landing and stores. `mobile: false` excludes patrols
 between sites. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 
