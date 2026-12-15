@@ -291,10 +291,11 @@ time (callouts replace in-guest calls) and are judged with HV4 to HV6.
   heap addresses are state and overflow use is behaviour (`0x278e80` flags
   an island when the use changes).
 - The monitor stream may be open: the ports write retail's records
-  ([havok-step.md](sim-havok/havok-step.md#timer-stream)). The shell's
-  timer object `[0x47f044]` is null (**S**: its three calls, `0x2d8910`,
-  `0x2d8890` and `0x2d8ab0`, are the monitor's). The row panics by name
-  otherwise.
+  ([havok-step.md](sim-havok/havok-step.md#timer-stream)). With the timer
+  object `[0x47f044]` live the shell makes retail's three monitor calls as
+  guest calls: `0x2d8910(0x1e8480)` (the buffer reserved) and `0x2d8890`
+  (rewound) before the step, `0x2d8ab0` (the records read into the timer,
+  `ecx` the timer) after it.
 - A class with no port is a panic naming its vtable, never a guess. The
   HV8c census decides which classes get ports.
 - The step runs outside the tick too: `0x1c2b10` steps once per save,

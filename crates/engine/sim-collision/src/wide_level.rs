@@ -261,6 +261,67 @@ pub fn structure_geo() -> Option<Arc<StructureGeo>> {
     level()?.physics().cloned()
 }
 
+/// What a level key is on a wide map: the one answer Havok's level key
+/// pass, its ray callbacks and the native level agents all keep or drop a
+/// key by (docs/engine/wide-geometry.md, "Physics keys").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAnswer {
+    /// Type 7, naming a collidable with a polygon.
+    Polygon,
+    /// Type 6, a live face still published.
+    Live,
+    /// Type 6, a live face gone or edited.
+    Stale,
+    /// Type 7, naming no collidable with a polygon: the program and the
+    /// collidables disagree.
+    Unknown,
+    /// Any other type, which names guest geometry a wide map does not
+    /// have.
+    Foreign(u32),
+}
+
+impl KeyAnswer {
+    /// What `key` is on a wide map whose collidables are `geo`.
+    pub fn of(geo: &StructureGeo, key: u32) -> Self {
+        match physics::key_type(key) {
+            physics::KEY_TYPE if geo.polygon(key).is_some() => Self::Polygon,
+            physics::KEY_TYPE => Self::Unknown,
+            crate::live_faces::KEY_TYPE => match crate::live_faces::face(key) {
+                crate::live_faces::Lookup::Live(_) => Self::Live,
+                crate::live_faces::Lookup::Stale => Self::Stale,
+            },
+            kind => Self::Foreign(kind),
+        }
+    }
+
+    /// Whether the level's filter keeps the key: a polygon or a published
+    /// live face. A stale live key is dropped as on any map; the other two
+    /// are dropped as gaps, and [`KeyAnswer::gap`] says why.
+    pub fn kept(self) -> bool {
+        matches!(self, Self::Polygon | Self::Live)
+    }
+
+    /// Why a dropped key is a gap, for the caller's log (this crate logs
+    /// nothing); none for a key kept or a stale live key.
+    pub fn gap(self, geo: &StructureGeo, key: u32) -> Option<String> {
+        match self {
+            Self::Unknown => Some(format!("wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped", geo.len())),
+            Self::Foreign(kind) => Some(format!("level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped")),
+            Self::Polygon | Self::Live | Self::Stale => None,
+        }
+    }
+}
+
+/// [`KeyAnswer::of`] reduced to keep or drop, with the gap's reason for a
+/// dropped key that is one: `Ok(kept)` or `Err(reason)`.
+pub fn keeps(geo: &StructureGeo, key: u32) -> Result<bool, String> {
+    let answer = KeyAnswer::of(geo, key);
+    match answer.gap(geo, key) {
+        Some(reason) => Err(reason),
+        None => Ok(answer.kept()),
+    }
+}
+
 /// The pathfinding ref of surface `surface` of the installed level's BSP
 /// `bsp` ([`WideLevel::path_ref`]).
 pub fn path_ref(bsp: u32, surface: u32) -> Option<u32> {

@@ -528,3 +528,59 @@ fn unmapped_pointers_fault_where_the_lifted_call_does() {
     }
     assert!(faulted > 20, "{faulted} faulted");
 }
+
+/// The lifted pass from `start` on `before` to its return, stubs answered;
+/// the memory it leaves.
+fn lifted_end(code: &mut lifted::Original, start: CpuAbi, before: &FlatMemory, why: &str) -> FlatMemory {
+    let mut m = before.clone();
+    let mut l = to_interp(&CpuAbi { eip: points::HAVOK_WELD_CONTACTS.base, ..start });
+    run(code, &mut l, &mut m, |l| l.eip == EXIT, why).unwrap_or_else(|e| panic!("{why}: {e}"));
+    m
+}
+
+/// A level child keyed type 7 (a wide structure's collidable,
+/// docs/engine/wide-geometry.md, "Physics keys") and the same child keyed
+/// the retail way (type 1, a structure surface), child `i` keyed `i`
+/// either way: the port matches the lifted pass at every transfer for
+/// both, the two make the same guest calls, and their end states differ
+/// only in words that are the child's key, type 7 in one and type 1 in the
+/// other. The pass reads a key only to hand it on, and the child's shape
+/// only through its virtuals.
+#[test]
+fn a_type_7_child_welds_as_the_same_child_keyed_the_retail_way() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = code(image);
+    let (mut compared, mut keys_seen) = (0, 0);
+    for seed in 0..192u64 {
+        let mut r = Rng(0x2fa2_7000 + seed);
+        let mut m = base.clone();
+        let start = world(&mut r, &mut m, seed);
+        let children = read(&m, AGENT + 0x10);
+        if children == 0 {
+            continue;
+        }
+        let keyed = |kind: u32| {
+            let mut k = m.clone();
+            for i in 0..children {
+                word(&mut k, CHILDREN + 12 * i, kind << 29 | i);
+            }
+            k
+        };
+        let (wide, retail) = (keyed(7), keyed(1));
+        let why = format!("type 7 weld seed {seed}");
+        let calls_wide = compare(&mut code, start, &wide, &why);
+        let calls_retail = compare(&mut code, start, &retail, &format!("retail-keyed weld seed {seed}"));
+        assert_eq!(calls_wide, calls_retail, "{why}: the same guest calls");
+        let (end_wide, end_retail) = (lifted_end(&mut code, start, &wide, &why), lifted_end(&mut code, start, &retail, &why));
+        for at in (0..RAM as u32).step_by(4) {
+            let (a, b) = (read(&end_wide, at), read(&end_retail, at));
+            if a != b {
+                let key = |w: u32, kind: u32| w >> 29 == kind && w & 0x1fff_ffff < children;
+                assert!(key(a, 7) && key(b, 1) && a & 0x1fff_ffff == b & 0x1fff_ffff, "{why}: word {at:#x}: {a:#010x} keyed type 7, {b:#010x} the retail way");
+                keys_seen += 1;
+            }
+        }
+        compared += 1;
+    }
+    assert!(compared > 128 && keys_seen > 0, "{compared} passes compared, {keys_seen} key words");
+}

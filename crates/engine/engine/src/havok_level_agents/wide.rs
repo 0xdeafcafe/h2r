@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::entry::{Cx, EntryError, FpEffect};
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_collision::live_faces::{self, Lookup};
+use sim_collision::live_faces;
 use sim_collision::mopp::{Corners, Header, Source, Tree};
 use sim_collision::wide_level::{self, StructureGeo, physics};
 use sim_collision::{Fault, GuestRead};
@@ -68,25 +68,11 @@ fn is(m: &dyn GuestMemory, this: u32, slot: u32, target: u32) -> R<bool> {
     Ok(m.u32(m.u32(this)?.wrapping_add(slot))? == target)
 }
 
-/// Whether the level's filter keeps `key` on a wide map: a type 7 key
-/// naming a collidable with a polygon, or a live face still published. A
-/// stale live key is dropped as on any map; any other key is dropped as a
-/// gap (`sim_collision_bridge::mopp::wide_keys::keeps`, which the hooked
-/// pass uses, answers the same).
+/// Whether the level's filter keeps `key` on a wide map: the one answer
+/// (`sim_collision::wide_level::keeps`, which the hooked pass uses too), a
+/// dropped key that is a gap logged once.
 pub fn keeps(geo: &StructureGeo, key: u32) -> bool {
-    match physics::key_type(key) {
-        physics::KEY_TYPE if geo.polygon(key).is_some() => true,
-        physics::KEY_TYPE => logging::gap!(
-            false,
-            "physics.level_agents: wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped",
-            geo.len()
-        ),
-        live_faces::KEY_TYPE => matches!(live_faces::face(key), Lookup::Live(_)),
-        kind => logging::gap!(
-            false,
-            "physics.level_agents: level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped"
-        ),
-    }
+    wide_level::keeps(geo, key).unwrap_or_else(|reason| logging::gap!(false, "physics.level_agents: {reason}"))
 }
 
 /// The guest's bytes, for the MOPP reader.

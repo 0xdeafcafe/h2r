@@ -56,8 +56,9 @@ fn floor() -> Arc<StructureGeo> {
 
 /// The program: origin -16, scale 16384 (a root cell is 4 units), one
 /// split on x at cell 5 (`x = 4`): key 0 below, key 1 above.
-fn program(g: &mut FakeGuest) {
-    let code = [0x10, 5, 5, 5, 0x53, 0xe0, 0, 0, 0, 0x53, 0xe0, 0, 0, 1];
+const SEAM: [u8; 14] = [0x10, 5, 5, 5, 0x53, 0xe0, 0, 0, 0, 0x53, 0xe0, 0, 0, 1];
+
+fn program(g: &mut FakeGuest, code: &[u8]) {
     for a in 0..3 {
         g.put_f32(PROGRAM + 4 * a, -16.0);
     }
@@ -78,7 +79,7 @@ fn identity(g: &mut FakeGuest, at: u32) {
 
 /// A body whose shape's AABB is `min..max`, over the level shape `B`
 /// (its box query and child getter the level's), with no children yet.
-fn world() -> FakeGuest {
+fn world(code: &[u8]) -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(ESP - 0x1_0000, 0x1_0010);
     g.put_u32(AGENT + 8, MANAGER).put_u32(AGENT + 0xc, 0).put_u32(AGENT + 0x10, 0).put_u32(AGENT + 0x14, 0);
@@ -95,10 +96,10 @@ fn world() -> FakeGuest {
     g.put_u32(FILTER, 0x2f00).put_u32(0x2f00, FILTER_FN);
     g.put_u32(MEMORY, MEM).put_u32(MEM, 0x7100).put_u32(MEM + 8, 0x7800).put_u32(MEM + 0xc, 0x400).put_u32(MEM + 0x14, 0);
     g.put_u32(0x7100 + 0x10, ALLOCATE).put_u32(0x7100 + 0x14, FREE);
-    g.map(HEAP, 0x400);
+    g.map(HEAP, 0x1_0000);
     g.put_u8(LINEAR, 1).put_u8(CACHE_ON, 0).put_f32(TOLERANCE_SCALE, 0.5);
     g.put_f32(POLYGON_RADIUS, 0.05);
-    program(&mut g);
+    program(&mut g, code);
     for (i, v) in [0xdead_beef, A, B, INPUT, CALLBACK].into_iter().enumerate() {
         g.put_u32(ESP + 4 * i as u32, v);
     }
@@ -118,7 +119,12 @@ struct Seen {
 /// The update for a body whose AABB is `min..max`: the polygons its
 /// children were made with, and every guest call it made.
 fn update(min: [f32; 3], max: [f32; 3]) -> (Vec<Seen>, Vec<GuestCall>, FakeGuest) {
-    TEST_LEVEL.with(|l| *l.borrow_mut() = Some(floor()));
+    update_on(floor(), &SEAM, min, max)
+}
+
+/// [`update`] over the level `geo` keyed by the program `code`.
+fn update_on(geo: Arc<StructureGeo>, code: &[u8], min: [f32; 3], max: [f32; 3]) -> (Vec<Seen>, Vec<GuestCall>, FakeGuest) {
+    TEST_LEVEL.with(|l| *l.borrow_mut() = Some(geo));
     let mut seen = Vec::new();
     let mut heap = HEAP;
     let callee = |c: &GuestCall, m: &mut dyn GuestMemory| {
@@ -149,7 +155,7 @@ fn update(min: [f32; 3], max: [f32; 3]) -> (Vec<Seen>, Vec<GuestCall>, FakeGuest
             }
             ALLOCATE => {
                 let block = heap;
-                heap += 0x40;
+                heap += (c.args[0] + 15) & !15;
                 block
             }
             _ => 0,
@@ -157,7 +163,7 @@ fn update(min: [f32; 3], max: [f32; 3]) -> (Vec<Seen>, Vec<GuestCall>, FakeGuest
         Regs { eax, ..Default::default() }
     };
     let regs = Regs { ecx: AGENT, esp: ESP, ..Default::default() };
-    let run = entry::testing::run(&children::entry, world(), regs, callee);
+    let run = entry::testing::run(&children::entry, world(code), regs, callee);
     TEST_LEVEL.with(|l| *l.borrow_mut() = None);
     assert!(run.result.is_ok(), "{:?}", run.result.err());
     (seen, run.calls, run.guest)
@@ -252,7 +258,7 @@ fn the_pass_keeps_the_floor_keys() {
 /// With no wide level the query and the getter are the guest calls.
 #[test]
 fn on_a_retail_map_the_level_shape_is_called() {
-    let mut g = world();
+    let mut g = world(&SEAM);
     g.put_u32(0x2800 + 0x30, GUEST_QUERY);
     let regs = Regs { ecx: AGENT, esp: ESP, ..Default::default() };
     let run = entry::testing::run(&children::entry, g, regs, |c: &GuestCall, m: &mut dyn GuestMemory| {
@@ -265,4 +271,52 @@ fn on_a_retail_map_the_level_shape_is_called() {
     });
     assert!(run.result.is_ok());
     assert!(run.calls.iter().any(|c| c.target == GUEST_QUERY && c.ecx == Some(TREE)));
+}
+
+/// A level of `n` collidables, each a small quad, and a program that
+/// reaches every one for any box: a chain of splits whose low side is a
+/// terminal and whose high side is the next split.
+fn many(n: u32) -> (Arc<StructureGeo>, Vec<u8>) {
+    let mut geo = StructureGeo::new();
+    let mut code = Vec::new();
+    for i in 0..n {
+        let (x, y) = ((i % 16) as f32 * 0.5, (i / 16) as f32 * 0.5);
+        let quad = [[x, y, 0.0], [x + 0.5, y, 0.0], [x + 0.5, y + 0.5, 0.0], [x, y + 0.5, 0.0]];
+        let ring: Vec<[u32; 3]> = quad.iter().map(|p| p.map(f32::to_bits)).collect();
+        let c = Collidable { bsp: 0, placement: PlacementId::NONE, surface: SurfaceId::new(i) };
+        let key = geo.push(c, &ring, 3).unwrap();
+        if i + 1 < n {
+            code.extend_from_slice(&[0x10, 255, 0, 5]);
+        }
+        code.push(0x53);
+        code.extend_from_slice(&key.to_be_bytes());
+    }
+    (Arc::new(geo), code)
+}
+
+/// Past the query's 128 inline keys the array grows as entry F grows it:
+/// `0x2d91d0` to twice the count (the memory system's allocate of 1024
+/// bytes, nothing freed, the inline storage not being owned), the rest
+/// appended, and the grown storage freed once the update is done.
+#[test]
+fn the_wide_box_query_grows_its_array_past_128_keys() {
+    const N: u32 = 200;
+    let (geo, code) = many(N);
+    let (seen, calls, g) = update_on(geo, &code, [1.0, 1.0, -0.1], [6.0, 3.0, 1.9]);
+    for c in &calls {
+        assert!(![BOX_QUERY, LEVEL_CHILD, GUEST_QUERY].contains(&c.target), "a guest call to {:#x}", c.target);
+    }
+    assert_eq!((calls[0].target, calls[1].target), (GET_AABB, ALLOCATE));
+    assert_eq!(calls[1].args, [256 * 4, 0x12], "the query array doubled from 128");
+    assert_ne!(calls[2].target, FREE, "the inline storage is not owned: nothing freed");
+    let grown = HEAP;
+    let last = calls.last().unwrap();
+    assert_eq!((last.target, last.args.clone()), (FREE, vec![grown, 256 * 4, 0x12]), "the grown storage freed at the end");
+    assert_eq!(seen.len() as u32, N);
+    assert!(seen.iter().enumerate().all(|(i, s)| s.key == 0xe000_0000 | i as u32), "one child per key, in the walk's order");
+    // The grown array holds every key in the walk's order.
+    for i in 0..N {
+        assert_eq!(g.u32(grown + 4 * i).unwrap(), 0xe000_0000 | i);
+    }
+    assert_eq!(g.u32(AGENT + 0x10).unwrap(), N);
 }

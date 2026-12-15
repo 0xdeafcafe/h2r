@@ -4565,6 +4565,93 @@ fn the_query_arm_answers_as_the_lifted_query() {
     assert!(answers.len() >= 2 && armed > 32 && memory < 64 && float <= 800, "{answers:?}, {armed} with the stall byte clear, {memory} memory and {float} float declined");
 }
 
+/// A polygon at `at` as a wide structure's type 7 child is written
+/// (`sim_havok::structure::build_live_bits`: the polygon vtable, one
+/// reference, the radius word, the key as the surface word, no tail, flag
+/// 1, owner -1, `w = 0x3f000000 | i`): three to eight seeded points, a
+/// seeded type 7 key and material. Returns the vertex IDs.
+fn seed_wide_polygon(r: &mut Rng, m: &mut FlatMemory, at: u32) -> Vec<u16> {
+    let n = 3 + r.below(6);
+    let ring: Vec<[u32; 3]> = (0..n).map(|_| [coord(r).to_bits(), coord(r).to_bits(), coord(r).to_bits()]).collect();
+    let key = 0xe000_0000 | r.below(1 << 20);
+    let material = r.below(64) as u16;
+    let before = m.clone();
+    let view = Flat(&before);
+    let mut j = Journal::new(&view);
+    let count = sim_havok::structure::build_live_bits(&mut j, at, key, ring.into_iter(), material).expect("a short ring builds");
+    apply(m, j);
+    assert_eq!(m.read_u32(at), Some(POLYGON_VTABLE));
+    (0..count as u16).collect()
+}
+
+/// The closest-feature query the agent a level child is made for makes
+/// (a sphere, a box or a convex vertices shape against the polygon), on a
+/// polygon written as a wide structure's type 7 child, through the arm
+/// against the lifted query `0x003048a0`: eax, ecx, edx, the kept
+/// registers and every byte outside the dead stack, seeded under every
+/// rounding mode. The layout is [`query_world`]'s with these shapes.
+#[test]
+fn the_query_arm_answers_on_a_type_7_polygon_as_the_lifted_query() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = query_code_all(image);
+    let (mut kinds, mut declined) = (std::collections::BTreeMap::new(), 0);
+    for seed in 0..768u64 {
+        let mut r = Rng(0x7e00_0000 + seed);
+        let mut mem = base.clone();
+        query_world(&mut r, &mut mem, seed);
+        // The shapes a level child meets: A a sphere (3), a box (5) or a
+        // convex vertices shape (6) in `seed_arm_shape`'s kinds; B the
+        // type 7 polygon. The cache is re-seeded from their IDs.
+        let kind = [3, 5, 6][(seed % 3) as usize];
+        let ids_a = seed_arm_shape(&mut r, &mut mem, QUERY_A, kind, seed);
+        let ids_b = seed_wide_polygon(&mut r, &mut mem, QUERY_B);
+        let mut pick = |ids: &[u16], most: usize| -> Vec<u16> {
+            let n = 1 + r.below(ids.len().min(most) as u32) as usize;
+            let start = r.below(ids.len() as u32) as usize;
+            (0..n).map(|k| ids[(start + k) % ids.len()]).collect()
+        };
+        let cached_a = pick(&ids_a, 3);
+        let cached_b = pick(&ids_b, 4 - cached_a.len());
+        let mut halves = [0u16; 8];
+        for (slot, id) in halves.iter_mut().zip(cached_a.iter().chain(&cached_b)) {
+            *slot = *id;
+        }
+        for i in 0..4 {
+            word(&mut mem, QUERY_CACHE + 4 * i as u32, u32::from(halves[2 * i]) | u32::from(halves[2 * i + 1]) << 16);
+        }
+        let (max_a, max_b) = (2 + r.below(3), 2 + r.below(3));
+        word(&mut mem, QUERY_CACHE + 8, cached_a.len() as u32 | (cached_b.len() as u32) << 8 | max_a << 16 | max_b << 24);
+        let fpu = test_fpu(seed);
+        let why = format!("type 7 polygon seed {seed} (shape kind {kind}) {fpu:x?}");
+        let cpu = query_cpu(fpu);
+        let prediction = match query_arm::capture(&cpu, &guest(&mem)) {
+            Ok(p) => p,
+            Err(QueryDecline::Memory | QueryDecline::Float) => {
+                declined += 1;
+                continue;
+            }
+            Err(f) => panic!("{why}: declined {f:?}"),
+        };
+        let mut lifted = mem.clone();
+        let after = run_this(&mut code, &mut lifted, 0x3048a0, GJK_STATE, &QUERY_ARGS, fpu);
+        assert_eq!((after.eax, after.ecx, after.edx), (prediction.query.eax, prediction.query.ecx, prediction.query.edx), "{why}: eax, ecx, edx");
+        assert!(prediction.matches(&after, &guest(&lifted)), "{why}: the audit matches the lifted answer");
+        let mut applied = guest(&mem);
+        let mut regs = cpu;
+        assert!(prediction.apply(&mut regs, &mut applied), "{why}");
+        assert_eq!((regs.ebx, regs.ebp, regs.esi, regs.edi, regs.esp), (0x1111, 0x2222, 0x3333, 0x4444, STACK + 0x18), "{why}: kept, ret 0x14");
+        let start = applied.mappings()[0].physical_start as usize;
+        let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
+        for m in [&mut lifted, &mut model] {
+            m.bytes[(STACK - query_arm::DEAD_STACK) as usize..(STACK + 4 + query_arm::ARGS) as usize].fill(0);
+        }
+        assert_eq!(first_difference(&lifted, &model), None, "{why}: first different byte");
+        *kinds.entry(kind).or_insert(0) += 1;
+    }
+    // `test_fpu` gives three seeds in four a control word or MXCSR the port
+    // refuses by name; each shape kind is still answered on the default.
+    assert!(kinds.len() == 3 && kinds.values().all(|&n| n > 32), "{kinds:?}, {declined} declined");
+}
 /// An unported shape virtual, an unmasked MXCSR, the monitor stream and
 /// an unmapped cache: declined with nothing written, each reason counted.
 #[test]
