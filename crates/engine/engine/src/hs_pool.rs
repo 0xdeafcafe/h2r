@@ -1,15 +1,26 @@
 //! HaloScript's checkpointed thread and global datum arrays. Retail allocates
 //! 0x51e74 and 0x61cc bytes respectively at 0x208ff0, before loading a map.
+//!
+//! The VM's threads and cells are Rust (`hs::vm`); these arrays are the
+//! guest's view of them, kept because readers outside the VM still use
+//! them at their fixed addresses: a guest evaluator's frame is laid on its
+//! thread's record (`hs_guest::provision`), the command-script code frees
+//! its thread with the pool's delete, and the store hooks and the Halo 1
+//! runtime read and write scenario cells by address. The map's load sizes
+//! them ([`prepare`], from `hs_runtime::initialize`), and the VM takes the
+//! sizes they end with as its limits.
 use guest_layout::datum::{self, layout};
 use guest_layout::{GuestMemory, MemFault, points};
+use hs::vm::VmLimits;
 
 pub const EXTERNALS: u32 = 0x41d;
 pub const THREADS: u32 = 0x004f_9384;
 pub const GLOBALS: u32 = 0x004f_9380;
-const THREAD_COUNT: u32 = 320;
-const RETAIL_CELLS: u32 = 3072;
+const THREAD_COUNT: u32 = hs::vm::RETAIL_THREADS as u32;
+const RETAIL_CELLS: u32 = hs::vm::RETAIL_GLOBAL_CELLS as u32;
 const THREAD: u32 = 0x418;
 const CELL: u32 = 8;
+const _: () = assert!(EXTERNALS as usize == hs::vm::EXTERNAL_GLOBALS);
 
 const fn bitmap(n: u32) -> u32 {
     n.div_ceil(32) * 4
@@ -35,6 +46,20 @@ pub fn capacities(definitions: u32) -> Option<(u32, u32)> {
     Some((threads, cells))
 }
 
+/// The limits a running game gives a scenario of `definitions` globals:
+/// the thread records and cells [`prepare`] makes room for, the syntax
+/// slots `hs_syntax` covers, retail's stack and step bound. A retail-sized
+/// table gets [`VmLimits::RETAIL`] but for the syntax slots.
+pub fn limits(definitions: u32) -> Option<VmLimits> {
+    let (threads, cells) = capacities(definitions)?;
+    Some(VmLimits {
+        thread_slots: threads as usize,
+        global_cells: cells as usize,
+        syntax_nodes: crate::hs_syntax::CAPACITY as usize,
+        ..VmLimits::RETAIL
+    })
+}
+
 fn invalid(addr: u32) -> MemFault {
     MemFault { addr, len: 4, write: false }
 }
@@ -56,8 +81,10 @@ fn storage(threads: u32, globals: u32, nt: u32, ng: u32) -> Storage {
     Storage { thread_bitmap, cell_data, cell_bitmap }
 }
 
-/// Before retail's 0x2090a0 clears the threads and creates scenario globals.
-/// Old-map disposal at 0x209290 deletes all globals except the external prefix.
+/// At the map's load (`hs_runtime::initialize`, in place of 0x2090a0),
+/// before the threads are cleared and the scenario's cells created. Old-map
+/// disposal at 0x209290 deletes all globals except the external prefix. A
+/// retail-sized table finds the arrays as they are and changes nothing.
 pub fn prepare(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     let sc = m.u32(points::SCENARIO.base)?;
     if sc == 0 {
