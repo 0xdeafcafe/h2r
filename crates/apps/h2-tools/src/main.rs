@@ -3,9 +3,15 @@
 //! binary with the same words
 //! (crates/apps/cli/src/tools.rs, docs/apps/h2-tools/cli-tools.md).
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games, as `main` registers them.
 #[cfg(test)]
-tag_defs_data::install_for_tests!();
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    games_cmd::register();
+}
+#[cfg(test)]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
 
 use anyhow::Result;
 use cli_common::{default_disc, load_xbe, open_iso, safe_out};
@@ -51,10 +57,9 @@ fn main() -> Result<()> {
     // The tag definitions, before any command reads one.
     tags::defs::install(tag_defs_data::FILES);
     // The games' manifests: a level build asks the Weapons axis's game
-    // whether the match dual wields (docs/dev/game-capabilities.md).
-    h2_game::register();
-    h1_game::register();
-    h3_game::register();
+    // whether the match dual wields, and a sandbox file names its games by
+    // their keys (docs/dev/game-capabilities.md).
+    games_cmd::register();
     let mut args = std::env::args().skip(1);
     let Some(mut cmd) = args.next() else {
         help_index::print_index(false)
