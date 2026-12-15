@@ -460,6 +460,7 @@ fn ground() -> entry::GroundPoints {
         points: vec![p(1.2, 0.8, true), p(1.2, -0.8, true), p(-1.0, 0.8, false), p(-1.0, -0.8, false)],
         suspension: Vec::new(),
         wheel_circumference: 0.0,
+        bodies: false,
     }
 }
 
@@ -522,6 +523,7 @@ fn lifting_points_ride_the_donors_antigravity_point() {
         points: vec![p(1.0, true), p(-1.0, true), p(0.0, false)],
         suspension: Vec::new(),
         wheel_circumference: 0.0,
+        bodies: false,
     };
     let e = entry::from_halo2_points(&body, &donor).unwrap();
     let r = e.read().unwrap();
@@ -621,5 +623,35 @@ fn halo_1s_suspension_ray_weighs_the_made_depths_as_halo_2_does() {
         let halo1 = (2.0 * (1.0 - t)).clamp(0.0, 1.0);
         let halo2 = (1.0 - (d - compression) / (extension - compression)).clamp(0.0, 1.0);
         assert!((halo1 - halo2).abs() < 1e-5, "ground {d} below: Halo 1 {halo1}, Halo 2 {halo2}");
+    }
+}
+
+/// A vehicle whose points are its physics bodies (Halo 2's Banshee) takes
+/// the donor's mass points, laid out about its bodies' middle as they lie
+/// about the donor's centre of mass, so it rests on the donor's layout
+/// rather than balancing on one sphere.
+#[test]
+fn a_vehicle_of_bodies_takes_the_donors_layout() {
+    let donor = donor_entry(5);
+    let read = phys::Phys::read(&donor.phys).unwrap();
+    let body = entry::GroundPoints {
+        mass: 1500.0,
+        root_node: "frame".into(),
+        points: vec![entry::GroundPoint { position: [2.0, 0.0, 1.0], radius: 3.0, powered: false, lifts: true }],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
+        bodies: true,
+    };
+    let e = entry::from_halo2_points(&body, &donor).unwrap();
+    let made = e.read().unwrap().phys.unwrap();
+    assert_eq!(made.points.len(), read.points.len(), "the donor's mass points, not the one body");
+    assert_eq!(made.center_of_mass, [2.0, 0.0, 1.0]);
+    for (m, d) in made.points.iter().zip(&read.points) {
+        for a in 0..3 {
+            let want = body.points[0].position[a] + (d.position[a] - read.center_of_mass[a]);
+            assert!((m.position[a] - want).abs() < 1e-5, "{:?} from {:?}", m.position, d.position);
+        }
+        assert_eq!((m.radius, m.powered), (d.radius, d.powered));
+        assert!((m.mass - d.mass * 0.5).abs() < 1e-3, "the mass ratio 1500 / 3000");
     }
 }
