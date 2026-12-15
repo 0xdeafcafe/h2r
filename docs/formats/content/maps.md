@@ -251,7 +251,12 @@ every wrapper) says whether a first look at a path would resolve a
 package; background readers skip such a map and leave the resolution to
 the game's own first open (the bots' on-demand nav lookup, `game::bots_nav_auto`,
 [bots.md](../../live/bots/bots.md) section 10). Test: `resolves_on_use_is_true_only_before_a_packaged_maps_first_look`
-in `crates/runtime/vfs/tests/packages.rs`.
+in `crates/runtime/vfs/tests/packages.rs`. On a background reader it is
+also true for a store level not ready yet, which `Vfs::prepare` asks the
+level worker for ([asset-store.md](../../games/h1/asset-store.md#resolved-ahead));
+a package has no such work (`prepare` is false), so a census reads it as
+before.
+
 
 ### Patch formats
 

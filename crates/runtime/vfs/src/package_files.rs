@@ -242,6 +242,11 @@ impl<B: Backend> Backend for PackageFiles<B> {
         }
         self.inner.resolves_on_use(path)
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        self.package(path).is_none() && self.inner.prepare(path)
+    }
+
+
     fn map_changed(&mut self, path: &str) -> bool {
         self.packages.as_ref().is_some_and(|p| p.changed(path)) || self.inner.map_changed(path)
     }

@@ -94,6 +94,19 @@ pub trait Sources: Send + Sync {
     fn census(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String>;
     /// The blob on this machine whose hash starts with `prefix`.
     fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>>;
+    /// What moves when the maps the census reads are rebuilt: the tag
+    /// store's revisions.
+    fn store_stamp(&self) -> String {
+        String::new()
+    }
+    /// Whether [`Self::census`] of `map` reads its file without waiting
+    /// on a level resolve (`vfs::Backend::resolves_on_use`); when it does
+    /// not, the level is asked for (`vfs::Vfs::prepare`) and this is false.
+    /// Never waits: a VFS another thread holds is "not now". True where
+    /// nothing resolves.
+    fn ready(&self, _map: u32) -> bool {
+        true
+    }
 }
 
 /// The lobby's gate: the last key and its verdict.
@@ -150,7 +163,15 @@ impl Gate {
         if self.key.as_ref() == Some(&input.key) {
             return;
         }
+        if input.key.script.is_some() && !sources.ready(input.key.map) {
+            // The map's level is being made ready (it is asked for): no
+            // verdict yet, and the next refresh checks again.
+            self.key = None;
+            self.verdict = Verdict::Clear;
+            return;
+        }
         self.verdict = check(&input.key, sources);
+
         if let Verdict::Blocked(p) = &self.verdict {
             logging::warn!(
                 target: "rules", "the lobby's map does not have what the script needs, Start Game is held: {}",
@@ -229,17 +250,7 @@ pub fn siege_objectives(census: &Census) -> bool {
         || zones("siege_goal", None) || zones("ctf_flag_spawn", Some(1))
 }
 
-static SIEGE_MAPS: Mutex<std::collections::BTreeMap<u32, bool>> = Mutex::new(std::collections::BTreeMap::new());
-/// By map, variant file and the revision its caller names (the document's
-/// id): a saved variant changes under its file name.
-static SIEGE_VARIANTS: Mutex<std::collections::BTreeMap<(u32, String, String), bool>> =
-    Mutex::new(std::collections::BTreeMap::new());
-
-/// Forgets which maps have Siege's objectives: the catalogue changed.
-pub fn forget_siege_maps() {
-    SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-    SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
+pub mod siege;
 
 /// Whether the map `map` with the edits of its saved variant `file` has
 /// Siege's objectives. `None` when it cannot be told.
@@ -251,32 +262,28 @@ fn siege_census(map: u32, file: Option<&str>) -> Option<bool> {
     Some(siege_objectives(&census))
 }
 
-/// Whether the map `map` (a list id) played as its saved variant `file`
-/// has Siege's objectives ([`siege_objectives`] over the census of the map
-/// with the variant's edits). `None` when it cannot be told. The answer is
-/// kept per map, file and `revision` until [`forget_siege_maps`].
-pub fn siege_supports_variant(map: u32, file: &str, revision: &str) -> Option<bool> {
-    let key = (map, file.to_owned(), revision.to_owned());
-    if let Some(known) = SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
-        return Some(*known);
-    }
-    let has = siege_census(map, Some(file))?;
-    SIEGE_VARIANTS.lock().unwrap_or_else(|e| e.into_inner()).insert(key, has);
-    Some(has)
+/// Whether `map` played as its saved variant `file` (at `revision`, the
+/// document's id: a saved variant changes under its file name) has
+/// Siege's objectives ([`siege_objectives`] over the census of the map
+/// with the variant's edits), as told off this thread ([`siege`]). `None`
+/// while not told yet (it is then queued) or when it cannot be told.
+pub fn siege_supports_variant(map: &crate::map_select::Map, file: &str, revision: &str) -> Option<bool> {
+    siege::game().known((map.id, map.path.clone(), Some((file.to_owned(), revision.to_owned()))))
 }
 
-/// Whether the map `map` (a list id) has Siege's objectives
-/// ([`siege_objectives`], over the census with Siege's built-in layout).
-/// `None` when it cannot be told: Siege's script is not on this machine or
-/// the map file cannot be read. The answer is kept per map until
-/// [`forget_siege_maps`].
-pub fn siege_supports(map: u32) -> Option<bool> {
-    if let Some(known) = SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).get(&map) {
-        return Some(*known);
-    }
-    let has = siege_census(map, None)?;
-    SIEGE_MAPS.lock().unwrap_or_else(|e| e.into_inner()).insert(map, has);
-    Some(has)
+/// Whether `map` has Siege's objectives ([`siege_objectives`], over the
+/// census with Siege's built-in layout), as told off this thread
+/// ([`siege`]). `None` while not told yet (it is then queued), or when it
+/// cannot be told: Siege's script is not on this machine or the map file
+/// cannot be read.
+pub fn siege_supports(map: &crate::map_select::Map) -> Option<bool> {
+    siege::game().known((map.id, map.path.clone(), None))
+}
+
+/// The store's revisions, which a store level's census reads: empty
+/// without sources.
+fn store_stamp() -> String {
+    SOURCES.get().map(|s| s.store_stamp()).unwrap_or_default()
 }
 
 /// Whether `record` is the Siege game type.
@@ -302,7 +309,10 @@ pub fn map_filter_using<'a>(
     let teams = if record.team_play() { TEAMS } else { &[] };
     let siege = is_siege(prefix);
     let layout = layout_script(&ir);
-    Some(move |id| sources.census(id, None, layout).is_ok_and(|census|
+    // A map whose level is not ready yet is offered (and asked for): the
+    // picker never waits on a level resolve, and Start Game's gate checks
+    // the map chosen.
+    Some(move |id| !sources.ready(id) || sources.census(id, None, layout).is_ok_and(|census|
         map_problems(&ir, &census, teams, siege).is_empty()
     ))
 }
@@ -475,6 +485,8 @@ static SOURCES: OnceLock<Box<dyn Sources>> = OnceLock::new();
 /// Sets the game's sources once; later calls keep the first.
 pub fn install(sources: Box<dyn Sources>) {
     let _ = SOURCES.set(sources);
+    // Tell the listed maps now, so the first Select Map reads answers.
+    siege::game().catalogue(crate::map_select::prepared_maps());
 }
 
 /// Refreshes the lobby's verdict for `input` ([`read`]). Call it with no
@@ -511,7 +523,44 @@ pub struct InGame {
 }
 
 impl Sources for InGame {
+    /// Never waits on a level resolve, on any thread: a level not ready
+    /// reads as not there yet (`vfs::level_map::as_background_reader`).
+    /// Callers ask [`Sources::ready`] first.
     fn census(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String> {
+        vfs::level_map::as_background_reader(|| self.census_now(map, forge_map, script))
+    }
+
+    fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
+        crate::mode_hooks::rules_local_blob(prefix)
+    }
+
+    fn ready(&self, map: u32) -> bool {
+        let (Some(path), Some(vfs)) = (crate::map_select::selected_path(map), self.vfs.as_ref()) else {
+            // The census says why it cannot read the map.
+            return true;
+        };
+        let mut v = match vfs.try_lock() {
+            Ok(v) => v,
+            Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return false,
+        };
+        // A map package that resolves on use is read as before: only a
+        // store level is made ready off the lock.
+        vfs::level_map::as_background_reader(|| !v.resolves_on_use(&path) || !v.prepare(&path))
+    }
+
+    fn store_stamp(&self) -> String {
+        let store = content::store::tags_root(&self.data);
+        level_store::key::Game::ALL
+            .into_iter()
+            .map(|game| level_store::read_revision(game, &store).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("+")
+    }
+}
+
+impl InGame {
+    fn census_now(&self, map: u32, forge_map: Option<&str>, script: Option<&str>) -> Result<Census, String> {
         let path = crate::map_select::selected_path(map)
             .ok_or_else(|| format!("map {map} is not in the catalogue"))?;
         let vfs = self.vfs.as_ref().ok_or("no map files are mounted")?;
@@ -541,9 +590,5 @@ impl Sources for InGame {
         let mut census = Census::of_game(&rows, doc.as_ref().or(layout.as_ref())).map_err(|e| format!("{path}: {e}"))?;
         census.sounds = rows.sounds.clone();
         Ok(census)
-    }
-
-    fn blob(&self, prefix: [u8; 8]) -> Option<Vec<u8>> {
-        crate::mode_hooks::rules_local_blob(prefix)
     }
 }
