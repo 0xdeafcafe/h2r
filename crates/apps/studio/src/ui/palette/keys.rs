@@ -108,7 +108,7 @@ impl Filter {
 /// Puts the caret at the end, unselected, the first frame the field is
 /// active after focus was asked for: a focus request selects all, so the
 /// next letter typed would replace the query.
-pub(super) struct CaretEnd<'a>(pub &'a mut bool);
+pub(in crate::ui) struct CaretEnd<'a>(pub &'a mut bool);
 
 impl InputTextCallbackHandler for CaretEnd<'_> {
     fn on_always(&mut self, mut data: TextCallbackData<'_>) {

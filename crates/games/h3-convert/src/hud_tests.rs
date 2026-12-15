@@ -20,6 +20,7 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         bitmap: Some(H3Id(0xe000_0001)),
         sequence: 2,
         active_animation: None,
+        flashing_animation: None,
         animation: None,
         string: None,
         font: None,
@@ -509,7 +510,9 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
             _ => None,
         })
     };
-    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32));
+    // Every piece with a bitmap, and the damage glow's marker.
+    assert!(plan.damage_glow);
+    assert_eq!(widgets(&all), Some(plan.pieces.iter().filter(|p| p.bitmap.is_some()).count() as u32 + 1));
     assert_eq!(widgets(&all).unwrap() - widgets(&none).unwrap(), meters as u32, "the meters add their widgets");
 }
 
@@ -1130,4 +1133,50 @@ fn a_rows_backing_is_fed_as_its_meter_in_the_rows_colour() {
         assert_eq!(b.shader, "ui\\hud\\shaders\\widget_simple_custom");
         assert!(Role::Retail(b).backing() && !Role::Retail(b).meter() && !Role::Retail(b).text());
     }
+}
+
+/// Halo 3's `flahsy` as the disc's Spartan HUD has it: `chud_meter` on the
+/// shield, invisible while active, the `shields_out` flash on an empty
+/// shield, mirrored across its point, custom colour a `#ff1111`.
+fn flahsy() -> Widget {
+    let mut states = SHIELD_STATES.to_vec();
+    states.push("non_weapon_flash.shield_empty");
+    let mut w = widget("flahsy", "meter", "shield_amount", Some(place("parent", [1.02, 0.0], [0.0, -15.0], [1.7, 1.0])), &states);
+    w.active_animation = Some("ui\\chud\\animations\\invisible".into());
+    w.flashing_animation = Some("ui\\chud\\animations\\shields_out".into());
+    w.mirror = [true, false];
+    w.render.colours = ["custom_color_a"; 6].map(String::from);
+    w.render.custom[0] = [0xff, 0x11, 0x11];
+    w
+}
+
+#[test]
+fn the_empty_shields_glow_is_planned_mirrored_on_both_sides() {
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![flahsy()]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    assert_eq!(plan.pieces.len(), 2);
+    assert!(plan.pieces.iter().all(|p| p.role == Role::Glow && p.registration[1] == 0.5));
+    // The sprite's right edge on the point, and its copy's left edge.
+    assert!((plan.pieces[0].registration[0] - 1.01).abs() < 1e-6 && plan.pieces[0].flags == 0);
+    assert!((plan.pieces[1].registration[0] + 0.01).abs() < 1e-6 && plan.pieces[1].flags == 1);
+    assert_eq!(plan.pieces[0].scale, [1.7 * SCALE, SCALE]);
+}
+
+#[test]
+fn a_glow_in_another_colour_is_drawn_in_the_spartans_and_named() {
+    let mut w = flahsy();
+    // The Elite's: black filled side, its unfilled side the enemy crosshair red.
+    w.render.colours[2] = "crosshair_enemy".into();
+    w.render.colours[3] = "crosshair_enemy".into();
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![w]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert_eq!(plan.pieces.len(), 2);
+    assert!(plan.losses.len() == 1 && plan.losses[0].contains("#ff1111"), "{:?}", plan.losses);
+    // Without its flash it is no glow: a widget drawn only by a flash.
+    let mut w = flahsy();
+    w.flashing_animation = None;
+    let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![w]);
+    let plan = plan_unit(&Chud { collections: vec![c] });
+    assert!(plan.pieces.is_empty() && plan.losses[0].contains("drawn only by a flash"), "{:?}", plan.losses);
 }

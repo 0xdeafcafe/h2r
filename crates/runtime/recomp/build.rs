@@ -14,9 +14,10 @@
 //!   crates/recompiler/lowering (the recipes clif translates),
 //!   crates/recompiler/simd (its SSE helper's semantics) and the
 //!   `Cargo.lock` entries of the packages clif reaches (the Cranelift
-//!   version), for the Cranelift fast tier's stamp (tier.rs).
+//!   version) and `map::arena` (guest RAM, which lowering bakes in), for
+//!   the Cranelift fast tier's stamp (tier.rs).
 //! - `CLIF_CODEGEN_SOURCE_HASH`: what lowers a planned owner to a fast-tier
-//!   shard object (ir, emit, x87, clif, lowering, simd, the `Cargo.lock` entries clif
+//!   shard object (ir, emit, x87, clif, lowering, simd, `map::arena`, the `Cargo.lock` entries clif
 //!   reaches and the rustc version), for the shard object cache's keys
 //!   (tier.rs, `clif::cache`).
 //!
@@ -89,6 +90,11 @@ fn main() {
     // The registered entries themselves are in the stamps at run time
     // (render_entries::entries_hash).
     let entry_sources = ["src/render_entries.rs"];
+    // Guest RAM (`map::arena::GROWTH`): lowering bakes it into the fast
+    // tier's memory recipe (`lowering::fastmem::RAM_SIZE`). The C tier's
+    // stamp takes it through `-DH2_RAM_SIZE` (`emit::compile::ram_size_flag`).
+    let arena = "../../formats/map/src/arena.rs";
+    let fast_extra = [entry_sources[0], arena];
     let generator = hash(
         &["../../formats/xbe/src", "../../recompiler/analyze/src", "../../recompiler/ir/src", "../../recompiler/lift/src", "../../recompiler/opt/src", "../../recompiler/emit/src", "../../recompiler/emit/c", "../../recompiler/x87/src", "../../runtime/runtime/include", "c"],
         &["rs", "c", "h"],
@@ -102,7 +108,7 @@ fn main() {
     let fast = hash(
         &["../../formats/xbe/src", "../../recompiler/analyze/src", "../../recompiler/ir/src", "../../recompiler/lift/src", "../../recompiler/opt/src", "../../recompiler/emit/src", "../../recompiler/emit/c", "../../recompiler/x87/src", "../../runtime/runtime/include", "c", "../../recompiler/clif/src", "../../recompiler/lowering/src", "../../recompiler/simd/src"],
         &["rs", "c", "h"],
-        &entry_sources,
+        &fast_extra,
     );
     let fast = lock_closure::fold_closure(fast, lock, &["clif"]);
     println!("cargo:rustc-env=FAST_TIER_SOURCE_HASH={fast:016x}");
@@ -115,7 +121,7 @@ fn main() {
     let mut codegen = hash(
         &["../../recompiler/ir/src", "../../recompiler/emit/src", "../../recompiler/x87/src", "../../recompiler/clif/src", "../../recompiler/lowering/src", "../../recompiler/simd/src"],
         &["rs"],
-        &[],
+        &[arena],
     );
     codegen = lock_closure::fold_closure(codegen, lock, &["clif"]);
     codegen = lock_closure::fnv_extend(codegen, rustc_version().as_bytes());

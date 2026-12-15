@@ -455,19 +455,27 @@ pub fn first_hold(j: &Journal, fpu: Fpu, object: u32, req: u32, flag: u8) -> Res
     }
 }
 
-/// The address of the first byte of the model's frame: the guest's `esp`
-/// after `0x002294a0`'s prologue (`and esp, -8; sub esp, 0xd0; push esi;
-/// push edi`), the base every `[esp+N]` of its body is counted from. The
-/// frame is 0x100 bytes from here; an address outside it is the guest's.
+/// The address of the first byte of the model's frame when no guest call
+/// is made from it ([`Frame::new`]): the guest's `esp` after
+/// `0x002294a0`'s prologue (`push ebp; mov ebp, esp; and esp, -8; sub
+/// esp, 0xd0; push esi; push edi`), the base every `[esp+N]` of its body
+/// is counted from. The frame is 0x100 bytes from its base; an address
+/// outside it is the guest's.
 pub const FRAME: u32 = 0x7ff0_0000;
 const FRAME_WORDS: usize = 0x40;
+/// The frame's locals, `[esp+0x08]` up to the aligned `ebp`: what a guest
+/// call out of it may read through its pointers ([`Frame::flush`]).
+const LOCALS: std::ops::Range<u32> = 0x08..0xd8;
 
-/// `0x002294a0`'s stack frame, kept as words at [`FRAME`]`+N` so the
+/// `0x002294a0`'s stack frame, kept as words at its base `+N` so the
 /// callees that take pointers into it see what the guest's callees see.
 /// Words nothing has written are zero (the guest's are whatever the stack
-/// held).
+/// held). The base is [`FRAME`] for a model with no guest calls, or
+/// retail's own address ([`Frame::at`]) when the calls out run in the
+/// guest.
 #[derive(Clone, Debug)]
 pub struct Frame {
+    base: u32,
     words: [u32; FRAME_WORDS],
 }
 
@@ -479,38 +487,77 @@ impl Default for Frame {
 
 impl Frame {
     pub fn new() -> Self {
-        Self { words: [0; FRAME_WORDS] }
+        Self::at(FRAME)
     }
 
-    pub fn contains(at: u32) -> bool {
-        at.wrapping_sub(FRAME) < 4 * FRAME_WORDS as u32
+    /// The frame at `base`: retail's `esp` after the prologue.
+    pub fn at(base: u32) -> Self {
+        Self { base, words: [0; FRAME_WORDS] }
+    }
+
+    /// The frame of `0x002294a0` entered at `esp` (its return address
+    /// there): `esp - 4` rounded down to eight, less `0xd8`.
+    pub fn entered_at(esp: u32) -> Self {
+        Self::at((esp.wrapping_sub(4) & !7).wrapping_sub(0xd8))
+    }
+
+    pub fn base(&self) -> u32 {
+        self.base
+    }
+
+    /// The guest address of the frame's `+off`.
+    pub fn addr(&self, off: u32) -> u32 {
+        self.base.wrapping_add(off)
+    }
+
+    pub fn contains(&self, at: u32) -> bool {
+        at.wrapping_sub(self.base) < 4 * FRAME_WORDS as u32
     }
 
     /// An aligned word of the frame.
     pub fn get(&self, at: u32) -> Result<u32, Fallback> {
-        if at & 3 != 0 || !Self::contains(at) {
+        if at & 3 != 0 || !self.contains(at) {
             return Err(Fallback::Memory);
         }
-        Ok(self.words[((at - FRAME) / 4) as usize])
+        Ok(self.words[(at.wrapping_sub(self.base) / 4) as usize])
     }
 
     pub fn put(&mut self, at: u32, v: u32) -> Result<(), Fallback> {
-        if at & 3 != 0 || !Self::contains(at) {
+        if at & 3 != 0 || !self.contains(at) {
             return Err(Fallback::Memory);
         }
-        self.words[((at - FRAME) / 4) as usize] = v;
+        self.words[(at.wrapping_sub(self.base) / 4) as usize] = v;
         Ok(())
     }
 
     /// A word at a guest address: the frame's if it is in the frame, the
     /// journal's otherwise.
     pub fn read(&self, j: &Journal, at: u32) -> Result<u32, Fallback> {
-        if Self::contains(at) { self.get(at) } else { word(j, at) }
+        if self.contains(at) { self.get(at) } else { word(j, at) }
     }
 
     /// The store matching [`Frame::read`].
     pub fn write(&mut self, j: &mut Journal, at: u32, v: u32) -> Result<(), Fallback> {
-        if Self::contains(at) { self.put(at, v) } else { put_word(j, at, v) }
+        if self.contains(at) { self.put(at, v) } else { put_word(j, at, v) }
+    }
+
+    /// The locals stored at their guest addresses, as the guest's frame
+    /// holds them when it makes a call out.
+    pub fn flush(&self, j: &mut Journal) -> Result<(), Fallback> {
+        for off in LOCALS.step_by(4) {
+            put_word(j, self.addr(off), self.w(off))?;
+        }
+        Ok(())
+    }
+
+    /// The locals read back from the guest's memory after a call out,
+    /// which may have written through the pointers it was given.
+    pub fn reload(&mut self, j: &Journal) -> Result<(), Fallback> {
+        for off in LOCALS.step_by(4) {
+            let v = word(j, self.addr(off))?;
+            self.set(off, v);
+        }
+        Ok(())
     }
 
     fn w(&self, off: u32) -> u32 {
@@ -529,7 +576,8 @@ impl Frame {
     }
 }
 
-/// `FRAME + off`, a pointer to a frame slot.
+/// `FRAME + off`, a pointer to a slot of a model frame.
+#[cfg(test)]
 const fn p(off: u32) -> u32 {
     FRAME + off
 }
@@ -537,10 +585,18 @@ const fn p(off: u32) -> u32 {
 /// The callees of `0x002294a0` and `0x0022a060` that are not in this
 /// module: the effect, contact and geometry code. Each takes the guest's
 /// registers and stack arguments by name; a pointer argument into the
-/// frame is a [`FRAME`] address (read and write it with [`Frame::read`] and
-/// [`Frame::write`]), any other is the guest's. A callee that is not
-/// ported answers [`Fallback::Virtual`] with its address.
+/// frame is an address in the [`Frame`] (read and write it with
+/// [`Frame::read`] and [`Frame::write`]), any other is the guest's. A
+/// callee that is not ported answers [`Fallback::Virtual`] with its
+/// address. Before each call the `_at` entries of this module and its
+/// callers name where retail makes it ([`Calls::site`]).
 pub trait Calls {
+    /// The next call out is entered at `esp` (retail's, its return
+    /// address `ret` stored there and its stack arguments above it). An
+    /// implementation that runs the call in the guest needs it; the
+    /// default ignores it.
+    fn site(&mut self, _esp: u32, _ret: u32) {}
+
     /// `0x00177260`: `edi` the effect handle, one stack argument (always
     /// 1), `ret 4`.
     fn destroy_effect(&mut self, _: &mut Journal, _: Fpu, _handle: u32, _arg: u32) -> Result<(), Fallback> {
@@ -590,6 +646,17 @@ pub trait Calls {
     fn contact_geometry(&mut self, _: &mut Journal, _: &mut Frame, _: Fpu, _out_a: u32, _out_b: u32, _args: [u32; 8]) -> Result<(), Fallback> {
         Err(Fallback::Virtual(0x0022_7af0))
     }
+
+    /// `target`, a function no port transcribes, called on `this` (`ecx`)
+    /// with one stack argument, `ret 4`; its eax. The contact manager's
+    /// removal makes these ([`super::removal::remove_with`]): a listener
+    /// its walks call other than Halo's removal listener (`vt[+4]`, or a
+    /// constraint listener's `vt[+0xc]`, the event or the constraint as
+    /// the argument) and a constraint's destructor on its last reference
+    /// (`vt[0]`, `1`).
+    fn object_call(&mut self, _: &mut Journal, target: u32, _this: u32, _arg: u32) -> Result<u32, Fallback> {
+        Err(Fallback::Virtual(target))
+    }
 }
 
 /// [`Calls`] with nothing ported: every call out is declined.
@@ -604,6 +671,17 @@ impl Calls for NoCalls {}
 /// its other two (`+0x38`, `+0x3c`) are destroyed by `0x00177260` and
 /// cleared. `ebx` is clobbered (-1); `esi` is kept.
 pub fn release_effects(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, clear: bool, destroy: u8) -> Result<(), Fallback> {
+    release_effects_in(j, fpu, calls, entry, clear, destroy, None)
+}
+
+/// [`release_effects`] entered at `esp` (its return address there): two
+/// pushes and the argument, so each `0x00177260` is entered at `esp -
+/// 0x10`, returning to `0x0022a0c1` and `0x0022a0d2`.
+pub fn release_effects_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, clear: bool, destroy: u8, esp: u32) -> Result<(), Fallback> {
+    release_effects_in(j, fpu, calls, entry, clear, destroy, Some(esp))
+}
+
+fn release_effects_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, clear: bool, destroy: u8, esp: Option<u32>) -> Result<(), Fallback> {
     if clear {
         for off in [0x30, 0x34] {
             let h = word(j, entry.wrapping_add(off))?;
@@ -617,9 +695,12 @@ pub fn release_effects(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: 
         }
     }
     if destroy != 0 {
-        for off in [0x38, 0x3c] {
+        for (off, ret) in [(0x38, 0x0022_a0c1), (0x3c, 0x0022_a0d2)] {
             let h = word(j, entry.wrapping_add(off))?;
             if h != u32::MAX {
+                if let Some(esp) = esp {
+                    calls.site(esp.wrapping_sub(0x10), ret);
+                }
                 calls.destroy_effect(j, fpu, h, 1)?;
                 put_word(j, entry.wrapping_add(off), u32::MAX)?;
             }
@@ -628,7 +709,7 @@ pub fn release_effects(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: 
     Ok(())
 }
 
-/// The effect request `0x002294a0` builds at `FRAME + 0x30` for
+/// The effect request `0x002294a0` builds at its frame's `+0x30` for
 /// `0x00175fa0`: `0x60` zero bytes, then the type at `+4`, -1 at `+8`,
 /// `+0xc` and `+0x10`, `0xffff` in the half-words at `+0x14` and `+0x18`,
 /// a pointer to the frame's `+0xbc` block at `+0x1c`, 1 at `+0x20`, the
@@ -643,7 +724,7 @@ fn build_request(f: &mut Frame, effect: u32, age: u32) {
     f.set(0x40, u32::MAX);
     f.set_half(0x44, 0xffff);
     f.set_half(0x48, 0xffff);
-    f.set(0x4c, p(0xbc));
+    f.set(0x4c, f.addr(0xbc));
     f.set(0x50, 1);
     f.set(0x70, age);
     f.set(0x74, age);
@@ -700,16 +781,34 @@ impl Hold<'_, '_> {
         Ok(clamp(&mut self.e, x, 0, hi))
     }
 
-    fn spawn(&mut self, effect: u32, age: u32) -> Result<u32, Fallback> {
+    /// The guest address of the frame's `+off`.
+    fn p(&self, off: u32) -> u32 {
+        self.f.addr(off)
+    }
+
+    /// The next call out at `below` bytes under the frame's base,
+    /// returning to `ret` ([`Calls::site`]).
+    fn site(&mut self, below: u32, ret: u32) {
+        let esp = self.f.base().wrapping_sub(below);
+        self.calls.site(esp, ret);
+    }
+
+    /// `0x00175fa0` (one argument: entered 8 under the base), returning to
+    /// `ret`.
+    fn spawn(&mut self, effect: u32, age: u32, ret: u32) -> Result<u32, Fallback> {
         build_request(&mut self.f, effect, age);
-        self.calls.spawn_effect(self.j, &mut self.f, self.fpu, p(0x30))
+        self.site(8, ret);
+        let request = self.p(0x30);
+        self.calls.spawn_effect(self.j, &mut self.f, self.fpu, request)
     }
 
     /// `0x002284c0` with the entry's position (`+0x68`), the entry's two
     /// 16-bit words at `+0x2c` and `+0x2e`, the kind and the six out
-    /// pointers.
-    fn contact_effects(&mut self, h2c: u32, h2e: u32, kind: u32, outs: [u32; 6]) -> Result<(), Fallback> {
+    /// pointers (ten arguments: entered `0x2c` under the base), returning
+    /// to `ret`.
+    fn contact_effects(&mut self, h2c: u32, h2e: u32, kind: u32, outs: [u32; 6], ret: u32) -> Result<(), Fallback> {
         let args = [self.ent(0x68), h2c, h2e, kind, outs[0], outs[1], outs[2], outs[3], outs[4], outs[5]];
+        self.site(0x2c, ret);
         self.calls.contact_effects(self.j, &mut self.f, self.fpu, self.entry, args)
     }
 
@@ -741,23 +840,26 @@ impl Hold<'_, '_> {
         let h2c = self.half(0x2c)?;
         self.f.set_half(0x94, h2e);
         self.f.set_half(0x20, h2c);
-        self.contact_effects(u32::from(h2c), u32::from(h2e), 0, [p(0xb8), p(0x1c), p(0xb4), p(0x18), p(0x10), p(0x14)])?;
-        for slot in [0xb8, 0xb4, 0x10] {
+        let outs = [self.p(0xb8), self.p(0x1c), self.p(0xb4), self.p(0x18), self.p(0x10), self.p(0x14)];
+        self.contact_effects(u32::from(h2c), u32::from(h2e), 0, outs, 0x0022_969e)?;
+        for (slot, ret) in [(0xb8, 0x0022_96da), (0xb4, 0x0022_971a), (0x10, 0x0022_9757)] {
             let effect = self.f.w(slot);
             if effect != u32::MAX {
                 self.f.set(0xa4, effect);
                 self.f.set(0xa0, u32::MAX);
                 self.f.set(0xa8, age);
                 self.f.set(0xac, 0);
-                self.calls.attach_effect(self.j, &mut self.f, self.fpu, p(0x30), p(0xa0))?;
+                self.site(8, ret);
+                let (block, record) = (self.p(0x30), self.p(0xa0));
+                self.calls.attach_effect(self.j, &mut self.f, self.fpu, block, record)?;
                 age = self.f.w(8);
             }
         }
         if self.half(0x9c)? == 0xffff {
-            for (slot, dest) in [(0x1c, 0xb0), (0x18, 0x9c), (0x14, 0x9c)] {
+            for (slot, dest, ret) in [(0x1c, 0xb0, 0x0022_97f5), (0x18, 0x9c, 0x0022_988d), (0x14, 0x9c, 0x0022_9925)] {
                 let effect = self.f.w(slot);
                 if effect != u32::MAX {
-                    let made = self.spawn(effect, age)?;
+                    let made = self.spawn(effect, age, ret)?;
                     self.f.set(dest, made);
                     age = self.f.w(8);
                 }
@@ -787,7 +889,9 @@ impl Hold<'_, '_> {
         if kind as i8 == 1 {
             let t = self.aged(0x1e)?;
             if above(comiss(&mut self.e, t, low)) && has_effects(self.j, self.entry)? {
-                release_effects(self.j, self.fpu, self.calls, self.entry, true, 1)?;
+                // 0x0022998e: one argument, entered 8 under the base.
+                let esp = self.f.base().wrapping_sub(8);
+                release_effects_at(self.j, self.fpu, self.calls, self.entry, true, 1, esp)?;
                 return self.put_byte(0x1d, 0xff);
             }
         }
@@ -814,7 +918,9 @@ impl Hold<'_, '_> {
         if settled || !has_effects(self.j, self.entry)? {
             if has_effects(self.j, self.entry)? {
                 both = is_hold_kind(old) && is_hold_kind(self.byte(0x1f)?);
-                release_effects(self.j, self.fpu, self.calls, self.entry, !both, 1)?;
+                // 0x00229a98, likewise.
+                let esp = self.f.base().wrapping_sub(8);
+                release_effects_at(self.j, self.fpu, self.calls, self.entry, !both, 1, esp)?;
             }
             self.put_byte(0x1d, 0xff)?;
         }
@@ -837,7 +943,8 @@ impl Hold<'_, '_> {
             self.f.set(off, u32::MAX);
         }
         self.f.set(8, age);
-        self.contact_effects(h2c, h2e, sext8(kind), [p(0x14), p(0x1c), p(0x18), p(0x10), 0, 0])?;
+        let outs = [self.p(0x14), self.p(0x1c), self.p(0x18), self.p(0x10), 0, 0];
+        self.contact_effects(h2c, h2e, sext8(kind), outs, 0x0022_9b9f)?;
         if adopt {
             if both {
                 for off in [0x30, 0x34] {
@@ -848,9 +955,10 @@ impl Hold<'_, '_> {
                     }
                 }
             } else {
-                for (slot, off) in [(0x14, 0x30), (0x18, 0x34)] {
+                for (slot, off, ret) in [(0x14, 0x30, 0x0022_9bec), (0x18, 0x34, 0x0022_9c12)] {
                     let h = self.f.w(slot);
                     if h != u32::MAX {
+                        self.site(8, ret);
                         let adopted = self.calls.adopt_effect(self.j, self.fpu, h, self.handle)?;
                         let on = u8::from(self.byte(0x0c)? != 2);
                         self.put_word(off, adopted)?;
@@ -860,11 +968,11 @@ impl Hold<'_, '_> {
             }
         }
         if create {
-            for (slot, off) in [(0x1c, 0x38), (0x10, 0x3c)] {
+            for (slot, off, ret) in [(0x1c, 0x38, 0x0022_9cc2), (0x10, 0x3c, 0x0022_9d56)] {
                 let effect = self.f.w(slot);
                 if effect != u32::MAX {
                     let age = self.f.w(8);
-                    let made = self.spawn(effect, age)?;
+                    let made = self.spawn(effect, age, ret)?;
                     self.put_word(off, made)?;
                 }
             }
@@ -891,8 +999,11 @@ impl Hold<'_, '_> {
         let comp = datum(self.j, COMPONENTS, self.word(0x24)?, 0xa0)?;
         self.f.set(0x20, comp);
         self.f.set(8, age);
-        let args = [self.entry, self.handle, self.b, p(0x4c), p(0x40), p(0x94), p(0x98), 0];
-        self.calls.contact_geometry(self.j, &mut self.f, self.fpu, p(0x34), p(0x58), args)?;
+        let args = [self.entry, self.handle, self.b, self.p(0x4c), self.p(0x40), self.p(0x94), self.p(0x98), 0];
+        // Eight arguments: entered `0x24` under the base.
+        self.site(0x24, 0x0022_9e5a);
+        let (out_a, out_b) = (self.p(0x34), self.p(0x58));
+        self.calls.contact_geometry(self.j, &mut self.f, self.fpu, out_a, out_b, args)?;
         let scale = word(self.j, COLOUR_LOW)?;
         let comp = self.f.w(0x20);
         for off in [0x40, 0x44, 0x48] {
@@ -924,23 +1035,28 @@ impl Hold<'_, '_> {
         for (i, x) in v.into_iter().enumerate() {
             self.f.set(0x24 + 4 * i as u32, x);
         }
-        for off in [0x38, 0x3c] {
+        // `0x0017b030`, three arguments: entered `0x10` under the base.
+        for (off, ret) in [(0x38, 0x0022_9f86), (0x3c, 0x0022_9fb2)] {
             let effect = self.word(off)?;
             if effect != u32::MAX {
                 let level = self.f.w(8);
-                let alive = self.calls.update_effect(self.j, &mut self.f, self.fpu, effect, p(0x24), level, [0, p(0x30), p(0x94)])?;
+                self.site(0x10, ret);
+                let (vector, args) = (self.p(0x24), [0, self.p(0x30), self.p(0x94)]);
+                let alive = self.calls.update_effect(self.j, &mut self.f, self.fpu, effect, vector, level, args)?;
                 if !alive {
                     self.put_word(off, u32::MAX)?;
                 }
             }
         }
         let age = self.f.w(8);
-        for slot in [0xb0, 0x9c] {
+        for (slot, ret) in [(0xb0, 0x0022_a007), (0x9c, 0x0022_a046)] {
             let effect = self.f.w(slot);
             if effect != u32::MAX {
                 let x = self.word(0x18)?;
                 let level = self.clamp_age(x)?;
-                self.calls.update_effect(self.j, &mut self.f, self.fpu, effect, p(0x24), level, [age, p(0x30), p(0x94)])?;
+                self.site(0x10, ret);
+                let (vector, args) = (self.p(0x24), [age, self.p(0x30), self.p(0x94)]);
+                self.calls.update_effect(self.j, &mut self.f, self.fpu, effect, vector, level, args)?;
             }
         }
         self.put_byte(0x11, 0)
@@ -960,12 +1076,24 @@ impl Hold<'_, '_> {
 /// `+0x1e`, each a signed byte saturating at `0x7e`) and, for an entry with
 /// effects, their placement by `0x00227af0` and `0x0017b030`.
 pub fn update_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32, b: u32, a: u32) -> Result<(), Fallback> {
+    update_in(j, fpu, calls, entry, handle, b, a, Frame::new())
+}
+
+/// [`update_hold`] entered at `esp` (its return address there), its frame
+/// at retail's address ([`Frame::entered_at`]) so that the calls out can
+/// run in the guest ([`Calls::site`]).
+#[allow(clippy::too_many_arguments)]
+pub fn update_hold_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32, b: u32, a: u32, esp: u32) -> Result<(), Fallback> {
+    update_in(j, fpu, calls, entry, handle, b, a, Frame::entered_at(esp))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32, b: u32, a: u32, mut f: Frame) -> Result<(), Fallback> {
     let mut e = masked(fpu)?;
     let comp = datum(j, COMPONENTS, word(j, entry.wrapping_add(0x24))?, 0xa0)?;
     let object = datum(j, OBJECT_HEADERS, word(j, comp.wrapping_add(8))?, 12)?;
     let obj = word(j, object.wrapping_add(8))?;
     let low = word(j, 0x0045_dbbc)?;
-    let mut f = Frame::new();
     for i in 0..3 {
         f.set(0xbc + 4 * i, word(j, entry.wrapping_add(0x68 + 4 * i))?);
     }
@@ -1008,14 +1136,35 @@ pub fn update_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32,
 /// `ebx`, `esi` and `edi` are kept; `eax`, `ecx`, `edx` and the SSE registers are
 /// clobbered.
 pub fn release_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32) -> Result<(), Fallback> {
+    run_hold(j, fpu, calls, entry, handle, None)?;
+    let count = half(j, entry.wrapping_add(8))?;
+    put_half(j, entry.wrapping_add(8), count.wrapping_sub(1))
+}
+
+/// [`release_hold`] entered at `esp` (its return address there): three
+/// pushes and the arguments put `0x002294a0`'s return address at `esp -
+/// 0x1c` ([`update_hold_at`]).
+pub fn release_hold_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32, esp: u32) -> Result<(), Fallback> {
+    run_hold(j, fpu, calls, entry, handle, Some(esp.wrapping_sub(0x1c)))?;
+    let count = half(j, entry.wrapping_add(8))?;
+    put_half(j, entry.wrapping_add(8), count.wrapping_sub(1))
+}
+
+/// The last run of a hold whose count is 1 and whose byte `+0x10` is 1:
+/// [`pair_slots`], [`raise_level`] with `+0x14`, then `0x002294a0`,
+/// entered at `update` when it is known ([`update_hold_at`]). Shared by
+/// `0x002277b0` and the record path of `0x002266a0`.
+pub fn run_hold(j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls, entry: u32, handle: u32, update: Option<u32>) -> Result<(), Fallback> {
     if half(j, entry.wrapping_add(8))? == 1 && byte(j, entry.wrapping_add(0x10))? == 1 {
         let (b, a) = pair_slots(j, entry, handle)?;
         let level = word(j, entry.wrapping_add(0x14))?;
         raise_level(j, fpu, entry, level)?;
-        update_hold(j, fpu, calls, entry, handle, b, a)?;
+        match update {
+            Some(esp) => update_hold_at(j, fpu, calls, entry, handle, b, a, esp)?,
+            None => update_hold(j, fpu, calls, entry, handle, b, a)?,
+        }
     }
-    let count = half(j, entry.wrapping_add(8))?;
-    put_half(j, entry.wrapping_add(8), count.wrapping_sub(1))
+    Ok(())
 }
 
 #[cfg(test)]

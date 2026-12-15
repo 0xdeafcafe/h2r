@@ -60,7 +60,7 @@ pub fn find(dir: &Path, pid: Option<u32>, since: SystemTime) -> Option<CrashRepo
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .filter(|(at, _)| *at >= since)
         .collect();
-    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.0));
     candidates.into_iter().find_map(|(_, path)| {
         let text = std::fs::read_to_string(&path).ok()?;
         let report = parse(&text, pid)?;

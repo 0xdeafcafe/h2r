@@ -1,4 +1,4 @@
-# Agent API: the world, Havok and Superbounce views
+ and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`); and the commit arm's `commit_guest_calls` (guest calls it made: the listeners and removals no port answers) and `commit_stranded` (calls a kernel decline stopped after a guest call had run, counted as a gap and not given to the lifted body; `parity::commit_counts`) |# Agent API: the world, Havok and Superbounce views
 
 Status: Built. Part of the [agent API](agent-api.md), which holds the wire, the method index and the rules.
 
@@ -79,9 +79,14 @@ another object answers `GONE` and never another object's data.
   | `circumference` | def `+20c` | the wheel circumference the exports divide by |
   | `suspension` | `+398..+3a0` | eight levels, `255` full |
   | `moved_by`, `moved_tick` | | the engine that last ran its update and the tick: `halo2` for Halo 2's update, else the registered step's model word (`halo1`); `moved_tick` equal to the stamp's tick means it moved on the tick just run |
+  | `body` | def `+2f0`, `+2e8`, `+2f8`, `+1b8` | what the definition holds of Halo 2's vehicle body: `friction_points`, `anti_gravity_points`, `phantom_spheres` (the wheel phantom's, sphere `i` for friction point `i`), `phantom_box` (the lift rays' box), `powered_seats`, and `complete`: Halo 2's update can drive it on them, and a Halo 1 vehicle with it is not pinned to Halo 1's step; absent without the definition |
 
   `moved_by` comes from `sim_objects::vehicle::mover`, which the vehicle
   update notes per object datum (`crates/engine/sim-objects/src/vehicle.rs`).
+  `body` is `sim_objects::vehicle_body::Halo2Body`, the rule the vehicle
+  update picks the step by
+  ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
+  "The vehicle body a definition needs").
 - **Facing.** `forward` is where an object faces. For a unit it is the
   aiming vector (unit `+0x168`, the vector the held weapon's targeting ray
   follows, `0x000cf3d0`), which turns with the camera; a biped's body turns
@@ -251,6 +256,68 @@ optional text looked up in the map's strings. It returns:
   the groups with no instances. A model of `ffffffff` or no render model
   carries a `note`: the lookup answers the object's root frame.
 
+## `memory.state`
+
+`h2 agent memory.state` returns the fixed game-state block: where it is, how
+much of it is taken and how much is free
+(`crates/extensions/agent/src/game_state.rs`). Run it after a level has
+loaded; the AI arrays and every other system's state are made at map init.
+It reads a few guest words, so it is cheap to poll.
+
+```text
+ base [0x4e6080]                                          base + 0x3fe000
+ │ header 0x1288 │ allocator │ arrays ──▶ │   free   │ ◀── top │
+                                cursor [0x4e6084]       [0x4e6088]
+ the last 0x40000 bytes are write-combined (0x123c20)
+```
+
+`0x123b30` carves the block off the tag arena's high cursor (`0x214f10`) and
+clears `0x3fe000` bytes. Every AI datum array comes from it: the makers
+(`0x1dfae0` for the actors, and the rest of `0x1c7790`'s calls) allocate
+through the allocator object at `[0x510c2c]`, whose vtable `0x453498` has
+`0x124700` at `+0`, a bump of `[0x4e6084]` with each size fed to the CRC
+`[0x4e608c]`. Neither it nor the inline bumps check the end. `[0x510800]`
+is a separate arena (`0x11cc20`'s, which the sound system's create uses);
+the method lists it as `side_arena`.
+
+| Field | Meaning |
+|---|---|
+| `at`, `allocated` | The game boundary; whether `[0x4e6080]` is set |
+| `base`, `size` | The block's virtual base and its bytes (`0x3fe000`) |
+| `used`, `top` | Bytes taken from the bottom (`[0x4e6084]`) and from the top (`[0x4e6088]`, the decal stream's `0x14000`) |
+| `free` | `size - used - top`: the room left between the two ends (negative when they cross) |
+| `write_combined_from`, `free_below_write_combined` | `0x3be000`, where `0x123c20`'s write-combined top `0x40000` starts, and `0x3be000 - used` |
+| `peak_taken`, `least_free` | The most bytes taken (`used + top`) this game, and `size` less it ([marks](#marks)) |
+| `size_crc`, `header` | The CRC of every size handed out, and the block's `0x1288`-byte header (`[0x4e6094]`) |
+| `allocator`, `allocator_alloc` | `[0x510c2c]` and its vtable's `+0` (`0x124700`) |
+| `backing` | `{base, asked}`: the arena carve `0x214f10` made (`[0x5020dc]`) and the bytes it asked for (`[0x5020e0]`) |
+| `side_arena` | `{base, used, size_crc}` of `0x11cc20`'s arena (`[0x510800]`, `+4`, `+8`) |
+
+The block keeps no list of what it holds. Pass `{"arrays":true}` to scan it
+(one `0x3fe000`-byte read) for datum-array headers (`d@t@` at `+0x2c`, a
+name, counts within the capacity) and lruv caches (`eeew` at `+0x68`):
+`arrays` lists each with `kind` (`datum_array` or `lruv`), `name`, `offset`
+and `header`, and a datum array's `capacity`, `element_size`, `live`,
+`high_water` and `bytes` (header, elements and bitmap); an lruv's `pages`.
+`listed_bytes` sums the arrays' bytes. An unreadable block gives `arrays`
+null and `arrays_error`.
+
+```sh
+h2 agent memory.state '{}'
+h2 agent memory.state '{"arrays":true}'
+```
+
+### Marks
+
+The guest keeps no high-water marks: a datum array's `+0x38` falls again
+when its top slot is deleted (`0x16ba40`). `memory.state`, `memory.tags`,
+`world.ai` and `sim.pools` note their figures at every game tick (`memory.tags`' pool once a
+second) and at every call, and report the largest seen
+(`crates/extensions/agent/src/peaks.rs`). A mark belongs to one game, the
+map and the game start (`at.map`, `at.activation`): a checkpoint revert
+keeps it, a new map or a new game clears it. Read a mark after playing the
+level through its heaviest fight.
+
 ## `memory.tags`
 
 `h2 agent memory.tags` returns where the loaded map's tag memory sits in the
@@ -283,13 +350,111 @@ it, is `null`.
 bound `map::writer::MULTIPLAYER_METADATA_BOUND` is set from it, less what the
 pool needs to run.
 
+After the load the cursors meet: `0x12c1e0` carves every whole page between
+them off the high cursor for the pool (base `[0x4e6460]`) and resizes the
+pool's lruv page cache (`[0x4e6464]`) to that many pages. Three more fields
+read that pool and what lies above it:
+
+| Field | Meaning |
+|---|---|
+| `pool` | The pool after the load, or null before it (an lruv cache read below) with its `base` |
+| `carves` | The named carves off the high end: `game_state` (`[0x5020dc]`, its asked bytes rounded to a page) and `animation_cache` (`[0x4e3b50]`, its cache's pages times the page, with `mode_bytes` `[0x4e3b58]` and the `cache` itself). Each has `base`, `physical`, `bytes` and `high_side` (whether it lies between the pool's end and `high_bound`) |
+| `high_side` | `{from, bytes, named_bytes, unnamed_bytes}`: from the pool's end (the high cursor before the pool, or the high cursor itself before the load) to `high_bound`, the named carves in it, and the rest (carves no field names) |
+
+An lruv cache (`0x13d170`) is read as:
+
+| Field | Meaning |
+|---|---|
+| `address`, `name` | The cache record and its name |
+| `pages`, `page_bytes`, `bytes` | `+0x30`, `1 << +0x34`, their product |
+| `entries` | `{capacity, live, high_water}` of its entry array (`+0x64`, `0x18` bytes an entry) |
+| `resident_pages`, `resident_bytes`, `free_pages` | Pages the live entries hold (`+4` of each), their bytes, and `pages` less them |
+| `end_page` | One past the highest page a live entry holds (`+8` first page plus `+4`) |
+| `peak_resident_pages`, `peak_end_page` | The marks of the two this game ([marks](#marks)) |
+| `refused` | `[{priority, pages}]`: for each priority whose word `+0x44 + 4p` is set, the smallest request the allocator `0x13d370` refused; it turns away any request that large at once (`0x13d3d6`). Empty when none was refused |
+
+The pool is a cache: it fills and evicts, so a full pool is normal. An
+empty `refused` over a play-through means every request found room; the
+marks show the most of the pool in use at once. A `peak_resident_pages`
+below `pages` means the pool never filled.
+
 ```sh
 h2 agent memory.tags '{}'
 ```
 
+## `sim.pools`
+
+`h2 agent sim.pools` returns how full the object pool, the physics
+components and the Havok heap run, with their marks and the counts of
+the systems that free them (`crates/extensions/agent/src/sim_pools.rs`).
+It takes no parameters and reads a few headers and the body heap's block
+chain (up to one read per object), so poll it about once a second, not
+every frame. A word that cannot be read, and every figure built from it,
+is `null`.
+
+| Part | Read from | Answers |
+|---|---|---|
+| `objects` | the objects array `[0x4e0300]`; the body heap `[0x4de2ec]`; `sim_objects::limits::LIMITS`; `object_callouts::collect_counts` | fill, heap, limits, collector counts, room for 4,096 |
+| `components` | the physics component array `[0x51e9b8]` (`0xa0` bytes, `0x1cec30`) | fill |
+| `havok` | the class pool `[0x479898]`; `engine::havok_pressure` | pages, bytes, level, pressure counts |
+| `cluster_lists` | `[0x4de2e0]`, `[0x4de2e4]`, `[0x4de2d4]`, `[0x4de2d8]` (`0x1cabc0`) | each list's fill, if it is a datum array |
+
+An array (`objects`, `components`, each `cluster_lists` row) has `header`,
+`name`, `capacity`, `element_size`, `live`, `high_water`, `peak_live` and
+`peak_high_water` ([marks](#marks)). The rest:
+
+| Field | Meaning |
+|---|---|
+| `objects.slots_free` | `limits.slots` less `live`: what `bf380` holds against `collect_slots_free` |
+| `objects.slots_above_high_water` | `capacity - high_water`: what `bf1c0` holds against `pass_slots_free` and `gated_slots_free` |
+| `objects.heap` | `state`, `base`, `size`; `free` (`+30`) and `used` (`size - free`); `top`, the bytes from the base to the highest block's end, and `free_above_top` (`size - top`, what `bf380` and `bf1c0` call free); `blocks` and `largest_free_block` from a walk of the chain (null when it does not climb inside the region); `peak_used`, `peak_top`; `in_game_state` |
+| `objects.limits` | `slots`, `heap_bytes` and the six thresholds ([object-update.md](../../engine/sim-objects/object-update.md#object-limits)) |
+| `objects.collector` | Since the map load: `runs` by mode (`"0"` to `"3"`), mode 3 split as `mode_3_by_heap` and `mode_3_by_slots`, `idle` (no mode), `gate_no` (the gate ended the run), `passes` (`main` calls) |
+| `objects.game_state` | `free` and `least_free` of the game-state block ([`memory.state`](#memorystate)) |
+| `objects.raise` | `{slots: 4096, heap_bytes: 0x200000}`, `extra_bytes` (the added slots' elements and bitmap and the added heap; the cluster lists not counted), `fits_now` and `fits_at_peak` against `free` and `least_free` |
+| `havok.pages_used`, `page_limit`, `pages_free`, `peak_pages` | The class pool's page count `+0xf0340` against the page limit the game runs with (`PhysicsLimits::heap_pages`, retail's `0x76`, where `22c830` stops; [havok-step.md](../../engine/sim-havok/havok-step.md), "Page limit"); `page_bytes` `0x2000` |
+| `havok.bytes_used` | `0x22cb90`'s sum before its scale: bytes handed out over the 16 size classes |
+| `havok.level`, `thresholds` | The pressure level `0x146fd0` (0 to 3) and its floats: `pages_scale`, `pages_limit`, `usage_scale`, `usage_limits` (levels 1, 2, 3) |
+| `havok.overflow_entries`, `borrowed_entries` | The entry counts of `[0x4798a0]` and `[0x47989c]`; above 0 is level 3 |
+| `havok.pressure` | Since the map load, from the Rust check (`engine::havok_pressure::counts`): `checks`, `at_level_2` (found the level at 2 or more), `evict_tries`, `evictions` (freed something), `teardowns` |
+
+The counts are plain counters a map load clears (`sim_bridge::sim_objects`,
+`CACHE_TAGS_LOAD`); a checkpoint revert keeps them, as it keeps the marks.
+
+```sh
+h2 agent sim.pools '{}'
+```
+
+```json
+{
+  "at": {"tick": 9000, "map": "...", "activation": 1},
+  "objects": {
+    "global": 5112576, "header": 2197815296, "name": "...", "capacity": 2048, "element_size": 12,
+    "live": 0, "high_water": 0, "peak_live": 0, "peak_high_water": 0,
+    "slots_free": 2048, "slots_above_high_water": 2048,
+    "heap": {"size": 1048576, "free": 0, "used": 0, "top": 0, "free_above_top": 0,
+             "blocks": 0, "largest_free_block": 0, "peak_used": 0, "peak_top": 0, "in_game_state": true},
+    "limits": {"slots": 2048, "heap_bytes": 1048576, "collect_heap_free": 52428, "collect_slots_free": 102,
+               "pass_heap_free": 104857, "pass_slots_free": 204, "gated_heap_free": 26214, "gated_slots_free": 51},
+    "collector": {"runs": {"0": 0, "1": 0, "2": 0, "3": 0}, "mode_3_by_heap": 0, "mode_3_by_slots": 0,
+                  "idle": 0, "gate_no": 0, "passes": 0},
+    "game_state": {"free": 0, "least_free": 0},
+    "raise": {"slots": 4096, "heap_bytes": 2097152, "extra_bytes": 0, "fits_now": false, "fits_at_peak": false}
+  },
+  "components": {"global": 5368248, "capacity": 512, "element_size": 160, "live": 0, "peak_live": 0},
+  "havok": {"pages_used": 0, "page_limit": 118, "page_bytes": 8192, "pages_free": 118, "peak_pages": 0,
+            "bytes_used": 0, "level": 0, "thresholds": {}, "overflow_entries": null, "borrowed_entries": null,
+            "pressure": {"checks": 0, "at_level_2": 0, "evict_tries": 0, "evictions": 0, "teardowns": 0}},
+  "cluster_lists": [{"list": "collideable_heads", "global": 5104352, "readable": false}]
+}
+```
+
+The example shows the shape (abridged); its counts and sizes are
+placeholders, not a measurement.
+
 ## `world.ai`
 
-`h2 agent world.ai` returns `{at, globals, actors}` at one game boundary
+`h2 agent world.ai` returns `{at, globals, actors, pools, path_search, path_state}` at one game boundary
 (`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
 the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
@@ -300,6 +465,41 @@ when available (`behavior_name`), and combat status. A missing unit,
 squad or behaviour is JSON null. The actor datum and unit ID have separate
 lifetimes: compare the same unit across ticks to measure movement, weapon
 and vehicle changes.
+
+`pools` lists the AI's 15 datum arrays in the store's order
+(`sim_ai::guest::at`; [ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md#the-store)),
+read from each array's guest header, which the Rust store writes back at
+every crossing:
+
+| Field | Meaning |
+|---|---|
+| `name`, `global`, `header` | Our name (`actors`, `props`, `prop_refs`, `tracks`, `clumps`, `joints`, `firing_sets`, `squads`, `squad_groups`, `swarms`, `flocks`, `command_scripts`, `cs_records`, `vocalisations`, `recorded_animation`), the global holding the header, and the header (null while the array is not made) |
+| `readable`, `retail_name` | Whether the header passes its check (signature, name, counts within the capacity), and the name the game gave it |
+| `element_size`, `capacity`, `bytes` | Bytes per element, slots, and the header, elements and bitmap together |
+| `live`, `high_water` | Live elements (`+0x3c`) and one past the highest slot in use (`+0x38`) now |
+| `peak_live`, `peak_high_water` | The marks of the two this game ([marks](#marks)) |
+| `in_game_state` | Whether the header lies in the game-state block ([`memory.state`](#memorystate)) |
+| `store_limit`, `retail_limit` | The count `sim_ai::Limits::GAME` and `Limits::RETAIL` give the array (null for the recorded animation). The guest's `capacity` is what the store runs with: after an import the store's limits take the guest's counts |
+
+A row whose header is unreadable has no figure fields; it never fails the
+call.
+
+`path_search` counts the actors' route searches since the process started
+(`sim_ai::stats::path_search`): `searches` (one per try of a segment),
+`full_nodes` and `full_open` (searches that filled the search block or its
+open list at the limits they ran with), `past_retail_nodes` and
+`past_retail_open` (searches that held more than retail's 64 of either, which
+only the raised limits allow), and `limits`, the game's
+`{nodes, open, waypoints, reach}` ([ai-port-plan.md](../../engine/sim-ai/ai-port-plan.md#fixed-counts)).
+Read it twice and take the difference to see how often a map reaches
+retail's numbers.
+
+`path_state` counts the sector-graph searches over the path state
+(`sim_ai::stats::path_state`, [path-state.md](../../engine/sim-ai/path-state.md)): `searches` (one per
+`2715a0`), `full_records` and `full_open` (records refused, and open-list pushes dropped, at the state's record
+limit), `cost_drops` (records dropped at the cost bound), `past_retail_records` and `past_retail_cost`
+(searches past retail's `0x400` records, records kept at a cost of `0x7fff` or more), and `limits`, the game's
+`{records, cost}`. A rising `cost_drops` on a large level is actors whose goal is past about 3000 units.
 
 Pass `{"movement":true}` for a `movement` sample on each actor. It uses
 the same biped fields as [`probe.move`](agent-api.md), including the
@@ -472,7 +672,7 @@ boundary. Layout and evidence: [havok-runtime.md](../../engine/sim-havok/havok-r
 | `havok.agents` | `{object}` | collision pairs and cached state ([below](#havokagents)) |
 | `havok.contacts` | `{object?}` | contact constraints: `a`, `b` (`entity`, `object`, `datum`, `fixed` for the level and static bodies) and `points`: `pos`, `normal` (from `b` toward `a`, **S**), `distance` (negative is penetration), `impulse` (what the solver applied on its last step), `friction`, `restitution`. With `object`, only its contacts, with it as `a`. `filter`: the game contact filters' counts since the process started (`asked`, `rejected`, `unread` when a body could not be read and the lifted listener ran); a rejected contact can still be listed |
 | `havok.digest` | `{}` (any field is refused) | the ordered heap walk ([havok-step.md](../../engine/sim-havok/havok-step.md#the-digest) lists what it covers): `digest` (16 hex digits, FNV-1a over every live byte and address), `bodies`, `constraints`, `pairs`, and `heap_used` (bytes in occupied pool slots). The arena hash does not cover the Havok heap, so this digest is what proves a physics rewrite; the sim report carries the same walk as its `havok.world` component |
-| `havok.islands` | `{}` (any field is refused) | the island solve's counters since the process started ([havok-step.md](../../engine/sim-havok/havok-step.md#the-island-solve)): `solved` (islands whose solve ran in Rust: in the step shell `engine::havok_shell`, at its entry or inside an answered integrate), `declined` (islands the model declined: sent to the lifted solve, or in the shell a named `physics.solve` gap with the island left unsolved) and `fallbacks`, every reason in order with its `count`: `memory`, `overflow`, `motion`, `constraint`, `tables`, `solver`, `float`; and seven answering arms ([havok-integrate.md](../../engine/sim-havok/havok-integrate.md), [havok-structure.md](../../engine/sim-havok/havok-structure.md), [havok-convex.md](../../engine/sim-havok/havok-convex.md)), each with `answered` (every call its model captures, from the first; the step shell runs the island integrate and the deactivation test inline, so their arms read 0 while it owns the step), `declined` (calls that ran the lifted entry) and its `fallbacks` by reason: `integrate`, the island integrate (`memory`, `action`, `motion`, `float`, `solve`, `monitor`, `unobserved`); `deactivation`, the deactivation test (`memory`, `deactivator`, `object`, `float`, `monitor`, `unobserved`); `polygon`, the structure polygon builder (`memory`, `ring`, `float`, `unobserved`); `convex`, the convex agent's process call (`memory`, `closest`, `points`, `float`, `monitor`, `unobserved`); `query`, the closest-feature query (`memory`, `shape`, `float`, `monitor`, `unobserved`); `point`, the add-point call (`memory`, `commit`, `float`, `unobserved`); and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`) |
+| `havok.islands` | `{}` (any field is refused) | the island solve's counters since the process started ([havok-step.md](../../engine/sim-havok/havok-step.md#the-island-solve)): `solved` (islands whose solve ran in Rust: in the step shell `engine::havok_shell`, at its entry or inside an answered integrate), `declined` (islands the model declined: sent to the lifted solve, or in the shell a named `physics.solve` gap with the island left unsolved) and `fallbacks`, every reason in order with its `count`: `memory`, `overflow`, `motion`, `constraint`, `tables`, `solver`, `float`; and six answering arms ([havok-integrate.md](../../engine/sim-havok/havok-integrate.md), [havok-convex.md](../../engine/sim-havok/havok-convex.md)), each with `answered` (every call its model captures, from the first; the step shell runs the island integrate and the deactivation test inline, so their arms read 0 while it owns the step), `declined` (calls that ran the lifted entry) and its `fallbacks` by reason: `integrate`, the island integrate (`memory`, `action`, `motion`, `float`, `solve`, `monitor`, `unobserved`); `deactivation`, the deactivation test (`memory`, `deactivator`, `object`, `float`, `monitor`, `unobserved`); `convex`, the convex agent's process call (`memory`, `closest`, `points`, `float`, `monitor`, `unobserved`); `query`, the closest-feature query (`memory`, `shape`, `float`, `monitor`, `unobserved`); `point`, the add-point call (`memory`, `commit`, `float`, `unobserved`); and `commit`, the contact commit to its listener walk (`memory`, `full`, `first`, `grow`, `motion`, `island`, `float`, `unobserved`) |
 
 ```sh
 h2 agent havok.agents '{"object":"player.0"}'

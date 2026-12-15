@@ -770,7 +770,7 @@ fn draw(
         list.add_text([origin[0] + (size[0] - w) * 0.5, origin[1] + size[1] * 0.5], LABEL, line);
         return;
     }
-    if st.modal.is_none() && st.hint.is_none() && sel.len() == 0 {
+    if st.modal.is_none() && st.hint.is_none() && sel.is_empty() {
         // Nothing selected: what to do, quiet, at the foot.
         let line = "Click to select \u{b7} drag a box \u{b7} double-click a loop \u{b7} then pick a tool";
         let w = ui.calc_text_size(line)[0];

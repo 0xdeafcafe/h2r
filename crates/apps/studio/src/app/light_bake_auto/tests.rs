@@ -108,7 +108,7 @@ fn the_scheduler_runs_a_piece_as_a_low_priority_job_and_cleans_it() {
     let args: Vec<&str> = args.lines().collect();
     assert!(args.windows(2).any(|w| w == ["--bsp", "1"]), "{args:?}");
     // A whole BSP bakes at the full share.
-    assert!(!args.iter().any(|a| *a == "--gpu-share"), "{args:?}");
+    assert!(!args.contains(&"--gpu-share"), "{args:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

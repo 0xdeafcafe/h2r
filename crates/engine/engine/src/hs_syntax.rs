@@ -3,8 +3,11 @@
 //! from the system heap. The nodes are the scenario's own syntax data
 //! (`scnr+0x238`): at each map load `0x20a750` attaches them through
 //! `0x16b6b0`, which takes the scenario's count as the capacity and sets or
-//! clears one bitmap bit per slot. A converted scenario with more slots than
-//! the retail bitmap covers gets a larger bitmap here first.
+//! clears one bitmap bit per slot. A scenario with more slots than the
+//! retail bitmap covers gets a larger bitmap here first (the game's
+//! `hs-runtime` feature, before every attach). The guest evaluators that
+//! still run read the nodes here, so the array stays the scenario's whole
+//! table; the VM's own reads are of the Rust copy (`hs::Scenario`).
 use guest_layout::datum::{self, flags, layout};
 use guest_layout::{GuestMemory, MemFault, points};
 
@@ -70,6 +73,19 @@ pub fn prepare(m: &mut dyn GuestMemory, extended: u32) -> Result<(), MemFault> {
     m.set_u32(header + layout::BITMAP, next)
 }
 
+/// Slots the array's bitmap covers: [`RETAIL_CAPACITY`] while it is
+/// retail's own (after the header, or no array at all), [`CAPACITY`] once
+/// [`prepare`] moved it. The guest evaluators read the attached nodes
+/// through this array (`0x00209ae0` casts a call's value to its node's
+/// type), so a scenario past it cannot run them.
+pub fn covered(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    let header = m.u32(NODES)?;
+    if header == 0 || m.u32(header + layout::BITMAP)? == header + layout::HEADER_SIZE {
+        return Ok(RETAIL_CAPACITY);
+    }
+    Ok(CAPACITY)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +149,8 @@ mod tests {
             prepare(&mut m, EXTENDED).unwrap();
             let expected = if count > RETAIL_CAPACITY { EXTENDED } else { HEADER + layout::HEADER_SIZE };
             assert_eq!(m.u32(HEADER + layout::BITMAP).unwrap(), expected);
+            let covers = if count > RETAIL_CAPACITY { CAPACITY } else { RETAIL_CAPACITY };
+            assert_eq!(covered(&m).unwrap(), covers);
             attach_and_unload(&mut m, count);
         }
     }

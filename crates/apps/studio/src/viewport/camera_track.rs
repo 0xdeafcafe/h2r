@@ -3,22 +3,22 @@
 //! marker, the path the camera sweeps as the pitch goes from straight down
 //! to straight up, every control point as a handle with the way it looks,
 //! and the scrubbed pitch's camera. A click on a handle selects its point
-//! (the list's selection, the same), the move gizmo drags the selected one
-//! (snapping as for placements, one undo step a drag), a right click opens
-//! the point's menu, and the wheel over a handle or the inset scrubs the
-//! pitch. The inset shows, schematically, what the third-person camera
-//! sees at the scrubbed pitch: the ground round the unit, the unit, and the
-//! track.
+//! (the list's selection, the same), the shared camera-keys gizmo
+//! ([`super::camera_keys`]) moves the selected one (one undo step a
+//! drag), a right click opens the point's menu, and the wheel over a
+//! handle or the inset scrubs the pitch. The inset shows, schematically,
+//! what the third-person camera sees at the scrubbed pitch: the ground
+//! round the unit, the unit, and the track.
 use std::cell::Cell;
 
 use dear_imgui_rs::{MouseButton, Ui};
-use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use jma::camera_track::Point;
 use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::world_marks::{MARK_WIDTH, Marks, SELECTED_WIDTH};
-use super::{GizmoAt, GizmoOp, GizmoSurface, ViewportView, cinematics, gizmo_look, gizmo_snap};
+use super::{GizmoOp, ViewportView, cinematics};
 use crate::app::App;
+use crate::app::camera_keys::CameraKeys;
 use crate::app::assets::camera_track::{self as track, Anchor};
 use crate::theme;
 
@@ -241,7 +241,8 @@ impl ViewportView {
             .filter(|_| hovered);
         let mut r = (false, false);
         if let Some(i) = selected.filter(|i| *i < points.len()) {
-            r = self.camera_track_drag(ui, app, &anchor, &points[i], i, origin, size, view, proj);
+            let key = TrackKey { anchor, point: points[i].clone(), index: i };
+            r = self.camera_key_gizmo(ui, app, &key, GizmoOp::Translate, origin, size, view, proj);
         }
         let over_handle = near.is_some() && !r.1;
         if over_handle && !r.0 && ui.is_mouse_clicked(MouseButton::Left) {
@@ -261,63 +262,37 @@ impl ViewportView {
         let over = r.0 || over_handle || over_inset;
         (selected.is_some() || over).then_some((over, r.1))
     }
+}
 
-    /// The move gizmo on the selected point `i`: its axes the unit's
-    /// forward, left and up (the track's offset frame), snapping as a
-    /// placement's.
-    #[allow(clippy::too_many_arguments)]
-    fn camera_track_drag(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        anchor: &Anchor,
-        point: &Point,
-        i: usize,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> (bool, bool) {
-        let mut model = cinematics::matrix(anchor.world(point.position), [anchor.yaw, 0.0, 0.0]);
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        let op = Operation::TRANSLATE;
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(GizmoOp::Translate, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *app.session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        // The readout reads the tool's operation: a move here, whatever it is.
-        let tool_op = std::mem::replace(&mut self.op, GizmoOp::Translate);
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        self.op = tool_op;
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            app.camera_track_gesture(i, anchor.offset([model[12], model[13], model[14]]));
-            GIZMO_DRAG.with(|d| d.set(true));
-        }
-        if !r.1 && GIZMO_DRAG.with(Cell::get) {
-            GIZMO_DRAG.with(|d| d.set(false));
-            app.camera_track_end_gesture();
-            app.info(format!("moved camera track point {i}"));
-        }
-        r
+/// The open track's selected point under the shared camera-keys gizmo
+/// ([`ViewportView::camera_key_gizmo`]): it moves in the unit's forward,
+/// left and up axes (the track's offset frame) and never turns, since a
+/// point's look follows its pitch.
+pub(crate) struct TrackKey {
+    pub anchor: Anchor,
+    pub point: Point,
+    pub index: usize,
+}
+
+impl CameraKeys for TrackKey {
+    fn model(&self) -> [f32; 16] {
+        cinematics::matrix(self.anchor.world(self.point.position), [self.anchor.yaw, 0.0, 0.0])
+    }
+
+    fn drag(&self, app: &mut App, model: &[f32; 16]) {
+        app.camera_track_gesture(self.index, self.anchor.offset([model[12], model[13], model[14]]));
+        GIZMO_DRAG.with(|d| d.set(true));
+    }
+
+    fn dragging(&self, _: &App) -> bool {
+        GIZMO_DRAG.with(Cell::get)
+    }
+
+    /// The track written as one undo step, then previewed on the paired
+    /// game's loaded track (`tune.apply`) when live preview is on.
+    fn end(&self, app: &mut App) {
+        GIZMO_DRAG.with(|d| d.set(false));
+        app.camera_track_end_gesture();
+        app.info(format!("moved camera track point {}", self.index));
     }
 }

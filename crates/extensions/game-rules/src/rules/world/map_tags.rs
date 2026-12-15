@@ -247,7 +247,7 @@ group scen 0x10
         };
         activate(source());
         assert_eq!(sim_bridge::tag_names::path_of(datum).as_deref(), Some("sound\\ambient\\wind"));
-        assert_eq!(current().find("sound/ambient/wind").map(|(g, d)| (g, d)), Ok((snd, datum)));
+        assert_eq!(current().find("sound/ambient/wind"), Ok((snd, datum)));
         // A reload of another map replaces the names; no file leaves none.
         activate(None);
         assert_eq!(sim_bridge::tag_names::path_of(datum), None);

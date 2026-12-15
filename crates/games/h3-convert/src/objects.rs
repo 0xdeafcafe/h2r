@@ -1346,7 +1346,7 @@ fn convert_object_for<R: Read + Seek>(
         let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
         if !refs.is_empty() {
             let wanted: Vec<_> = refs.iter().map(|r| (r.group, r.id)).collect();
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_mut().map(|s| &mut **s), &source, &wanted, particles);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds.as_deref_mut(), &source, &wanted, particles);
             losses.extend(c.losses);
             device_tags = c.tags;
             device_materials = c.materials;
@@ -1454,7 +1454,7 @@ fn convert_object_for<R: Read + Seek>(
     // that does not convert leaves the object unanimated, named.
     let mut graph = None;
     let graph_id = match refs3.animation {
-        Some(a) => match crate::characters::graph_out(set, a, prefix, sounds.as_mut().map(|s| &mut **s)) {
+        Some(a) => match crate::characters::graph_out(set, a, prefix, sounds) {
             Ok((out, lost)) => {
                 let k = out.key.clone();
                 losses.extend(lost.into_iter().map(|l| (k.clone(), l)));

@@ -249,7 +249,8 @@ fn inspection(method: &str) -> bool {
         | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_FIELDS
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS
-        | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS
+        | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
+        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST
         | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
@@ -268,6 +269,8 @@ fn is_edit(method: &str) -> bool {
             | m::TAG_BLOCK_INSERT
             | m::TAG_BLOCK_CLEAR
             | m::TAG_BLOCK_MOVE
+            | m::TAG_CHECKPOINT_ADD
+            | m::TAG_CHECKPOINT_RESTORE
             | m::ENCOUNTERS_EDIT
 
     )
@@ -276,7 +279,7 @@ fn is_edit(method: &str) -> bool {
 /// The methods that write the map or package to disk: the owner's while a
 /// request waits for review.
 fn is_save(method: &str) -> bool {
-    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS)
+    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS | m::TAG_SAVE | m::TAG_COPY_CHANGES)
 }
 
 /// Whether a call stays inside `subject`; why not. A tag named by an id is

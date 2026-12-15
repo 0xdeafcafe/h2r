@@ -9,6 +9,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use map::ResourceFile;
 use map_pc::{PcKind, PcMap};
 use pc_tags::import::{ImportReport, to_xbox_map_over_store};
+use pc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tags::repo::TagKey;
 
@@ -108,16 +109,39 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
     if r.sounds > 0 {
         out.push_str(&format!("  merged {} of the map's own sounds into the sound table\n", r.sounds));
     }
+    if r.store_sounds > 0 {
+        out.push_str(&format!(
+            "  merged {} sounds the Xbox shared map leaves to other maps, from those maps\n",
+            r.store_sounds
+        ));
+    }
     if !r.vista_shaders.is_empty() {
         let mut how: BTreeMap<String, usize> = BTreeMap::new();
         for (_, h) in &r.vista_shaders {
-            *how.entry(format!("{h:?}")).or_insert(0) += 1;
+            *how.entry(h.word().to_string()).or_insert(0) += 1;
         }
         out.push_str(&format!(
             "  refitted {} shaders onto the Xbox templates ({})\n",
             r.vista_shaders.len(),
             counts(&how)
         ));
+        // Every approximated shader, by name: its look is a guess.
+        for (k, h) in &r.vista_shaders {
+            if let How::Approximated {
+                resolved,
+                by_role,
+                defaulted,
+                dropped_animations,
+            } = h
+            {
+                out.push_str(&format!(
+                    "    approximated {k}: {resolved} slots from Vista, {by_role} from its own maps, {defaulted} from the store's usual, {dropped_animations} animations dropped\n"
+                ));
+            }
+        }
+    }
+    if r.lightmap_pages_p8 > 0 || !r.lightmap_pages.is_empty() {
+        out.push_str(&lightmap_text(r));
     }
     if !r.dropped.is_empty() {
         out.push_str(&format!("  dropped {} mouse cursor tags\n", r.dropped.len()));
@@ -138,14 +162,53 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
     out
 }
 
+/// The lightmap lines: the pages made P8, and each page not exactly Vista's.
+fn lightmap_text(r: &ImportReport) -> String {
+    use pc_tags::raws::PageHow;
+    let (mut texels, mut exact) = (0u64, 0u64);
+    for (_, p) in &r.lightmap_pages {
+        if let PageHow::Palette { fit, .. } = &p.how {
+            texels += u64::from(fit.texels);
+            exact += u64::from(fit.exact);
+        }
+    }
+    let mut out = format!(
+        "  made {} lightmap pages P8 through their lightmap palettes; {} are approximated ({exact} of {texels} of their texels are palette entries)\n",
+        r.lightmap_pages_p8,
+        r.lightmap_pages.len()
+    );
+    for (key, p) in r.lightmap_pages.iter().take(LISTED) {
+        let line = match &p.how {
+            PageHow::Palette { group, index, fit, others } => format!(
+                "{} of {} texels exact, {} translucent, colour off by up to {}, palette {index} of group {group}{}",
+                fit.exact,
+                fit.texels,
+                fit.translucent,
+                fit.max_error,
+                if *others > 0 { format!(", {others} more palettes named and not used") } else { String::new() }
+            ),
+            PageHow::Colour => "kept a colour page".to_string(),
+            PageHow::Unnamed => "named by no render info: kept 32-bit".to_string(),
+        };
+        out.push_str(&format!("    {key} page {}: {line}\n", p.image));
+    }
+    if r.lightmap_pages.len() > LISTED {
+        out.push_str(&format!("    and {} more (--json lists them)\n", r.lightmap_pages.len() - LISTED));
+    }
+    out
+}
+
 pub(crate) fn report_json(r: &ImportReport) -> Value {
     json!({
         "converted": r.converted,
         "from_store": r.from_base.len(),
         "sounds": r.sounds,
+        "store_sounds": r.store_sounds,
         "shaders": r.vista_shaders.iter().map(|(k, h)| json!({"tag": k.to_string(), "how": format!("{h:?}")})).collect::<Vec<_>>(),
         "dropped": r.dropped.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "absent": r.absent.iter().map(|(k, by)| json!({"tag": k.to_string(), "named_by": by.to_string()})).collect::<Vec<_>>(),
+        "lightmap_pages_p8": r.lightmap_pages_p8,
+        "lightmap_pages_approximated": r.lightmap_pages.iter().map(|(k, p)| json!({"bitmap": k.to_string(), "page": p.image, "how": format!("{:?}", p.how)})).collect::<Vec<_>>(),
     })
 }
 
@@ -175,12 +238,11 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     use map::FourCC;
-    use pc_tags::import_shaders::How;
 
     #[test]
     fn help_documents_every_import_flag() {
         // The rest are export's and check's (cache_cmd.rs).
-        cli_help::assert_help_documented!(HELP, &["--target", "--pc-maps", "--shared"]);
+        cli_help::assert_help_documented!(HELP, &["--target", "--pc-maps", "--shared", "--disc"]);
     }
 
     fn args(s: &str) -> Result<Option<Args>> {
@@ -215,15 +277,31 @@ mod tests {
             converted: 5,
             from_base: vec![key(b"stem", "invented\\template")],
             dropped: vec![key(b"mcsr", "invented\\cursor")],
-            vista_shaders: vec![(key(b"shad", "invented\\shader"), How::Copied)],
+            vista_shaders: vec![
+                (key(b"shad", "invented\\shader"), How::Copied),
+                (
+                    key(b"shad", "invented\\guess"),
+                    How::Approximated {
+                        resolved: 2,
+                        by_role: 1,
+                        defaulted: 3,
+                        dropped_animations: 0,
+                    },
+                ),
+            ],
             refused: Vec::new(),
             absent: vec![(key(b"scen", "invented\\rock"), key(b"scnr", "invented\\level"))],
             sounds: 2,
+            store_sounds: 3,
+            lightmap_pages_p8: 0,
+            lightmap_pages: Vec::new(),
         };
         let t = report_text(&r);
         assert!(t.starts_with("  converted 5 of the map's own tags\n  took 1 tags from the Xbox tag store\n"), "{t}");
         assert!(t.contains("merged 2 of the map's own sounds"), "{t}");
-        assert!(t.contains("refitted 1 shaders onto the Xbox templates (Copied 1)"), "{t}");
+        assert!(t.contains("merged 3 sounds the Xbox shared map leaves to other maps"), "{t}");
+        assert!(t.contains("refitted 2 shaders onto the Xbox templates (Approximated 1, Copied 1)"), "{t}");
+        assert!(t.contains("approximated invented\\guess.shad: 2 slots from Vista, 1 from its own maps, 3 from the store's usual"), "{t}");
         assert!(t.contains("left out 1 tags only Vista's shared map holds (scen 1)"), "{t}");
         assert!(t.contains("invented\\rock") && t.contains("named by"), "{t}");
         let v = report_json(&r);

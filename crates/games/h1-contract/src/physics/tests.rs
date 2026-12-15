@@ -460,6 +460,7 @@ fn ground() -> entry::GroundPoints {
         points: vec![p(1.2, 0.8, true), p(1.2, -0.8, true), p(-1.0, 0.8, false), p(-1.0, -0.8, false)],
         suspension: Vec::new(),
         wheel_circumference: 0.0,
+        bodies: false,
     }
 }
 
@@ -522,6 +523,7 @@ fn lifting_points_ride_the_donors_antigravity_point() {
         points: vec![p(1.0, true), p(-1.0, true), p(0.0, false)],
         suspension: Vec::new(),
         wheel_circumference: 0.0,
+        bodies: false,
     };
     let e = entry::from_halo2_points(&body, &donor).unwrap();
     let r = e.read().unwrap();
@@ -529,6 +531,42 @@ fn lifting_points_ride_the_donors_antigravity_point() {
     let rides: Vec<i16> = points.iter().map(|m| m.powered).collect();
     assert_eq!(rides, [0, 0, -1]);
     assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Hover);
+}
+
+/// A hover vehicle with fewer lifting points than its donor lifts as much
+/// in all (the antigravity strength scaled by the donor's riders over its
+/// own), and with every point lifting its centre of mass sits across the
+/// ground at their middle, its height the points'.
+#[test]
+fn a_made_hover_vehicle_lifts_its_weight_level() {
+    let mut donor = donor_entry(4);
+    let powered = phys::ROOT_LEN + 2 * phys::MATRIX_LEN;
+    donor.phys[powered + phys::powered::FLAGS..powered + phys::powered::FLAGS + 4].copy_from_slice(&0x40u32.to_le_bytes());
+    putf(&mut donor.phys, powered + phys::powered::ANTIGRAVITY, 1.0);
+    for i in 0..3 {
+        let at = powered + phys::POWERED_LEN + i * phys::MASS_POINT_LEN + phys::point::POWERED;
+        donor.phys[at..at + 2].copy_from_slice(&0i16.to_le_bytes());
+    }
+    let p = |x: f32, z: f32| entry::GroundPoint { position: [x, 0.25, z], radius: 0.5, powered: false, lifts: true };
+    let body = entry::GroundPoints {
+        mass: 600.0,
+        root_node: "hull".into(),
+        points: vec![p(2.0, 0.2), p(-1.0, 0.4), p(-1.0, 0.6)],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
+        bodies: false,
+    };
+    let r = entry::from_halo2_points(&body, &donor).unwrap().read().unwrap();
+    let phys = r.phys.unwrap();
+    assert_eq!(phys.powered[0].antigravity[0], 1.0, "three riders on each side");
+    let two = entry::GroundPoints { points: vec![p(2.0, 0.2), p(-1.0, 0.4)], ..body.clone() };
+    let phys2 = entry::from_halo2_points(&two, &donor).unwrap().read().unwrap().phys.unwrap();
+    assert_eq!(phys2.powered[0].antigravity[0], 1.5, "the donor's three riders' lift on two");
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-6);
+    assert!(near(phys2.center_of_mass, [0.5, 0.25, 0.3]), "{:?}", phys2.center_of_mass);
+    // Unequal halves: the middle of the lifting points, not of their ends.
+    assert!((phys.center_of_mass[0] - 0.0).abs() < 1e-6, "{:?}", phys.center_of_mass);
+    assert!((phys.center_of_mass[2] - 0.4).abs() < 1e-6);
 }
 
 /// A wheeled donor laid out as Halo 1's warthog: two powered mass points
@@ -621,5 +659,35 @@ fn halo_1s_suspension_ray_weighs_the_made_depths_as_halo_2_does() {
         let halo1 = (2.0 * (1.0 - t)).clamp(0.0, 1.0);
         let halo2 = (1.0 - (d - compression) / (extension - compression)).clamp(0.0, 1.0);
         assert!((halo1 - halo2).abs() < 1e-5, "ground {d} below: Halo 1 {halo1}, Halo 2 {halo2}");
+    }
+}
+
+/// A vehicle whose points are its physics bodies (Halo 2's Banshee) takes
+/// the donor's mass points, laid out about its bodies' middle as they lie
+/// about the donor's centre of mass, so it rests on the donor's layout
+/// rather than balancing on one sphere.
+#[test]
+fn a_vehicle_of_bodies_takes_the_donors_layout() {
+    let donor = donor_entry(5);
+    let read = phys::Phys::read(&donor.phys).unwrap();
+    let body = entry::GroundPoints {
+        mass: 1500.0,
+        root_node: "frame".into(),
+        points: vec![entry::GroundPoint { position: [2.0, 0.0, 1.0], radius: 3.0, powered: false, lifts: true }],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
+        bodies: true,
+    };
+    let e = entry::from_halo2_points(&body, &donor).unwrap();
+    let made = e.read().unwrap().phys.unwrap();
+    assert_eq!(made.points.len(), read.points.len(), "the donor's mass points, not the one body");
+    assert_eq!(made.center_of_mass, [2.0, 0.0, 1.0]);
+    for (m, d) in made.points.iter().zip(&read.points) {
+        for a in 0..3 {
+            let want = body.points[0].position[a] + (d.position[a] - read.center_of_mass[a]);
+            assert!((m.position[a] - want).abs() < 1e-5, "{:?} from {:?}", m.position, d.position);
+        }
+        assert_eq!((m.radius, m.powered), (d.radius, d.powered));
+        assert!((m.mass - d.mass * 0.5).abs() < 1e-3, "the mass ratio 1500 / 3000");
     }
 }

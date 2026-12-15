@@ -1,18 +1,21 @@
 # Pose callees (`bd090`'s animation leaves)
 
 Status: Partly built. Six of `bd090`'s animation callees are Rust leaf
-ports; the animate `bdb60`, the after-root dispatcher `1090d0` and the
-small flag leaves (`b8bd0`, `bf5a0`, `bfc90`, `bff10`, `bfe80`, `bfed0`,
-`bfe20`, `b6780`) stay guest calls.
+ports. In the typed entry the small flag leaves (`b8bd0`, `bf5a0`,
+`bfc90`, `bff10`, `bfe80`, `bfed0`, `bfe20`, `b6780`) and the after-root
+dispatcher `1090d0` are Rust too; the animate `bdb60` stays a guest call.
 Code: `crates/engine/engine/src/sim_native/pose_callees.rs`, called from
-`crates/engine/engine/src/sim_physics/node_matrices.rs` (`direct`,
-`callee!`). Tests: `crates/engine/engine/src/sim_native/pose_callees/tests.rs`,
+`crates/engine/sim-bridge/src/sim_post_pose.rs` (`Calls::rust`, the typed
+entry in play) and `crates/engine/engine/src/sim_physics/node_matrices.rs`
+(`direct`, `callee!`, the oracle body). Tests: `crates/engine/engine/src/sim_native/pose_callees/tests.rs`,
 `crates/engine/engine/tests/sim_native_differential/pose_callees.rs`.
 Switch: `impl.sim.pose-callees` (on), listed in [switches.md](../../runtime/switches.md).
 
-The node matrices `bd090` (the Rust body `sim_objects::pose`, which
-[skeleton-walk.md](skeleton-walk.md) describes) runs each of these
-callees as a Rust function at its call site instead of a guest call.
+The node matrices `bd090` (the typed entry
+`sim_bridge::sim_post_pose::node_matrices_entry`, and the oracle body
+`sim_objects::pose`, which [skeleton-walk.md](skeleton-walk.md)
+describes) runs each of these callees as a Rust function at its call site
+instead of a guest call.
 Each port leaves every register, flag, MXCSR bit and byte the guest
 function leaves, its dead stack included, so the code after the site
 cannot tell which ran. A port whose callee reaches code that is still
@@ -47,18 +50,25 @@ that reaches the function's return writes its stores, in order.
 
 ## Interfaces
 
-- Called only from `node_matrices::update`, at `bd18c` (`e1670`), `bd1a7`
+- Called from the typed entry's host (`sim_post_pose::Calls::rust`,
+  which hands it the guest call's registers, `esp`, the guest's MXCSR at the entry and
+  arguments, the return address written at `esp`; a decline makes the guest
+  call) and from `node_matrices::update`, at `bd18c` (`e1670`), `bd1a7`
   (`1d3920`), `bd2a1` (`16d940`), `bd37d` (`1c6440`), `bd432` (`a98b0`)
   and `bd462` (`a9940`). Other callers of these functions still reach
-  the guest.
+  the guest, but for `e1670`: its entry is a typed entry
+  (`sim_bridge::sim_biped::callees`, kernel
+  `sim_objects::biped::queries::root_scale`), so a guest call to it, and
+  this port with the switch off, run that kernel.
 - `pose_callees::stats()` counts, per callee, the calls a port ran and
   the ones it declined.
 - The switch is read in `sim_bridge::sim_native`'s build.
 
 ## Rules and limits
 
-- The ports assume the masked MXCSR `bd090`'s body runs under
-  (`sim_physics::supported`, `Sse`); an unmasked exception would panic.
+- The ports assume a masked MXCSR (`sim_physics::supported` for the body;
+  for the typed entry, `sim_post_pose::Calls::pose_under`, which keeps
+  every callee a guest call, a gap, under one that unmasks an exception).
 - A fault in `16d940` or `e1670` leaves the stores before it, as the
   guest's would, and is reported by the body. A fault in a declining
   port's dry pass declines, and the guest call faults itself.

@@ -122,6 +122,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
     let mut backings: BTreeMap<(u32, u8, u32), TagKey> = BTreeMap::new();
+    let mut glows: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
     // Halo 2's colour and named.
     let palette = match hud::palette(&mut set.main) {
@@ -248,6 +249,33 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 step.tints.add(&o);
                 backings.insert((bitmap.0, p.sequence, unfilled.to_bits()), bkey);
             }
+            // One copy a glow sprite, its texels as they are: one image the
+            // walk colours (`hud::Role::Glow`). Art that does not decode is
+            // drawn from the converted bitmap, named.
+            for p in plan.pieces.iter().filter(|p| p.role == hud::Role::Glow) {
+                let Some(bitmap) = p.bitmap else { continue };
+                if glows.contains_key(&(bitmap.0, p.sequence)) {
+                    continue;
+                }
+                let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
+                let bm = h3_map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let (w, h, texels) = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        unshaped.push(format!("{}: its glow drawn from the whole bitmap, the art did not decode: {e}", p.name));
+                        continue;
+                    }
+                };
+                let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
+                let gkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_glow{}", p.sequence));
+                let c = h3_assets::ramp::baked(w, h, &texels).map_err(|e| e.to_string())?;
+                let b = Built::new_in(Game::Halo3, gkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
+                    .map_err(|e| e.to_string())?;
+                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                note_variant(variants, &b.tag.key, &o);
+                step.tints.add(&o);
+                glows.insert((bitmap.0, p.sequence), gkey);
+            }
             let ramp = |p: &hud::Piece| {
                 ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy))
             };
@@ -260,6 +288,8 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 } else if p.role.backing() {
                     let unfilled = hud::unfilled_alpha(&p.render).ok()?;
                     backings.get(&(p.bitmap?.0, p.sequence, unfilled.to_bits())).cloned()
+                } else if p.role == hud::Role::Glow {
+                    glows.get(&(p.bitmap?.0, p.sequence)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()

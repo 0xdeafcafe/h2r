@@ -262,7 +262,7 @@ radius's upper bound, `ai_stun_radius` and `emp_radius`
 yellow (ARGB 0, 1, 1, 0), `globals\falling` red (0.5, 1, 0, 0), the plasma
 grenade's `explosion` lighten 0.7 in 0, 0.008, 0.992, 0.035 within its 2
 world units; its `shock wave` (3.5 to 8) has no flash. Proof:
-`damage_flash_colour_is_read_after_the_pad` (`provenance.rs`).
+`damage_flash_colour_is_read_after_the_pad` (`provenance.rs`). Halo 2's own reader keeps only its teal and red presets; the engine shows a converted tag's flash as written, its colour and alpha, fade and intensity ([damage-flash.md](../../../engine/sim-objects/damage-flash.md)).
 
 **What a shot and a reload play.** Each barrel's `firing_effects` (`0x34`) holds one entry per
 Halo 1 trigger entry (`+0x108`, stride `0x84`, `h1::FiringEffect`), including both shot count bounds at `+0`.

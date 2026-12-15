@@ -80,7 +80,9 @@ fn element(doc: &TagDoc, tag: TagId, at: u32, l: &Layout) -> Value {
         if matches!(f.kind, Kind::Pad { .. }) {
             continue;
         }
-        out.insert(f.name.clone(), value(doc, tag, at, f));
+        // Keyed by the path step that names the field: two fields sharing a
+        // name are their offsets, so neither hides the other.
+        out.insert(step_name(l, f), value(doc, tag, at, f));
     }
     Value::Object(out)
 }
@@ -186,13 +188,112 @@ fn step(s: &str) -> Result<(&str, Option<u32>), String> {
     }
 }
 
-fn find<'a>(l: &'a Layout, name: &str) -> Option<&'a Field> {
+/// The field a path step names: `+0x<offset>`, or a name that only one
+/// field of the element has. A name two fields share (Object's and Item's
+/// `flags` in a weapon) is refused with the offsets that tell them apart,
+/// never resolved to the first: that one is another field.
+fn find<'a>(l: &'a Layout, name: &str) -> Result<&'a Field, String> {
     if let Some(hex) = name.strip_prefix("+0x")
         && let Ok(o) = u32::from_str_radix(hex, 16)
     {
-        return l.field_at(o);
+        return l
+            .field_at(o)
+            .ok_or_else(|| format!("no field at +{o:#x} in {}", l.name));
     }
-    l.fields.iter().find(|f| f.name == name)
+    let mut named = l.fields.iter().filter(|f| f.name == name);
+    match (named.next(), named.next()) {
+        (Some(f), None) => Ok(f),
+        (None, _) => Err(format!("no field {name:?} in {}", l.name)),
+        (Some(a), Some(b)) => {
+            let all: Vec<String> = [a, b]
+                .into_iter()
+                .chain(named)
+                .map(|f| {
+                    let section = if f.section.is_empty() { String::new() } else { format!(" ({})", f.section) };
+                    format!("+{:#x}{section}", f.offset)
+                })
+                .collect();
+            Err(format!(
+                "{} fields of {} are named {name:?}: name one by its offset, {}",
+                all.len(),
+                l.name,
+                all.join(" or ")
+            ))
+        }
+    }
+}
+
+/// Whether path step `name` (after the qualifiers `qual`) names an
+/// inherited section rather than a field: no field of `l` is called that,
+/// and a field sits in a section of that name (`object` of
+/// `item.object.flags`). The address of a field is its sections and name
+/// (`app/field_addr.rs`), so two **Flags** rows never share a path.
+fn is_qualifier(l: &Layout, qual: &[&str], name: &str) -> bool {
+    if name.starts_with("+0x") || l.fields.iter().any(|f| f.name == name) {
+        return false;
+    }
+    let mut q = qual.join(".");
+    if !q.is_empty() {
+        q.push('.');
+    }
+    q.push_str(name);
+    l.fields.iter().any(|f| {
+        let s = f.section.as_str();
+        s == q || s.starts_with(&format!("{q}.")) || s.ends_with(&format!(".{q}")) || s.contains(&format!(".{q}."))
+    })
+}
+
+/// [`find`] within the sections `qual` names: the field called `name`
+/// whose section is `qual` (or ends with it).
+fn find_in<'a>(l: &'a Layout, qual: &[&str], name: &str) -> Result<&'a Field, String> {
+    if qual.is_empty() {
+        return find(l, name);
+    }
+    let q = qual.join(".");
+    let tail = format!(".{q}");
+    let mut hits = l
+        .fields
+        .iter()
+        .filter(|f| f.name == name && (f.section == q || f.section.ends_with(&tail)));
+    match (hits.next(), hits.next()) {
+        (Some(f), None) => Ok(f),
+        (None, _) => Err(format!("no field {q}.{name} in {}", l.name)),
+        (Some(a), Some(b)) => Err(format!(
+            "fields of {} at +{:#x} and +{:#x} are both {q}.{name}: name one by its offset",
+            l.name, a.offset, b.offset
+        )),
+    }
+}
+
+/// The address of the field at `path` of `tag`
+/// ([`FieldAddr`](super::field_addr::FieldAddr)): its bytes, or with a
+/// `#data` path the payload's.
+pub fn addr(doc: &TagDoc, tag: TagId, path: &str) -> Result<super::field_addr::FieldAddr, String> {
+    use super::field_addr::{FieldAddr, FieldPath};
+    let fp = FieldPath::new(path);
+    let (at, _, f) = resolve(doc, tag, fp.descriptor().as_str())?;
+    let region = doc.region_of(tag).ok_or("no such tag")?;
+    let (at, len) = if fp.is_data() {
+        if !matches!(f.kind, Kind::Data) {
+            return Err(format!("{path}: only a data reference has a #data payload"));
+        }
+        let (n, a) = doc.pair(tag, at + f.offset).ok_or("the data is unreadable")?;
+        (a, n)
+    } else {
+        (at + f.offset, f.kind.width())
+    };
+    Ok(FieldAddr { tag, path: fp, region, at, len })
+}
+
+/// The path step that names `f` in its element `l`: its name, or
+/// `+0x<offset>` when another field of the element has the same name, so
+/// every row's path addresses its own field ([`find`]).
+pub(crate) fn step_name(l: &Layout, f: &Field) -> String {
+    if l.fields.iter().filter(|g| g.name == f.name).nth(1).is_some() {
+        format!("+{:#x}", f.offset)
+    } else {
+        f.name.clone()
+    }
 }
 
 /// A path with every step by its field's name, as the panel writes it
@@ -203,18 +304,23 @@ pub(crate) fn named_path(doc: &TagDoc, tag: TagId, path: &str) -> Result<String,
     }
     let mut layout = doc.layout(tag).ok_or("no layout for this group")?.clone();
     let mut out = Vec::new();
+    let mut qual: Vec<&str> = Vec::new();
     for part in path.split('.') {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?;
+        if index.is_none() && is_qualifier(&layout, &qual, name) {
+            qual.push(name);
+            continue;
+        }
+        let f = find_in(&layout, &qual, name)?;
+        qual.clear();
         let child = match (index, &f.kind) {
             (Some(i), Kind::Block(child)) => {
-                out.push(format!("{}[{i}]", f.name));
+                out.push(format!("{}[{i}]", step_name(&layout, f)));
                 Some(child.clone())
             }
             (Some(_), _) => return Err(format!("{name} is not a block")),
             (None, _) => {
-                out.push(f.name.clone());
+                out.push(step_name(&layout, f));
                 None
             }
         };
@@ -249,11 +355,15 @@ pub fn element_steps(doc: &TagDoc, tag: TagId, path: &str) -> Result<Vec<Element
     if path.is_empty() {
         return Ok(out);
     }
+    let mut qual: Vec<&str> = Vec::new();
     for part in path.split('.') {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?
-            .clone();
+        if index.is_none() && is_qualifier(&layout, &qual, name) {
+            qual.push(name);
+            continue;
+        }
+        let f = find_in(&layout, &qual, name)?.clone();
+        qual.clear();
         let (Some(i), Kind::Block(child)) = (index, &f.kind) else {
             return Err(format!("{part}: an element path steps through lists by index"));
         };
@@ -265,9 +375,10 @@ pub fn element_steps(doc: &TagDoc, tag: TagId, path: &str) -> Result<Vec<Element
             return Err(format!("{} has {n} elements, not {}", f.name, i + 1));
         }
         at = first + i * child.size;
+        let own = step_name(&layout, &f);
         let here = match out.last() {
-            Some(up) => format!("{}.{}[{i}]", up.path, f.name),
-            None => format!("{}[{i}]", f.name),
+            Some(up) => format!("{}.{own}[{i}]", up.path),
+            None => format!("{own}[{i}]"),
         };
         out.push(ElementStep {
             field: f,
@@ -354,12 +465,16 @@ fn resolve_path(
     let mut layout = doc.layout(tag).ok_or("no layout for this group")?.clone();
     let mut at = t.address;
     let parts: Vec<&str> = path.split('.').collect();
+    let mut qual: Vec<&str> = Vec::new();
     for (k, part) in parts.iter().enumerate() {
         let (name, index) = step(part)?;
-        let f = find(&layout, name)
-            .ok_or_else(|| format!("no field {name:?} in {}", layout.name))?
-            .clone();
         let last = k + 1 == parts.len();
+        if index.is_none() && !last && is_qualifier(&layout, &qual, name) {
+            qual.push(name);
+            continue;
+        }
+        let f = find_in(&layout, &qual, name)?.clone();
+        qual.clear();
         match (index, &f.kind) {
             (None, _) if last => return Ok((at, layout, f)),
             (Some(i), Kind::Block(child)) => {
@@ -393,6 +508,26 @@ fn resolve_path(
 /// `"group:name"` or null for tag references, hex for data of the same
 /// length; for a colour field also `"#aarrggbb"` or `{rgba, intensity?}`.
 pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
+    // `<field>#data`: the payload of a data reference, hex, at any length
+    // (a curve): one resize step, as the curve editor writes it.
+    if let Some(field) = path.strip_suffix(super::field_addr::FieldPath::DATA) {
+        let (at, layout, f) = resolve(doc, tag, field)?;
+        if !matches!(f.kind, Kind::Data) {
+            return Err(format!("{field}: only a data reference has a #data payload"));
+        }
+        let bytes = v
+            .as_str()
+            .and_then(crate::fields::parse_hex)
+            .ok_or_else(|| format!("{}: hex bytes", f.name))?;
+        return Ok(TagAction::ResizeData {
+            tag,
+            element: at,
+            layout,
+            field: f.offset,
+            bytes,
+            label: f.name.clone(),
+        });
+    }
     let (at, _, f) = resolve(doc, tag, path)?;
     if let Some(why) = f.storage_refusal() {
         return Err(why.to_owned());
@@ -642,8 +777,11 @@ pub fn block(doc: &TagDoc, tag: TagId, path: &str, op: BlockOp) -> Result<TagAct
 }
 
 /// The command that puts the field at `path` back to its value in the
-/// loaded file; none when it has that value. A list or data is put back
-/// by its elements or its bytes, not as one value.
+/// loaded file; none when it has that value. The value is the one its
+/// own element had there, wherever list inserts and removals since have
+/// moved the element (`TagDoc::element_origin`); an element the edits
+/// made has none, and is refused with that reason. A list or data is put
+/// back by its elements or its bytes, not as one value.
 pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, String> {
     if let Some(why) = doc.refusal(tag) {
         return Err(why.into());
@@ -661,7 +799,7 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
     let a = at + f.offset;
     let w = f.kind.width();
     let file = doc
-        .read_source(tag, a, w)
+        .read_origin(tag, at, f.offset, w)?
         .ok_or("the loaded file has no value here")?;
     if doc.read(tag, a, w).as_deref() == Some(file) {
         return Ok(None);

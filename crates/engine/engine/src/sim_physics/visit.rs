@@ -4,13 +4,16 @@ use super::spatial::{fp_error, scalar};
 use super::*;
 use guest_layout::datum::layout;
 use crate::light_constants::Sse;
+use ::sim_objects::marks::{self, Marks};
 
 pub(crate) const SITES: [u32; 3] = [0xbb0e9, 0xbb17e, 0xbb2c4];
 const FRAME: u32 = 0x420;
 const ARG: u32 = FRAME + 20;
-const QUERY_ACTIVE: u32 = 0x004d_e2f8;
-const GENERATION: u32 = 0x004d_e2fc;
-const VISITED: u32 = 0x004d_e300;
+/// The object visit marks: the in-use byte and the generation stay at
+/// retail's addresses; each slot's mark is the installed array's
+/// (`sim_objects::marks`).
+const QUERY_ACTIVE: u32 = Marks::RETAIL.active;
+const GENERATION: u32 = Marks::RETAIL.generation;
 const PORTAL_ACTIVE: u32 = 0x004e_7411;
 const PORTAL_EPOCH: u32 = 0x004e_7414;
 const RADIUS_THRESHOLD: u32 = 0x0045_dbd8;
@@ -74,8 +77,10 @@ fn candidates(c: &mut CpuAbi, g: &mut Guest, first: bool) -> Result<bool> {
         if c.ecx & c.esi != 0 {
             c.esi = g.u32(GENERATION)?;
             c.ecx = c.eax & 0xffff;
-            let mark = VISITED + c.ecx * 4;
-            if g.u32(mark)? != c.esi {
+            let mark = marks::at_or_gap(&marks::current(), c.eax, "spatial visit bb050 (sim_physics)");
+            if let Some(mark) = mark
+                && g.u32(mark)? != c.esi
+            {
                 g.set_u32(mark, c.esi)?;
                 if overlaps(c, g, first)? {
                     c.ecx = g.u32(sp.wrapping_add(16))?;

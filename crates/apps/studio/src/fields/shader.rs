@@ -553,7 +553,12 @@ fn preview(
                 ui.text_colored(theme::WARN, format!("{} {s}", icon::ALERT));
             }
         }
-        Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} No preview: {e}", icon::ALERT)),
+        // A failed render draws its reason where the picture goes, never an
+        // empty well; the textures, colours and vectors below stay.
+        Some(Err(e)) => {
+            let (title, hint) = crate::ui::tags::preview::no_preview(e);
+            crate::ui::controls::view_state(ui, crate::ui::controls::ViewState::Failed, title, &hint, None);
+        }
         None => {}
     }
 }
@@ -579,14 +584,12 @@ fn in_use_row(ui: &Ui, app: &App, shader: TagId, st: &mut ShaderUi) {
     };
     match users {
         Err(e) => ui.text_disabled(format!("In use \u{b7} not read: {e}")),
-        Ok(u) if u.is_empty() => ui.text_disabled("In use \u{b7} no object of this map draws it"),
+        Ok(u) if u.is_empty() => {
+            ui.text_disabled(crate::ui::tags::preview::drawn_by(0, ("object", "objects"), app.shown_map_name()));
+        }
         Ok(u) => {
             let first = &u[0];
-            ui.text(format!(
-                "In use \u{b7} {} {}",
-                u.len(),
-                if u.len() == 1 { "object" } else { "objects" }
-            ));
+            ui.text(crate::ui::tags::preview::drawn_by(u.len(), ("object", "objects"), app.shown_map_name()));
             if !u.iter().any(|x| st.shape == Shape::Object(x.object)) {
                 ui.same_line();
                 if crate::ui::controls::ghost(ui, &format!("Show on {}", first.label()), "shader-in-use-first") {

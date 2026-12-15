@@ -382,38 +382,146 @@ fn the_effects_change_the_basis_the_corners_are_laid_on() {
 }
 
 #[test]
-fn a_depleted_meter_pulses_red_until_the_first_recharge() {
+fn a_depleted_meter_flashes_red_until_the_first_recharge() {
     let mut w = bitmap(1, 1, 0);
     w[5] = 2;
     let mut r = record();
     put_f32(&mut r, 0x2c, 0.0);
     let mut s = session();
-    s.clock = (0, 0.1);
+    // A tick as long as the flash's rise: rest, peak, rest.
+    s.clock = (0, WARNING_RISE);
     let read = |w: &[u8], r: &[u8], s: &Session| depletion_colour(w, &inputs(&w[4..8], r, None, s));
     assert_eq!(read(&w, &r, &s), None);
     put_u16(&mut w, 0x60, DEPLETION_METER);
-    assert_eq!(read(&w, &r, &s), Some(0xff60_2525));
-    s.clock.0 = 3;
+    assert_eq!(read(&w, &r, &s), Some(0xff03_2037));
+    s.clock.0 = 1;
     assert_eq!(read(&w, &r, &s), Some(0xfff0_2525));
-    s.clock.0 = 6;
-    assert_eq!(read(&w, &r, &s), Some(0xff60_2525));
+    s.clock.0 = 2;
+    assert_eq!(read(&w, &r, &s), Some(0xff03_2037));
     for fill in [0.001, 1.0, 2.0, f32::NAN] {
         put_f32(&mut r, 0x2c, fill);
         assert_eq!(read(&w, &r, &s), None);
     }
+    assert_eq!((WARNING_REST, WARNING_PEAK, WARNING_RISE), (0x03_2037, 0xf0_2525, 0.15));
+}
+
+#[test]
+fn the_warning_flash_rises_and_falls_in_equal_time() {
+    assert_eq!(warning_strength(0.0), 0.0);
+    assert_eq!(warning_strength(WARNING_RISE), 1.0);
+    assert_eq!(warning_strength(2.0 * WARNING_RISE), 0.0);
+    let (up, down) = (warning_strength(0.05), warning_strength(0.25));
+    assert!((up - 1.0 / 3.0).abs() < 1e-4 && (down - 1.0 / 3.0).abs() < 1e-4, "{up} {down}");
+    assert!((warning_strength(0.375) - 0.5).abs() < 1e-4);
+    assert_eq!(warning_strength(f32::NAN), 0.0);
+    assert_eq!(warning_strength(f32::INFINITY), 0.0);
+}
+
+#[test]
+fn an_empty_depletion_meter_is_drawn_whole() {
+    let mut w = bitmap(1, 1, 0);
+    w[5] = 2;
+    put_u16(&mut w, 0x60, DEPLETION_METER);
+    let shader_inputs = |w: &[u8], inputs: [f32; 4]| {
+        let d = bitmap_widget(w, &inputs, &record(), &FULL, None, &WHOLE, &art(), &no_effects).unwrap().unwrap();
+        [d.quads[0].writes[0].1, d.quads[0].writes[1].1].map(f32::from_bits)
+    };
+    // Empty, the shader fills it; with any charge it reads the charge.
+    assert_eq!(shader_inputs(&w, [0.0, 7.5, 0.0, 0.0]), [1.0, 7.5]);
+    assert_eq!(shader_inputs(&w, [0.25, 7.5, 0.0, 0.0]), [0.25, 7.5]);
+    // An unmarked meter stays empty.
+    put_u16(&mut w, 0x60, 0);
+    assert_eq!(shader_inputs(&w, [0.0, 7.5, 0.0, 0.0]), [0.0, 7.5]);
+}
+
+#[test]
+fn a_depletion_frame_moves_to_the_flash_colour_and_gives_its_shader_no_inputs() {
+    let mut w = bitmap(1, 1, 0);
+    w[5] = 2;
+    let mut r = record();
+    put_f32(&mut r, 0x2c, 0.0);
+    let mut s = session();
+    s.clock = (0, WARNING_RISE);
+    let read = |w: &[u8], r: &[u8], s: &Session| frame_warning(w, &inputs(&w[4..8], r, None, s));
+    assert_eq!(read(&w, &r, &s), None);
+    put_u16(&mut w, 0x60, DEPLETION_FRAME);
+    // Its own colours at rest, the flash colour at the peak.
+    assert_eq!(read(&w, &r, &s), Some(0x00f0_2525));
+    s.clock.0 = 1;
+    assert_eq!(read(&w, &r, &s), Some(0xfff0_2525));
+    // It is no meter: nothing of it is filled or recoloured as one.
+    assert_eq!(depletion_colour(&w, &inputs(&w[4..8], &r, None, &s)), None);
+    put_f32(&mut r, 0x2c, 0.5);
+    assert_eq!(read(&w, &r, &s), None);
+    // The shader sees the zeros it saw before the build gave it inputs.
+    for inputs in [[0.0, 7.5, 0.0, 0.0], [1.0, 7.5, 0.0, 0.0]] {
+        let d = bitmap_widget(&w, &inputs, &r, &FULL, None, &WHOLE, &art(), &no_effects).unwrap().unwrap();
+        assert_eq!([d.quads[0].writes[0].1, d.quads[0].writes[1].1], [0, 0]);
+    }
+}
+
+#[test]
+fn a_vitality_meter_is_yellow_at_half_and_flashes_red_at_a_quarter() {
+    // The body (input 17, record +0x28) fills it; the clock (input 2)
+    // paces the flash.
+    let mut w = bitmap(2, 1, 0);
+    w[4..8].copy_from_slice(&[0x11, 2, 0, 0]);
+    let mut r = record();
+    let mut s = session();
+    s.clock = (0, WARNING_RISE);
+    let read = |w: &[u8], r: &[u8], s: &Session, elite: bool| vitality_colour(w, &inputs(&w[4..8], r, None, s), elite);
+    // Unmarked, a meter keeps its shader's colour at any fill.
+    put_f32(&mut r, 0x28, 0.1);
+    assert_eq!(read(&w, &r, &s, false), None);
+    // On a legacy plate the shader's colour is the plate's; on a layered
+    // one the meter takes the shield meter's, the Elite's for an Elite.
+    let states = [
+        (1.0, None, Some(0xff00_78f0), Some(0xff9c_46c1)),
+        (0.625, None, Some(0xff00_78f0), Some(0xff9c_46c1)),
+        (0.5001, None, Some(0xff00_78f0), Some(0xff9c_46c1)),
+        (0.5, Some(CAUTION_COLOUR), Some(CAUTION_COLOUR), Some(CAUTION_COLOUR)),
+        (0.375, Some(CAUTION_COLOUR), Some(CAUTION_COLOUR), Some(CAUTION_COLOUR)),
+        (0.2501, Some(CAUTION_COLOUR), Some(CAUTION_COLOUR), Some(CAUTION_COLOUR)),
+        (0.25, Some(0xff60_2525), Some(0xff91_0000), Some(0xff91_0000)),
+        (0.125, Some(0xff60_2525), Some(0xff91_0000), Some(0xff91_0000)),
+        (0.0, Some(0xff60_2525), Some(0xff91_0000), Some(0xff91_0000)),
+        (f32::NAN, None, None, None),
+    ];
+    for (fill, legacy, chief, elite) in states {
+        put_f32(&mut r, 0x28, fill);
+        put_u16(&mut w, 0x60, VITALITY_METER);
+        assert_eq!(read(&w, &r, &s, false), legacy, "{fill}");
+        assert_eq!(read(&w, &r, &s, true), legacy, "{fill}");
+        put_u16(&mut w, 0x60, LAYERED_VITALITY_METER);
+        assert_eq!(read(&w, &r, &s, false), chief, "{fill}");
+        assert_eq!(read(&w, &r, &s, true), elite, "{fill}");
+    }
+    assert_eq!(CAUTION_COLOUR, 0xfffe_e181);
+    assert_eq!(shield_layer_colours(false), (0x00_55aa, 0x00_78f0));
+    assert_eq!(shield_layer_colours(true), (0x45_059a, 0x9c_46c1));
+    // The flash is the empty shield meter's: its peak one rise in.
+    put_f32(&mut r, 0x28, 0.125);
+    s.clock.0 = 1;
+    assert_eq!(read(&w, &r, &s, false), Some(0xffff_0000));
+    put_u16(&mut w, 0x60, VITALITY_METER);
+    assert_eq!(read(&w, &r, &s, false), Some(0xfff0_2525));
+    // It is no depleted meter, and a depleted meter no vitality meter.
+    assert_eq!(depletion_colour(&w, &inputs(&w[4..8], &r, None, &s)), None);
+    put_u16(&mut w, 0x60, DEPLETION_METER);
+    assert_eq!(read(&w, &r, &s, false), None);
 }
 
 #[test]
 fn our_special_types_stay_clear_of_the_digits_and_the_reticle_halves() {
     // 0x0400 and 0x0401 are the dual reticle's halves (h1_contract::hud);
     // a digit widget has bit 0x0100 (tags::hud_digit); retail's are below 8.
-    for ours in [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER] {
+    for ours in [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER, VITALITY_METER, DEPLETION_FRAME, LAYERED_VITALITY_METER] {
         assert!(!matches!(ours, 0x0400 | 0x0401), "{ours:#x}");
         assert_eq!(ours & 0x0300, 0, "{ours:#x}");
         assert!(ours >= 8, "{ours:#x}");
     }
     assert_eq!(RETICLE_HALVES, [0x0400, 0x0401]);
-    let all = [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER];
+    let all = [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER, VITALITY_METER, DEPLETION_FRAME, LAYERED_VITALITY_METER];
     assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| a != b)));
 }
 
@@ -815,4 +923,34 @@ fn a_digit_widget_draws_its_places_digit_as_that_sprite() {
     let sheet = Tag { sprites: 10, images: 0, bounds: [0.0, 0.25, 0.0, 1.0] };
     let d = bitmap_widget(&w, &[7.0, 0.0, 0.0, 0.0], &record(), &FULL, None, &sheet, &art(), &no_effects).unwrap().unwrap();
     assert_eq!(d.sprite.image, 0);
+}
+
+#[test]
+fn a_depletion_glow_shows_only_while_its_meter_is_empty_and_pulses_its_alpha() {
+    let mut w = bitmap(1, 1, 0);
+    w[5] = 2;
+    let mut r = record();
+    put_f32(&mut r, 0x2c, 0.0);
+    let mut s = session();
+    s.clock = (0, WARNING_RISE);
+    let read = |w: &[u8], r: &[u8], s: &Session| {
+        let i = inputs(&w[4..8], r, None, s);
+        (target_shown(w, &i), target_colour(w, &i))
+    };
+    // Unmarked, a widget on the shield is shown in its own colour.
+    assert_eq!(read(&w, &r, &s), (true, None));
+    put_u16(&mut w, 0x60, DEPLETION_GLOW);
+    // At the flash's rest a tenth of its alpha, all of it at the peak.
+    assert_eq!(read(&w, &r, &s), (true, Some(0x1aff_1111)));
+    s.clock.0 = 1;
+    assert_eq!(read(&w, &r, &s), (true, Some(0xffff_1111)));
+    // With any charge it is not drawn.
+    for fill in [0.001, 1.0, 2.0] {
+        put_f32(&mut r, 0x2c, fill);
+        assert_eq!(read(&w, &r, &s), (false, None));
+    }
+    // Its shader sees no inputs, as a frame's does.
+    let d = bitmap_widget(&w, &[0.0, 7.5, 0.0, 0.0], &r, &FULL, None, &WHOLE, &art(), &no_effects).unwrap().unwrap();
+    assert_eq!([d.quads[0].writes[0].1, d.quads[0].writes[1].1], [0, 0]);
+    assert_eq!((GLOW_COLOUR, GLOW_REST), (0xff_1111, 0.1));
 }

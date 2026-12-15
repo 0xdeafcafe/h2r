@@ -8,6 +8,21 @@ use super::{Action, App, Doc};
 use super::anim::DraftPlacement;
 use super::package_doc::{self, Refusal};
 
+/// The path a playlist file saved as a new item of a package takes (or its
+/// first free `-<n>` sibling).
+const PLAYLIST_SOURCE: &str = "playlists/multiplayer_hopper.dat";
+
+/// Where the Playlists Save writes ([`App::playlist_save_place`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaylistPlace {
+    pub package: String,
+    /// The file in the package.
+    pub file: String,
+    /// The open file is this item: Save updates it. Else Save adds it as
+    /// a new item, a copy of the file it was opened from.
+    pub own: bool,
+}
+
 impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {
@@ -19,6 +34,18 @@ impl App {
             },
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Playlists => Action::SaveHopper,
+            // UI Screens saves as its inspector's Save does: our screens'
+            // files (typed text too), or the map for a retail screen.
+            Doc::Ui => {
+                let edited = match self.ui_screens.pick.as_ref()? {
+                    super::Pick::Native { .. } => self.ui_screens.edit.dirty(),
+                    super::Pick::Retail { .. } => self.session.is_dirty(),
+                };
+                if !edited {
+                    return None;
+                }
+                Action::UiEdit(super::ui_screens::edit::EditAction::Save)
+            }
             Doc::Map => Action::Save,
             Doc::Tag(id) => {
                 if let Some((tag, doc, placement)) = &self.anim.save_selection
@@ -39,11 +66,11 @@ impl App {
                 }
                 Action::Save
             }
-            Doc::GameSetup => {
-                let what = match self.game_setup.page {
-                    super::game_setup::SetupPage::Skulls => super::game_setup::Saved::Skulls,
-                    super::game_setup::SetupPage::Campaigns => super::game_setup::Saved::Campaign,
-                    super::game_setup::SetupPage::Variants => super::game_setup::Saved::Variants,
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => {
+                let what = match doc {
+                    Doc::Skulls => super::game_setup::Saved::Skulls,
+                    Doc::Campaigns => super::game_setup::Saved::Campaign,
+                    _ => super::game_setup::Saved::Variants,
                 };
                 Action::GameSetup(super::game_setup::SetupAction::Save(what))
             }
@@ -96,14 +123,29 @@ impl App {
         let file = self.hoppers.build().map_err(|e| Refusal::Refused(e.to_string()))?;
         let format = self.hoppers.format().expect("built");
         let bytes = hopper_edit::write_file(&file, format).map_err(|e| Refusal::Refused(e.to_string()))?;
-        let origin = self.hoppers.path()
-            .filter(|p| p.extension().is_some_and(|ext| ext == "dat"));
         let path = package_doc::put_document(
-            &self.data_root(), target, Kind::Playlist, origin,
-            "playlists/multiplayer_hopper.dat", &bytes,
+            &self.data_root(), target, Kind::Playlist, self.playlist_origin(),
+            PLAYLIST_SOURCE, &bytes,
         )?;
         self.hoppers.mark_saved(&path, file);
         Ok(path)
+    }
+
+    /// The playlist file Save updates in place when it is an item of the
+    /// target: the open `.dat`.
+    fn playlist_origin(&self) -> Option<&Path> {
+        self.hoppers.path().filter(|p| p.extension().is_some_and(|ext| ext == "dat"))
+    }
+
+    /// Where the Playlists Save writes ([`Self::save_playlist_item`]), as
+    /// the page and the command's text say it: the open file's own item
+    /// in the edit target, else a new item there. `None` with no target
+    /// (the first Save asks for one); the reason when the target cannot
+    /// take it.
+    pub(crate) fn playlist_save_place(&self) -> Option<Result<PlaylistPlace, String>> {
+        let package = self.edit_target()?;
+        let place = package_doc::document_place(&self.data_root(), &package, Kind::Playlist, self.playlist_origin(), PLAYLIST_SOURCE);
+        Some(place.map(|(file, own)| PlaylistPlace { package, file, own }).map_err(|e| e.to_string()))
     }
 
     pub(crate) fn save_voice_item(

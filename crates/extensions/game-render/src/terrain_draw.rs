@@ -67,6 +67,7 @@ fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 
 /// the triangles of the cells that draw it. `material_of` turns a material
 /// name into the model-local index (the group's list). A patch with every
 /// cell a hole has no part.
+#[cfg(test)]
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
     mesh_with_edges(p, &[None; 4], material_of)
 }

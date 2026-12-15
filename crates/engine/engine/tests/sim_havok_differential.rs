@@ -2511,8 +2511,8 @@ fn the_integrate_phase_corpus_holds_for_600_steps() {
 
 // ---- the structure polygon builder `0x001edd00` ----------------------------
 
-use engine::sim_physics::structure_polygon as polygon_arm;
-use sim_havok::structure::{self as structure, Fallback as PolygonDecline};
+use engine::sim_physics::structure_polygon::{self as polygon_arm, Plan};
+use sim_havok::structure::{self as structure, Refusal};
 
 const BUILDER: u32 = 0x001e_dd00;
 const POLY_BSP: u32 = 0x0070_0000;
@@ -2533,11 +2533,16 @@ struct PolyCall {
 /// words (a NaN or a denormal now and then), and on odd seeds a transform
 /// whose scale is one or not.
 fn poly_surface(r: &mut Rng, m: &mut FlatMemory, transformed: bool) -> PolyCall {
+    let n = 3 + r.below(6);
+    poly_ring(r, m, transformed, n)
+}
+
+/// [`poly_surface`] with a ring of `n` edges.
+fn poly_ring(r: &mut Rng, m: &mut FlatMemory, transformed: bool, n: u32) -> PolyCall {
     let surface = r.below(0x8000);
     word(m, POLY_BSP + structure::BSP_SURFACES, POLY_RECORD.wrapping_sub(surface.wrapping_mul(8)));
     word(m, POLY_BSP + structure::BSP_EDGES, POLY_EDGES);
     word(m, POLY_BSP + structure::BSP_VERTICES, POLY_VERTICES);
-    let n = 3 + r.below(6);
     let mut edges: Vec<u32> = Vec::new();
     while edges.len() < n as usize {
         let e = r.below(2000);
@@ -2600,8 +2605,8 @@ fn poly_stack(m: &mut FlatMemory, a: &structure::Args) {
     }
 }
 
-/// Run the lifted builder and check its registers.
-fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::Args, mxcsr: u32, why: &str) {
+/// Run the lifted builder and check its registers; returns its MXCSR.
+fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::Args, mxcsr: u32, why: &str) -> u32 {
     poly_stack(m, a);
     let mut cpu = Cpu { gpr: [0, a.shape, 0, 0x1111, STACK, 0x2222, 0x3333, a.transform], eip: BUILDER, ..Cpu::default() };
     cpu.mxcsr = mxcsr;
@@ -2609,6 +2614,7 @@ fn run_builder(code: &mut lifted::Original, m: &mut FlatMemory, a: &structure::A
     let after = abi_cpu(&cpu);
     assert_eq!((after.eax, after.ecx, after.edx, after.esp), (a.shape, a.shape, a.tail, STACK + 0x18), "{why}: eax, ecx, edx, ret 0x14");
     assert_eq!((after.ebx, after.ebp, after.esi, after.edi), (0x1111, 0x2222, 0x3333, a.transform), "{why}");
+    after.mxcsr
 }
 
 fn builder_code(image: &Image) -> lifted::Original {
@@ -2617,8 +2623,20 @@ fn builder_code(image: &Image) -> lifted::Original {
     code
 }
 
+/// The builder's entry registers for `a`, with `mxcsr`.
+fn poly_cpu(a: &structure::Args, mxcsr: u32) -> runtime::CpuAbi {
+    runtime::CpuAbi { ecx: a.shape, edi: a.transform, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, esp: STACK, mxcsr, ..runtime::CpuAbi::default() }
+}
+
+/// The guest's RAM as a flat memory.
+fn flat(g: &Guest, base: &FlatMemory) -> FlatMemory {
+    let start = g.mappings()[0].physical_start as usize;
+    FlatMemory { bytes: g.physical_ram()[start..start + RAM].to_vec(), ..base.clone() }
+}
+
 /// Seeded surfaces, untransformed and transformed under every rounding
-/// mode: the shape's words equal the lifted builder's, byte for byte.
+/// mode: the shape's words and the MXCSR flags equal the lifted builder's,
+/// byte for byte.
 #[test]
 fn structure_polygons_match_the_lifted_builder() {
     let Some((image, base)) = ram() else { return };
@@ -2631,21 +2649,23 @@ fn structure_polygons_match_the_lifted_builder() {
         let before = mem.clone();
         let view = Flat(&before);
         let mut j = Journal::new(&view);
-        let n = structure::build(&mut j, &call.args, mxcsr).unwrap_or_else(|f| panic!("seed {seed}: declined {f:?}"));
+        let mut env = mxcsr;
+        let n = structure::build_in(&mut j, &call.args, &mut env).unwrap_or_else(|f| panic!("seed {seed}: refused {f:?}"));
         assert_eq!(n, call.vertices, "seed {seed}");
         let mut expected = before.clone();
         apply(&mut expected, j);
         let why = format!("seed {seed} ({n} vertices, transform {:#x}) mxcsr {mxcsr:#x}", call.args.transform);
-        run_builder(&mut code, &mut mem, &call.args, mxcsr, &why);
+        let lifted_mxcsr = run_builder(&mut code, &mut mem, &call.args, mxcsr, &why);
+        assert_eq!(lifted_mxcsr, env, "{why}: the MXCSR flags");
         clear_frame([&mut mem, &mut expected], 0x14);
         assert_eq!(first_difference(&mem, &expected), None, "{why}: first different byte");
     }
 }
 
-/// The arm end to end: an audited call's prediction matches the lifted
-/// answer, and an applied one leaves memory and the registers as it does.
+/// The entry end to end: a captured call's prediction matches the lifted
+/// answer, and the answered call leaves memory and the registers as it does.
 #[test]
-fn the_polygon_arm_answers_as_the_lifted_builder() {
+fn the_polygon_entry_answers_as_the_lifted_builder() {
     let Some((image, base)) = ram() else { return };
     let mut code = builder_code(image);
     for seed in 0..32u64 {
@@ -2653,57 +2673,133 @@ fn the_polygon_arm_answers_as_the_lifted_builder() {
         let mut mem = base.clone();
         let call = poly_surface(&mut r, &mut mem, seed % 2 == 1);
         poly_stack(&mut mem, &call.args);
-        let cpu = runtime::CpuAbi { ecx: POLY_SHAPE, edi: call.args.transform, ebx: 0x1111, ebp: 0x2222, esi: 0x3333, esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
-        let prediction = polygon_arm::capture(&cpu, &guest(&mem)).unwrap_or_else(|f| panic!("seed {seed}: declined {f:?}"));
+        let cpu = poly_cpu(&call.args, 0x1f80);
+        let Ok(Plan::Answer(prediction)) = polygon_arm::capture(&cpu, &guest(&mem)) else { panic!("seed {seed}: no held answer") };
         assert_eq!(prediction.vertices, call.vertices);
         let mut lifted = mem.clone();
-        run_builder(&mut code, &mut lifted, &call.args, 0x1f80, &format!("seed {seed}"));
+        let lifted_mxcsr = run_builder(&mut code, &mut lifted, &call.args, 0x1f80, &format!("seed {seed}"));
         let mut answered = cpu;
-        (answered.eax, answered.edx, answered.esp) = (POLY_SHAPE, call.args.tail, STACK + 0x18);
-        assert!(prediction.matches(&answered, &guest(&lifted)), "seed {seed}: the audit matches the lifted answer");
+        (answered.eax, answered.edx, answered.esp, answered.mxcsr) = (POLY_SHAPE, call.args.tail, STACK + 0x18, lifted_mxcsr);
+        assert!(prediction.matches(&answered, &guest(&lifted)), "seed {seed}: the prediction matches the lifted answer");
         let mut applied = guest(&mem);
         let mut regs = cpu;
-        assert!(prediction.apply(&mut regs, &mut applied), "seed {seed}");
-        assert_eq!((regs.eax, regs.ecx, regs.edx, regs.esp), (POLY_SHAPE, POLY_SHAPE, call.args.tail, STACK + 0x18));
-        let start = applied.mappings()[0].physical_start as usize;
-        let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
+        let (target, built) = polygon_arm::answer(&mut regs, &mut applied).unwrap();
+        assert_eq!((target, built), (EXIT, Ok(call.vertices)), "seed {seed}");
+        assert_eq!((regs.eax, regs.ecx, regs.edx, regs.esp, regs.mxcsr), (POLY_SHAPE, POLY_SHAPE, call.args.tail, STACK + 0x18, lifted_mxcsr));
+        let mut model = flat(&applied, &base);
         clear_frame([&mut lifted, &mut model], 0x14);
         assert_eq!(first_difference(&lifted, &model), None, "seed {seed}: first different byte");
     }
 }
 
-/// A ring that never closes, a transform under an unmasked MXCSR and an
-/// unaligned shape: declined with nothing written, each reason counted.
+/// The calls the builder once sent to its lifted body, where retail's
+/// behaviour is defined: an unaligned shape (retail's unaligned stores),
+/// a transform under an MXCSR with an exception unmasked that nothing
+/// raises, and stores that share physical bytes through an aliased
+/// mapping (retail's order decides). Each is answered as retail answers it.
 #[test]
-fn polygons_the_model_does_not_cover_are_declined_and_counted() {
+fn polygons_retail_defines_are_answered_as_the_lifted_builder() {
+    let Some((image, base)) = ram() else { return };
+    let mut code = builder_code(image);
+    for (case, transformed, mxcsr) in [("unaligned", false, 0x1f80), ("unaligned", true, 0x1f80), ("unmasked", true, 0x1f00), ("unmasked", false, 0x1f00)] {
+        for seed in 0..16u64 {
+            let mut r = Rng(0xdef0_0000 + seed);
+            let mut mem = base.clone();
+            let mut call = poly_surface(&mut r, &mut mem, transformed);
+            if case == "unaligned" {
+                call.args.shape = POLY_SHAPE + 1 + (seed % 3) as u32;
+            }
+            poly_stack(&mut mem, &call.args);
+            let why = format!("{case} seed {seed} mxcsr {mxcsr:#x}");
+            let mut lifted = mem.clone();
+            let lifted_mxcsr = run_builder(&mut code, &mut lifted, &call.args, mxcsr, &why);
+            let mut g = guest(&mem);
+            let mut cpu = poly_cpu(&call.args, mxcsr);
+            let (_, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+            assert_eq!(built, Ok(call.vertices), "{why}");
+            assert_eq!((cpu.eax, cpu.edx, cpu.esp, cpu.mxcsr), (call.args.shape, call.args.tail, STACK + 0x18, lifted_mxcsr), "{why}");
+            let mut model = flat(&g, &base);
+            clear_frame([&mut lifted, &mut model], 0x14);
+            assert_eq!(first_difference(&lifted, &model), None, "{why}: first different byte");
+        }
+    }
+    // Aliased: two virtual pages over one physical page, the shape across
+    // them so that vertex 254 (`+0x1000`) shares bytes with the header
+    // (`+0x00`). Retail stores in order: the header, the vertices over it,
+    // then the tail at `+0x08` over vertex 254's `z`.
+    const W1: u32 = 0x0100_0000;
+    let mut r = Rng(0xa11a_5000);
+    let mut mem = base.clone();
+    let mut call = poly_ring(&mut r, &mut mem, false, 255);
+    poly_stack(&mut mem, &call.args);
+    let mut lifted = mem.clone();
+    run_builder(&mut code, &mut lifted, &call.args, 0x1f80, "aliased");
+    let len = 0x20 + 16 * 255;
+    let mut want = lifted.bytes[POLY_SHAPE as usize..(POLY_SHAPE + len) as usize].to_vec();
+    let top: Vec<u8> = want[0x1000..0x1010].to_vec();
+    want[..0x10].copy_from_slice(&top);
+    want[8..12].copy_from_slice(&call.args.tail.to_le_bytes());
+    want[0x1008..0x100c].copy_from_slice(&call.args.tail.to_le_bytes());
+    let mut g = guest(&mem);
+    let page = g.mappings()[0].physical_start + 0x0074_0000;
+    g.map(W1, 0x1000, page, Permissions::RW).unwrap();
+    g.map(W1 + 0x1000, 0x1000, page, Permissions::RW).unwrap();
+    call.args.shape = W1 + 0xff0;
+    let mut cpu = poly_cpu(&call.args, 0x1f80);
+    assert!(matches!(polygon_arm::capture(&cpu, &g), Ok(Plan::Direct(_))), "the stores alias");
+    let (_, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+    assert_eq!(built, Ok(255));
+    assert_eq!((cpu.eax, cpu.edx, cpu.esp), (call.args.shape, call.args.tail, STACK + 0x18));
+    let mut got = vec![0u8; len as usize];
+    g.read_bytes(call.args.shape, &mut got, 1).unwrap();
+    assert!(got == want, "aliased: the shape is retail's, in retail's order");
+}
+
+/// The calls retail has no defined answer for, one per reason: an
+/// unmapped read, a ring that never closes, a raised unmasked exception,
+/// an unwritable store and a store into the builder's frame. Each gets the
+/// empty shape and the frame popped; nothing else is written.
+#[test]
+fn polygons_retail_does_not_define_get_the_empty_shape() {
     let Some((_, base)) = ram() else { return };
-    for (reason, transformed) in [(PolygonDecline::Ring, false), (PolygonDecline::Float, true), (PolygonDecline::Memory, false)] {
+    for reason in Refusal::ALL {
         let mut r = Rng(0xdec4_0000 + reason as u64);
         let mut mem = base.clone();
-        let call = poly_surface(&mut r, &mut mem, transformed);
-        let mut cpu = runtime::CpuAbi { ecx: POLY_SHAPE, edi: call.args.transform, esp: STACK, mxcsr: 0x1f80, ..runtime::CpuAbi::default() };
+        let mut call = poly_surface(&mut r, &mut mem, reason == Refusal::Float);
+        let mut mxcsr = 0x1f80;
         match reason {
+            Refusal::Fault => word(&mut mem, POLY_BSP + structure::BSP_VERTICES, 0x0f00_0000),
             // The first edge's next edge is itself, from whichever side.
-            PolygonDecline::Ring => {
+            Refusal::Ring => {
                 let first = mem.read_u32(POLY_RECORD).unwrap() >> 16;
                 let at = POLY_EDGES + 12 * first;
                 let next = mem.read_u32(at + 4).unwrap();
                 let second = if next & 0xffff == first { next >> 16 } else { next & 0xffff };
                 word(&mut mem, POLY_EDGES + 12 * second + 4, second | second << 16);
             }
-            PolygonDecline::Float => cpu.mxcsr = 0x1f00,
-            _ => cpu.ecx = POLY_SHAPE + 2,
+            // A signalling NaN scale under an unmasked invalid.
+            Refusal::Float => {
+                word(&mut mem, POLY_TRANSFORM, 0x7fa0_0000);
+                mxcsr = 0x1f00;
+            }
+            // The vertices run past the end of the guest's memory.
+            Refusal::Unwritable => call.args.shape = RAM as u32 - 0x30,
+            Refusal::Frame => call.args.shape = STACK - 0x10,
         }
         poly_stack(&mut mem, &call.args);
         let mut g = guest(&mem);
-        let index = PolygonDecline::ALL.iter().position(|f| *f == reason).unwrap();
-        let before = structure::fallbacks()[index].1;
-        let declined = parity::status()[7].3;
-        assert!(matches!(parity::polygon_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
-        assert!(structure::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[7].3 > declined, "{reason:?} counted on the arm");
-        let start = g.mappings()[0].physical_start as usize;
-        assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
+        let mut cpu = poly_cpu(&call.args, mxcsr);
+        assert!(matches!(polygon_arm::capture(&cpu, &g), Err(why) if why == reason), "{reason:?}");
+        let (target, built) = polygon_arm::answer(&mut cpu, &mut g).unwrap();
+        assert_eq!((target, built), (EXIT, Err(reason)));
+        assert_eq!((cpu.eax, cpu.ecx, cpu.esp, cpu.mxcsr), (call.args.shape, call.args.shape, STACK + 0x18, mxcsr), "{reason:?}");
+        let mut want = mem.clone();
+        let shape = call.args.shape;
+        assert!(want.load(shape + 6, &1u16.to_le_bytes()) && want.load(shape + 8, &0u32.to_le_bytes()));
+        word(&mut want, shape, structure::EMPTY_VTABLE);
+        let mut got = flat(&g, &base);
+        clear_frame([&mut want, &mut got], 0x14);
+        assert_eq!(first_difference(&got, &want), None, "{reason:?}: only the empty shape is written");
     }
 }
 
@@ -2953,10 +3049,10 @@ fn convex_calls_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = ConvexDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = convex::fallbacks()[index].1;
-        let declined = parity::status()[7].3;
+        let declined = parity::status()[6].3;
         assert!(matches!(parity::convex_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(convex::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[7].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[6].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -4493,10 +4589,10 @@ fn queries_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = QueryDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = closest::fallbacks()[index].1;
-        let declined = parity::status()[9].3;
+        let declined = parity::status()[8].3;
         assert!(matches!(parity::query_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(closest::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[8].3 > declined, "{reason:?} counted on the arm");
         // The query is `replaces_guest`: the hook stops by this name.
         assert_eq!(parity::query_refusal(&cpu, &g), reason.name(), "{reason:?} named for the hook");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
@@ -4668,7 +4764,8 @@ fn point_cpu(fpu: Fpu) -> runtime::CpuAbi {
 
 /// The arm end to end: a moved point's prediction matches the lifted
 /// answer and an applied one leaves memory as it does; a point the
-/// manager must add declines (`commit`).
+/// manager must add declines (`commit`) here, the harness's manager being
+/// no contact commit.
 #[test]
 fn the_add_point_arm_answers_as_the_lifted_call() {
     let Some((image, base)) = ram() else { return };
@@ -4694,7 +4791,8 @@ fn the_add_point_arm_answers_as_the_lifted_call() {
         let mut applied = guest(&mem);
         let mut regs = cpu;
         assert!(prediction.apply(&mut regs, &mut applied), "seed {seed}");
-        assert_eq!((regs.eax, regs.esp), (prediction.moved.slot, STACK + 4), "seed {seed}");
+        assert!(matches!(prediction.added, Added::Moved { .. }), "seed {seed}: {:?}", prediction.added);
+        assert_eq!((regs.eax, regs.esp), (prediction.added.eax(), STACK + 4), "seed {seed}");
         let start = applied.mappings()[0].physical_start as usize;
         let mut model = FlatMemory { bytes: applied.physical_ram()[start..start + RAM].to_vec(), ..base.clone() };
         clear_frame([&mut lifted, &mut model], 4 * PT_ARGS.len() as u32);
@@ -4723,10 +4821,10 @@ fn add_points_the_model_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = PointDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = contact_point::fallbacks()[index].1;
-        let declined = parity::status()[10].3;
+        let declined = parity::status()[9].3;
         assert!(matches!(parity::point_enter(&mut cpu, &mut g), Step::Guest), "{reason:?}");
         assert!(contact_point::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[10].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -5319,10 +5417,10 @@ fn commits_the_arm_does_not_cover_are_declined_and_counted() {
         let mut g = guest(&mem);
         let index = CommitDecline::ALL.iter().position(|f| *f == reason).unwrap();
         let before = commit::fallbacks()[index].1;
-        let declined = parity::status()[10].3;
+        let declined = parity::status()[9].3;
         assert_eq!(parity::commit_enter(&mut cpu, &mut g), parity::Commit::Guest, "{reason:?}");
         assert!(commit::fallbacks()[index].1 > before, "{reason:?} counted");
-        assert!(parity::status()[10].3 > declined, "{reason:?} counted on the arm");
+        assert!(parity::status()[9].3 > declined, "{reason:?} counted on the arm");
         assert_eq!(cpu.esp, STACK, "{reason:?}: the frame is the guest's");
         let start = g.mappings()[0].physical_start as usize;
         assert!(g.physical_ram()[start..start + RAM] == mem.bytes[..], "{reason:?}: nothing written");
@@ -5673,15 +5771,13 @@ const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 const SH_QDATA: u32 = SH_BASE + 0xb800;
 /// The removal islands and their arrays, separate from the pending pairs in SH_MERGE.
 const SH_ISLAND: u32 = SH_BASE + 0xd000;
-/// The island integrate's virtuals: a constraint's step, a body's `vt[+8]` and `vt[+4]`.
-const SH_CSTEP: u32 = SH_BASE + 0xfb00;
-const SH_ESTEP: u32 = SH_BASE + 0xfa80;
-const SH_EFINISH: u32 = SH_BASE + 0xfa00;
-/// The deactivation test's body virtuals, slots 5 and 6.
-const SH_QUIET: u32 = SH_BASE + 0xf980;
-const SH_QUIET_REST: u32 = SH_BASE + 0xf900;
-/// The active islands' constraints, entities and bodies the integrate steps, and their table.
+/// The active islands' entity arrays, and the table their entities' motion states name.
 const SH_INTEG: u32 = SH_BASE + 0xe000;
+/// The motions the integrate steps and the deactivators read (`entity+0x3c`): the active
+/// islands' six, then the pending islands' three, 0x200 apart, and after them one table per
+/// [`FreeClass`] whose `vt[+8]` and `vt[+4]` are the image's own, run lifted beside the kernels.
+const SH_MOTIONS: u32 = SH_BASE + 0x18000;
+const SH_MOTION_TABLES: u32 = SH_MOTIONS + 0x1800;
 /// The deactivation case: islands, entities and listeners, the items to deactivate
 /// first, and the entities to release with their arrays.
 const SH_DEACT: u32 = SH_BASE + 0x8000;
@@ -5731,7 +5827,7 @@ fn sh_lifo(r: &mut Rng, mem: &mut FlatMemory) {
 
 /// One guest call as both sides log it: the registers and arguments the
 /// callee reads (stack addresses folded to one value) and the MXCSR it runs under.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct ShellCall {
     target: u32,
     ecx: u32,
@@ -5775,7 +5871,7 @@ fn sh_skip_report(cpu: &mut Cpu, mem: &FlatMemory) -> bool {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 20] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -5791,12 +5887,8 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (SH_AABB, ShellCallee::Aabb, 3, 12),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
     // deactivate first `0x30ce20`, the deactivation `0x30cc60` and its listener walk
-    // `0x318620`, and the release `0x30d400`).
-    (SH_QUIET, ShellCallee::Quiet, 2, 8),
-    (SH_QUIET_REST, ShellCallee::QuietRest, 2, 8),
-    (SH_CSTEP, ShellCallee::ConstraintStep, 1, 4),
-    (SH_ESTEP, ShellCallee::EntityStep, 2, 8),
-    (SH_EFINISH, ShellCallee::EntityFinish, 1, 4),
+    // `0x318620`, the release `0x30d400`, and the motions' and deactivators' virtuals, which
+    // are kernels in the model): the deactivation listeners.
     (SH_LISTENER1, ShellCallee::Listener1, 1, 4),
     // The thread LIFO's virtuals, which the arrays (lifted in the oracle, `engine::havok_array`
     // in the model) call: slots 4, 5, 9 and 10.
@@ -5817,7 +5909,6 @@ struct ShellScript {
     /// The iterator's hits: array selector, body index, entity slot.
     hits: std::collections::VecDeque<(u8, u32, u32)>,
     kept: std::collections::VecDeque<bool>,
-    flags: std::collections::VecDeque<u8>,
     /// What a merge or a broadphase update adds to the overflow pool's first entry.
     bumps: std::collections::VecDeque<u32>,
     /// How many proxies a broadphase query finds, and how many islands a pair update collects.
@@ -5829,11 +5920,10 @@ struct ShellScript {
     drops: std::collections::VecDeque<bool>,
 }
 
-/// What a stub does: fills the iterator or the flag byte its caller
-/// passed, and returns `eax` (only `al` is read for the first two).
+/// What a stub does: fills the iterator its caller passed, and returns
+/// `eax` (only `al` is read for the iterator).
 enum ShellReply {
     Iterator { it: u32, hit: Option<(u8, u32, u32)> },
-    Flag { at: u32, byte: u8 },
     Eax(u32),
     /// Raises the overflow pool's first entry (the callee used overflow stack) and returns.
     Bump(u32),
@@ -5854,13 +5944,17 @@ impl ShellScript {
     fn new(r: &mut Rng) -> Self {
         let hits = (0..r.below(5)).map(|_| (r.below(2) as u8, r.below(3), r.below(4))).collect();
         let kept = (0..32).map(|_| r.below(2) == 1).collect();
-        let flags = (0..16).map(|_| r.below(2) as u8).collect();
+        // Sixteen draws once answered the deactivators, which run for real now; they stay so
+        // each seed's later draws are what they were.
+        for _ in 0..16 {
+            let _ = r.below(2);
+        }
         let bumps = (0..32).map(|_| if r.below(3) == 0 { 1 + r.below(5) } else { 0 }).collect();
         let queries = (0..8).map(|_| r.below(4)).collect();
         let collects = (0..16).map(|_| r.below(4)).collect();
         let evicts = (0..16).map(|_| r.below(3) as u8).collect();
         let drops = (0..8).map(|_| r.below(2) == 1).collect();
-        ShellScript { hits, kept, flags, bumps, queries, collects, evicts, drops }
+        ShellScript { hits, kept, bumps, queries, collects, evicts, drops }
     }
 
     /// The answer for `callee`, whose first stack argument or `ecx` is `it`.
@@ -5868,7 +5962,6 @@ impl ShellScript {
         let arg = args[0];
         match callee {
             ShellCallee::Next => ShellReply::Iterator { it: ecx, hit: self.hits.pop_front() },
-            ShellCallee::Quiet | ShellCallee::QuietRest => ShellReply::Flag { at: arg, byte: self.flags.pop_front().unwrap_or(1) },
             ShellCallee::LifoTake | ShellCallee::LifoBlock => ShellReply::Take { bytes: arg },
             ShellCallee::BroadphaseUpdate => ShellReply::Bump(self.bumps.pop_front().unwrap_or(0)),
             ShellCallee::BroadphaseQuery => ShellReply::Query { array: args[1], n: self.queries.pop_front().unwrap_or(0) },
@@ -5898,15 +5991,84 @@ fn sh_norm(v: u32) -> u32 {
 }
 
 /// The broadphase and integrate walk the same entity. Leave enough room
-/// for its listener headers as well as the collidable and motion pointer.
-fn sh_entity(mem: &mut FlatMemory, entity: u32, island: u32, slot: u32) {
-    let motion = entity + 0xa0;
+/// for its listener headers as well as the collidable and its motion state;
+/// the motion the integrate steps (`+0x3c`, `motion`) lies apart, since a
+/// stepped motion writes 0x110 bytes ([`sh_motions`]).
+fn sh_entity(mem: &mut FlatMemory, entity: u32, island: u32, slot: u32, motion: u32) {
+    let state = entity + 0xa0;
     word(mem, entity + 0xc, SH_SHAPE);
-    word(mem, entity + 0x14, motion);
+    word(mem, entity + 0x14, state);
     word(mem, entity + 0x3c, motion);
     word(mem, entity + 0x44, island);
     word(mem, entity + 0x58, slot);
-    word(mem, motion, SH_INTEG + 0x700);
+    word(mem, state, SH_INTEG + 0x700);
+}
+
+/// The motions and deactivators of the entities the integrate phase meets, from a stream of
+/// their own so the rest of each seed is what it was: a motion of each [`FreeClass`] with every
+/// field its virtuals read ([`seed_motion`]), a deactivator of each kind or none
+/// ([`seed_deactivator`]: never, Havok's and, with `halo`, Halo's), and each island world's
+/// gravity. The lifted integrate runs the image's virtuals on them; the model runs the kernels.
+/// The bracket's world keeps its own words in Halo's object tables, so it has no Halo kind.
+fn sh_motions(r: &mut Rng, mem: &mut FlatMemory, halo: bool) {
+    if halo {
+        deactivator_vtables(mem);
+    } else {
+        for (k, (a, b)) in [(Deactivator::NEVER, Deactivator::NEVER), (Deactivator::HAVOK_A, Deactivator::HAVOK_B)].into_iter().enumerate() {
+            word(mem, DEACTIVATOR_VTABLES + 0x20 * k as u32 + deact::SLOT_A, a);
+            word(mem, DEACTIVATOR_VTABLES + 0x20 * k as u32 + deact::SLOT_B, b);
+        }
+    }
+    for (k, class) in FreeClass::ALL.into_iter().enumerate() {
+        let table = SH_MOTION_TABLES + 0x40 * k as u32;
+        let (forces, pose) = class.slots();
+        word(mem, table + 8, forces);
+        word(mem, table + 4, pose);
+        // The body's bytes, the slot every body class shares (`engine::havok_array::entity_bytes`).
+        word(mem, table + 0x14, 0x0031_aac0);
+    }
+    let active = (0..6).map(|n| SH_ACTIVE_ENTITIES + 0x100 * n);
+    let pending = (0..3).map(|j| SH_MERGE + 0x300 * j + 0x100);
+    for (n, entity) in active.chain(pending).enumerate() {
+        let motion = SH_MOTIONS + 0x200 * n as u32;
+        seed_motion(r, mem, motion);
+        word(mem, motion, SH_MOTION_TABLES + 0x40 * r.below(4));
+        let kind = r.below(if halo { 4 } else { 3 });
+        seed_deactivator(r, mem, entity, motion, n as u32, kind);
+    }
+    for world in [SH_WORLD, SH_BASE + 0x4800, SH_BASE + 0x4c00, SH_BASE + 0x5000] {
+        put_lanes(mem, world + 0xe0, [float(r, -1.0, 1.0), float(r, -10.0, -5.0), float(r, -1.0, 1.0), 0.0]);
+    }
+    // Halo's deactivator points the game-time record at its own (`deact::GAME_TIME` is the shell's
+    // `TIME`): the shell's comes back, and the object check reads its half-word `+2`.
+    word(mem, shell::TIME, SH_TIME);
+}
+
+/// The image's motion virtuals ([`FreeClass`]) and deactivators with Halo's object check, which
+/// the lifted integrate phase reaches through tables.
+fn prime_motions(code: &mut lifted::Original) {
+    let free = FreeClass::ALL.into_iter().flat_map(|c| <[u32; 2]>::from(c.slots()));
+    let deactivators = [Deactivator::NEVER, Deactivator::HAVOK_A, Deactivator::HAVOK_B, Deactivator::HALO_A, Deactivator::HALO_B];
+    for f in free.chain(deactivators).chain([0x001d_1910, 0x000e_5240, deact::OBJECT_CHECK, 0x000e_fb60]) {
+        code.prime(f);
+    }
+}
+
+/// The calls of one seed, the model's and the lifted side's. The integrate phase's motion and
+/// deactivator virtuals run lifted on one side and as kernels on the other, and a kernel raises
+/// its SSE flags in its own MXCSR copy, not the guest's (`engine::havok_shell`): up to the step's
+/// `_clearfp`, whose `and` clears them, the lifted side's sticky flags hold the model's and may
+/// hold more. Every other word is equal, and so is the MXCSR from `_clearfp` on.
+fn sh_same_calls(model: &[ShellCall], lifted: &[ShellCall], why: &str) {
+    let clear = lifted.iter().position(|c| c.target == 0x0032_12c5).unwrap_or(lifted.len());
+    let flags = shell::MXCSR_FLAGS;
+    let strip = |log: &[ShellCall]| -> Vec<ShellCall> {
+        log.iter().enumerate().map(|(i, c)| ShellCall { mxcsr: if i < clear { c.mxcsr & !flags } else { c.mxcsr }, ..*c }).collect()
+    };
+    assert_eq!(strip(model), strip(lifted), "{why}: the calls, in order");
+    for (i, (m, l)) in model.iter().zip(lifted).enumerate().take(clear) {
+        assert_eq!(m.mxcsr & flags & !l.mxcsr, 0, "{why}: call {i}: the model's sticky flags {:#x}, the lifted side's {:#x}", m.mxcsr & flags, l.mxcsr & flags);
+    }
 }
 
 fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
@@ -5950,10 +6112,13 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 let world = SH_BASE + 0x4800 + 0x400 * b;
                 word(mem, body + 0x20, world);
                 assert!(mem.load(world + 0x23e, &[r.below(2) as u8]));
-                // What the integrate steps: constraints, then entities' bodies, or pairs.
+                // What the integrate steps: its entities' motions, or pairs. No actions: the image
+                // builds none, and the model holds one as a named gap (the draw keeps the seed's
+                // later words).
                 let at = SH_INTEG + 0x200 * b;
                 word(mem, body + 0x4c, at);
-                word(mem, body + 0x50, r.below(3));
+                let _ = r.below(3);
+                word(mem, body + 0x50, 0);
                 word(mem, body + 0x58, at + 0x100);
                 // No pairs: the island solve `0x31c100` is `sim_havok::island_solve` in the model and
                 // has its own differential test over islands it can read; random words would stop it.
@@ -5961,23 +6126,21 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 word(mem, body + 0x5c, 0);
                 word(mem, body + 0x3c, at + 0x40);
                 word(mem, body + 0x40, r.below(3));
-                // The island's times and count, against the world's limits.
-                let times = [0.0f32, 0.05, 0.3, 1.5, 2.0, f32::NAN];
+                // The island's times and count, against the world's limits. The times are finite:
+                // the deactivation kernel holds a non-finite one as a named gap.
+                let times = [0.0f32, 0.05, 0.3, 1.5, 2.0, 0.7];
                 word(mem, body + 0x34, times[r.below(6) as usize].to_bits());
                 word(mem, body + 0x38, times[r.below(6) as usize].to_bits());
                 assert!(mem.load(body + 0x2c, &[r.below(8) as u8]));
                 word(mem, world + 0x30, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
                 word(mem, world + 0x34, [0.1f32, 0.5, 1.0][r.below(3) as usize].to_bits());
                 for k in 0..2 {
-                    word(mem, at + 4 * k, at + 0x20 + 0x10 * k);
-                    word(mem, at + 0x20 + 0x10 * k, SH_INTEG + 0x700);
-                    let entity = SH_ACTIVE_ENTITIES + 0x100 * (2 * b + k);
+                    let n = 2 * b + k;
+                    let entity = SH_ACTIVE_ENTITIES + 0x100 * n;
                     word(mem, at + 0x40 + 4 * k, entity);
-                    sh_entity(mem, entity, body, k);
-                    // The deactivation test: a body of its own for most entities.
-                    let quiet = at + 0xe0 + 0x10 * k;
-                    word(mem, entity + 0x54, if r.below(5) == 0 { 0 } else { quiet });
-                    word(mem, quiet, SH_INTEG + 0x780);
+                    sh_entity(mem, entity, body, k, SH_MOTIONS + 0x200 * n);
+                    // The deactivator is `sh_motions`'s; the draw keeps the seed's later words.
+                    let _ = r.below(5);
                 }
             }
             for e in 0..entities {
@@ -5985,12 +6148,6 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
             }
         }
     }
-    // The integrate's table: slot 1 and 2 of a body, slot 5 of a constraint.
-    word(mem, SH_INTEG + 0x700 + 4, SH_EFINISH);
-    word(mem, SH_INTEG + 0x700 + 8, SH_ESTEP);
-    word(mem, SH_INTEG + 0x700 + 0x14, SH_CSTEP);
-    word(mem, SH_INTEG + 0x780 + 0x14, SH_QUIET);
-    word(mem, SH_INTEG + 0x780 + 0x18, SH_QUIET_REST);
     // The collide phase's world words (docs/engine/sim-havok/havok-collide.md).
     word(mem, SH_WORLD + 0xc, [0u32, 1, 2, 3, u32::MAX][r.below(5) as usize]);
     word(mem, SH_WORLD + 0x24, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
@@ -6060,7 +6217,7 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         // member and sorted agent records. The island solve has its own
         // fixtures, as for the other active islands above.
         let entity = pending + 0x100;
-        sh_entity(mem, entity, pending, 0);
+        sh_entity(mem, entity, pending, 0, SH_MOTIONS + 0x200 * (6 + j));
         word(mem, pending, SH_TABLE);
         word(mem, pending + 0x20, SH_WORLD);
         word(mem, pending + 0x3c, pending + 0x200);
@@ -6099,28 +6256,23 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 };
                 word(mem, array + 4 * e, entry);
             }
-            // Exercise both merge copies over the same randomized lengths
-            // and capacities, with distinct constraints and real proxy keys.
+            // Exercise the record merge copy over the same randomized lengths and capacities,
+            // with real proxy keys. The pending islands' actions (`+0x4c`) are empty, with the
+            // same capacities: the image builds no action, and a merged island integrates, where
+            // the model holds an action as a named gap.
             if data == 0x4c || data == 0x74 {
                 let storage = pending + if data == 0x4c { 0x210 } else { 0x220 };
                 word(mem, pending + data, storage);
-                let len = sh_word(&mem.bytes, island + count);
+                let len = if data == 0x4c { 0 } else { sh_word(&mem.bytes, island + count) };
                 let cap = sh_word(&mem.bytes, island + capacity);
                 word(mem, pending + count, len);
                 word(mem, pending + capacity, (cap & 0x7fff_ffff).max(len) | (cap & 0x8000_0000));
                 for i in 0..len {
-                    if data == 0x4c {
-                        let constraint = pending + 0x240 + 0x20 * i;
-                        word(mem, storage + 4 * i, constraint);
-                        word(mem, constraint, SH_INTEG + 0x700);
-                        word(mem, constraint + 0x10, pending);
-                    } else {
-                        for k in [2 * i, 2 * i + 1] {
-                            let proxy = pending + 0x2a0 + 0x10 * k;
-                            let key = sh_word(&mem.bytes, array + 4 * k);
-                            word(mem, storage + 4 * k, proxy);
-                            word(mem, proxy + 4, key);
-                        }
+                    for k in [2 * i, 2 * i + 1] {
+                        let proxy = pending + 0x2a0 + 0x10 * k;
+                        let key = sh_word(&mem.bytes, array + 4 * k);
+                        word(mem, storage + 4 * k, proxy);
+                        word(mem, proxy + 4, key);
                     }
                 }
             }
@@ -6353,10 +6505,6 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             bytes[it + 8..it + 12].copy_from_slice(&slot.to_le_bytes());
             0x4321_0001
         }
-        ShellReply::Flag { at, byte } => {
-            bytes[at as usize] = byte;
-            at
-        }
         ShellReply::Eax(v) => v,
         ShellReply::Query { array, n } => {
             let at = array as usize;
@@ -6433,9 +6581,6 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args:
         ShellCallee::LifoGrow => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::LifoBlock => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::Listener1 => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
-        ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
-        ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
         ShellCallee::Aabb => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         // The island passes' callees: stack-held arrays and frames folded to one value.
@@ -6501,10 +6646,12 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
 }
 
 /// The shell on seeded worlds: the lifted `0x1c3d30` with every callee
-/// stubbed and the model's [`Shell`] make the same calls in the same order
-/// with the same registers, arguments and MXCSR, leave the same RAM outside
-/// the dead stack and the same MXCSR; no world is no call; a live monitor
-/// timer stops the model by name.
+/// stubbed, its motions' and deactivators' virtuals run for real, and the
+/// model's [`Shell`] with its kernels make the same calls in the same order
+/// with the same registers, arguments and MXCSR (the sticky flags as
+/// [`sh_same_calls`] allows), leave the same RAM outside the dead stack, the
+/// stepped motions and deactivators included, and the same MXCSR; no world
+/// is no call; a live monitor timer stops the model by name.
 #[test]
 fn havok_shell_matches_lifted() {
     let Some((image, base)) = ram() else { return };
@@ -6535,7 +6682,10 @@ fn havok_shell_matches_lifted() {
     for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
+    // The motions' and deactivators' virtuals run lifted beside the model's kernels.
+    prime_motions(&mut code);
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
+    let (mut stepped, mut moved, mut tested) = (0, 0, 0);
     let (mut merged, mut shape_queries) = (0, 0);
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
     let (mut evicted, mut torn, mut remade) = (0, 0, 0);
@@ -6544,17 +6694,26 @@ fn havok_shell_matches_lifted() {
         let mut r = Rng(0x001c_3d30_0000 + seed);
         let mut mem = base.clone();
         sh_world(&mut r, &mut mem);
+        sh_motions(&mut Rng(0x0030_fef0_0000 + seed), &mut mem, true);
         if seed % 16 == 15 {
             word(&mut mem, shell::WORLD, 0);
         }
         let script = ShellScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
+        let motions = SH_MOTIONS as usize..(SH_MOTIONS + 0x1200) as usize;
+        let motions_before = mem.bytes[motions.clone()].to_vec();
+        // The first times of the three islands `sh_world` makes active.
+        let timers = |bytes: &[u8]| (0..3).map(|b| sh_word(bytes, SH_BODIES + 0x100 * b + 0x34)).collect::<Vec<_>>();
+        let timers_before = timers(&mem.bytes);
 
         let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = sh_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
+        stepped += usize::from(lifted_log.iter().any(|c| c.target == 0x0032_12c5));
+        moved += usize::from(mem.bytes[motions] != motions_before[..]);
+        tested += usize::from(timers(&mem.bytes) != timers_before);
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
         mem.bytes[dead].fill(0);
@@ -6579,6 +6738,9 @@ fn havok_shell_matches_lifted() {
     // The pools hold entries in most seeds, so the check runs the level 3 path: a report, the
     // evictions, the teardowns and rebuilds, and the heap pool made again when a rebuild drops it.
     let reported = SH_REPORTS.with(|n| n.get());
+    // A world is present in 15 of 16 seeds; its three active islands hold up to two entities
+    // each, a fixed motion one time in four, and the deactivation flag is set half the time.
+    assert!(stepped > 400 && moved > 128 && tested > 128, "{stepped} steps, {moved} with motions stepped, {tested} with an island tested");
     assert!(merged > 16 && shape_queries > 64, "{merged} merged islands, {shape_queries} shape queries");
     assert!(reported > 128 && evicted > 128 && torn > 32 && remade > 8, "{reported} reports, {evicted} evictions, {torn} teardowns, {remade} heap pools remade");
     // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
@@ -6767,6 +6929,7 @@ fn prime_bracket(code: &mut lifted::Original) {
     for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
+    prime_motions(code);
 }
 
 /// What the model's side does for one call of the bracket: logs it as the lifted side's stub does,
@@ -6831,13 +6994,14 @@ fn havok_bracket_matches_lifted() {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
         br_world(&mut r, &mut mem, false);
+        sh_motions(&mut Rng(0x0030_fef1_0000 + seed), &mut mem, false);
         let script = BracketScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
         let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);
@@ -7078,13 +7242,14 @@ fn havok_teardown_matches_lifted() {
         let mut r = Rng(0x001c_27a0_0000 + seed);
         let mut mem = base.clone();
         td_world(&mut r, &mut mem);
+        sh_motions(&mut Rng(0x0030_fef2_0000 + seed), &mut mem, false);
         let script = TeardownScript::new(&mut r);
         let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
         let (lifted_log, lifted_mxcsr) = td_lifted(&mut code, &mut mem, script, mxcsr);
-        assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
+        sh_same_calls(&model_log, &lifted_log, &why);
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
         let dead = (STACK - 0x1000) as usize..(STACK + 0x10) as usize;
         model_bytes[dead.clone()].fill(0);

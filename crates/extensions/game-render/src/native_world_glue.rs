@@ -82,16 +82,16 @@ pub struct Ready {
     texaccum: AtomicBool,
     pub(crate) upload_device: Option<(wgpu::Device, wgpu::Queue)>,
     /// Resident layer-3 parts in each rigid placement or cluster, in section order.
-    section_parts: HashMap<Owner, Vec<u8>>,
-    missing_opaque: HashMap<Owner, Vec<u8>>,
+    section_parts: HashMap<Owner, Vec<u32>>,
+    missing_opaque: HashMap<Owner, Vec<u32>>,
     /// Each drawn part's world bounds, what the guest's admission culls
     /// by; a live edit's refresh recomputes an edited section's
     /// ([`refresh_world`]).
-    pub(super) part_bounds: RwLock<HashMap<(Owner, u8), native_render::world::Aabb>>,
+    pub(super) part_bounds: RwLock<HashMap<(Owner, u32), native_render::world::Aabb>>,
     /// The cluster transparent parts a Halo 3 look draws, which the sorted
     /// list keys with the structure's (`native_layers_glue/frame.rs`;
     /// docs/games/h3/materials.md, "Blend modes").
-    pub(super) h3_transparents: Vec<(Owner, u8)>,
+    pub(super) h3_transparents: Vec<(Owner, u32)>,
     /// The BSP's water, including placed surfaces, and its mirror planes
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
@@ -100,7 +100,7 @@ pub struct Ready {
     /// bindings, even on a dry map with only Studio placements.
     pub(super) uses_h3_water_pack: bool,
     /// Structure parts replaced by water. The sorted list skips them.
-    pub(super) h2_water_parts: HashSet<(Owner, u8)>,
+    pub(super) h2_water_parts: HashSet<(Owner, u32)>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -376,7 +376,7 @@ impl Host for Glue {
             .into_iter()
             .map(|hit| {
                 let shader = shader_of(&ready, hit.material);
-                let mut same_material: Vec<(u8, u8)> = world
+                let mut same_material: Vec<(u8, u32)> = world
                     .draws
                     .iter()
                     .filter(|d| d.owner == hit.owner && shader.is_some() && shader_of(&ready, d.material) == shader)
@@ -403,7 +403,7 @@ impl Host for Glue {
         origin: [f32; 3],
         dir: [f32; 3],
         max: f32,
-        extra: &[(native_render::world::Owner, u8)],
+        extra: &[(native_render::world::Owner, u32)],
     ) -> Result<Vec<render_bridge::native_world::StructureHit>, String> {
         use render_bridge::native_world::StructureHit;
         let ready = {
@@ -1002,7 +1002,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
             placements: w.placements.clone(),
             ..Default::default()
         };
-        let before: HashSet<(Owner, u8)> = world.draws.iter().map(|d| (d.owner, d.part)).collect();
+        let before: HashSet<(Owner, u32)> = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         (world, native, before)
     };
     if native.is_empty() {
@@ -1083,8 +1083,8 @@ pub fn install() {
 /// draws nothing for it in layer 3. One whose level has no native
 /// program draws level 0's, said once.
 fn part_levels(
-    gpu: &GpuWorld, absent: &HashSet<(u16, u8)>, levels: &[frame_scene::StructureLevel], parts: &mut Vec<(Owner, u8)>,
-) -> HashMap<(Owner, u8), u8> {
+    gpu: &GpuWorld, absent: &HashSet<(u16, u8)>, levels: &[frame_scene::StructureLevel], parts: &mut Vec<(Owner, u32)>,
+) -> HashMap<(Owner, u32), u8> {
     let mut out = HashMap::new();
     if levels.is_empty() {
         return out;
@@ -1109,9 +1109,9 @@ fn part_levels(
 
 /// The flood supplies newly visible clusters and fully opaque rigid placements.
 fn display_section_parts(
-    sections: impl Iterator<Item = Owner>, resident: &HashMap<Owner, Vec<u8>>,
-    bounds: &HashMap<(Owner, u8), native_render::world::Aabb>, frustum: &native_render::cull::Frustum,
-) -> Vec<(Owner, u8)> {
+    sections: impl Iterator<Item = Owner>, resident: &HashMap<Owner, Vec<u32>>,
+    bounds: &HashMap<(Owner, u32), native_render::world::Aabb>, frustum: &native_render::cull::Frustum,
+) -> Vec<(Owner, u32)> {
     let mut selected = Vec::new();
     for owner in sections {
         for &part in resident.get(&owner).into_iter().flatten() {
@@ -1151,7 +1151,7 @@ enum WorldWork {
 
 /// A view looking away from Incursion's launch pad can still be full of
 /// built ground. Its moving map is fitted to this camera on every walk.
-fn world_work(parts: &[(Owner, u8)], live: impl FnOnce() -> bool) -> Option<WorldWork> {
+fn world_work(parts: &[(Owner, u32)], live: impl FnOnce() -> bool) -> Option<WorldWork> {
     if parts.is_empty() { live().then_some(WorldWork::SunOnly) } else { Some(WorldWork::Geometry) }
 }
 
@@ -1624,7 +1624,7 @@ impl WorldPass {
     /// wall above the view's own screen is in the reflection of a view that
     /// looks down. No portal flood is made: the depth buffer settles what
     /// the mirror's walls hide.
-    fn mirror_parts(&self, frustum: &native_render::cull::Frustum) -> Vec<(Owner, u8)> {
+    fn mirror_parts(&self, frustum: &native_render::cull::Frustum) -> Vec<(Owner, u32)> {
         let bounds = self.ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
         let mut parts = display_section_parts(self.ready.section_parts.keys().copied(), &self.ready.section_parts, &bounds, frustum);
         drop(bounds);
@@ -1634,7 +1634,7 @@ impl WorldPass {
 
     /// The selection of the mirror's `parts` ([`WorldPass::mirror_parts`]),
     /// animated at the view's clock. `None` for no part.
-    fn mirror_selection(&self, gpu: &mut GpuWorld, parts: &[(Owner, u8)]) -> Option<WorldSelection> {
+    fn mirror_selection(&self, gpu: &mut GpuWorld, parts: &[(Owner, u32)]) -> Option<WorldSelection> {
         if parts.is_empty() {
             return None;
         }
@@ -1929,7 +1929,7 @@ fn load_ready(
     // (it binds no water), which the placed water of the packages is laid
     // into at the install (`native_water_authored::lay`).
     let h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
-    let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
+    let h2_water_parts: HashSet<(Owner, u32)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
     // Both conversions use the same lightmap writer and carry its h1lm
     // word. The installed family knows which surfaces actually read a cube.
@@ -1993,7 +1993,7 @@ fn load_ready(
     // of them back: it is the gap `draw_scene` names
     // (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
     let unread_pages = (!rejected_pages.is_empty()).then(|| format!("{} lightmap pages did not decode", rejected_pages.len()));
-    let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
+    let mut missing_opaque = HashMap::<Owner, Vec<u32>>::new();
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
@@ -2018,7 +2018,7 @@ fn load_ready(
         native_render::world::material_level(*slot).is_some_and(|(base, l)| levels.get(&base).is_some_and(|v| v.contains(&l)))
     }));
     let parts = part_set(&world, &layer3.shaders);
-    let mut section_parts = HashMap::<Owner, Vec<u8>>::new();
+    let mut section_parts = HashMap::<Owner, Vec<u32>>::new();
     for &(owner, part) in parts.keys() {
         section_parts.entry(owner).or_default().push(part);
     }
@@ -2031,13 +2031,13 @@ fn load_ready(
         _ => None,
     };
     let page_set: HashSet<LightmapKey> = lightmaps.keys().copied().collect();
-    let h3_transparents: Vec<(Owner, u8)> = world
+    let h3_transparents: Vec<(Owner, u32)> = world
         .transparents
         .iter()
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
-    let mut published: Option<native_render::cluster_light::SharedClusters> = None;
+    let published: Option<native_render::cluster_light::SharedClusters>;
     let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
     let gpu = {
@@ -2476,7 +2476,7 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
 #[derive(Default)]
 struct Programs {
     absent_opaque: HashSet<u16>,
-    parts: HashSet<(Owner, u8)>,
+    parts: HashSet<(Owner, u32)>,
     programs: HashMap<u16, MaterialProgram>,
     images: StageImages,
     refused: Refused,

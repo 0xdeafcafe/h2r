@@ -764,6 +764,8 @@ fn folded(f: &h1::Function, inputs: &h1::FunctionInputs, prior: &[Option<f32>]) 
         return Err("non-finite function bounds, scale or value".into());
     }
     // 0x0008bfc8..0x0008c04c: 0x1f0b08 is 1e-4 as an f32.
+    // Bit-exact with the retail f32 the comment names.
+    #[allow(clippy::excessive_precision)]
     const EDGE: f32 = 9.999_999_7e-5;
     match f.bounds_mode {
         2 => Ok(((f64::from(hi) - f64::from(lo)) * f64::from(x) + f64::from(lo)) as f32),
@@ -921,6 +923,8 @@ pub fn stepped_wave(f: &h1::Function) -> Result<FunctionSpec, String> {
         return Err(format!("{n} steps with step scale {}", f.step_scale));
     }
     // The levels, clipped as `0x0008bfc8..0x0008c04c` clips to 0 to 1.
+    // Bit-exact with the retail f32 the comment names.
+    #[allow(clippy::excessive_precision)]
     const EDGE: f32 = 9.999_999_7e-5;
     let level = |j: i16| {
         let x = f32::from(j) * f.step_scale;

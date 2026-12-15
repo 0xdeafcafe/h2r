@@ -1,7 +1,11 @@
 //! Campaign squad storage reserved by the retail game-state allocator.
 //! The group array keeps its retail capacity and does not move between maps.
+//! Behind it sits one actor-state row per actor slot. The table has the actor array's capacity
+//! (`[0x4f55f0]`'s maximum count): `1c7790` makes the actors (`1dfae0`, called at `1c7804`) before
+//! the squads (`200930`, called at `1c7813`), so the reservation is sized from the array header.
 
 use guest_layout::datum::{self, DatumArray, flags, layout};
+use guest_layout::global::ACTORS;
 use guest_layout::memory::{GuestMemory, MemFault};
 
 /// a50 has 384 live or script-addressed squads and two further maneuver targets.
@@ -21,12 +25,35 @@ const fn bytes(count: usize, stride: usize) -> u32 {
 
 pub const SQUAD_BYTES: u32 = bytes(LIMIT, SQUAD_SIZE);
 pub const GROUP_BYTES: u32 = bytes(GROUPS, GROUP_SIZE);
-const ACTORS: u32 = 256;
 /// Last heard weapon report, after the actor's focus timestamp.
 pub const ACTOR_LAST_REPORT: u32 = 0x18;
 const ACTOR_STATE_SIZE: u32 = ACTOR_LAST_REPORT + 4;
-const ACTOR_STATE_BYTES: u32 = ACTORS * ACTOR_STATE_SIZE;
-pub const GROUP_ALLOCATION_BYTES: u32 = GROUP_BYTES + ACTOR_STATE_BYTES;
+
+/// Bytes of the group allocation: the group array, then one actor-state row for each of
+/// `actors` slots (the actor array's capacity, [`actors`]).
+pub const fn group_allocation_bytes(actors: u32) -> u32 {
+    GROUP_BYTES + actors * ACTOR_STATE_SIZE
+}
+
+/// The actor array's capacity, which is the actor-state table's row count. `None` before the
+/// actor array is made, or when `[0x4f55f0]` holds no datum array.
+pub fn actors(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
+    let array = m.u32(ACTORS.base)?;
+    if array == 0 || m.u32(array + layout::SIGNATURE)? != datum::SIGNATURE {
+        return Ok(None);
+    }
+    Ok(Some((m.u32(array + layout::MAXIMUM_COUNT)? as i32).max(0) as u32))
+}
+
+/// [`actors`], where the table must exist: the squads are made after the actors.
+fn required_actors(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    actors(m)?.ok_or_else(|| invalid(ACTORS.base))
+}
+
+/// The group allocation's size for the actor array the guest has made.
+pub fn group_allocation_bytes_now(m: &dyn GuestMemory) -> Result<u32, MemFault> {
+    Ok(group_allocation_bytes(required_actors(m)?))
+}
 
 pub fn holds(squads: usize, groups: usize) -> bool {
     squads <= LIMIT && groups <= GROUPS
@@ -100,14 +127,16 @@ pub fn prepare(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
 }
 
 fn clear_actor_state(m: &mut dyn GuestMemory, group: u32) -> Result<(), MemFault> {
-    m.write(group + GROUP_BYTES, &[0; ACTOR_STATE_BYTES as usize])
+    let rows = required_actors(m)?;
+    m.write(group + GROUP_BYTES, &vec![0; (rows * ACTOR_STATE_SIZE) as usize])
 }
 
-/// Rewindable campaign state adjacent to the native group array. The caller
-/// verifies the full actor handle before reusing a slot.
+/// Rewindable campaign state adjacent to the native group array, one row per
+/// slot of the actor array. The caller verifies the full actor handle before
+/// reusing a slot.
 pub fn actor_state(m: &dyn GuestMemory, index: u16) -> Result<Option<u32>, MemFault> {
     let index = u32::from(index);
-    if index >= ACTORS {
+    if actors(m)?.is_none_or(|rows| index >= rows) {
         return Ok(None);
     }
     let squad = m.u32(SQUAD_ARRAY)?;
@@ -121,12 +150,21 @@ mod tests {
     use super::*;
     use guest_layout::{DatumHandle, memory::FlatMemory};
 
+    const ACTOR_ARRAY: u32 = 0x460000;
+
+    fn put_actor_array(m: &mut FlatMemory, capacity: u32) {
+        m.set_u32(ACTORS.base, ACTOR_ARRAY).unwrap();
+        m.set_u32(ACTOR_ARRAY + layout::SIGNATURE, datum::SIGNATURE).unwrap();
+        m.set_u32(ACTOR_ARRAY + layout::MAXIMUM_COUNT, capacity).unwrap();
+    }
+
     #[test]
     fn named_destinations_have_independent_native_records_and_keep_group_storage() {
         let mut m = FlatMemory::new(0x450000, 0x100000);
         let squad = 0x480000;
         let group = squad + SQUAD_BYTES;
         let scenario = 0x470000;
+        put_actor_array(&mut m, 256);
         m.set_u32(guest_layout::points::SCENARIO.base, scenario).unwrap();
         publish(&mut m, squad, group, 0x40000).unwrap();
         m.set_u32(group + GROUP_BYTES, 0x7856_3412).unwrap();
@@ -154,8 +192,35 @@ mod tests {
         assert_eq!(m.u32(group + layout::MAXIMUM_COUNT).unwrap(), 100);
         assert_eq!(actor_state(&m, 0).unwrap(), Some(group + GROUP_BYTES));
         assert_eq!(m.u32(group + GROUP_BYTES).unwrap(), 0);
-        assert_eq!(actor_state(&m, 255).unwrap(), Some(group + GROUP_ALLOCATION_BYTES - ACTOR_STATE_SIZE));
+        assert_eq!(group_allocation_bytes_now(&m).unwrap(), group_allocation_bytes(256));
+        assert_eq!(actor_state(&m, 255).unwrap(), Some(group + group_allocation_bytes(256) - ACTOR_STATE_SIZE));
         assert_eq!(actor_state(&m, 256).unwrap(), None);
         assert!(!holds(LIMIT + 1, 75));
+    }
+
+    #[test]
+    fn the_actor_state_table_follows_a_wider_actor_array() {
+        let mut m = FlatMemory::new(0x450000, 0x100000);
+        let squad = 0x480000;
+        let group = squad + SQUAD_BYTES;
+        put_actor_array(&mut m, 512);
+        let end = group + group_allocation_bytes(512);
+        m.set_u32(end - 4, 0x7856_3412).unwrap();
+        publish(&mut m, squad, group, 0x40000).unwrap();
+        assert_eq!(m.u32(end - 4).unwrap(), 0, "the last of 512 rows is cleared");
+        assert_eq!(group_allocation_bytes_now(&m).unwrap(), group_allocation_bytes(512));
+        assert_eq!(actor_state(&m, 256).unwrap(), Some(group + GROUP_BYTES + 256 * ACTOR_STATE_SIZE));
+        assert_eq!(actor_state(&m, 511).unwrap(), Some(end - ACTOR_STATE_SIZE));
+        assert_eq!(actor_state(&m, 512).unwrap(), None);
+    }
+
+    #[test]
+    fn no_actor_array_has_no_actor_state() {
+        let mut m = FlatMemory::new(0x450000, 0x100000);
+        assert_eq!(actor_state(&m, 0).unwrap(), None);
+        assert!(group_allocation_bytes_now(&m).is_err());
+        put_actor_array(&mut m, 256);
+        m.set_u32(ACTOR_ARRAY + layout::SIGNATURE, 0).unwrap();
+        assert_eq!(actors(&m).unwrap(), None);
     }
 }

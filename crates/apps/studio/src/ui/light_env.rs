@@ -15,13 +15,14 @@ use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 use native_render::sun_cycle;
+use sky_light::environment::EnvDoc;
 
-use super::controls::{self, Dial, Mark, Thumb, ToolItem};
+use super::controls::{self, Dial, HeadAction, Mark, PageHead, Thumb, ToolItem, ViewState, WriteChip};
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, SunAt};
 use crate::theme::tool_glyph::ToolGlyph;
-use crate::theme::{self, ValueBar};
+use crate::theme::{self, ButtonKind, ValueBar};
 
 /// Keep a typed time stable while a day cycle runs or a frame redraws.
 #[derive(Default)]
@@ -53,13 +54,17 @@ impl Clock {
             }
         }
         let showing = app.pairing.engine.lighting_shown();
-        let retail = showing == crate::play::engine::Lighting::Retail;
-        let label = if retail { "B  Dynamic" } else { "A  Retail" };
+        let other = super::light::other_lighting(showing);
+        let label = format!("Compare with {}", other.label());
         if ui.content_region_avail()[0] > 290. { ui.same_line(); }
-        if controls::action(ui, label, "env-compare") {
-            env::compare(app, !retail);
+        if controls::action(ui, &label, "env-compare") {
+            env::compare(app, other == crate::play::engine::Lighting::Retail);
         }
-        ui.set_item_tooltip("Compare Retail and Dynamic in this view while the draft and cycle stay active");
+        ui.set_item_tooltip(format!(
+            "Show this view under {}: {}. The time, the sun and the cycle stay as they are",
+            other.label(),
+            super::light::lighting_words(other),
+        ));
         if entered || step != 0 {
             let value = if entered { env::hour_of(&self.value) } else { Some(offset_time(hour, step)) };
             let result = match value {
@@ -84,6 +89,55 @@ const TILE: [f32; 2] = [64.0, 40.0];
 const BALL: f32 = 96.0;
 /// The elevation graph's height.
 const PATH_HEIGHT: f32 = 44.0;
+
+/// The narrowest and widest a preset tile grows, and the gap between tiles
+/// (`controls::thumbnail_grid`'s). A tile's picture keeps [`TILE`]'s shape.
+const TILE_MIN: f32 = 64.0;
+const TILE_MAX: f32 = 96.0;
+const TILE_GAP: f32 = 6.0;
+
+/// The columns `n` tiles `w` wide take in `avail`, so that their rows
+/// are even: five at most three a row are 3 and 2, never 4 and 1.
+fn even_columns(n: usize, avail: f32, w: f32) -> usize {
+    let fit = (((avail + TILE_GAP) / (w + TILE_GAP)).floor() as usize).max(1);
+    let n = n.max(1);
+    n.div_ceil(n.div_ceil(fit))
+}
+
+/// The tile width the time and the cloud rows share in `avail`: the
+/// longest row (`most` tiles) spread over its even columns, so both rows
+/// line up under the sky bar, [`TILE_MIN`] to [`TILE_MAX`].
+fn tile_width(most: usize, avail: f32) -> f32 {
+    let cols = even_columns(most, avail, TILE_MIN);
+    ((avail - TILE_GAP * (cols - 1) as f32) / cols as f32).floor().clamp(TILE_MIN, TILE_MAX)
+}
+
+/// The width the preset rows lay out in: the sky bar's.
+fn rows_width(ui: &Ui) -> f32 {
+    ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX)
+}
+
+/// Preset tiles `w` wide in even rows (each row its own grid, so none
+/// wraps to leave one tile alone). The index clicked.
+fn preset_rows(
+    ui: &Ui,
+    tiles: &[Thumb],
+    selected: Option<usize>,
+    w: f32,
+    mut picture: impl FnMut(&theme::Paint, usize, [f32; 2], [f32; 2]),
+) -> Option<usize> {
+    let size = [w, (w * TILE[1] / TILE[0]).round()];
+    let cols = even_columns(tiles.len(), rows_width(ui), w);
+    let mut picked = None;
+    for (r, row) in tiles.chunks(cols).enumerate() {
+        let first = r * cols;
+        let on = selected.and_then(|s| s.checked_sub(first)).filter(|s| *s < row.len());
+        if let Some(i) = controls::thumbnail_grid(ui, row, on, size, |dl, i, a, b| picture(dl, first + i, a, b)) {
+            picked = Some(first + i);
+        }
+    }
+    picked
+}
 
 /// The cloud covers offered as tiles: a name and the share of sky.
 pub(super) const COVERS: [(&str, f32); 4] = [("Clear", 0.0), ("Scattered", 0.3), ("Broken", 0.6), ("Overcast", 1.0)];
@@ -141,7 +195,8 @@ pub(super) fn day(ui: &Ui, app: &mut App, clock: &mut Clock) {
         } else {
             None
         };
-        controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| match env::PRESETS.get(i) {
+        let w = tile_width(tiles.len().max(COVERS.len()), rows_width(ui));
+        preset_rows(ui, &tiles, selected, w, |dl, i, a, b| match env::PRESETS.get(i) {
             Some((_, h)) => controls::sky_thumb(dl, a, b, h / 24.0, cover),
             None => {
                 controls::sky_thumb(dl, a, b, 0.5, cover);
@@ -190,7 +245,8 @@ pub(super) fn cloud_presets(ui: &Ui, app: &mut App) {
         })
         .collect();
     let selected = cover.and_then(|c| preset_at(&COVERS, c, 0.05));
-    let picked = controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| {
+    let w = tile_width((env::PRESETS.len() + 1).max(COVERS.len()), rows_width(ui));
+    let picked = preset_rows(ui, &tiles, selected, w, |dl, i, a, b| {
         controls::sky_thumb(dl, a, b, hour / 24.0, COVERS[i.min(COVERS.len() - 1)].1);
     });
     if let Some(i) = picked {
@@ -257,14 +313,22 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
             let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-sun-reset", "Back to the day's path at this hour");
             reset = controls::icon_tool(ui, &back);
         }
-        let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "" };
+        let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "\u{d7}" };
         set_strength = controls::value_bar(ui, "env-strength", &mut strength, 150.0, bar);
         ui.set_item_tooltip("The sun's strength by day (1: the sky's); night fades it to 0");
-        set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
-        ui.same_line();
-        set_speed = theme::segmented(ui, "env-speed", &SPEED_NAMES, &mut speed);
-        ui.set_item_tooltip("Real minutes one whole day lasts while the sweep runs");
     });
+    // The sweep and its speeds under the ball and dials, as wide as the
+    // day's curve under them; a speed menu when the tabs do not fit.
+    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
+    let left = ui.cursor_screen_pos()[0];
+    set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
+    ui.same_line();
+    let room = left + width - ui.cursor_screen_pos()[0];
+    if let Some(i) = controls::choice(ui, "Speed", &SPEED_NAMES, "env-speed", speed, room) {
+        speed = i;
+        set_speed = true;
+    }
+    ui.set_item_tooltip("Real minutes one whole day lasts while the sweep runs");
     if moved {
         said = env::set_sun(app, yaw, pitch).err();
     }
@@ -282,7 +346,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
     }
 
     // The sun's elevation over the day; a drag along it scrubs the hour.
-    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
     let heights: Vec<f32> = (0..=48).map(|i| sun_cycle::pose(i as f32 * 0.5).pitch).collect();
     if let Some(at) = controls::mini_curve(ui, "env-sun-path", &heights, [width, PATH_HEIGHT], Some(hour / 24.0)) {
         said = env::set_hour(app, at * 24.0).err();
@@ -291,57 +354,155 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
     say(app, said);
 }
 
-/// Save environment and Revert as icons, on the line of what was drawn
-/// last: greyed with the reason while nothing has changed.
-pub(super) fn save_tools(ui: &Ui, app: &mut App) {
-    if env::ensure(app).is_err() {
-        return;
+/// Where the open map's environment is written and how much of it is not
+/// yet: the write chip's words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct EnvWrite {
+    /// The file, as the chip names it: `environment/<map>.json`.
+    pub file: String,
+    /// The draft's values its file does not hold yet ([`unsaved`]), and
+    /// the fields of each cloud or world draft over its source.
+    pub unsaved: usize,
+    /// Each cloud or world draft over its source: what and its package,
+    /// and the source file Save writes it into.
+    pub sources: Vec<(String, String)>,
+}
+
+/// The values that differ between two docs' JSON, leaf by leaf: a key one
+/// side lacks counts once, and a list (the 3D sky's bodies and edits)
+/// counts once however much of it changed.
+fn changed_values(a: &serde_json::Value, b: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            let only_y = y.keys().filter(|k| !x.contains_key(*k));
+            x.keys()
+                .chain(only_y)
+                .map(|k| changed_values(x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null)))
+                .sum()
+        }
+        _ => usize::from(a != b),
     }
-    let dirty = app.pairing.environment.dirty();
-    let off = (!dirty).then_some("Nothing changed since the last save");
+}
+
+/// The draft's values not in its file (none saved: the game's own), from
+/// the docs themselves as `EnvState::dirty` compares them, the clouds left
+/// out (they are the `clds` tag's): 0 exactly when nothing is unsaved.
+pub(super) fn unsaved(draft: &EnvDoc, saved: Option<&EnvDoc>) -> usize {
+    let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), ..d.clone() };
+    let base = saved.cloned().unwrap_or_default();
+    let (a, b) = (timed(draft), timed(&base));
+    if a.same_file(&b) { 0 } else { changed_values(&a.json(), &b.json()).max(1) }
+}
+
+/// The last two parts of `place`: `environment/<map>.json`.
+pub(super) fn short_file(place: &str) -> String {
+    let parts: Vec<&str> = place.rsplit(['/', '\\']).take(2).collect();
+    parts.into_iter().rev().collect::<Vec<_>>().join("/")
+}
+
+/// Where the open map's environment goes and what is unsaved; `None` with
+/// no map. The count holds the time of day's values and each cloud or
+/// world draft over its source (`EnvState::cloud_draft`,
+/// `EnvState::world_source_draft`), which `sources` names with the file
+/// each saves into.
+pub(super) fn env_write(app: &mut App) -> Option<EnvWrite> {
+    let map = env::ensure(app).ok()?;
+    let place = env::store(app).place(&map);
+    // Read the tags (cached), so a draft counts whichever tab is in front.
+    let _ = clouds::find(app);
+    let _ = crate::app::world_tag::find(app);
+    let state = &app.pairing.environment;
+    let timed = if state.dirty() { unsaved(&state.draft, state.saved.as_ref()) } else { 0 };
+    let mut sources = Vec::new();
+    if let Some(item) = state.cloud_draft() {
+        sources.push((format!("clouds \u{b7} {}", item.package()), item.file().display().to_string(), state.draft.clouds.len().max(1)));
+    }
+    if let (Some(item), Some(now)) = (state.world_source_draft(), state.world_draft) {
+        let saved = state.world_tag.as_ref().and_then(|t| t.saved).unwrap_or(now);
+        let n = crate::app::world_tag::changed(&saved, &now).len().max(1);
+        sources.push((format!("world \u{b7} {}", item.package()), item.file().display().to_string(), n));
+    }
+    let unsaved = timed + sources.iter().map(|s| s.2).sum::<usize>();
+    let sources = sources.into_iter().map(|(what, file, _)| (what, file)).collect();
+    Some(EnvWrite { file: short_file(&place), unsaved, sources })
+}
+
+/// Saves the time of day and each cloud or world draft
+/// (`environment::save_all`); `failed` keeps why one did not, until a
+/// save goes through or nothing is left unsaved.
+pub(super) fn save_env(app: &mut App, failed: &mut Option<String>) {
+    *failed = env::save_all(app).err();
+}
+
+/// The tool's header (the data-view kit's, `controls::page_header`): the
+/// write chip (the file the environment is kept in, where edits
+/// go and how many are unsaved, from the real comparison, a cloud or world
+/// draft over its source counted and named under it) and Save, Revert and
+/// Reset to game, greyed with the reason. The dock's head names the tool,
+/// so the header has no title of its own. A failed save is a Failed band
+/// under it with the reason and Save again.
+pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
+    let write = env_write(app);
+    if write.as_ref().is_some_and(|w| w.unsaved == 0) {
+        *failed = None;
+    }
+    let unsaved = write.as_ref().map_or(0, |w| w.unsaved);
+    let off = (unsaved == 0).then_some("Nothing changed since the last save");
+    let reset_off = (!env::overridden(app)).then_some("Everything is the game's own already");
+    let actions = [
+        HeadAction { text: "Save", id: "env-save", kind: ButtonKind::Primary, off },
+        HeadAction { text: "Revert", id: "env-revert", kind: ButtonKind::Secondary, off },
+        HeadAction { text: "Reset to game", id: "env-reset-game", kind: ButtonKind::Secondary, off: reset_off },
+    ];
+    let shown: &[HeadAction<'_>] = if write.is_some() { &actions } else { &[] };
+    let head = PageHead {
+        glyph: theme::type_glyph::level_tab(crate::app::level_tab::LevelTab::Environment),
+        // The dock's head over the panel names the tool.
+        title: "",
+        kind: "Time, sky and light",
+        // The write chip names the file (`environment/<map>.json`): a
+        // second, full path beside it only repeated its end.
+        path: "",
+        write: write.as_ref().map(|w| WriteChip::To { package: &w.file, scope: "This map", unsaved: w.unsaved }),
+        actions: shown,
+    };
     let mut said = None;
-    controls::strip_rule(ui);
-    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this scenario");
-    if controls::icon_tool(ui, &save.off(off)) {
-        said = Some(match env::save(app) {
-            Ok(place) => format!("Saved to {place}"),
-            Err(why) => why,
-        });
+    match controls::page_header(ui, &head) {
+        Some(0) => save_env(app, failed),
+        Some(1) => said = env::revert_all(app).err(),
+        Some(2) => env::reset_to_game(app),
+        _ => {}
     }
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    let revert = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-revert", "Revert to the saved environment");
-    if controls::icon_tool(ui, &revert.off(off)) {
-        env::revert(app);
-        said = env::apply(app).err();
+    // The cloud and world drafts the count holds: Save writes each into
+    // its source, beside the time of day's file.
+    for (what, file) in write.iter().flat_map(|w| &w.sources) {
+        let line = format!("Unsaved {what}: Save writes {file}");
+        let room = ui.content_region_avail()[0].max(1.0);
+        controls::note(ui, &controls::fit_text(ui, &line, room), Some(theme::WARN));
+        ui.set_item_tooltip(&line);
     }
-    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    let off = (!env::overridden(app)).then_some("Everything is the game's own already");
-    let reset = ToolItem::new(Mark::Font(theme::icon::ROTATE), "env-reset-game", "Reset to game: every sun, sky and light setting back");
-    if controls::icon_tool(ui, &reset.off(off)) {
-        env::reset_to_game(app);
+    if let Some(why) = failed.clone()
+        && controls::view_state(ui, ViewState::Failed, "The environment was not saved", &why, Some(("Save again", "env-save-again")))
+    {
+        save_env(app, failed);
     }
     say(app, said);
 }
 
-/// The tool's foot, one quiet line: whether the environment is saved
-/// (from the real comparison, so a live change over a saved file reads
-/// unsaved, whatever the last save said) and where it is kept, or what the
-/// last change said.
+/// The tool's foot: what the last change said, when it said something, and
+/// the level's lighting kept current in the background. Whether the
+/// environment is saved is the header's write chip alone.
 pub(super) fn foot(ui: &Ui, app: &mut App) {
-    let Ok(map) = env::ensure(app) else {
+    if env::ensure(app).is_err() {
         return;
-    };
-    let state = &app.pairing.environment;
-    let line = match (&state.said, state.dirty()) {
-        (Some(s), false) => s.clone(),
-        // A last save's line is stale once the draft moves on.
-        (Some(s), true) if !s.starts_with("Saved") => format!("{} \u{b7} {s}", env::UNSAVED),
-        _ => format!("{} \u{b7} {}", state.status_word(), env::store(app).place(&map)),
-    };
-    // A long path ends in an ellipsis; the tooltip holds the whole line.
-    let room = ui.content_region_avail()[0].max(1.0);
-    controls::readout(ui, &controls::fit_text(ui, &line, room), None);
-    ui.set_item_tooltip(&line);
+    }
+    if let Some(line) = app.pairing.environment.said.clone() {
+        // A long line ends in an ellipsis; the tooltip holds the whole.
+        let room = ui.content_region_avail()[0].max(1.0);
+        controls::readout(ui, &controls::fit_text(ui, &line, room), None);
+        ui.set_item_tooltip(&line);
+    }
     // The level's lighting, kept current in the background (`app::light_bake_auto`).
     if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
         controls::note(ui, &words, Some(theme::DIM));
@@ -370,18 +531,24 @@ fn shadow_coverage(ui: &Ui, app: &mut App) {
         return;
     };
     for (label, centre, half, texel) in [
-        ("Static", c.centre, c.half, c.texel),
-        ("Moving", c.moving_centre, c.moving_half, c.moving_texel),
+        ("Level's shadow map", c.centre, c.half, c.texel),
+        ("Moving objects' map", c.moving_centre, c.moving_half, c.moving_texel),
     ] {
-        ui.text(format!("{label}   {:.1} wide   {texel:.3} per texel", 2.0 * half));
-        ui.text_disabled(format!("Centre   {:.1}   {:.1}   {:.1}", centre[0], centre[1], centre[2]));
+        controls::note(ui, &coverage_line(label, half, texel), Some(theme::TEXT));
+        controls::note(ui, &format!("Centred at   {:.1}   {:.1}   {:.1} world units", centre[0], centre[1], centre[2]), Some(theme::DIM));
     }
     let [x, y, z] = c.to_light;
-    ui.text_disabled(format!("To light   {x:.2}   {y:.2}   {z:.2}"));
-    ui.text_disabled(format!("Fade   {:.1} – {:.1} world units", c.fade[0], c.fade[1]));
+    controls::note(ui, &format!("Towards the sun   {x:.2}   {y:.2}   {z:.2}"), Some(theme::DIM));
+    controls::note(ui, &format!("Fades out   {:.1} to {:.1} world units from the camera", c.fade[0], c.fade[1]), Some(theme::DIM));
     if let Some(r) = &c.redraw {
-        ui.text(format!("Redrawing   {} / {} bands", r.bands_done, r.bands));
+        controls::note(ui, &format!("Redrawing for a new sun   {} of {} bands", r.bands_done, r.bands), Some(theme::TEXT));
     }
+}
+
+/// One shadow map's line: how much of the world it covers and the size of
+/// one texel, in world units (`native_render::sun_world::SunCoverage`).
+fn coverage_line(label: &str, half: f32, texel: f32) -> String {
+    format!("{label}   {:.1} world units across   {texel:.3} world units a texel", 2.0 * half)
 }
 
 #[cfg(test)]
@@ -402,10 +569,75 @@ mod tests {
         assert_eq!(preset_at(&COVERS, 0.45, 0.05), None);
     }
 
+    /// The time and cloud rows share one tile width and wrap evenly: one column
+    /// fewer would need another row, and a row never overruns its width.
+    #[test]
+    fn the_preset_rows_wrap_evenly_at_one_tile_width() {
+        let times = env::PRESETS.len() + 1;
+        // Wide: the five time tiles fill the bar in one row, at most TILE_MAX.
+        let w = tile_width(times, WIDTH_MAX);
+        assert_eq!(w, TILE_MAX);
+        assert_eq!((even_columns(times, WIDTH_MAX, w), even_columns(COVERS.len(), WIDTH_MAX, w)), (5, 4));
+        // Room for four at the smallest: 3 and 2, and the covers 2 and 2.
+        let avail = 4.0 * TILE_MIN + 3.0 * TILE_GAP;
+        let w = tile_width(times, avail);
+        assert_eq!(even_columns(times, avail, w), 3);
+        assert_eq!(even_columns(COVERS.len(), avail, w), 2);
+        for (n, at) in [(times, avail), (COVERS.len(), avail), (times, 160.0), (times, 300.0), (COVERS.len(), 300.0)] {
+            let w = tile_width(times, at);
+            let cols = even_columns(n, at, w);
+            assert!(cols as f32 * w + (cols - 1) as f32 * TILE_GAP <= at.max(TILE_MIN), "{n} tiles in {at}");
+            // Even: one column fewer would need another row.
+            assert!((cols - 1) * n.div_ceil(cols) < n, "{n} tiles in {at}: {cols} columns leave a short last row");
+        }
+        assert_eq!(even_columns(0, 300.0, TILE_MIN), 1);
+    }
+
     #[test]
     fn the_covers_run_clear_to_overcast_and_each_speed_has_a_short_name() {
         assert_eq!((COVERS[0].1, COVERS[COVERS.len() - 1].1), (0.0, 1.0));
         assert!(COVERS.windows(2).all(|w| w[0].1 < w[1].1));
         assert_eq!(SPEED_NAMES.len(), env::SPEEDS.len());
+    }
+
+    /// A shadow map's line gives its reach and texel in world units.
+    #[test]
+    fn a_shadow_maps_line_says_its_units() {
+        assert_eq!(
+            coverage_line("Level's shadow map", 400.0, 0.4),
+            "Level's shadow map   800.0 world units across   0.400 world units a texel"
+        );
+    }
+
+    /// The write chip's count is the draft's values its file lacks, from
+    /// the docs themselves: 0 exactly when they match, the clouds (the
+    /// `clds` tag's) left out, and a sun or a list one change each.
+    #[test]
+    fn the_unsaved_count_compares_the_draft_with_its_file() {
+        let saved = EnvDoc::default();
+        assert_eq!(unsaved(&saved, Some(&saved)), 0);
+        assert_eq!(unsaved(&saved, None), 0, "nothing saved and nothing changed");
+        let mut draft = saved.clone();
+        draft.clouds.insert("coverage".into(), 0.8);
+        assert_eq!(unsaved(&draft, Some(&saved)), 0, "the clouds are the clds tag's");
+        draft.hour = Some(18.0);
+        draft.strength = 1.5;
+        assert_eq!(unsaved(&draft, Some(&saved)), 2);
+        draft.sun = Some([90.0, 30.0]);
+        assert_eq!(unsaved(&draft, None), 3, "a dragged sun is one change");
+        // Saved: the file holds the draft.
+        assert_eq!(unsaved(&draft, Some(&draft)), 0);
+        let (a, b) = (serde_json::json!({"x": [1, 2], "y": {"z": 1}}), serde_json::json!({"x": [1, 3], "w": 2}));
+        assert_eq!(changed_values(&a, &b), 3, "the list once, y.z gone, w new");
+    }
+
+    /// The chip names the file by its folder and name; the whole path is
+    /// the header's path line, cut in the middle there when long.
+    #[test]
+    fn the_chip_names_the_environment_file_short() {
+        let long = "/Users/someone/Library/Application Support/h2recomp/a/very/long/data/root/environment/05a_deltaapproach.json";
+        assert_eq!(short_file(long), "environment/05a_deltaapproach.json");
+        assert_eq!(short_file("C:\\data\\environment\\ascension.json"), "environment/ascension.json");
+        assert_eq!(short_file("ascension.json"), "ascension.json");
     }
 }

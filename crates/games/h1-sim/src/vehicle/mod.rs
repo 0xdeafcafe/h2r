@@ -352,11 +352,9 @@ fn right(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut
             let along = st((f[2] * v[2] + f[1] * v[1]) + f[0] * v[0]);
             pose.velocity = pose.forward.map(|c| st(ld(along) * ld(c)));
         }
-        Type::Flying => {
-            // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
-            if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) {
-                pose.velocity[2] = RIGHT_FALL;
-            }
+        // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
+        Type::Flying if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) => {
+            pose.velocity[2] = RIGHT_FALL;
         }
         _ => {}
     }
@@ -460,7 +458,7 @@ pub fn step(
         pose.angular = [0.0; 3];
         pose.velocity = [0.0; 3];
         *flags &= !object_flag::REST;
-        end(state, words, tail_words, phys, &mut out);
+        end(state, words, tail_words, phys, (&*pose, 0.0), &mut out);
         return Outcome::Ran(out);
     }
 
@@ -504,7 +502,7 @@ pub fn step(
                 p.take(r);
             }
             // `0x39a01`: the common tail.
-            tail::material_effects(&records, phys, tail_words, &mut out.events);
+            tail::material_effects(&records, phys, pose.velocity, tail_words, &mut out.events);
             if !tail::suspension(state, pose, Some(phys), tail_words, &*world, &mut out.events) {
                 tail::crash(pose, saved, &records, tail_words, &mut out.events);
             }
@@ -535,7 +533,7 @@ pub fn step(
     {
         out.events.push(StepEvent::RiderDamage);
     }
-    end(state, words, tail_words, phys, &mut out);
+    end(state, words, tail_words, phys, (&*pose, angle), &mut out);
     Outcome::Ran(out)
 }
 
@@ -561,9 +559,9 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
 /// speed is at least the blur speed; a change turns the `~blur`
 /// permutation on or off (`0x8af00`). With a graph the step hands the host
 /// the words Halo 1's vehicle pose reads ([`pose`]) before the update.
-fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, out: &mut Tail) {
+fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32), out: &mut Tail) {
     if tail_words.graph {
-        out.events.push(pose(state, words, tail_words, phys));
+        out.events.push(pose(state, words, tail_words, phys, motion));
         out.events.push(StepEvent::Animate);
     }
     let blur = ld(state.speed).abs() >= ld(words.blur_speed);
@@ -621,7 +619,29 @@ const TICKS: f32 = 30.0;
 /// Halo 1's vehicles have no gears: they drive in one, Halo 2's first.
 const ONE_GEAR: u8 = 0;
 
-fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>) -> StepEvent {
+/// [`end`]'s pose words (the table above). A hover vehicle keeps no speed or turn of Halo 1's own (its routine
+/// pushes the velocity itself, `0x38130`, and Halo 1's hover functions
+/// read the velocity, export sources 14 to 19), so its words are the
+/// body's: `speed` and `slide` its velocity along its forward and its left
+/// a second (Halo 2 moves `+354` and `+358` toward the throttle times
+/// the speed limits, `0xeed90` through `0x2054b0`: the speed a hover
+/// pushes toward), `steering` the head's turn angle within the turn
+/// limits (none when both are 0). Halo 2's hover update writes no thrust
+/// (`+374`, the flier's, `f5b85`): `flight` stays Halo 1's flight word,
+/// which no hover routine moves.
+fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, motion: (&Pose, f32)) -> StepEvent {
+    let (body, angle) = motion;
+    let (steering, speed, slide) = if words.kind == Type::Hover {
+        let v = body.velocity.map(ld);
+        let dot = |a: [f32; 3]| (v[0] * ld(a[0]) + v[1] * ld(a[1])) + v[2] * ld(a[2]);
+        let left = cross(body.up, body.forward);
+        let (low, high) = (ld(words.maximum_right_turn) * ld(DEGREES), ld(words.maximum_left_turn) * ld(DEGREES));
+        let a = ld(angle);
+        let turn = if low == 0.0 && high == 0.0 { a } else { a.clamp(low.min(high), high.max(low)) };
+        (st(turn), st(dot(body.forward) * ld(TICKS)), st(dot(left) * ld(TICKS)))
+    } else {
+        (state.turn, state.speed * TICKS, state.slide * TICKS)
+    };
     let kept = |s: &&Suspension| {
         s.animation >= 0
             && usize::try_from(s.point)
@@ -643,9 +663,9 @@ fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Opt
     let top = ld(words.maximum_forward_speed).abs().max(ld(words.maximum_reverse_speed).abs());
     let engine = st((ld(state.speed).abs() / top).clamp(0.0, 1.0));
     StepEvent::Pose {
-        steering: state.turn,
-        speed: state.speed * TICKS,
-        slide: state.slide * TICKS,
+        steering,
+        speed,
+        slide,
         thrust: wheels,
         brake: wheels,
         treads: [left, right],

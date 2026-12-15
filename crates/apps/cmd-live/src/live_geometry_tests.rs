@@ -469,6 +469,29 @@ fn a_synthetic_bsp_becomes_a_placed_welded_mesh() {
 }
 
 #[test]
+fn a_wide_store_gives_the_same_triangles_with_no_sbsp_section_read() {
+    let (bsp, mut raw) = synthetic_bsp(2);
+    let surfaces = [Surface::Unknown, Surface::Unknown];
+    let (want, failed) = bsp_triangles(&bsp, &mut raw, &surfaces);
+    assert_eq!(failed, 0);
+    // The store as a twin's `wgeo` tag holds it: clusters, then definitions.
+    let sections: Vec<Section> = bsp
+        .clusters
+        .iter()
+        .map(|c| &c.geometry)
+        .chain(bsp.instance_definitions.iter().map(|d| &d.geometry))
+        .map(|g| g.load(&mut raw, Some(2)).unwrap().unwrap())
+        .collect();
+    let wide = StructureSections::from_wide(level_geo::LevelGeo::from_retail(&sections), bsp.clusters.len());
+    let (got, _, failed) = bsp_geometry(&bsp, &wide, &mut Mem(Vec::new()), &surfaces, &[]);
+    assert_eq!(failed, 0);
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!((g.p, g.n, g.uv), (w.p, w.n, w.uv));
+    }
+}
+
+#[test]
 fn a_broken_section_is_counted_not_fatal() {
     let (bsp, _) = synthetic_bsp(2);
     let mut empty = Mem(Vec::new());
@@ -1870,6 +1893,7 @@ fn shader_templates_on_the_disc() {
                 vec![(0usize, 0f32, BTreeMap::<u16, usize>::new(), 0f32); ids.len() + 1];
             let materials = Some(bsp.material_count as usize);
             let mut raw = Raw(&mut files);
+            let sections = StructureSections::read(&mut map, &mut raw, bsp_id).unwrap();
             let mut add = |s: &Section| {
                 let Ok(v) = s.vertices(None) else { return };
                 for part in &s.parts {
@@ -1888,13 +1912,13 @@ fn shader_templates_on_the_disc() {
                     }
                 }
             };
-            for c in &bsp.clusters {
-                if let Ok(Some(s)) = c.geometry.load(&mut raw, materials) {
+            for (ci, c) in bsp.clusters.iter().enumerate() {
+                if let Ok(Some(s)) = sections.cluster(ci, &c.geometry, &mut raw, materials) {
                     add(&s);
                 }
             }
-            for d in &bsp.instance_definitions {
-                if let Ok(Some(s)) = d.geometry.load(&mut raw, materials) {
+            for (di, d) in bsp.instance_definitions.iter().enumerate() {
+                if let Ok(Some(s)) = sections.definition(di, &d.geometry, &mut raw, materials) {
                     add(&s);
                 }
             }
@@ -1932,10 +1956,10 @@ fn a_layer_material_comes_out_as_layer_triangles_not_level() {
     let (bsp, mut raw) = synthetic_bsp(2);
     let decal = Surface::Layer(Layer::decal(Blend::Multiply));
     // The synthetic sections draw with material 1.
-    let (tris, layers, failed) = bsp_geometry(&bsp, &mut raw, &[decal, Surface::Unknown], &[]);
+    let (tris, layers, failed) = bsp_geometry(&bsp, &StructureSections::retail(), &mut raw, &[decal, Surface::Unknown], &[]);
     assert_eq!(failed, 0);
     assert_eq!((tris.len(), layers.len()), (2, 0));
-    let (tris, layers, _) = bsp_geometry(&bsp, &mut raw, &[Surface::Unknown, decal], &[]);
+    let (tris, layers, _) = bsp_geometry(&bsp, &StructureSections::retail(), &mut raw, &[Surface::Unknown, decal], &[]);
     assert_eq!(
         (tris.len(), layers.len()),
         (0, 2),

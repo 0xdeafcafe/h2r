@@ -100,12 +100,12 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     assert!(matches!(&ce_level.what, What::Open(OpenWith::Content { map, .. }) if map == "mymap"));
     let source = &tab.groups[0].entries[0];
     assert!(matches!(&source.what, What::Import { verb: "Import", .. }), "{:?}", source.what);
-    // Halo 2: DLC maps by mode, the Vista maps are detected and not supported.
+    // Halo 2: DLC maps by mode; the Vista maps are imported, not opened.
     let h2 = titles(&c, "halo2");
     let labels: Vec<_> = h2.iter().map(|g| g.0.as_str()).collect();
     assert_eq!(labels, ["Xbox DLC", "Xbox DLC \u{b7} Multiplayer", "Xbox DLC \u{b7} Shared / UI", "PC"]);
     let vista = &c.tabs.iter().find(|t| t.key == "halo2").unwrap().groups[3].entries[0];
-    assert!(matches!(vista.what, What::Unsupported(_)));
+    assert!(matches!(&vista.what, What::Import { verb: "Import", .. }), "{:?}", vista.what);
     // Once imported, an unreadable source's levels list dimmed, by mode.
     let id = {
         let f = app.content().unwrap();
@@ -197,7 +197,7 @@ fn the_json_lists_game_source_edition_and_state() {
     let ce = sources.iter().find(|s| s["source"] == "ce").unwrap();
     assert_eq!((ce["game"].as_str(), ce["edition"].as_str(), ce["availability"].as_str(), ce["opens"].as_bool()), (Some("halo1"), Some("Custom Edition"), Some("available"), Some(true)));
     let vista = sources.iter().find(|s| s["source"] == "halo2-vista").unwrap();
-    assert_eq!((vista["availability"].as_str(), vista["opens"].as_bool()), (Some("unsupported"), Some(false)));
+    assert_eq!((vista["availability"].as_str(), vista["opens"].as_bool()), (Some("available"), Some(false)));
     let level = j["levels"].as_array().unwrap().iter().find(|l| l["map"] == "bloodgulch").unwrap();
     assert_eq!((level["game"].as_str(), level["edition"].as_str(), level["mode"].as_str()), (Some("halo1"), Some("PC"), Some("multiplayer")));
 }

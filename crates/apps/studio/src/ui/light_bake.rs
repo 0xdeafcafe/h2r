@@ -295,7 +295,7 @@ fn recipe(ui: &Ui, app: &mut App, map: &str) {
 fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result<RecipeEdit, String>> {
     let file = edit.file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     controls::note(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
-    ui.set_item_tooltip(&edit.file.path.display().to_string());
+    ui.set_item_tooltip(edit.file.path.display().to_string());
     if edit.file.shared {
         controls::note(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
     }

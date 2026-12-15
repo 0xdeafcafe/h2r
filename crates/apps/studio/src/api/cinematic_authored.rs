@@ -1,0 +1,307 @@
+//! Package cinematics through the agent API (docs/apps/studio/cinematics.md,
+//! "Package cinematics"): `cine.new` from a template, camera points,
+//! cutscene flags and titles added, set and removed, a camera animation
+//! shot from a JMA file, and `cine.save` to the edit target. Each edit is one
+//! undo step of the cinematic's history (`app::cinematics::authored`), the
+//! same call the page and World make.
+
+use std::path::PathBuf;
+
+use agent_proto::RpcError;
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::cinematics::refusal;
+use super::{MethodDef, P, Reply, def, err};
+use crate::App;
+use crate::app::cinematics::authored::{self, Edit, Template};
+
+const NEW: MethodDef = def(
+    m::CINE_NEW,
+    "A package cinematic for the open map from a template: empty, establishing (a camera point at the World view, held three seconds), two-shot (the view, then a cut to a second angle on what it looks at) or orbit (a flag where the view looks and four points round it, the camera travelling between). Its script is named after the title (a number added when a script or another cinematic has the name). It is shown on the Cinematics page, is one undo step, and stays unsaved (a row of the unsaved-edits list) until cine.save writes it to the edit target as cinematics/<map>/<script>.cine.yaml",
+    r#"{"title":"string","template?":"empty|establishing|two-shot|orbit (default establishing)","map?":"string (the open map)"}"#,
+    r#"{"name":"string (the script)","cinematic":"{name,title,map,source,package,saved,ticks,points,flags,titles,shots}"}"#,
+    r#"{"title":"The arrival","template":"two-shot"}"#,
+);
+
+const SAVE: MethodDef = def(
+    m::CINE_SAVE,
+    "Write a package cinematic to the edit target as package source: cinematics/<map>/<script>.cine.yaml, an item of kind cinematic scoped to its map. Its row leaves the unsaved-edits list. NO_TARGET without an edit target",
+    r#"{"name?":"string (default the shown one)"}"#,
+    r#"{"name":"string","package":"string","source":"string","saved":true,"cinematic":"cine.new's"}"#,
+    r#"{"name":"the_arrival"}"#,
+);
+
+const SHOT_IMPORT: MethodDef = def(
+    m::CINE_SHOT_IMPORT,
+    "A camera animation shot from a JMA file, read with the camera track import's reader (jma::camera_track::camera_frames): the camera node (node, else the one named for the camera, else the only node), in marker's frame when one is named, one key a tick at 30 a second, put after shot after (else at the end). With anchor (a cutscene flag of the cinematic) the keys are in that flag's frame. One undo step",
+    r#"{"name?":"string (default the shown one)","file":"path to a .jma","node?":"string","marker?":"string","anchor?":"string (a flag)","after?":"integer (a shot)"}"#,
+    r#"{"shot":"integer","ticks":"integer","source":"string","anchor":"string|null","frames":"integer","frame_rate":"integer","node":"string","marker":"string|null","conjugated":"boolean","cinematic":"cine.new's"}"#,
+    r#"{"name":"the_arrival","file":"$OUT/dolly.jma"}"#,
+);
+
+const POINT_ADD: MethodDef = def(
+    m::CINEMATIC_POINT_ADD,
+    "Add a camera point to a package cinematic, at position and orientation, or at the World view (the default). One undo step; it is picked on the page and takes the World gizmo",
+    r#"{"cinematic?":"string (default the shown one)","name?":"string (default cam_<n>)","position?":"[x,y,z]","orientation?":"[yaw,pitch,roll] radians"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","name":"close","position":[1,2,3],"orientation":[0,0,0]}"#,
+);
+
+const POINT_REMOVE: MethodDef = def(
+    m::CINEMATIC_POINT_REMOVE,
+    "Remove a camera point from a package cinematic. REFUSED while a cut shot names it. One undo step",
+    r#"{"cinematic?":"string","index?":"integer","name?":"string (one of index or name)"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","name":"close"}"#,
+);
+
+const FLAG_ADD: MethodDef = def(
+    m::CINEMATIC_FLAG_ADD,
+    "Add a cutscene flag to a package cinematic, at position and facing, or where the World view stands and faces (the default). One undo step",
+    r#"{"cinematic?":"string","name?":"string (default flag_<n>)","position?":"[x,y,z]","facing?":"[yaw,pitch] radians"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","name":"mark","position":[4,0,0],"facing":[0,0]}"#,
+);
+
+const FLAG_SET: MethodDef = def(
+    m::CINEMATIC_FLAG_SET,
+    "Move or turn a package cinematic's cutscene flag. One undo step",
+    r#"{"cinematic?":"string","index?":"integer","name?":"string (one of index or name)","position?":"[x,y,z]","facing?":"[yaw,pitch] radians"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","name":"mark","position":[5,0,0]}"#,
+);
+
+const FLAG_REMOVE: MethodDef = def(
+    m::CINEMATIC_FLAG_REMOVE,
+    "Remove a cutscene flag from a package cinematic. REFUSED while an animation shot is anchored at it. One undo step",
+    r#"{"cinematic?":"string","index?":"integer","name?":"string (one of index or name)"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","name":"mark"}"#,
+);
+
+const TITLE_SET: MethodDef = def(
+    m::CINEMATIC_TITLE_SET,
+    "Add a cutscene title to a package cinematic (no index), or edit one: its name, text, the tick it goes up at (inside the cinematic) and its fade in, up and fade out seconds (default 0.5, 2, 0.5). The compiled script calls cinematic_set_title at its tick. One undo step",
+    r#"{"cinematic?":"string","index?":"integer (none adds)","name?":"string","text?":"string","tick?":"integer","seconds?":"[in,up,out]"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","text":"Chapter one","tick":0}"#,
+);
+
+const TITLE_REMOVE: MethodDef = def(
+    m::CINEMATIC_TITLE_REMOVE,
+    "Remove a cutscene title from a package cinematic. One undo step",
+    r#"{"cinematic?":"string","index":"integer"}"#,
+    r#"{"index":"integer","cinematic":"cine.new's"}"#,
+    r#"{"cinematic":"the_arrival","index":0}"#,
+);
+
+pub(super) const METHODS: [MethodDef; 10] =
+    [NEW, SAVE, SHOT_IMPORT, POINT_ADD, POINT_REMOVE, FLAG_ADD, FLAG_SET, FLAG_REMOVE, TITLE_SET, TITLE_REMOVE];
+
+pub(super) fn call(app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+    let p = &P(params);
+    Some(match method {
+        m::CINE_NEW => new(app, p),
+        m::CINE_SAVE => save(app, p),
+        m::CINE_SHOT_IMPORT => shot_import(app, p),
+        m::CINEMATIC_POINT_ADD => point_add(app, p),
+        m::CINEMATIC_POINT_REMOVE => remove(app, p, Block::Point),
+        m::CINEMATIC_FLAG_ADD => flag_add(app, p),
+        m::CINEMATIC_FLAG_SET => flag_set(app, p),
+        m::CINEMATIC_FLAG_REMOVE => remove(app, p, Block::Flag),
+        m::CINEMATIC_TITLE_SET => title_set(app, p),
+        m::CINEMATIC_TITLE_REMOVE => remove(app, p, Block::Title),
+        _ => return None,
+    })
+}
+
+fn open(app: &mut App) -> Result<(), RpcError> {
+    app.sync_cinematics();
+    if app.session.is_open() { Ok(()) } else { Err(err(code::NO_DOCUMENT, "open a map to author its cinematics")) }
+}
+
+/// The package cinematic `key` names, else the shown one: its script name.
+fn named(app: &mut App, p: &P, key: &str) -> Result<String, RpcError> {
+    open(app)?;
+    let a = &app.cinematics.authored;
+    match p.opt_str(key)? {
+        Some(n) => a.doc(n).map(|d| d.script.clone()).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("{key}: no package cinematic {n:?} (cinematic.list names them under authored)"))
+        }),
+        None => app
+            .cinematic_shown_authored()
+            .map(|i| app.cinematics.authored.docs[i].script.clone())
+            .ok_or_else(|| err(code::REFUSED, "the shown cutscene is not a package cinematic: name one, or cine.new makes one")),
+    }
+}
+
+/// `extra` with the cinematic `name` as it is now.
+fn answer(app: &App, name: &str, mut extra: Value) -> Reply {
+    let a = &app.cinematics.authored;
+    let doc = a.doc(name).ok_or_else(|| err(code::FAILED, format!("{name} is gone")))?;
+    extra["cinematic"] = authored::doc_json(a, doc);
+    Ok(extra)
+}
+
+fn edit(app: &mut App, name: &str, e: Edit) -> Reply {
+    let index = app.cinematic_author(Some(name), e).map_err(refusal)?;
+    answer(app, name, json!({"index": index}))
+}
+
+fn pair(p: &P, k: &str) -> Result<Option<[f32; 2]>, RpcError> {
+    let Some(v) = p.get(k) else {
+        return Ok(None);
+    };
+    let bad = || err(code::INVALID_PARAMS, format!("{k}: expected [yaw, pitch], not {v}"));
+    let a = v.as_array().filter(|a| a.len() == 2).ok_or_else(bad)?;
+    let f = |x: &Value| x.as_f64().filter(|f| f.is_finite()).map(|f| f as f32).ok_or_else(bad);
+    Ok(Some([f(&a[0])?, f(&a[1])?]))
+}
+
+fn tick(p: &P, k: &str) -> Result<Option<u32>, RpcError> {
+    p.opt_u64(k)?
+        .map(|v| u32::try_from(v).ok().filter(|&t| t <= 1_000_000).ok_or_else(|| err(code::INVALID_PARAMS, format!("{k}: {v} ticks is past any cutscene"))))
+        .transpose()
+}
+
+/// The World view: where it stands and its yaw, pitch and roll.
+fn view(app: &App) -> ([f32; 3], [f32; 3]) {
+    let c = *app.session.camera();
+    (c.eye(), authored::look_at([0.0; 3], c.forward()))
+}
+
+fn new(app: &mut App, p: &P) -> Reply {
+    let title = p.str("title")?.to_owned();
+    let template = match p.opt_str("template")? {
+        None => Template::default(),
+        Some(t) => Template::parse(t)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("template: {t:?} is not empty, establishing, two-shot or orbit")))?,
+    };
+    let map = p.opt_str("map")?.map(str::to_owned);
+    open(app)?;
+    let name = app.cinematic_new(&title, template, map.as_deref()).map_err(refusal)?;
+    answer(app, &name, json!({"name": name}))
+}
+
+fn save(app: &mut App, p: &P) -> Reply {
+    let name = named(app, p, "name")?;
+    let v = app.cinematic_save(Some(&name)).map_err(|e| match &e {
+        crate::app::cinematics::Refusal::Refused(m) if m == crate::app::edit_target::NO_TARGET => err(code::NO_TARGET, m.clone()),
+        _ => refusal(e),
+    })?;
+    answer(app, &name, v)
+}
+
+fn shot_import(app: &mut App, p: &P) -> Reply {
+    let file = PathBuf::from(p.str("file")?);
+    let (node, marker, anchor) = (
+        p.opt_str("node")?.map(str::to_owned),
+        p.opt_str("marker")?.map(str::to_owned),
+        p.opt_str("anchor")?.map(str::to_owned),
+    );
+    let after = p.opt_usize("after")?;
+    let name = named(app, p, "name")?;
+    let v = app.cinematic_shot_import(Some(&name), &file, node, marker, anchor, after).map_err(refusal)?;
+    answer(app, &name, v)
+}
+
+fn point_add(app: &mut App, p: &P) -> Reply {
+    let point = p.opt_str("name")?.map(str::to_owned);
+    let (position, orientation) = (p.opt_vec3("position")?, p.opt_vec3("orientation")?);
+    let name = named(app, p, "cinematic")?;
+    let (eye, look) = view(app);
+    let e = Edit::PointAdd { name: point, position: position.unwrap_or(eye), orientation: orientation.unwrap_or(look) };
+    edit(app, &name, e)
+}
+
+fn flag_add(app: &mut App, p: &P) -> Reply {
+    let flag = p.opt_str("name")?.map(str::to_owned);
+    let (position, facing) = (p.opt_vec3("position")?, pair(p, "facing")?);
+    let name = named(app, p, "cinematic")?;
+    let (eye, look) = view(app);
+    let e = Edit::FlagAdd { name: flag, position: position.unwrap_or(eye), facing: facing.unwrap_or([look[0], look[1]]) };
+    edit(app, &name, e)
+}
+
+#[derive(Clone, Copy)]
+enum Block {
+    Point,
+    Flag,
+    Title,
+}
+
+/// The index of the point, flag or title `index` or `name` names.
+fn index_of(app: &App, name: &str, p: &P, block: Block) -> Result<usize, RpcError> {
+    let doc = app.cinematics.authored.doc(name).ok_or_else(|| err(code::FAILED, format!("{name} is gone")))?;
+    let names: Vec<&str> = match block {
+        Block::Point => doc.points.iter().map(|x| x.name.as_str()).collect(),
+        Block::Flag => doc.flags.iter().map(|x| x.name.as_str()).collect(),
+        Block::Title => doc.titles.iter().map(|x| x.name.as_str()).collect(),
+    };
+    match (p.opt_usize("index")?, p.opt_str("name")?) {
+        (Some(i), None) => Ok(i),
+        (None, Some(n)) => names
+            .iter()
+            .position(|x| x.eq_ignore_ascii_case(n))
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("no {n:?} in {name}"))),
+        _ => Err(err(code::INVALID_PARAMS, "one of index or name")),
+    }
+}
+
+fn remove(app: &mut App, p: &P, block: Block) -> Reply {
+    let name = named(app, p, "cinematic")?;
+    let i = index_of(app, &name, p, block)?;
+    let e = match block {
+        Block::Point => Edit::PointRemove(i),
+        Block::Flag => Edit::FlagRemove(i),
+        Block::Title => Edit::TitleRemove(i),
+    };
+    edit(app, &name, e)
+}
+
+fn flag_set(app: &mut App, p: &P) -> Reply {
+    let (position, facing) = (p.opt_vec3("position")?, pair(p, "facing")?);
+    if position.is_none() && facing.is_none() {
+        return Err(err(code::INVALID_PARAMS, "position or facing: nothing to set"));
+    }
+    let name = named(app, p, "cinematic")?;
+    let index = index_of(app, &name, p, Block::Flag)?;
+    edit(app, &name, Edit::FlagSet { index, position, facing })
+}
+
+fn title_set(app: &mut App, p: &P) -> Reply {
+    let index = p.opt_usize("index")?;
+    let title = p.opt_str("name")?.map(str::to_owned);
+    let text = p.opt_str("text")?.map(str::to_owned);
+    let (at, seconds) = (tick(p, "tick")?, p.opt_vec3("seconds")?);
+    let name = named(app, p, "cinematic")?;
+    edit(app, &name, Edit::TitleSet { index, name: title, text, tick: at, seconds })
+}
+
+/// `cinematic.point.set` on the shown package cinematic's point (`index`
+/// or `name`, or any with `cinematic` named): `None` leaves the call to
+/// the map's camera points.
+pub(super) fn point_set(app: &mut App, p: &P) -> Option<Reply> {
+    if !p.has("cinematic") && app.cinematic_shown_authored().is_none() {
+        return None;
+    }
+    Some(point_set_on(app, p))
+}
+
+fn point_set_on(app: &mut App, p: &P) -> Reply {
+    let (position, orientation) = (p.opt_vec3("position")?, p.opt_vec3("orientation")?);
+    if position.is_none() && orientation.is_none() {
+        return Err(err(code::INVALID_PARAMS, "position or orientation: nothing to set"));
+    }
+    let name = named(app, p, "cinematic")?;
+    let index = index_of(app, &name, p, Block::Point)?;
+    edit(app, &name, Edit::PointSet { index, position, orientation })
+}
+
+/// `cinematic.undo` while a package cinematic is shown: its document's
+/// last edit. `None` leaves the call to the map's camera points.
+pub(super) fn undo(app: &mut App, redo: bool) -> Option<Reply> {
+    app.cinematic_shown_authored()?;
+    Some(app.cinematic_authored_step(redo).map(|changed| json!({"changed": changed})).map_err(refusal))
+}

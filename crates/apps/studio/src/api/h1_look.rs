@@ -59,6 +59,7 @@ pub fn summary(group: H1Group, tag: TagId) -> Summary {
 }
 
 /// The nine groups' looks, in the page's table order.
+#[cfg(test)]
 pub fn summaries() -> Vec<Summary> {
     H1Group::ALL.iter().map(|&g| summary(g, TagId(0))).collect()
 }

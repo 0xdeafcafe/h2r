@@ -140,9 +140,11 @@ impl MovementStep for Halo1Movement {
     }
 
     /// A converted Halo 1 vehicle runs Halo 1's step under every gameplay
-    /// model: the Halo 2 drive the level build refits onto it (its Havok
-    /// body included) does not drive it yet (docs/games/h1/physics.md,
-    /// "Which objects").
+    /// model until the level build has refit a complete Halo 2 body onto
+    /// it (friction points with their wheel phantom spheres, the lift box,
+    /// a powered seat: `sim_objects::vehicle_body`); then the gameplay's
+    /// game drives it (docs/games/h1/physics.md, "Which objects"). A
+    /// turret has no drive and stays here.
     fn pins_vehicles(&self) -> bool {
         true
     }
@@ -394,8 +396,10 @@ pub fn tick(
             facing: control.facing,
             throttle: [control.throttle[0], control.throttle[1]],
             // The driver's and gunner's power (object `+0x2e8`, `+0x2ec`):
-            // Halo 2's unit carries no such words; full power.
-            power: [1.0, 1.0],
+            // the host's seat power, 0 for an empty seat, so an empty
+            // flier or hover vehicle has no lift, thrust or torque and
+            // rests on its points as Halo 1's does.
+            power: control.power,
             ai: control.ai,
         },
         attached: head.attached,

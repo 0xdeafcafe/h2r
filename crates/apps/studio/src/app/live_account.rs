@@ -26,6 +26,7 @@ use super::App;
 
 /// The Keychain service and account the sign-in is kept under.
 pub const SERVICE: &str = "h2-studio-live";
+#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "sign-in";
 /// How long one request may take.
 const TIMEOUT: Duration = Duration::from_secs(20);

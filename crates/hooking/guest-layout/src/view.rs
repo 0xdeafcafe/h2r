@@ -258,6 +258,36 @@ impl<T: Record> Datums<T> {
         Ok(self.array.get_absolute(m, index)?.map(T::at))
     }
 
+    /// The array's element capacity (`maximum_count`), which the game
+    /// sizes the pool with: 2,048 objects at retail.
+    pub fn capacity(&self, m: &dyn GuestMemory) -> R<i32> {
+        self.array.header_field(m, crate::datum::layout::MAXIMUM_COUNT)
+    }
+
+    /// The bound a scan of the whole array takes: the header's capacity.
+    /// A header with no capacity (synthetic memory that sets only the
+    /// high-water mark) is bounded by that mark alone.
+    fn scan_limit(&self, m: &dyn GuestMemory) -> R<i32> {
+        Ok(match self.capacity(m)? {
+            cap if cap > 0 => cap,
+            _ => i32::MAX,
+        })
+    }
+
+    /// [`Self::live`] over every slot the array holds: the limit is the
+    /// array's own capacity, so a larger pool needs no change here.
+    pub fn live_all(&self, m: &dyn GuestMemory) -> R<Vec<(DatumHandle, T)>> {
+        self.live(m, self.scan_limit(m)?)
+    }
+
+    /// [`Self::live_iter`] over every slot the array holds.
+    pub fn live_iter_all<'a>(
+        &self,
+        m: &'a dyn GuestMemory,
+    ) -> R<impl Iterator<Item = R<(DatumHandle, T)>> + use<'a, T>> {
+        self.live_iter(m, self.scan_limit(m)?)
+    }
+
     /// Slots below the high-water mark whose salt is not zero, with their
     /// handles, in slot order. At most `limit` slots are looked at.
     pub fn live(&self, m: &dyn GuestMemory, limit: i32) -> R<Vec<(DatumHandle, T)>> {

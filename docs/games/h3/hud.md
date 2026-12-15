@@ -1,7 +1,7 @@
 # Halo 3's HUD on Halo 2's HUD path
 
 Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Weapon scopes keep their zoom gates. The shield pulses red when empty. Original meter and text colours, animation tags, overshield layers and messages remain unimplemented.
-Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/games/h3-import/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
+Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/games/h3-import/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/engine/sim-objects/src/recent_hits.rs`, `crates/engine/hud-kit-core/src/damage_glow.rs`, `crates/engine/render-bridge/src/native_hud/damage_glow.rs` and `crates/games/h3-render/src/damage_glow.rs` (the damage glow), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
 Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
 Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
 Evidence: [notes/2026-12-06-hud-evidence.md](notes/2026-12-06-hud-evidence.md).
@@ -91,7 +91,7 @@ For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels fr
 
 | Source | Halo 2 piece | Rule |
 |---|---|---|
-| `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` are losses |
+| `shield` collection | the meter on input 16, its border, and the glow `flahsy` around them while the shield is empty, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) are losses ([Meters](#meters)) |
 | `in_helmet_top`, `in_helmet_bottom` | nothing: the corner plates drew as big translucent panels at the top corners and Halo 3's first-person multiplayer HUD shows none; each widget is a named loss | `plan_unit` |
 | `motion_sensor` collection | the tracker frame and the 25 m range label | the ping (its sweep) and the meters are losses: Halo 2's sensor draws its own |
 | `grenades` collections (frag, plasma) and the `spike_grenade` and `fire_grenade` collections | schematic and count always; the highlight while the slot is selected (`h1hud::GRENADE_STATES` for frag and plasma, `hud::HIGH_GRENADE_STATES` for spike and firebomb) | each slot at its own grenade anchor |
@@ -130,12 +130,56 @@ The magnum reticle stays between the rifle scope’s side marks. The mask extend
 
 ### Meters
 
-When the shield empties, the assembled meter pulses red until it starts
-recharging. `sandbox_health::shield_warning` assigns the legacy meter
-special type `0x0800` with the shield on input 1 and the HUD clock on
-input 2. `hud_kit_core::walk::depletion_colour` uses a 0.6 second pulse
-peaking at the default palette's flash red. The cadence is approximate.
-The native HUD walk applies the colour while keeping the empty ramp.
+Halo 3 flashes an empty shield red: its meter, its border and a glow around
+them, 150 ms up and 150 ms down
+([the note](notes/2026-12-15-shield-empty-evidence.md)). The plan converts
+no animation, so the build marks the pieces and the walk flashes them
+(`sandbox_health::shield_warning`,
+[native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md)
+"Empty shield warning"):
+
+| Halo 3, shield empty | Drawn |
+|---|---|
+| `meter`: past its fill, `#032037` to the `flash` colour `#f02525` | the legacy meter, special type `0x0800`: drawn whole, in the same two colours on the same flash |
+| `border`: highlight `#5da9ff` to `#f02525` | the border, special type `0x0806`: its colours moved to `#f02525` on the same flash |
+| `flahsy`: a `#ff1111` glow (`shield_flash_bleed`), alpha 0.1 to 1 | the glow, special type `0x0810`: drawn only while the shield is empty, its texels' alpha in `#ff1111` from a tenth to all of it on the same flash |
+
+The plan marks the glow itself (`hud::glow`: `chud_meter` on the shield,
+invisible while active, the `shields_out` flash on
+`non_weapon_flash.shield_empty`). It is `Role::Glow`: input 16 and the HUD
+clock (input 2), `GLOW_SPECIAL`, drawn through `widget_gradient_flash`,
+whose colour and alpha scale the walk sets
+(`hud_kit_core::walk::glow_colour`, by way of `target_colour`;
+`target_shown` hides it while the shield holds any charge). Its bitmap is
+a copy of the sprite, `<art>_glow<sequence>`, whose alpha is the glow:
+`shield_flash_bleed` is 200 x 96, green and blue 1, alpha up to 0.17 along
+its bottom edge towards the mirrored side, fading to 0 at the outer end
+and the top. Placed as Halo 3 places it (origin (1.02, 0), offset
+(0, -15), scale (1.7, 1), mirrored across its point), it spans 680 x 96
+virtual pixels across the bar, about twice its width. A glow in
+another colour (the Elite's, `crosshair_enemy`) is drawn in `#ff1111` and
+named.
+
+Under `health: halo1` the build adds Halo 1's health meter as a band around
+the shield border ([health.md](../h1-runtime/health.md), "The health meter
+in the HUD"), one clear texel off the border: down its left end, under its
+bottom and up its right end, 4 texels thick at the ends and 10 along the
+bar's long edge. One generator fits it to each player HUD's own border:
+
+| HUD | Border | Band |
+|---|---|---|
+| `spartan_h3_hud` | 311 x 28, chamfered top corners | 321 x 39 texels; its cuts are diagonals on the long edge |
+| `elite_h3_hud` | 320 x 45, a chevron with a 56 texel foot | 330 x 56; its cuts go square across the curved underside |
+| `monitor_h3_hud` | 311 x 56, an arch | 321 x 67; the same, with the cross under the arch's feet |
+
+The widget is the shield meter's with another bitmap and registration: its
+top-centre point, fit flags and scale effect are the shield's, so the band
+stays around the border at every aspect. It draws through `ammo_meter`
+with the shield ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`)
+in the shield meter's colour, is yellow from half health down and flashes
+the flash red from a quarter (`hud_kit_core::walk::vitality_colour`). A
+border no band can be made for leaves that HUD without one, as a named
+gap, and the level builds.
 
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
@@ -153,6 +197,64 @@ Both score rows use this split too, but their shader is `widget_meter_custom`, a
 | `weapon_ammo_loaded` | `0x36` (rounds) **S**: the hud-kit page lists it |
 | `weapon_heat`, `weapon_battery` | `0x31`, `0x38` |
 | `weapon_charge` | `0x2a` (free; answered by the charge seam, below) |
+
+### Damage glow
+
+Halo 3 shows a hit as a soft round glow on the screen's edge on the side
+the hit came from: blue `(0, 0.5, 0.75)` while the shield takes it, red
+`(0.9, 0, 0)` once it does not. No `chdt` widget draws it: it is the
+directional flash of the hit's `damage_response`, drawn in the HUD pass
+by `chud_directional_damage` ([the note](notes/2026-12-15-damage-feedback-evidence.md)).
+Halo 2's HUD keeps no hit history to draw it from: its `hudg` damage
+marker fields (`+0x2d0..+0x304`) are read by no code in the image.
+
+| Step | Where |
+|---|---|
+| The `drdf` directional flash (duration, fade, size, inner and outer scale, colour) per slot, shielded and unshielded, onto the `jpt!`'s Halo 3 extension | `h3_convert::arsenal::directional_flash` ([weapons.md](weapons.md), "Damage responses") |
+| A unit's HUD gets a marker widget, special type `0x0811`, which the walk never lays out | `plan_unit` (`Plan::damage_glow`), `nhdt`, `DAMAGE_GLOW_SPECIAL`; `hud_kit_core::walk::target_shown` |
+| Halo 3 claims the marker with its default glow, for a hit whose effect carries none (any other game's weapon) | `h3_render::damage_glow::Halo3Glow`: `impact_bullet_slow`'s flash per class, registered by `h3_render::register` |
+| Each hit to a player's unit is published with its tick, effect, side and whether the shield took some | `sim_objects::recent_hits`, fed at the damage report (`engine::sim_objects::damage`) |
+| A HUD with the marker draws up to four glows, newest first, summed and capped at 0.3 alpha, under its widgets | `render_bridge::native_hud::damage_glow`, `hud_kit_core::damage_glow` ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "The damage glow") |
+| What the glow takes from each hit and what the last frame drew | the agent read `hud.damage` ([agent-api-host.md](../../extensions/agent/agent-api-host.md), "Damage feedback: `hud.damage`") |
+
+How a hit becomes a glow (Design, not verified: the code that fills the
+shader's slots in `default.xex` was not read):
+
+| Glow | From |
+|---|---|
+| Centre | the point on the view's edge in the direction the hit came from (the report's direction reversed, in the camera's right and up); a hit with neither (straight ahead, behind, above, below) at the centre |
+| Radius | `size` view heights |
+| Alpha at the centre, and everywhere outside the radius | `colour.a * inner_scale` and `colour.a * outer_scale`, times `fade(1 - age / duration)`: the fade's transition of the part left, as Halo 2 fades its own screen flash |
+| Shape between | the shader's raised cosine, `(1 - cos(pi x)) / 2` |
+
+A hit's full-screen flash is the damage effect's, not the HUD's
+([damage-flash.md](../../engine/sim-objects/damage-flash.md)). A converted
+Halo 3 effect lists its damage response's classes first, with Halo 3's
+full-screen intensity (0 on the disc's maps), and its own player
+responses after them with no flash ([weapons.md](weapons.md), "Damage
+responses"), so it draws the glow and no full-screen flash. A Halo 2
+effect draws Halo 2's flash and, under this HUD, Halo 3's default glow; a
+Halo 1 effect draws its own Halo 1 flash and the default glow.
+
+A hit from the right, from the tags (`impact_bullet_fast`, the battle
+rifle; `impact_bullet_slow` is the same at 0.5 s), on the HUD's window
+under the Design mapping above:
+
+| | Full shield | Shield 0 |
+|---|---|---|
+| Edge | right, centred on the window's right edge | the same |
+| Extent | radius 0.35 of the window's height: in a 640 by 480 window x 472 to 640, y 72 to 408; that window stretched over 1280 by 720, x 944 to 1280, y 108 to 612 (`hud.damage` `rect_1280x720`) | the same |
+| Colour | (0, 0.5, 0.75) | (0.9, 0, 0) |
+| Peak alpha | 0.5 x 0.4 = 0.2 at the edge point (0.158 two ticks in), 0.025 wash over the whole view | the same |
+| Duration | 0.6 s (18 ticks), fade 3: `x^2` of the part left (the table the image holds at 3, [damage-flash.md](../../engine/sim-objects/damage-flash.md)), so it is strongest at the hit and drops fast | the same |
+
+What a frame shows (`impact_bullet_slow`, `explosion_small`, V midship;
+by reading, not seen in a game):
+
+| Moment | Frame |
+|---|---|
+| 2 ticks after a frag at the feet, full shield | the shielded class's glow centred on the bottom edge's middle, radius half the view's height: 0.35 x 0.893 = 0.31 at the edge point, capped to 0.3, and a 0.089 wash over the rest of the view |
+| an assault rifle hit at shield 0, 2 ticks after that | the frag's glow (0.28 at the bottom; 0.079 wash) and a red one on the hit's side, radius 0.35 view heights, 0.150 at its edge point (0.751 of `0.5 * 0.4`) over the frag's wash: 0.23 there, under the cap |
 
 ### The motion sensor
 
@@ -275,7 +377,9 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
 | Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
-| Animations (`chad`: dimming, flashes, ping), warning flashes | not planned: Halo 2's widgets have no animation tags |
+| Animations (`chad`: dimming, flashes, ping) | not planned: Halo 2's widgets have no animation tags. The empty shield's flash is the walk's ([Meters](#meters)) |
+| Empty shield glow (`flahsy`) | planned: shown and pulsed by the walk while the shield is empty, in `#ff1111` ([Meters](#meters)) |
+| Damage directional flash (`damage_response`, `chud_directional_damage`) | built, not yet seen in game: up to four glows, 0.3 alpha together, under the unit HUD, Halo 3's default for another game's weapon ([Damage glow](#damage-glow)); the HUD microtexture is not drawn |
 | Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |
@@ -303,3 +407,9 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - That `widget_simple_custom`'s first colour reaches the shader at full alpha: the backing's alpha is all in its texels.
 - Halo 3's green shading above the row colour (up to 1.74 `cA` on the frame) and the glow at the fill's edge: the backing and the meter draw neither.
 - Whether Halo 3 shows the other row with one player: `enemy_area` follows `enemy_score_available`, whose producer is not found, and the plan keeps Halo 2's gate (hidden on D `0x200`).
+- That Halo 3 hides `flahsy` whenever the shield is not empty: its active animation `invisible` is read as that; at rest it would keep a tenth of its alpha (at most 0.017).
+- The glow's alpha past the texels': `chud_meter` ends with `c31.w`, not read. The glow takes none.
+- The damage glow's placement, radius and two alphas from `size`, `inner_scale` and `outer_scale` ([Damage glow](#damage-glow)): the shader settles only the falloff and the cap.
+- That the damage report's direction points from the source to the victim: the glow takes it reversed as the hit's side.
+- That Halo 2's player response at intensity 0 draws no flash.
+- The glow's blend over the frame: drawn as straight alpha; Halo 3's `chud_directional_damage_apply` multiplies by the HUD microtexture (`directional_damage_microtexture`, scale 48) and the exposure, neither drawn.

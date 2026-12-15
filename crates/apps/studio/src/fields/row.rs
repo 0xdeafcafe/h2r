@@ -205,7 +205,7 @@ pub fn rows<'a>(
     let (def, extension) = root_def(doc, tag, at, layout);
     tags::registry::display_order(layout, def, extension)
         .into_iter()
-        .map(|i| row(doc, tag, at, &layout.fields[i], refusal, cx))
+        .map(|i| row(doc, tag, at, layout, &layout.fields[i], refusal, cx))
         .collect()
 }
 
@@ -239,6 +239,7 @@ fn row<'a>(
     doc: &TagDoc,
     tag: TagId,
     at: u32,
+    layout: &Layout,
     f: &'a Field,
     refusal: Option<&'static str>,
     cx: &Context,
@@ -246,11 +247,15 @@ fn row<'a>(
     let a = at + f.offset;
     let width = f.kind.width();
     let now = doc.read(tag, a, width);
-    let edited = match (&now, doc.read_source(tag, a, width)) {
-        (Some(now), Some(file)) => now.as_slice() != file,
-        (Some(_), None) => doc.is_changed(tag),
+    // Against its own element's file value, wherever list edits moved
+    // the element (`TagDoc::element_origin`); a new element's fields are
+    // all edits.
+    let edited = match (&now, doc.read_origin(tag, at, f.offset, width)) {
+        (Some(now), Ok(Some(file))) => now.as_slice() != file,
+        (Some(_), Ok(None)) => doc.is_changed(tag),
+        (Some(_), Err(_)) => true,
         _ => false,
-    };
+    } || (matches!(f.kind, Kind::Data) && data_payload_changed(doc, tag, a));
     let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
     let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
@@ -325,10 +330,23 @@ fn row<'a>(
         chip: shown,
         sending: state,
         live,
-        path: format!("{}{}", cx.prefix, f.name),
+        // Unique in its element: a name two fields share is their offset.
+        path: format!("{}{}", cx.prefix, tag_api::step_name(layout, f)),
         summary,
         list,
     }
+}
+
+/// Whether the bytes the data reference at `pair` points at differ from
+/// the file's: a curve edit keeps the pair and changes only these.
+fn data_payload_changed(doc: &TagDoc, tag: TagId, pair: u32) -> bool {
+    doc.pair(tag, pair).is_some_and(|(n, start)| {
+        n > 0
+            && match (doc.read(tag, start, n), doc.read_source(tag, start, n)) {
+                (Some(now), Some(then)) => now != then,
+                _ => false,
+            }
+    })
 }
 
 /// The read-only sentence: a placement list belongs to Scene, a refused
@@ -581,7 +599,9 @@ const UNSAVED_BUDGET: usize = 20_000;
 
 /// How many of a tag's fields differ from the loaded file, list elements
 /// included: the header's `3 unsaved changes`. A list whose size or place
-/// changed counts once (its new elements are not in the file to compare).
+/// changed counts once; an element is compared with its own file value
+/// wherever list edits moved it, and each field of a new element counts
+/// (`TagDoc::element_origin`).
 /// Zero when the tag is unchanged; none when the tag is too big to count.
 pub fn unsaved(doc: &TagDoc, tag: TagId) -> Option<usize> {
     if !doc.is_changed(tag) {
@@ -598,8 +618,14 @@ fn changed_in(doc: &TagDoc, tag: TagId, at: u32, l: &Layout, budget: &mut usize)
         *budget = budget.checked_sub(1)?;
         let a = at + f.offset;
         let w = f.kind.width();
-        if let (Some(now), Some(file)) = (doc.read(tag, a, w), doc.read_source(tag, a, w))
-            && now.as_slice() != file
+        // Against its own element's file value (`TagDoc::element_origin`);
+        // a new element's fields are all edits.
+        if let Some(now) = doc.read(tag, a, w)
+            && match doc.read_origin(tag, at, f.offset, w) {
+                Ok(Some(file)) => now.as_slice() != file,
+                Ok(None) => false,
+                Err(_) => true,
+            }
         {
             n += 1;
         }
@@ -872,7 +898,9 @@ impl Row<'_> {
             (Kind::Block(_), list) => json!(list.map(|l| l.count)),
             _ => tag_api::value(doc, tag, at, f),
         };
-        let file_value = match (&f.kind, doc.read_source(tag, self.address, width)) {
+        // Its own element's file value (`TagDoc::element_origin`).
+        let file = doc.read_origin(tag, at, f.offset, width).ok().flatten();
+        let file_value = match (&f.kind, file) {
             (_, None) | (Kind::Data, _) => Value::Null,
             _ if !self.edited => Value::Null,
             (Kind::Block(_), Some(b)) => json!(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),

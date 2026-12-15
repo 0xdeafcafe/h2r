@@ -350,6 +350,7 @@ pub mod method {
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
     pub const TAG_VIEW: &str = "tag.view";
+    pub const TAG_OUTLINE: &str = "tag.outline";
     pub const TAG_FIND: &str = "tag.find";
     pub const TAG_SEARCH: &str = "tag.search";
     pub const TAG_CHOICES: &str = "tag.choices";
@@ -391,8 +392,19 @@ pub mod method {
     pub const TAG_BLOCK_INSERT: &str = "tag.block.insert";
     pub const TAG_BLOCK_CLEAR: &str = "tag.block.clear";
     pub const TAG_BLOCK_MOVE: &str = "tag.block.move";
+    // The tags' draft and Save: the Changes account, storage owners, Save of
+    // one tag, copies between packages and checkpoints (api/tag_draft.rs;
+    // docs/apps/studio/editor-tags.md, "The document").
+    pub const TAG_CHANGES: &str = "tag.changes";
+    pub const TAG_OWNERS: &str = "tag.owners";
+    pub const TAG_SAVE: &str = "tag.save";
+    pub const TAG_COPY_CHANGES: &str = "tag.copy_changes";
+    pub const TAG_CHECKPOINT_ADD: &str = "tag.checkpoint.add";
+    pub const TAG_CHECKPOINT_LIST: &str = "tag.checkpoint.list";
+    pub const TAG_CHECKPOINT_RESTORE: &str = "tag.checkpoint.restore";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
+    pub const TAG_TABLE: &str = "tag.table";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";
@@ -936,6 +948,7 @@ pub mod method {
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
     // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_KINDS: &str = "make.kinds";
     pub const MAKE_LIKE: &str = "make.like";
     pub const MAKE_LIKE_RESULT: &str = "make.like.result";
     pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
@@ -976,6 +989,9 @@ pub mod method {
     pub const RECORDING_WRITE: &str = "recording.write";
     pub const RECORDING_REMOVE: &str = "recording.remove";
     pub const RECORDING_UNDO: &str = "recording.undo";
+    /// A recording played in the paired game against the open map's stream
+    /// (docs/apps/studio/cinematics.md, "Checks against the game").
+    pub const RECORDING_CHECK: &str = "recording.check";
     // The Cinematics panel (docs/apps/studio/cinematics.md).
     pub const CINEMATIC_LIST: &str = "cinematic.list";
     pub const CINEMATIC_READ: &str = "cinematic.read";
@@ -984,6 +1000,15 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // Package cinematics: points, flags and titles added and removed
+    // (docs/apps/studio/cinematics.md, "Package cinematics").
+    pub const CINEMATIC_POINT_ADD: &str = "cinematic.point.add";
+    pub const CINEMATIC_POINT_REMOVE: &str = "cinematic.point.remove";
+    pub const CINEMATIC_FLAG_ADD: &str = "cinematic.flag.add";
+    pub const CINEMATIC_FLAG_SET: &str = "cinematic.flag.set";
+    pub const CINEMATIC_FLAG_REMOVE: &str = "cinematic.flag.remove";
+    pub const CINEMATIC_TITLE_SET: &str = "cinematic.title.set";
+    pub const CINEMATIC_TITLE_REMOVE: &str = "cinematic.title.remove";
     // The Encounters editor (docs/apps/studio/encounters.md).
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
@@ -994,6 +1019,9 @@ pub mod method {
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
     pub const CINE_SET: &str = "cine.set";
+    pub const CINE_NEW: &str = "cine.new";
+    pub const CINE_SAVE: &str = "cine.save";
+    pub const CINE_SHOT_IMPORT: &str = "cine.shot.import";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).

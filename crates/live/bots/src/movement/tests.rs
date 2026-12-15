@@ -11,6 +11,8 @@ fn halo_2_is_the_default_and_keeps_the_plain_name() {
 }
 
 #[test]
+// 2.2000001 is the point: float noise just past 2.2 must hash the same.
+#[allow(clippy::excessive_precision)]
 fn equal_profiles_share_a_file_and_distinct_ones_do_not() {
     let low = MovementProfile::new(2.2, 1.0, 2.0);
     let high = MovementProfile::new(4.0, 0.77, 2.0);

@@ -179,6 +179,8 @@ fn the_drag_below_the_bottom_blends_toward_it() {
 #[derive(Default)]
 struct Fake {
     calls: Vec<String>,
+    /// The times the step's contacts were ended.
+    contacts_ended: u32,
     definition: Definition,
     structure: Structure,
     matg: Matg,
@@ -382,14 +384,19 @@ impl VehicleHost for Fake {
         &mut self,
         _: &mut ObjectRecord,
         _: u32,
+        point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
         scale: f32,
-        metal: bool,
-        rolling: bool,
+        wheel: Option<u8>,
+        slip: f32,
+        speed: f32,
     ) {
-        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal} {rolling}"));
+        self.log(format!("step_material_effect {point} {material:?} {position:?} {direction:?} {scale} {wheel:?} {slip} {speed}"));
+    }
+    async fn step_contacts_end(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.contacts_ended += 1;
     }
     async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
         self.log(format!("step_effect {position:?} {forward:?} {normal:?} {scale}"));
@@ -494,9 +501,24 @@ fn under_def(
     (eax, host)
 }
 
-/// A definition carrying a Halo 2 drive's friction points (a refit one).
+/// A definition carrying a Halo 2 drive's friction points (a refit one)
+/// with no wheel phantom: an incomplete body.
 fn refit() -> Definition {
     Definition { blocks: vec![Block { flags: 0, id: 1 }], ..definition(2, 0) }
+}
+
+/// A refit wheeled definition with its complete Halo 2 body: four friction
+/// points and their four phantom spheres.
+fn refit_body() -> Definition {
+    let body = crate::vehicle_body::Halo2Body {
+        kind: 1,
+        friction_points: 4,
+        phantom_spheres: 4,
+        phantom_box: true,
+        powered_seats: 1,
+        ..Default::default()
+    };
+    Definition { blocks: vec![Block { flags: 0, id: 1 }; 4], body, ..definition(1, 0) }
 }
 
 fn listed(datum: u32) -> bool {
@@ -537,13 +559,22 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
 fn gameplay_halo_2_keeps_halo_1_vehicles_on_halo_1s_step_and_the_rest_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
-    // A Halo 1 vehicle is pinned: its refit Halo 2 drive does not drive yet.
+    // A Halo 1 vehicle with no complete Halo 2 body is pinned.
     let datum = RECORD | 0x00f1_0001;
     let (eax, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
     assert_eq!(eax, 1, "Halo 1's step ran");
     assert!(host.handed.is_some() && host.behaviour.is_none());
     assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
     assert!(!listed(datum));
+    // With its complete body it runs Halo 2's update, no gap; under Halo
+    // 1's gameplay it keeps Halo 1's step.
+    let datum = RECORD | 0x00f1_0003;
+    let (_, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_none());
+    assert_eq!(host.behaviour, Some(Halo2));
+    assert!(!listed(datum));
+    let (_, host) = under_def(crate::movement::MovementModel::Halo1, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_some());
     for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
         let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
@@ -927,12 +958,14 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
         StepEvent::Sound { sound: StepSound::Crash, scale: 1.0 },
         StepEvent::CollisionDamage { scale: 0.5 },
         StepEvent::MaterialEffect {
+            point: 2,
             material: Some("dirt"),
             position: [1.0, 2.0, 3.0],
             direction: [0.0, 0.0, 1.0],
             scale: 0.75,
-            metal: false,
-            rolling: true,
+            wheel: Some(1),
+            slip: 0.5,
+            speed: 6.0,
         },
         StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], normal: [-1.0, 0.0, 0.0], scale: 0.125 },
     ];
@@ -943,11 +976,12 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Suspension 0.25",
             "step_sound Crash 1",
             "step_collision_damage 0.5",
-            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false true",
+            "step_material_effect 2 Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 Some(1) 0.5 6",
             "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"
     );
+    assert_eq!(host.contacts_ended, 1, "the contacts end once, after the events");
 }
 
 #[test]
@@ -1063,4 +1097,14 @@ fn the_mover_is_the_last_engine_noted_for_the_object() {
     note_mover(object, 40, MovementModel::Halo1);
     note_mover(object, 41, MovementModel::Halo2);
     assert_eq!(mover(object), Some((41, MovementModel::Halo2)));
+}
+
+/// A step's seat power is Halo 2's ramp for a powered seat, else whether
+/// the seat is held: an empty vehicle's is 0.
+#[test]
+fn seat_power_is_the_ramp_or_whether_the_seat_is_held() {
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 2), [0.25, 0.5]);
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 1), [0.25, 1.0]);
+    assert_eq!(seat_power([0.25, 0.5], [false, false], 0), [0.0, 0.0]);
+    assert_eq!(seat_power([0.0, 0.0], [true, false], 0), [1.0, 0.0]);
 }

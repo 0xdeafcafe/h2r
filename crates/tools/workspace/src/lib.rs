@@ -123,6 +123,7 @@ pub mod material_look;
 pub mod lightmap;
 pub mod water;
 pub mod sky_preset;
+pub mod cinematic;
 pub mod project;
 pub mod project_build;
 mod recipe;
@@ -132,7 +133,8 @@ pub mod sandbox_globals;
 mod sandbox_health;
 mod sandbox_reticle;
 mod sandbox_zoom_hud;
-mod sandbox_health_strip;
+mod sandbox_health_band;
+mod sandbox_health_meter;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -185,7 +187,7 @@ mod sandbox_health_tests;
 #[cfg(test)]
 mod sandbox_reticle_tests;
 #[cfg(test)]
-mod sandbox_health_strip_tests;
+mod sandbox_health_meter_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]
@@ -226,7 +228,7 @@ pub use convert::{
     STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
 };
 pub use delta::{image, unimage};
-pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, parse_edits};
+pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,

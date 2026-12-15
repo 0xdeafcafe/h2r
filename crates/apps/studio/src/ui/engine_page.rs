@@ -8,29 +8,44 @@ use std::time::Instant;
 use dear_imgui_rs::{StyleColor, TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::app::App;
+use crate::app::commands::catalogue;
 use crate::app::panel_state::{Failure, Fix, Loading, State as PanelState};
 use crate::play::engine::live::{EVERY, State, Which};
 use crate::theme;
 use crate::ui::{controls, states};
 
-/// With no game paired, the page says how to get one and answers true.
-pub fn offline(ui: &Ui, app: &App) -> bool {
+/// With no game paired, the page says so under its own glyph and name, in
+/// a heading and one plain line, with the button that gets a game: Start
+/// the game on an open level, else Pair a game (the bar's game link
+/// menu). Answers true.
+pub fn offline(ui: &Ui, app: &App, which: Which) -> bool {
     if app.pairing.engine_live.session_key().is_some() {
         return false;
     }
+    let page = catalogue::get(match which {
+        Which::Session => "engine-session",
+        Which::Rendering => "engine-rendering",
+        Which::Objects => "engine-objects",
+    });
     let state = if app.session.is_open() {
-        PanelState::empty_with("No game is paired. Start the game on this level, or connect to a running one from the Game menu", Fix::StartGame)
+        PanelState::empty_with(
+            format!("{} needs a running game. Start one on this level, or pair one from the game link at the right of the bar", page.label),
+            Fix::StartGame,
+        )
     } else {
-        PanelState::empty("No game is paired. Press Play (F5) to start one, or connect to a running one from the Game menu")
+        PanelState::empty_with(
+            format!("{} needs a running game. Pair one that is running here or over lab", page.label),
+            Fix::PairGame,
+        )
     };
-    states::draw(ui, &state, true);
+    states::draw_page(ui, &state, page.icon);
     true
 }
 
 /// The page's state. Offline, waiting and failed fill the page and answer
 /// false; ready draws the age line and what failed, and answers true.
 pub fn frame(ui: &Ui, app: &App, which: Which, now: Instant) -> bool {
-    if offline(ui, app) {
+    if offline(ui, app, which) {
         return false;
     }
     let live = &app.pairing.engine_live;

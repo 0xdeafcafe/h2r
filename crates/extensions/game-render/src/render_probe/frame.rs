@@ -42,6 +42,7 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
         lightmap_filtering: name("lightmap_filtering"),
         lightmaps: name("lightmaps"),
         sharpen: name("sharpen"),
+        soft_particles: name("soft_particles"),
     }
 }
 

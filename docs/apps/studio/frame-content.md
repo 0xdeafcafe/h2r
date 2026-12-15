@@ -72,13 +72,18 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Content menu
 
-**Content** has three groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag repo, Strings, Fonts, Films & Screenshots) and
-**Sources** (Games, Imports). The sky and water are the level's Environment
-tool's; **File > New picture** holds the picture generator and its Codex
-settings. **Rules →
-Game content** lists game types, scripts, variants, map variants and films;
-a Firefight or Siege row also has its map setup. Variants and playlists sit under **Rules**.
+**Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
+Lightmaps), **Library** (Tag library, Strings, Fonts, Captures), **Game
+content** (Game content, Game variants, Clips, Playlists, Skulls,
+Campaigns) and **Sources** (Games, Imports). Each row shows its
+explanation, or why it is off, and the page in front is marked
+([frame.md](frame.md#menus)). **Game content** lists game types, scripts,
+variants, map variants and films; a Firefight or Siege row also has its
+map setup ([game-setup.md](game-setup.md#game-content)). The sky and water
+are the level's Environment tool's (**View → Environment**, Shift+Cmd+L;
+the command bar finds **Place water**); **File → New picture** holds the
+picture generator and its Codex settings. The rules script editor,
+Firefight and Siege are command bar rows.
 
 ### Drawer
 
@@ -91,7 +96,9 @@ Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Imports stays in the footer. Mixed docks
 keep their own strip.
 
-**Pending edits** lists changes waiting for the game. **Console** has
+**Pending edits** lists the unsaved documents and drafts (the list Quit
+asks about, each with **Review**), then the package's patches and the
+changes waiting for the game (`ui::patches::unsaved`). **Console** has
 Terminal and Agent views. **Jobs** lists background tasks and their
 logs. **Imports** tracks map conversions.
 
@@ -123,8 +130,14 @@ The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
 The Tags home lays out from the top left: the heading, the search and its
-filters, then the rows, with no centred block (an index still building or
-failed is a heading and a wrapped line from the same corner). **View by**
+filters, then the rows, with no centred block (an index still building is
+a heading and a wrapped line from the same corner). With no tag library, or
+one still building, and no tag open, the list stays quiet and the bench
+beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
+"Empty and first-run states"); with a tag open the list draws the same
+words from its top left. **Set up tag library** opens Home on Set up tag
+library (`App::frame.home_extract`); **Browse ascension's tags** opens
+Scenario tags, which needs no library. **View by**
 (Folders or Type) groups the rows by the tag path's folders, or under each
 tag type's word. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
@@ -154,44 +167,69 @@ previews are on the [tag hover card](frame.md#tag-hover-card) and at the top of 
 form, with Links beside the fields.
 
 The fields are editable at once. The Bench head says which maps an edit
-reaches. Click the scope chip beside the size to change where edits go.
+reaches on its write chip; **Tag actions** picks **This scenario only** or
+**All scenarios**.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
-using `strings.list`. Choose a language, then click a row to edit its text
-in that language (`ui/text.rs`):
+using `strings.list`. The page is a list and a detail, built from the
+data-view kit ([design-standards.md](design-standards.md#data-views)): choose
+a language, then click a row to see and edit its text in that language
+(`ui/text.rs`). The page's one title is **Strings**, in the kit's page
+header. From 720 pt wide the two sit side by side; narrower, the detail
+goes under the list. Before a row is picked the list takes 65% of the
+width (up to 820 pt), after it 45% (up to 560 pt). A key too long for the
+Name column is cut before its last component (`theme::fit_key`:
+`ge_territories…_3`), so keys that differ only at their end stay apart,
+and the Name divider drags wider.
 
 ```text
-+-----------------------------------------------------------------+
-| [Find words or a string name]                              [en] |
-| 212 matches · lockout                                           |
-| Name              Text                                          |
-| a_button_prompt   Press (A) to start                            |
-| flag_taken        Taken by the enemy             edited         |
-| ...                                                             |
-|-----------------------------------------------------------------|
-| flag_taken · ui\mp_messages · edited                            |
-| [Taken by the enemy___________________________________]        |
-| Taken by the enemy                                              |
-| [Save] [Revert] [Use game text] [Icons...] [Copy]               |
-+-----------------------------------------------------------------+
+wide
++--------------------------------------------------------------------------------------+
+| 2 unsaved strings · 1 here, 1 elsewhere  Review 2 edits  [Save all]   Discard all…   |
+| [Find words or a string name]                                                   [en] |
+| 212 matches · lockout                                            1-200 of 212  < >   |
+| Name            Text                    | ▤ flag_taken   ● Local scratch ·           |
+| a_button_prompt Press (A) to start      |                 lockout  1 unsaved          |
+| flag_taken      Taken by the en… unsaved|   [Save] [Revert draft] [Use game text…]   |
+| ...                                     | [string] ui\mp_messages · 0x08000001        |
+|                                         | ─────────────────────────────────────────── |
+|                                         | ▾ Text                                       |
+|                                         |   Language      English (en)                 |
+|                                         |   Game text     Taken by the enemy           |
+|                                         |   Package text  Grabbed by the enemy         |
+|                                         |   Edit          [Stolen by the enemy ‹E100›] |
+|                                         |   Preview       Stolen by the enemy (A)      |
+|                                         |   Icons         U+E100 · A button            |
+|                                         |   Length UTF-16 21 of 255                    |
+|                                         |                 Icons…  Copy                 |
+|                                         | ▾ Duplicate ids 1                            |
+|                                         |   1 other tag holds the key in English: …    |
+|                                         |   ui\mp_messages_ctf                         |
++--------------------------------------------------------------------------------------+
 ```
 
 | Part | What it does |
 |---|---|
-| Table | Name and Text. A click selects a row. An overridden row's text is in the accent colour with **edited** at its right, and its tooltip gives the game's own text |
-| Field | the selected row's text in the language shown. Icons are `‹E123›` tokens in it (its font has no glyph for them) |
-| Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
-| **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
-| **Revert** | puts the field back to the row's text. Off while nothing changed |
-| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch. A row with a draft says **unsaved** at its right. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits** (each map, language and package: **Show**, **Save**, **Discard**), **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
-| Listing identity | Save, Reset and the drafts use the map and package the listing read. Once the open map or the write target changes, the pane lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
-| **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
+| List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
+| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Local scratch** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
+| **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
+| **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
+| **Use game text…** | asks first, naming the package, the language, the other tags that hold the key and change too, and the unsaved edit it drops; **Remove package text** then runs `strings.reset`, which takes the package's line out and the draft with it, and the map's own text shows again. Off where the package holds no text for the string |
+| Game text, Package text | the map's own text, and the package's line (or **None**), icons as tokens |
+| Edit | the field, icons as `‹E123›` tokens (its font has no glyph for them) |
+| Preview, Icons | the field as the game draws it, each icon as the game font's glyph picture, and the icons it holds by code and name |
+| Length | the field in UTF-16 units against the game's 255 (an icon is one, a character past U+FFFF two); over it, a red note says by how much |
+| Duplicate ids | the other `unic` tags holding the key in this language (`strings.list`'s `shared`): Save and Use game text change it there too |
 | **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
 | **Copy** | puts the field's text on the clipboard |
+| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch; a text over the limit is drafted too, and stays a draft when saved. A draft staged (`strings.set {stage: true}`) or dropped (`strings.draft.discard`) elsewhere shows in the field at once. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits**, **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Review lists each map, language and package whole with its count, and **Show**, **Save** and **Discard…**; Discard… names the group and count again and asks (**Keep** or **Discard 2 edits**). Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)). File > Save and Cmd+S on the page write the drafts of the map, language and package it lists (`App::save_shown_strings`), off when that group has none; **Save all** writes every group. Each string write (the page, File > Save, `strings.set`, `strings.reset`, `strings.draft.save`) bumps a revision the page lists again on, so the field shows what the package now holds |
+| Listing identity | Save, Use game text and the drafts use the map and package the listing read. Once the open map or the write target changes, the page lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
 
-The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
+The list draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
-no fonts the table and preview show the tokens and the picker says why.
+no fonts, or none for an icon, the list and preview draw an outlined box the
+size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
+and the picker says why. The field keeps the token.
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -219,10 +257,10 @@ current catalogue it is one file. Browsing by type is the Type filter. It is
 Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
-A tag's data lives in its Bench: the Fields lens (the header with its path, the
-export and import bar, the fields and a **Resources** list), the Bytes lens (the
+A tag's data lives in its Bench: the Fields lens (the head with its path and
+**Tag actions** (export, import), the fields and a **Resources** list), the Bytes lens (the
 selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the sheet, the size row
+fold with each data and raw resource's size) and, in the sheet, **Tag actions**
 (size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
 `Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
@@ -352,9 +390,9 @@ submits the command. **Back** returns to the same query and selection.
 | Part | Is |
 |---|---|
 | Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
-| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
+| Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`; `palette::row_glyph`, the same in the preview and on the document's tab, a Recent row's its document's), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
 | Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
-| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
+| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`); no section count claims more than it lists |
 | Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
 | Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
 | Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
@@ -412,8 +450,8 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Package ▾**, labelled with the package every edit is written to (**Unsaved content package** while none is chosen: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
-| Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
+| **Package ▾**, labelled with the display name of the package every edit is written to (its tooltip adds the ID; **Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
+| Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where edits go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 

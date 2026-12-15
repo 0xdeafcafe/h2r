@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use frame_types::{Slot, SlotAt, TargetRef};
 use native_render::fog_gpu::LayerSamples;
-use native_render::layer_sort::{SortKey, transparent_order};
+use native_render::layer_sort::{EFFECT_CLASS, SortKey, transparent_order};
+use native_render::surface_depth::{SurfaceSource, Surfaces};
 use native_render::stage::{FrameOp, Plan};
 use native_render::world::Owner;
 
@@ -29,7 +30,7 @@ pub(crate) struct TransparentsPlan {
     pub(super) view: u8,
     pub(super) token: u64,
     pub(super) ready: Option<Arc<Ready>>,
-    pub(super) world: Vec<(Owner, u8)>,
+    pub(super) world: Vec<(Owner, u32)>,
     pub(super) keys: Vec<SortKey>,
     pub(super) camera: [f32; 3],
     pub(super) objects: ObjectTransparents,
@@ -61,6 +62,25 @@ impl TransparentsPlan {
     pub(super) fn ops(self) -> Vec<FrameOp> {
         let TransparentsPlan { view, token, ready, world, mut keys, camera, objects, samples, fogs, targets } = self;
         let (targets, engines, world_view) = targets;
+        // The structure's transparent parts the list draws before the
+        // effects (a lower class, glass of every game): the surfaces that
+        // hide the soft particles on the camera's side of them
+        // (`native_render::surface_depth`), carried by the effects' place.
+        let before_effects = |k: &SortKey| k.class < EFFECT_CLASS;
+        // The structure's parts and the Halo 3 parts resolve against their
+        // own world; parts of two worlds never share one source.
+        let h3_ready = objects.h3_ready.as_ref().filter(|r| ready.as_ref().is_none_or(|w| Arc::ptr_eq(w, r)));
+        let surface_parts: Vec<(Owner, u32)> = world
+            .iter()
+            .zip(&keys)
+            .filter(|&(_, k)| ready.is_some() && before_effects(k))
+            .map(|(p, _)| *p)
+            .chain(objects.h3.iter().filter(|e| h3_ready.is_some() && before_effects(&e.key)).map(|e| e.part))
+            .collect();
+        let surfaces: Option<Arc<dyn SurfaceSource>> = match ready.clone().or_else(|| h3_ready.cloned()) {
+            Some(ready) if !surface_parts.is_empty() => Some(Arc::new(StructureSurfaces { ready, parts: surface_parts })),
+            _ => None,
+        };
         keys.extend(objects.entries.iter().map(|e| e.key));
         keys.extend(objects.h1.iter().map(|e| e.key));
         keys.extend(objects.h3.iter().map(|e| e.key));
@@ -105,7 +125,7 @@ impl TransparentsPlan {
                             }),
                             FamilyRun::Effects => ops.push(FrameOp::Stage {
                                 slot,
-                                stage: Box::new(native_render::frame_graph::EffectsPlace),
+                                stage: Box::new(native_render::frame_graph::EffectsPlace { surfaces: surfaces.clone() }),
                             }),
                         }
                     }
@@ -178,11 +198,47 @@ fn place_effects<O, H1, H3>(
     entries.push(Entry::Halo1(Family::Effects));
 }
 
+/// The structure's transparent parts a view's list draws before its
+/// effects' place, as the surfaces the soft particles are hidden by
+/// (`native_render::surface_depth`): resolved against the drawn world when
+/// the particle stage records, as the structure's own stages resolve their
+/// parts.
+pub(crate) struct StructureSurfaces {
+    pub ready: Arc<Ready>,
+    pub parts: Vec<(Owner, u32)>,
+}
+
+impl SurfaceSource for StructureSurfaces {
+    fn surfaces(&self) -> Option<Surfaces> {
+        let guard = self.ready.gpu();
+        guard.as_ref()?.surfaces(self.parts.iter().copied())
+    }
+
+    fn triangles(&self, each: &mut dyn FnMut([[f32; 3]; 3])) {
+        let guard = self.ready.gpu();
+        let Some(gpu) = guard.as_ref() else { return };
+        let world = gpu.world();
+        for &(owner, part) in &self.parts {
+            let Some(t) = world.transparent(owner, part).filter(|t| gpu.is_surface(t.material)) else { continue };
+            let Some(indices) = world.indices.get(t.first_index as usize..(t.first_index + t.index_count) as usize) else { continue };
+            for tri in indices.chunks_exact(3) {
+                let at = |i: u32| world.vertices.get(i as usize).map(|v| v.position);
+                if let (Some(a), Some(b), Some(c)) = (at(tri[0]), at(tri[1]), at(tri[2])) {
+                    each([a, b, c]);
+                }
+            }
+        }
+    }
+
+    fn parts(&self) -> usize {
+        self.parts.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::native_layers_glue::{SortedCell, SortedDraws, SortedObject};
-    use native_render::stage::Stage as _;
 
     /// A Halo 3 glass floor reaching under the camera sorts nearer than
     /// anything on it, but its class (2) comes before the effects': the
@@ -190,13 +246,13 @@ mod tests {
     /// part, whatever their depths.
     #[test]
     fn the_effects_draw_after_a_near_halo_3_glass_panel() {
-        let world = [(Owner::Cluster(0), 0u8)];
-        let glass = (Owner::Cluster(4), 2u8);
+        let world = [(Owner::Cluster(0), 0u32)];
+        let glass = (Owner::Cluster(4), 2u32);
         let mut keys = vec![SortKey { class: 3, depth: -30.0, tie: 0, plane: None, position: [0.0; 3] }];
         keys.push(SortKey { class: h3_render::world::SORT_CLASS, depth: -0.5, tie: 0, plane: None, position: [0.0; 3] });
         let mut order = transparent_order(&keys, [0.0; 3]);
         assert_eq!(order, [1, 0], "the glass's class first");
-        let mut entries: Vec<Entry<(), Family<(), (Owner, u8)>>> = vec![Entry::Halo1(Family::Halo3(glass))];
+        let mut entries: Vec<Entry<(), Family<(), (Owner, u32)>>> = vec![Entry::Halo1(Family::Halo3(glass))];
         place_effects(&mut order, &keys, world.len(), &mut entries);
         assert_eq!(order, [1, 2, 0]);
         let pieces = pieces(sorted_runs(&order, &world, entries));

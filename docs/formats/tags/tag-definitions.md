@@ -226,8 +226,10 @@ and the four grenade slots, in the globals sheet)
 (`0x31c..0x364`, with the `h3_triggers` and `h3_barrels` sidecar blocks), `proj`
 (`0x1a4..0x1ec`) and `matg`'s `h3_grenades` block carry Halo 3's weapon kinds
 ([h3-weapons.md](../../games/h3/weapon-sim.md), "The extension bytes"). `jpt!`
-has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
-(`0xdc..0xe8`: `h1_damage_category`, `h1_death_impulse`, written by
+has both: Halo 3's (`0xc8..0x114`: the same page, and the directional
+flash of the damage response it names, [hud.md](../../games/h3/hud.md),
+"Damage glow") and Halo 1's
+(`0x114..0x120`: `h1_damage_category`, `h1_death_impulse`, written by
 `h1-objects` for the dialogue, [source-formats.md](source-formats.md)).
 Halo 2's `stun` and `maximum_stun` (`+0x34`, `+0x38`) hold only stun.
 
@@ -242,7 +244,7 @@ signature.
 |---|---|---|---|
 | `clds` | a map's volumetric cloud layer: every `sky_clouds::SkyClouds` field and the painted layers it crossfades with | `defs/clds.txt`, `sky_clouds::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag" |
 | `wrld` | a map's world for the day cycle: its kind, its `own_` flags and values | `defs/wrld.txt`, `sky_light::world::tag` | [clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag"; [day-night.md](../../engine/native-render/lighting/day-night.md) |
-| `wgeo` | a structure BSP's wide geometry: its `GeoLimits`, one raw resource per block (`render`, four reserved) and the scenario structure slot it is for | `defs/wgeo.txt`, `level_geo::wgeo` | [wide-geometry.md](../../engine/wide-geometry.md), "The `wgeo` tag" |
+| `wgeo` | a structure BSP's wide geometry: its `GeoLimits`, one raw resource per block (`render`, `collision`, three reserved) and the scenario structure slot it is for | `defs/wgeo.txt`, `level_geo::wgeo`, `sim_collision::bsp::wide` | [wide-geometry.md](../../engine/wide-geometry.md), "The `wgeo` tag" |
 
 The schema has them as hand-written entries ([tag-schema.md](tag-schema.md),
 "The schema"), and each crate's `the_definition_is_the_layout` test holds

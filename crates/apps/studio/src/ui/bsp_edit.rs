@@ -291,69 +291,6 @@ pub(super) fn open_light_lens(app: &mut App) {
     app.choose_level_tab(LevelTab::Environment);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use geometry_edit::TargetKind;
-
-    fn status(collision: CollisionState, keep: bool, stale: usize) -> BspStatus {
-        BspStatus {
-            target: Target::new(TargetKind::Cluster, map::TagId(4), 0),
-            label: "Cluster 0".into(),
-            local: true,
-            mode: SelectMode::Face,
-            selected: 1,
-            verts: 4,
-            faces: 2,
-            ops: 1,
-            collision,
-            keep_collision: keep,
-            lightmap_stale: stale,
-            class: "in_place",
-            save_refusal: None,
-        }
-    }
-
-    #[test]
-    fn the_lines_say_where_collision_and_light_stand() {
-        let s = status(CollisionState::InStep { removed: 2, added: 3 }, true, 1);
-        assert_eq!(collision_line(s.collision), "Collision: rebuilt with the edit (2 surfaces out, 3 in)");
-        assert_eq!(rebake_line(&s).unwrap(), "Needs rebake: 1 face lit by the old surface");
-        let s = status(CollisionState::Stale, false, 0);
-        assert!(collision_line(s.collision).contains("stale"));
-        assert_eq!(rebake_line(&s), None);
-    }
-
-    #[test]
-    fn coplanar_needs_a_selected_face() {
-        let mut s = status(CollisionState::File, true, 0);
-        assert_eq!(coplanar_off(&s), None);
-        s.selected = 0;
-        assert!(coplanar_off(&s).is_some());
-        s.selected = 1;
-        s.mode = SelectMode::Edge;
-        assert!(coplanar_off(&s).is_some());
-    }
-
-    #[test]
-    fn the_save_tooltip_stays_one_short_line() {
-        assert_eq!(save_tip("scratch"), "Save to scratch");
-        assert!(save_tip(&"x".repeat(200)).chars().count() <= controls::TOOLTIP_MAX);
-    }
-
-    #[test]
-    fn the_bake_link_opens_the_light_lens() {
-        let temp = crate::app::map_cards_tests::Temp::new("bsp-bake-link");
-        let mut app = App::new();
-        app.set_data_root(temp.0.join("data"));
-        let path = temp.0.join("invented.map");
-        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
-        app.dispatch(Action::OpenSource(path));
-        open_light_lens(&mut app);
-        assert_eq!(app.level_tab(), Some(LevelTab::Environment));
-    }
-}
-
 /// The whole BSP's strip (docs/apps/studio/bsp-editing.md, "The whole
 /// BSP"): done; Undo, Redo, Save; Keep collision in step; the selection
 /// commands; the modeling ops; the shaping edits. Under it the tools'
@@ -569,5 +506,68 @@ fn paint_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::SAVE), "whole-paint-save", "Save the painted texture into the edit target's package")) {
             actions.push(Action::Bitmap(crate::app::textures::BitmapAction::SaveToPackage { tag, image: 0, package: None }));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry_edit::TargetKind;
+
+    fn status(collision: CollisionState, keep: bool, stale: usize) -> BspStatus {
+        BspStatus {
+            target: Target::new(TargetKind::Cluster, map::TagId(4), 0),
+            label: "Cluster 0".into(),
+            local: true,
+            mode: SelectMode::Face,
+            selected: 1,
+            verts: 4,
+            faces: 2,
+            ops: 1,
+            collision,
+            keep_collision: keep,
+            lightmap_stale: stale,
+            class: "in_place",
+            save_refusal: None,
+        }
+    }
+
+    #[test]
+    fn the_lines_say_where_collision_and_light_stand() {
+        let s = status(CollisionState::InStep { removed: 2, added: 3 }, true, 1);
+        assert_eq!(collision_line(s.collision), "Collision: rebuilt with the edit (2 surfaces out, 3 in)");
+        assert_eq!(rebake_line(&s).unwrap(), "Needs rebake: 1 face lit by the old surface");
+        let s = status(CollisionState::Stale, false, 0);
+        assert!(collision_line(s.collision).contains("stale"));
+        assert_eq!(rebake_line(&s), None);
+    }
+
+    #[test]
+    fn coplanar_needs_a_selected_face() {
+        let mut s = status(CollisionState::File, true, 0);
+        assert_eq!(coplanar_off(&s), None);
+        s.selected = 0;
+        assert!(coplanar_off(&s).is_some());
+        s.selected = 1;
+        s.mode = SelectMode::Edge;
+        assert!(coplanar_off(&s).is_some());
+    }
+
+    #[test]
+    fn the_save_tooltip_stays_one_short_line() {
+        assert_eq!(save_tip("scratch"), "Save to scratch");
+        assert!(save_tip(&"x".repeat(200)).chars().count() <= controls::TOOLTIP_MAX);
+    }
+
+    #[test]
+    fn the_bake_link_opens_the_light_lens() {
+        let temp = crate::app::map_cards_tests::Temp::new("bsp-bake-link");
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        let path = temp.0.join("invented.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        app.dispatch(Action::OpenSource(path));
+        open_light_lens(&mut app);
+        assert_eq!(app.level_tab(), Some(LevelTab::Environment));
     }
 }

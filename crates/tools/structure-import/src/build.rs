@@ -1872,7 +1872,7 @@ fn join_rooms(found: &mut Rooms, load: &[(usize, usize)], inputs: usize) -> Join
         .portals
         .iter()
         .enumerate()
-        .filter(|(_, p)| p.source >= inputs && ends(*p).iter().all(|&r| r < n))
+        .filter(|(_, p)| p.source >= inputs && ends(p).iter().all(|&r| r < n))
         .map(|(i, p)| {
             let [a, b] = ends(p);
             (weight(both(set[a], set[b])), i)

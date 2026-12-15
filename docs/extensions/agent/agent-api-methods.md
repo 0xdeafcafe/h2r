@@ -36,7 +36,9 @@ connection to hold `session.claim`.
 | `world.effect_parts` | read | [`world.effect_parts`](agent-api-world.md#worldeffect_parts) |
 | `world.effect_systems` | read | [`world.effect_systems`](agent-api-world.md#worldeffect_systems) |
 | `object.markers` | read | [`object.markers`](agent-api-world.md#objectmarkers) |
+| `memory.state` | read | [`memory.state`](agent-api-world.md#memorystate) |
 | `memory.tags` | read | [`memory.tags`](agent-api-world.md#memorytags) |
+| `sim.pools` | read | [`sim.pools`](agent-api-world.md#simpools) |
 | `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
 | `net.replication` | read | [`net.replication`](agent-api-world.md#netreplication) |
 | `actors.net` | read | [`actors.net`](agent-api-world.md#actorsnet) |
@@ -177,7 +179,7 @@ connection to hold `session.claim`.
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
-| `store.status` | read | [The tag store](agent-api-checks.md#the-tag-store) |
+| `store.status`, `store.imports` | read | [The tag store](agent-api-checks.md#the-tag-store) |
 
 A new method gets a row here and a section for its domain. The names
 live in `crates/extensions/agent-proto/src` (`method::ALL`, `hot::method::ALL`,

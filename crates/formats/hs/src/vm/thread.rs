@@ -215,8 +215,6 @@ pub(crate) struct Pool {
     /// Slots the pool may hold ([`super::VmLimits::thread_slots`]).
     pub(crate) capacity: usize,
 }
-/// Retail's thread pool size (`0x00208ff0`): [`super::VmLimits::RETAIL`].
-pub(crate) const THREAD_CAPACITY: usize = 0x140;
 
 impl Pool {
     pub fn new(capacity: usize) -> Self {

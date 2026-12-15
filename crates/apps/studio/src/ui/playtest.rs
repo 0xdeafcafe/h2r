@@ -717,38 +717,54 @@ fn static_checks(ui: &Ui, app: &mut App, st: &mut PlaytestUi) {
 }
 
 /// The summary, with when it was checked and **Check again** at the right.
+/// Before the first answer the line is the spinner the panel's other
+/// pending work shows, with no time: the triangle is kept for a returned
+/// warning.
 fn summary_line(ui: &Ui, app: &App, clicks: &mut Vec<Click>) {
     let r = &app.readiness;
     let (good, text) = match &r.report {
         Some(Ok(report)) => summary(report),
         Some(Err(_)) => (false, "The level could not be checked".to_owned()),
-        None => (false, "Checking the level...".to_owned()),
+        None => (false, "Checking the level…".to_owned()),
     };
-    let when = if r.pending() {
-        "Checking...".to_owned()
+    let waiting = r.report.is_none();
+    let when = if waiting {
+        String::new()
+    } else if r.pending() {
+        "Checking…".to_owned()
     } else {
         r.checked
             .map_or_else(String::new, |t| checked_ago(t.elapsed().as_secs()))
     };
     let left = ui.cursor_pos()[0];
     let right = left + ui.content_region_avail()[0];
-    let (colour, glyph) = if good {
-        (theme::OK, icon::CHECK_CIRCLE)
-    } else {
-        (theme::WARN, icon::ALERT_TRIANGLE)
-    };
     ui.align_text_to_frame_padding();
-    ui.text_colored(colour, glyph);
+    let mark_w = if waiting {
+        // On the text's line, as the glyph would be.
+        let size = ui.text_line_height();
+        let pad = ui.clone_style().frame_padding()[1];
+        let [x, y] = ui.cursor_screen_pos();
+        ui.dummy([size, size + 2.0 * pad]);
+        states::spinner_at(ui, [x, y + pad], theme::ACCENT);
+        size
+    } else {
+        let (colour, glyph) = if good { (theme::OK, icon::CHECK_CIRCLE) } else { (theme::WARN, icon::ALERT_TRIANGLE) };
+        ui.text_colored(colour, glyph);
+        ui.calc_text_size(glyph)[0]
+    };
     ui.same_line();
     ui.text(&text);
-    let end = left + ui.calc_text_size(glyph)[0] + ui.calc_text_size(&text)[0] + 24.0;
-    let room = ui.calc_text_size(&when)[0] + 8.0 + theme::control_h();
+    let end = left + mark_w + ui.calc_text_size(&text)[0] + 24.0;
+    let gap = if when.is_empty() { 0.0 } else { ui.calc_text_size(&when)[0] + 8.0 };
+    let room = gap + theme::control_h();
     if end + room <= right {
         ui.same_line_with_pos(right - room);
     }
-    ui.align_text_to_frame_padding();
-    ui.text_disabled(&when);
-    ui.same_line();
+    if !when.is_empty() {
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(&when);
+        ui.same_line();
+    }
     if theme::icon_button(ui, icon::ROTATE, "readiness-recheck", "Check again", false) {
         clicks.push(Click::Recheck);
     }
@@ -826,7 +842,6 @@ fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec
             .filled(true)
             .build();
         dl.add_text([x + 6.0, y + (pill[1] - ui.text_line_height()) * 0.5], colour, label);
-        drop(dl);
         {
             let _wrap = ui.push_text_wrap_pos(left + width - CARD_PAD);
             if let Some(note) = note {

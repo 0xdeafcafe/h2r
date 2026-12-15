@@ -32,7 +32,8 @@ pub(crate) static HELP: Help = Help {
         ("--force", "overwrite an existing output"),
         ("--pc-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
         ("--shared", "vista, mcc: leave the tags the --pc-maps name in the shared map to it"),
-        ("--caches <DIR>", "vista, mcc: the Xbox shared caches MAP points into; import: the Vista ones (default: MAP's folder)"),
+        ("--caches <PATH>", "vista, mcc: the folder or Halo 2 disc image with the Xbox shared caches MAP points into; import: the folder of the Vista ones (default: MAP's folder)"),
+        ("--disc <ISO|XBE>", "vista, mcc: the Xbox disc or its default.xbe, for the scene palette P8 bump and P8 images widen through (default: $H2_DISC, then the disc in disc/)"),
         ("--tags <DIR>", "import: the Xbox tag store (default: the data root's)"),
     ],
     sections: &[(
@@ -67,6 +68,8 @@ pub(crate) struct Args {
     pub caches: Option<PathBuf>,
     /// Leave the shared map's tags to it (PC targets).
     pub shared: bool,
+    /// The Xbox disc or its `default.xbe`, for the bump palette (PC targets).
+    pub disc: Option<PathBuf>,
 }
 
 /// Parse the arguments after `h2 cache`. `Ok(None)` means help was asked for.
@@ -80,19 +83,20 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     };
     let (mut map, mut target, mut out) = (None, None, None);
     let (mut json, mut force, mut shared) = (false, false, false);
-    let (mut pc_maps, mut caches) = (None, None);
+    let (mut pc_maps, mut caches, mut disc) = (None, None, None);
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--target" => {
                 let word = it.next().context("--target needs xbox, port, vista or mcc")?;
-                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(&e.to_string()))?);
+                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(e.to_string()))?);
             }
             "--out" | "-o" => out = Some(PathBuf::from(it.next().context("--out needs a file")?)),
             "--json" => json = true,
             "--force" => force = true,
             "--shared" => shared = true,
             "--pc-maps" => pc_maps = Some(PathBuf::from(it.next().context("--pc-maps needs a folder")?)),
-            "--caches" => caches = Some(PathBuf::from(it.next().context("--caches needs a folder")?)),
+            "--caches" => caches = Some(PathBuf::from(it.next().context("--caches needs a folder or a disc image")?)),
+            "--disc" => disc = Some(PathBuf::from(it.next().context("--disc needs a disc image or default.xbe")?)),
             "-h" | "--help" => return Ok(None),
             a if a.starts_with('-') => return Err(HELP.unknown(a)),
             a => {
@@ -115,13 +119,13 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
     if !export && out.is_some() {
         return Err(HELP.error("check writes nothing; drop --out"));
     }
-    if !target.is_pc() && (shared || pc_maps.is_some() || caches.is_some()) {
-        return Err(HELP.error("--pc-maps, --shared and --caches go with --target vista or mcc"));
+    if !target.is_pc() && (shared || pc_maps.is_some() || caches.is_some() || disc.is_some()) {
+        return Err(HELP.error("--pc-maps, --shared, --caches and --disc go with --target vista or mcc"));
     }
     if shared && pc_maps.is_none() {
         return Err(HELP.error("--shared needs --pc-maps"));
     }
-    Ok(Some(Args { export, map, target, out, json, force, pc_maps, caches, shared }))
+    Ok(Some(Args { export, map, target, out, json, force, pc_maps, caches, shared, disc }))
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
@@ -321,6 +325,7 @@ mod tests {
                 pc_maps: None,
                 caches: None,
                 shared: false,
+                disc: None,
             }
         );
         assert!(args("export a.map --out b.map").is_err(), "no target");
@@ -345,6 +350,9 @@ mod tests {
         let a = args("export a.map --target vista --out b.map --pc-maps v --shared --caches x").unwrap().unwrap();
         assert_eq!(a.target, CacheTarget::Vista);
         assert_eq!((a.pc_maps, a.caches, a.shared), (Some("v".into()), Some("x".into()), true));
+        let a = args("export a.map --target vista --out b.map --disc d.iso").unwrap().unwrap();
+        assert_eq!(a.disc, Some("d.iso".into()));
+        assert!(args("export a.map --target xbox --out b.map --disc d.iso").is_err(), "an Xbox export widens nothing");
         assert!(args("export a.map --target mcc --out b.map").unwrap().unwrap().pc_maps.is_none());
         assert!(args("export a.map --target vista --out b.map --shared").is_err(), "--shared with no maps");
         assert!(args("export a.map --target xbox --out b.map --pc-maps v").is_err(), "an Xbox export has no donors");

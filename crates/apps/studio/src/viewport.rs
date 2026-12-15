@@ -7,6 +7,7 @@
 //! scale gizmo on the selection with grid and angle snapping, and placing
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
+pub(crate) mod camera_keys;
 pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
@@ -538,6 +539,9 @@ impl ViewportView {
         let World { origin, size, camera: drawn_by, steer, cancel } = *world;
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
+        // A click on the picture gives this window the keys: the
+        // placement edits follow the viewport's focus, not only the mouse.
+        crate::ui::interact::viewport(ui);
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
@@ -888,6 +892,10 @@ impl ViewportView {
         if let Some(r) = self.camera_track_gizmo(ui, app, camera, origin, size, &view, &proj) {
             return r;
         }
+        // A package cinematic's points and flags, when one is shown.
+        if let Some(r) = self.authored_gizmo(ui, app, camera, origin, size, &view, &proj) {
+            return r;
+        }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
@@ -919,6 +927,7 @@ impl ViewportView {
         if at.hovered
             && !self.whole.ate_right()
             && !camera_track::ate_right()
+            && !cinematics::ate_right()
             && self.modal.is_none()
             && ui.is_mouse_clicked(MouseButton::Right)
         {
@@ -1418,9 +1427,9 @@ impl ViewportView {
     }
 
     /// The gizmo on the camera point picked in the Cinematics panel
-    /// (docs/apps/studio/cinematics.md, slice 2): it moves or turns the point,
-    /// a whole drag as one undo step, written to the paired game when the
-    /// drag ends.
+    /// (docs/apps/studio/cinematics.md, slice 2): the shared camera-keys
+    /// gizmo ([`camera_keys`]) moves or turns the point, a whole drag as one
+    /// undo step, written to the paired game when the drag ends.
     fn camera_point_gizmo(
         &mut self,
         ui: &Ui,
@@ -1430,55 +1439,17 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
-        use crate::app::CinematicAction;
+        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
+        if app.cinematic_shown_authored().is_some() {
+            return None;
+        }
         let index = app.cinematics.point?;
         if app.cinematics.hide_points {
             return None;
         }
         let before = app.cinematics.level()?.points.get(index)?.clone();
-        let mut model = cinematics::matrix(before.position, before.orientation);
-        let start = model;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let slot = GizmoSurface::Viewport.index();
-        gizmo_look::begin(&gizmo, size, self.handle[slot]);
-        let op = match self.op {
-            GizmoOp::Rotate => Operation::ROTATE,
-            GizmoOp::Translate | GizmoOp::Scale => Operation::TRANSLATE,
-        };
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let snap = self.snap_now(ui);
-        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(self.op, &snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        let at = GizmoAt {
-            surface: GizmoSurface::Viewport,
-            camera: *app.session.camera(),
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
-        if !r.1 {
-            self.drag[slot] = None;
-        }
-        if changed {
-            let (position, orientation) =
-                cinematics::moved(self.op, before.position, before.orientation, &model);
-            // Through the command layer, as the agent API's edits.
-            app.dispatch(Action::Cinematic(CinematicAction::Gesture { index, position, orientation }));
-        }
-        if !r.1 && app.cinematic_in_gesture() {
-            app.dispatch(Action::Cinematic(CinematicAction::EndGesture));
-            let verb = if self.op == GizmoOp::Rotate { "turned" } else { "moved" };
-            app.info(format!("{verb} camera point {}", before.name));
-        }
-        Some(r)
+        let key = cinematics::PointKey { index, before, op: self.op };
+        Some(self.camera_key_gizmo(ui, app, &key, self.op, origin, size, view, proj))
     }
 }
 

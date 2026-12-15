@@ -1,9 +1,13 @@
 //! A tag's head on the Bench, the same in every lens
-//! (docs/apps/studio/tag-editing.md, "The tag sheet"): navigation, name and
-//! actions; the group and the whole path, selectable, with Copy; whether an
-//! edit is possible, what it reaches and where it is saved; the lens tabs.
-//! Actions give way before the name does, and the path and destination rows
-//! are always drawn.
+//! (docs/apps/studio/tag-editing.md, "The tag sheet"), on the page kit's
+//! write chip (`controls::write_chip`): the identity (the group's mark,
+//! the name, the group and the whole path, selectable, with Copy), then
+//! navigation and **Tag actions**; the destination (the write chip: the
+//! package and the maps edits reach, the unsaved count, or **Read only**
+//! and why, beside how edits reach a game); then one row with the view
+//! switch (the lenses, and a group's own editors in place of its Fields
+//! lens), the one search of the form and the preview fold. Actions give
+//! way before the name does, and the path and destination are always drawn.
 use dear_imgui_rs::StyleColor;
 
 use super::*;
@@ -11,8 +15,10 @@ use crate::app::frame::Scope;
 use crate::app::live::Target;
 use crate::app::tag_api;
 use crate::app::tag_doc::Access;
+use crate::fields::rich;
 use crate::theme::icon;
 use crate::ui::console::TagRequest;
+use crate::ui::tags as sheet;
 
 const PAD: f32 = theme::STRIP_INSET_X;
 const MARK: f32 = 30.0;
@@ -21,6 +27,15 @@ const MIN_TITLE: f32 = MARK + PAD + 112.0 + PAD;
 const MIN_REQUEST: f32 = 48.0;
 const TAG_ACTIONS: &str = "Tag actions";
 const BESIDE: &str = "World beside";
+const SAVE: &str = "Save";
+/// The room the destination asks at the right of the path row before it
+/// takes a row of its own: the write chip cuts its target in the middle
+/// to fit what it gets.
+const DEST_MIN: f32 = 320.0;
+/// The least the write chip keeps beside how edits reach a game.
+const CHIP_MIN: f32 = 96.0;
+/// The search's least and most width on the view row, before its menu.
+const SEARCH: (f32, f32) = (120.0, 320.0);
 
 /// Measure the buttons in their actual faces. Reserve enough title to
 /// recognise the document before putting actions on the same line.
@@ -83,42 +98,33 @@ struct CommandRow {
     compact: bool,
 }
 
-/// Whether an edit is possible, what it reaches and where it is saved.
-/// `access` is none until the tag's document is read; `maps` is how many
-/// maps hold the tag, none while the index is not ready.
-fn destination(
-    browsing: Option<&str>,
-    access: Option<&Access>,
-    scope: &Scope,
-    maps: Option<usize>,
-    package: &str,
-) -> String {
-    let first = |why: &str| {
-        why.split([':', '('])
-            .next()
-            .unwrap_or(why)
-            .trim_end()
-            .to_owned()
-    };
+/// What the write chip says, owned: the maps edits reach (the package is
+/// the write target's), or why nothing here can be changed.
+#[derive(Clone, Debug, PartialEq)]
+enum Writes {
+    To(String),
+    ReadOnly(String),
+}
+
+/// Where an edit goes. `access` is none until the tag's document is read
+/// (the chip names the target meanwhile); `maps` is how many maps hold the
+/// tag, none while the index is not ready.
+fn writes(browsing: Option<&str>, access: Option<&Access>, scope: &Scope, maps: Option<usize>) -> Writes {
     if let Some(map) = browsing {
-        return format!("Read-only \u{b7} browsing {map}");
+        return Writes::ReadOnly(format!(
+            "Browsing {map}, read-only. Edit in a map, over the form, opens a map that can write it."
+        ));
     }
     match access {
-        None => return "Opening the tag\u{2026}".to_owned(),
-        Some(Access::Read(why)) => return format!("Read-only \u{b7} {}", first(why)),
-        Some(Access::None(why)) => return format!("Not editable \u{b7} {}", first(why)),
-        Some(Access::Edit) => {}
+        Some(Access::Read(why)) | Some(Access::None(why)) => return Writes::ReadOnly((*why).to_owned()),
+        None | Some(Access::Edit) => {}
     }
-    let reach = match (scope, maps) {
-        (Scope::Level(map), Some(n)) if n > 1 => {
-            format!("Editable for {map} only \u{b7} shared by {n} maps")
-        }
-        (Scope::Level(map), _) => format!("Editable for {map} only"),
-        (Scope::Everywhere, Some(1)) => "Editable \u{b7} used by 1 map".to_owned(),
-        (Scope::Everywhere, Some(n)) => format!("Shared \u{b7} edits reach all {n} maps"),
-        (Scope::Everywhere, None) => "Shared \u{b7} edits reach every map that uses it".to_owned(),
-    };
-    format!("{reach} \u{b7} saved in {package}")
+    Writes::To(match (scope, maps) {
+        (Scope::Level(map), _) => format!("{map} only"),
+        (Scope::Everywhere, Some(1)) => "1 map".to_owned(),
+        (Scope::Everywhere, Some(n)) => format!("all {n} maps"),
+        (Scope::Everywhere, None) => "every map".to_owned(),
+    })
 }
 
 fn group_code(key: &tags::repo::TagKey) -> String {
@@ -190,7 +196,7 @@ impl Header {
         let path_left = MARK + PAD + measure(group) + 2.0 * PAD;
         let fixed = path_left + row + PAD;
         let needed = fixed + measure(path);
-        let inline = commands.share_title(width) && width - needed >= 320.0 + PAD;
+        let inline = commands.share_title(width) && width - needed >= DEST_MIN + PAD;
         let path_room = (width - fixed).max(1.0);
         let mut paths = if needed <= width {
             vec![path.to_owned()]
@@ -283,6 +289,8 @@ impl Studio {
         let Address::Tag { key, .. } = &l.address else {
             return;
         };
+        // The tag's own view comes to the front before anything reads it.
+        self.tags.show_view(app, &Address::tag(key).to_string());
         let here = app.loaded_map().map(str::to_owned);
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
@@ -363,7 +371,8 @@ impl Studio {
             let _ink = ui.push_style_color(StyleColor::Text, theme::DIM);
             let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
             let _pad = ui.push_style_var(StyleVar::FramePadding([0.0, offset]));
-            for (i, mut path) in head.paths.into_iter().enumerate() {
+            for (i, path) in head.paths.iter().enumerate() {
+                let mut path = path.clone();
                 let y = top + i as f32 * row;
                 let x = x0 + head.path_left;
                 let field = ui.calc_text_size(&path)[0].min(head.path_room);
@@ -403,6 +412,7 @@ impl Studio {
                 step(app, forward);
             }
             off.end();
+            history_menu(ui, app, here.as_deref());
             if !forward {
                 ui.same_line_with_spacing(0.0, NAV_GAP);
             }
@@ -429,12 +439,36 @@ impl Studio {
         let mut open_map = false;
         let mut go_behind = false;
         let mut toggled = false;
+        let mut open_scenario = false;
+        let id = tag_api::find_tag(app.shown_tags(), &tag);
+        let entry = id.and_then(|id| app.shown_tags().tag(id).cloned());
+        let editable = entry.as_ref().is_some_and(|t| t.access == Access::Edit) && app.browsing().is_none();
+        let scenario = key.group.0 == *b"scnr" && l.lens != "primary";
         ui.set_cursor_pos([
             x0 + commands.start + head.commands.nav + head.commands.space,
             action_y,
         ]);
         let menu = if commands.compact { "" } else { TAG_ACTIONS };
-        if let Some(_menu) = controls::menu(ui, menu, "tag-head-more", "Tag and World actions") {
+        if let Some(_menu) = controls::menu(ui, menu, "tag-head-more", "The tag's facts, where edits reach, export and World") {
+            // The facts the sheet no longer spends a row on: the size and
+            // the BSP, the developer facts on hover, and a shared map's note.
+            if let Some(t) = &entry {
+                let (words, dev) = sheet::facts(app, t);
+                ui.text_disabled(&words);
+                ui.set_item_tooltip(&dev);
+                if let Some(note) = app.tag_shared_note(t.id) {
+                    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
+                    ui.text_wrapped(format!("Shared: {note}"));
+                }
+                ui.separator();
+            }
+            if editable {
+                sheet::scope_items(ui, app, &mut self.tags, key, &l.scope);
+                ui.separator();
+            }
+            if scenario {
+                open_scenario = ui.selectable_config("Open scenario###tag-open-scenario").build();
+            }
             if world
                 && ui
                     .selectable_config(format!("{BESIDE}###tag-world-beside"))
@@ -454,7 +488,23 @@ impl Studio {
                     .selectable_config(format!("Back to {label}###bench-crumb-behind"))
                     .build();
             }
+            if ui.selectable_config("New tag\u{2026}###tag-head-new").build() {
+                // The one New tag flow, seeded from this link (C10): the
+                // scope its edits write to, its type and its folder, not the
+                // map loaded behind it.
+                let scope = match &l.scope {
+                    Scope::Level(map) => crate::app::assets::NewTagScope::Map(map.clone()),
+                    Scope::Everywhere => crate::app::assets::NewTagScope::Repository,
+                };
+                let folder = key.path.rsplit_once('\\').map(|(folder, _)| format!("{folder}\\"));
+                let context = crate::app::assets::NewTagContext { package: None, folder, group: Some(key.group) };
+                crate::ui::new_tag::open_with(app, scope, context);
+            }
             crate::ui::bring::strip(ui, app, &tag);
+            if let Some(t) = &entry {
+                ui.separator();
+                sheet::tag_menu_items(ui, app, &mut self.tags, t, self.dialogs, actions);
+            }
         }
         ui.set_cursor_pos([x0 + commands.ask, action_y]);
         request.draw(ui, commands.chip, actions);
@@ -470,26 +520,85 @@ impl Studio {
                 None => show_map(app),
             }
         }
+        // A scenario's tag lenses lead back to the level, its World view.
+        if open_scenario {
+            if let Some(map) = app.browsing() {
+                actions.push(Action::SelectMap(map.into()));
+            } else if let Some(c) = app.frame.chain.cursor
+                && let Some(link) = app.frame.chain.links.get_mut(c)
+            {
+                link.lens = "primary".into();
+            }
+        }
 
+        self.tag_destination(ui, app, l, id, &head, [x0, y0], width);
+        self.tag_view_row(ui, app, l, key, id, [x0, y0 + head.height], width);
+        self.tags.drawn.top = sy;
+        self.tags.drawn.bottom = sy + head.height + HEAD_ROW;
+    }
+
+    /// The destination: the page kit's write chip (the package and the
+    /// maps edits reach, the unsaved count, or **Read only** with the
+    /// reason as its tooltip), then how edits reach a game. At the right of
+    /// the path row when it has [`DEST_MIN`], else on a row of its own;
+    /// the chip cuts its target to fit and is never left out.
+    #[allow(clippy::too_many_arguments)]
+    fn tag_destination(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        l: &frame::Link,
+        id: Option<map::TagId>,
+        head: &Header,
+        [x0, y0]: [f32; 2],
+        width: f32,
+    ) {
+        let row = theme::control_h();
         let dest_x = x0 + head.destination_x;
         let y = y0 + head.destination_y;
-
-        // What an edit does.
         let maps = app
             .index()
             .ok()
             .and_then(|ix| ix.reach(&l.address))
             .map(|m| m.len());
-        let package = app.write_target_name();
-        let text = {
+        // The write target as the page kit names it ("Local scratch"), and
+        // the last patch written there for this tag: shown apart from the
+        // map's own changes, which a save to a package never clears.
+        let target_id = app.write_target_name();
+        let package = crate::app::patch_store::package_label(&target_id).to_owned();
+        let patch = match &l.address {
+            Address::Tag { key, .. } => app
+                .edited_for(&::workspace::edits::key_text(key), &target_id)
+                .patches
+                .last()
+                .map(|p| p.id.clone()),
+            _ => None,
+        };
+        let (target, unsaved) = {
             let doc = app.shown_tags();
-            let access = tag_api::find_tag(doc, &tag)
-                .and_then(|id| doc.tag(id))
-                .map(|t| &t.access);
-            destination(app.browsing(), access, &l.scope, maps, &package)
+            let entry = id.and_then(|id| doc.tag(id));
+            let target = writes(app.browsing(), entry.map(|t| &t.access), &l.scope, maps);
+            let unsaved = match id {
+                Some(id) if entry.is_some_and(|t| t.access == Access::Edit) => {
+                    crate::fields::row::unsaved(doc, id).unwrap_or(controls::UNCOUNTED)
+                }
+                _ => 0,
+            };
+            (target, unsaved)
+        };
+        let (chip, words) = match &target {
+            Writes::To(scope) => (
+                match patch.as_deref() {
+                    Some(patch) if unsaved != controls::UNCOUNTED => {
+                        controls::WriteChip::Patched { package: &package, scope: scope.as_str(), changes: unsaved, patch }
+                    }
+                    _ => controls::WriteChip::To { package: &package, scope: scope.as_str(), unsaved },
+                },
+                format!("{package} \u{b7} {scope}"),
+            ),
+            Writes::ReadOnly(why) => (controls::WriteChip::ReadOnly(why.as_str()), "Read only".to_owned()),
         };
         let room = (x0 + width - dest_x).max(0.0);
-        let id = tag_api::find_tag(app.shown_tags(), &tag);
         let link = app.pairing.link.clone();
         let issue = id.and_then(|id| {
             link.as_ref()?
@@ -504,18 +613,34 @@ impl Studio {
         });
         let (label, tip) = delivery(app.live.target(), issue.map(|r| r.kind));
         let live_w = theme::menu_button_width(ui, label, false);
-        let status = app.browsing().is_none() && id.is_some() && room >= live_w;
-        let text_room = (room - if status { live_w + PAD } else { 0. }).max(0.0);
-        let shown = controls::fit_text(ui, &text, text_room);
+        let status = app.browsing().is_none() && id.is_some() && room >= live_w + PAD + CHIP_MIN;
+        // **Save** stands after the chip of a tag edits reach: it writes the
+        // tag's unsaved changes to the package the chip names.
+        let save_w = theme::action_width(ui, SAVE, theme::ButtonKind::Secondary);
+        let taken_live = if status { live_w + PAD } else { 0.0 };
+        let save = matches!(target, Writes::To(_)) && id.is_some() && room >= save_w + PAD + CHIP_MIN + taken_live;
+        let chip_room = (room - taken_live - if save { save_w + PAD } else { 0.0 }).max(1.0);
+        let chip_w = controls::write_chip_width(ui, &chip).min(chip_room);
         let offset = if head.destination_x > 0.0 {
-            (text_room - ui.calc_text_size(&shown)[0]).max(0.0)
+            (chip_room - chip_w).max(0.0)
         } else {
             0.0
         };
         ui.set_cursor_pos([dest_x + offset, y]);
-        ui.align_text_to_frame_padding();
-        controls::readout(ui, &shown, Some(theme::DIM));
-        ui.set_item_tooltip(&text);
+        let [cx, cy] = ui.cursor_screen_pos();
+        controls::write_chip(ui, &chip, chip_w);
+        self.tags.drawn.chip = Some(([cx, cy, cx + chip_w, cy + row], words));
+        if save {
+            ui.set_cursor_pos([dest_x + offset + chip_w + PAD, y]);
+            let none = unsaved == 0;
+            let off = ui.begin_disabled_with_cond(none);
+            let pressed = theme::ButtonKind::Secondary.draw(ui, format!("{SAVE}###tag-save"));
+            off.end();
+            ui.set_item_tooltip(if none { "No unsaved changes" } else { "Save this tag's changes to the package (Cmd+S)" });
+            if pressed {
+                app.dispatch(Action::Save);
+            }
+        }
         if status {
             ui.set_cursor_pos([dest_x + room - live_w, y]);
             if let Some(_menu) = controls::menu(ui, label, "tag-game-delivery", tip) {
@@ -536,18 +661,183 @@ impl Studio {
                 }
             }
         }
-        // The lenses.
-        let lenses = lenses(&l.address);
-        let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
-        let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-        ui.set_cursor_pos([x0, y0 + head.height + ((HEAD_ROW - row) * 0.5).round()]);
-        if let Some(i) = inspector_views(ui, &labels, "lens", on)
-            && let Some(c) = app.frame.chain.cursor
-            && let Some(link) = app.frame.chain.links.get_mut(c)
-        {
-            link.lens = lenses[i].0.to_owned();
+    }
+
+    /// The view row under the head's rule: the view switch at the left
+    /// (the lenses, a group's own editors standing in for its Fields lens),
+    /// and, while the form shows, its one search and **Filter** at the
+    /// right, then the fold of the preview and Links on a wide sheet. With
+    /// too little room for the search the sheet draws it above the rows.
+    #[allow(clippy::too_many_arguments)]
+    fn tag_view_row(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        l: &frame::Link,
+        key: &tags::repo::TagKey,
+        id: Option<map::TagId>,
+        [x0, y0]: [f32; 2],
+        width: f32,
+    ) {
+        let row = theme::control_h();
+        let y = y0 + ((HEAD_ROW - row) * 0.5).round();
+        let gap = ui.clone_style().item_spacing()[0];
+        let form = form_lens(&l.address, &l.lens);
+        let st = &mut self.tags;
+        st.panel.follow(app);
+        let shown_tab = rich::tab(key.group, &st.panel.settings.tab);
+        let views = views(&l.address, key.group);
+        let labels: Vec<&str> = views.iter().map(|v| v.label.as_str()).collect();
+        let on = views
+            .iter()
+            .position(|v| v.lens == l.lens && v.tab.is_none_or(|t| t == shown_tab))
+            .unwrap_or(0);
+        // A narrow page has no aside: its parts are buttons with counts that
+        // open the drawer (`tags::drawer`).
+        let drawer = (form && width < sheet::WIDE && id.is_some()).then(|| sheet::drawer::counts(app, st, &Address::tag(key), id));
+        let aside_w = match &drawer {
+            Some(labels) => sheet::drawer::width(ui, labels) + gap,
+            None if form && width >= sheet::WIDE => row + gap,
+            None => 0.0,
+        };
+        let filter_w = controls::menu_width(ui, &sheet::filter_label(&st.panel.settings));
+        let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
+        let tabs_w = if labels.len() < 2 { 0.0 } else { controls::segmented_width(ui, &owned) };
+        let picker_w = if labels.len() < 2 { 0.0 } else { theme::menu_button_width(ui, labels[on], false) };
+        let search = form
+            && id.is_some()
+            && width - aside_w - tabs_w.min(picker_w) - gap >= SEARCH.0 + filter_w;
+        let views_room = if search {
+            width - aside_w - SEARCH.0 - filter_w - gap
+        } else {
+            width - aside_w
+        };
+        let views_w = if tabs_w <= views_room { tabs_w } else { picker_w.min(views_room) };
+        ui.set_cursor_pos([x0, y]);
+        if let Some(i) = view_switch(ui, &labels, on, views_room) {
+            let v = &views[i];
+            if let Some(tab) = v.tab {
+                let mut settings = st.panel.settings.clone();
+                settings.tab = tab.to_owned();
+                st.panel.set_settings(settings);
+            }
+            if let Some(c) = app.frame.chain.cursor
+                && let Some(link) = app.frame.chain.links.get_mut(c)
+            {
+                link.lens = v.lens.to_owned();
+            }
+        }
+        if search && let Some(id) = id {
+            // Cmd+F and the Edit menu reach the form's search here too.
+            crate::ui::interact::panel(ui, crate::ui::interact::Panel::Fields);
+            let room = width - aside_w - views_w - gap;
+            let search_w = room.min(SEARCH.1 + filter_w);
+            ui.set_cursor_pos([x0 + width - aside_w - search_w, y]);
+            sheet::search_row(ui, st, id, search_w);
+        }
+        st.panel.store(app);
+        st.in_head = search;
+        if let Some(labels) = &drawer {
+            ui.set_cursor_pos([x0 + width - aside_w + gap, y]);
+            sheet::drawer::buttons(ui, app, labels);
+        } else if aside_w > 0.0 {
+            ui.set_cursor_pos([x0 + width - row, y]);
+            let hidden = &mut app.frame.widths.links_hidden;
+            let (id, tip, dir) = if *hidden {
+                ("tag-aside-show", "Show the preview and Links", theme::Chevron::Left)
+            } else {
+                ("tag-aside-hide", "Fold the preview and Links away", theme::Chevron::Right)
+            };
+            if theme::chevron_button(ui, id, tip, dir) {
+                *hidden = !*hidden;
+            }
         }
     }
+}
+
+/// The chain's links as a menu on Back and Forward (a right-click): the
+/// last [`frame::Chain::CAP`] places this page was at, newest first, each
+/// as its tag and lens (`battle_rifle › Model`); a pick goes there.
+fn history_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
+    let Some(_menu) = ui.begin_popup_context_item() else { return };
+    let chain = &app.frame.chain;
+    let mut go = None;
+    for (i, link) in chain.links.iter().enumerate().rev() {
+        let name = crate::app::crumbs::own_name(link, here)
+            .map_or_else(|| frame::display_name(&link.address, here), str::to_owned);
+        let lens = lenses(&link.address)
+            .into_iter()
+            .find(|(id, _)| *id == link.lens)
+            .map(|(_, label)| label);
+        let text = match lens {
+            Some(lens) => format!("{name} \u{203a} {lens}"),
+            None => name,
+        };
+        if ui.selectable_config(format!("{text}###tag-history-{i}")).selected(chain.cursor == Some(i)).build() {
+            go = Some(i);
+        }
+    }
+    if chain.links.is_empty() {
+        ui.text_disabled("Nothing visited yet");
+    }
+    if let Some(i) = go {
+        app.frame.chain.restore(Some(i));
+    }
+}
+
+/// Whether `lens` of `a` shows the tag's field form (`tags::fields`): a
+/// Fields lens, or a primary lens that has no editor of its own.
+fn form_lens(a: &Address, lens: &str) -> bool {
+    matches!(a, Address::Tag { .. }) && (lens == "fields" || (lens == "primary" && !own_primary(a)))
+}
+
+/// One choice of the view switch: a lens, and the group's tag view when
+/// the lens is the form and the group has views of its own.
+struct View {
+    lens: &'static str,
+    tab: Option<&'static str>,
+    label: String,
+}
+
+/// The view switch's choices: the lenses in order, the form's lens taking
+/// one choice per tab of a group with tag views (`fields::rich`): the
+/// form under the lens's own name, each view as its editor (a shader's
+/// is its **Program**), so no word repeats.
+fn views(a: &Address, group: map::FourCC) -> Vec<View> {
+    let tabs = rich::tabs(group);
+    let mut out = Vec::new();
+    for (lens, label) in lenses(a) {
+        if tabs.len() < 2 || !form_lens(a, lens) {
+            out.push(View { lens, tab: None, label: label.to_owned() });
+            continue;
+        }
+        for t in &tabs {
+            let label = match t.id {
+                rich::FIELDS_TAB => label.to_owned(),
+                _ if t.label == "Shader" => "Program".to_owned(),
+                _ => format!("{} editor", t.label),
+            };
+            out.push(View { lens, tab: Some(t.id), label });
+        }
+    }
+    out
+}
+
+/// The view switch in `room`: segmented while every choice fits, else one
+/// picker naming the choice on. The index picked.
+fn view_switch(ui: &Ui, labels: &[&str], on: usize, room: f32) -> Option<usize> {
+    if labels.len() < 2 {
+        return None;
+    }
+    let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
+    if controls::segmented_width(ui, &owned) <= room {
+        return controls::segmented(ui, labels, "lens", on);
+    }
+    let current = controls::fit_text(ui, labels[on], (room - 34.0).max(0.0));
+    let _picker = controls::menu(ui, &current, "lens", "View")?;
+    labels.iter().enumerate().find_map(|(i, label)| {
+        ui.selectable_config(label).selected(i == on).build().then_some(i)
+    })
 }
 
 #[cfg(test)]
@@ -646,22 +936,40 @@ mod tests {
     }
 
     #[test]
-    fn the_destination_tells_editable_from_shared_and_read_only() {
+    fn the_write_chip_tells_this_map_from_every_map_and_read_only() {
         let level = Scope::Level("outskirts".into());
         let access = Access::Edit;
         let edit = Some(&access);
-        assert_eq!(
-            destination(None, edit, &level, Some(3), "pass"),
-            "Editable for outskirts only \u{b7} shared by 3 maps \u{b7} saved in pass"
-        );
-        assert_eq!(
-            destination(None, edit, &Scope::Everywhere, Some(3), "pass"),
-            "Shared \u{b7} edits reach all 3 maps \u{b7} saved in pass"
-        );
-        assert_eq!(
-            destination(Some("lockout"), edit, &level, None, "pass"),
-            "Read-only \u{b7} browsing lockout"
-        );
-        assert!(!destination(None, None, &level, None, "pass").contains("saved in"));
+        assert_eq!(writes(None, edit, &level, Some(3)), Writes::To("outskirts only".into()));
+        assert_eq!(writes(None, edit, &Scope::Everywhere, Some(3)), Writes::To("all 3 maps".into()));
+        assert_eq!(writes(None, edit, &Scope::Everywhere, Some(1)), Writes::To("1 map".into()));
+        assert_eq!(writes(None, edit, &Scope::Everywhere, None), Writes::To("every map".into()));
+        // Before the document is read, the chip still names the target.
+        assert_eq!(writes(None, None, &level, None), Writes::To("outskirts only".into()));
+        // Read-only says why, whole, never cut to a first clause.
+        let why = "Shipped tags are read-only (the disc's). Copy it to a package to change it.";
+        let read = Access::Read(why);
+        assert_eq!(writes(None, Some(&read), &level, Some(3)), Writes::ReadOnly(why.into()));
+        let Writes::ReadOnly(browse) = writes(Some("lockout"), edit, &level, None) else {
+            panic!("a browsed map's tag is read-only");
+        };
+        assert!(browse.contains("lockout"), "{browse}");
+    }
+
+    #[test]
+    fn a_group_with_tag_views_shows_them_in_the_view_switch() {
+        let shader = tags::repo::TagKey::new(crate::app::shader::SHAD, r"shaders\test");
+        let a = Address::tag(&shader);
+        let words: Vec<String> = views(&a, shader.group).into_iter().map(|v| v.label).collect();
+        assert_eq!(words[..2], ["Fields", "Program"], "{words:?}");
+        assert!(words.contains(&"Bytes".to_owned()));
+        // A group with no views: the lenses as they are.
+        let weap = tags::repo::TagKey::new(map::FourCC(*b"weap"), r"objects\test\blaster");
+        let a = Address::tag(&weap);
+        let lenses: Vec<&str> = lenses(&a).into_iter().map(|(_, label)| label).collect();
+        let shown: Vec<String> = views(&a, weap.group).into_iter().map(|v| v.label).collect();
+        assert_eq!(shown, lenses);
+        assert!(form_lens(&a, "primary"));
+        assert!(!form_lens(&a, "bytes"));
     }
 }

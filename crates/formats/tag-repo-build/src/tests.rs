@@ -1412,7 +1412,7 @@ fn a_reset_extraction_prunes_raws_nothing_names() {
     };
     std::fs::write(images.join("level.extents"), table.to_text()).unwrap();
 
-    let mut repo = TagRepo::create(&root).unwrap();
+    let repo = TagRepo::create(&root).unwrap();
     let mut rec = repo.extract_record().unwrap().unwrap();
     rec.extractor -= 1;
     repo.put_extract_record(&rec).unwrap();
@@ -1421,7 +1421,7 @@ fn a_reset_extraction_prunes_raws_nothing_names() {
     let updated = p.updated.expect("extracted");
     assert!(updated.reset);
     let pruned = updated.pruned.expect("a reset prunes").unwrap();
-    assert_eq!(pruned.removed, [orphan.clone()]);
+    assert_eq!(pruned.removed, std::slice::from_ref(&orphan));
     let at = |h: &str| root.join("raw").join(&h[..2]).join(h);
     assert!(!at(&orphan).exists());
     assert!(at(&fresh).exists(), "inside the grace");

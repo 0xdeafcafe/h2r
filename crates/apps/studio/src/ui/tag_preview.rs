@@ -78,6 +78,25 @@ impl Visual {
         slot: &str,
         height: f32,
     ) {
+        // The picture follows the draft but for a list grown since the last
+        // save: a Stale band says so over it.
+        let doc = app.shown_tags();
+        let behind = tag_api::find_tag(doc, &::workspace::edits::key_text(key))
+            .filter(|&id| doc.is_changed(id))
+            .and_then(|id| doc.tag(id))
+            .is_some_and(|t| {
+                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).collect();
+                behind_draft(&grown, t.address, t.size)
+            });
+        if behind {
+            crate::ui::controls::view_state(
+                ui,
+                crate::ui::controls::ViewState::Stale,
+                "Behind the draft",
+                "A list grown since the last save is drawn once it is saved.",
+                None,
+            );
+        }
         self.well = Some(height);
         let edge = ui.content_region_avail()[0];
         let scale = ui.io().display_framebuffer_scale();
@@ -108,6 +127,17 @@ impl Visual {
         let size = ui.calc_text_size(text);
         ui.set_cursor_screen_pos([origin[0] + (width - size[0]) * 0.5, origin[1] + (height - size[1]) * 0.5]);
         ui.text_disabled(text);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
+        ui.dummy([width, 0.0]);
+    }
+
+    /// The well with no picture: its title and the reason in it.
+    fn unavailable(ui: &Ui, height: f32, title: &str, hint: &str) {
+        let width = ui.content_region_avail()[0];
+        let origin = ui.cursor_screen_pos();
+        Self::well_box(ui, origin, width, height);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + (height * 0.25).round()]);
+        crate::theme::empty_inline(ui, crate::theme::icon::PACKAGE, title, hint, None);
         ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
         ui.dummy([width, 0.0]);
     }
@@ -203,11 +233,14 @@ impl Visual {
                 }
             }
         }
+        // What the picture draws and what it does not, under it in a well.
+        let covers = coverage(key.group, pixel_doc(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     if let Some(height) = self.well {
                         Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
+                        crate::ui::controls::note(ui, covers, None);
                         return;
                     }
                     let scale = edge.min(ui.content_region_avail()[0])
@@ -219,26 +252,70 @@ impl Visual {
             Some(Ok(Media::Model { id, size: picture, .. })) => {
                 if let Some(height) = self.well {
                     Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id.texture_id(), size));
+                    crate::ui::controls::note(ui, covers, None);
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);
                 ui.image(id.texture_id(), [width, width * 0.75]);
             }
-            // A preview that failed is a well with a reason, not a bare line.
+            // A preview that failed says why where the picture goes, never
+            // an empty box; the inspection under it stays.
             Some(Err(message)) => {
-                let hint = message.as_str();
+                let (title, hint) = no_preview(message);
                 match self.well {
-                    // No picture, no box: a dim line with the reason.
-                    Some(_) => {
-                        ui.text_disabled("No preview");
-                        ui.set_item_tooltip(hint);
-                    }
-                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", hint),
+                    Some(height) => Self::unavailable(ui, height, title, &hint),
+                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
                 }
             }
             None => {}
         }
     }
+}
+
+/// What a preview of a `group` tag draws and what it does not: the line
+/// under the picture (docs/apps/studio/editor-tags.md, "The side").
+/// `draft` is a bitmap shown from its Pixels draft.
+pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
+    match &group.0 {
+        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Mips and the other images are in Pixels.",
+        b"bitm" => "Shows the first image at its top mip. Mips and the other images are in Pixels.",
+        b"mode" => "Shows the render model's default permutations. No shader animation.",
+        b"hlmt" => "Shows the model, default variant. No shader animation.",
+        _ => "Shows the object's model, default variant. No shader animation.",
+    }
+}
+
+/// A count of what draws a tag with its scope named, so it is never read
+/// as another count (placed, referenced): `Drawn by 3 objects in
+/// ascension`, `Drawn by no object in ascension`. `noun` is the singular
+/// and the plural.
+pub(crate) fn drawn_by(n: usize, (one, many): (&str, &str), map: Option<&str>) -> String {
+    let scope = map.map_or_else(|| "this map".to_owned(), str::to_owned);
+    match n {
+        0 => format!("Drawn by no {one} in {scope}"),
+        1 => format!("Drawn by 1 {one} in {scope}"),
+        n => format!("Drawn by {n} {many} in {scope}"),
+    }
+}
+
+/// Whether a preview is behind the draft: it reads the map with the
+/// draft's edits laid over (`App::open_shown_map_edited`), all but a list
+/// grown since the last save, which has no place in the file yet. `grown`
+/// are the grown lists' pairs; the tag spans `address` for `size` bytes.
+pub(crate) fn behind_draft(grown: &[u32], address: u32, size: u32) -> bool {
+    grown.iter().any(|&pair| pair >= address && pair - address < size)
+}
+
+/// An unavailable preview's title and its reason as a sentence: a reason
+/// always, never an empty well.
+pub(crate) fn no_preview(reason: &str) -> (&'static str, String) {
+    let r = reason.trim().trim_end_matches('.');
+    let mut c = r.chars();
+    let hint = match c.next() {
+        None => "The preview could not be drawn.".to_owned(),
+        Some(first) => format!("{}{}.", first.to_uppercase(), c.as_str()),
+    };
+    ("No preview", hint)
 }
 
 fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
@@ -823,5 +900,33 @@ mod tests {
         let refs = |n: usize| if n == 0 { (1..=TEXTURE_BUDGET).collect() } else { vec![] };
         assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET - 1), Some(TEXTURE_BUDGET - 1));
         assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET), None);
+    }
+
+    /// Every preview says what it draws and what it does not, and a
+    /// failed one says why: a reason always, as a sentence.
+    #[test]
+    fn a_preview_says_what_it_covers_and_why_it_failed() {
+        let g = |s: &[u8; 4]| map::FourCC(*s);
+        for group in [b"bitm", b"mode", b"hlmt", b"weap"] {
+            let line = coverage(g(group), false);
+            assert!(line.starts_with("Shows ") && line.contains(". "), "{line}");
+        }
+        assert_ne!(coverage(g(b"bitm"), true), coverage(g(b"bitm"), false), "a draft says so");
+        assert_eq!(no_preview("this model has no visible bounds"), ("No preview", "This model has no visible bounds.".to_owned()));
+        assert_eq!(no_preview("Layer 3 uses object animation.").1, "Layer 3 uses object animation.");
+        assert_eq!(no_preview("  ").1, "The preview could not be drawn.");
+    }
+
+    /// A count names its scope, and a preview is behind the draft only
+    /// for a list grown in its own tag.
+    #[test]
+    fn a_count_names_its_scope_and_a_grown_list_makes_the_preview_stale() {
+        let objects = ("object", "objects");
+        assert_eq!(drawn_by(3, objects, Some("ascension")), "Drawn by 3 objects in ascension");
+        assert_eq!(drawn_by(1, objects, Some("ascension")), "Drawn by 1 object in ascension");
+        assert_eq!(drawn_by(0, objects, None), "Drawn by no object in this map");
+        assert!(behind_draft(&[0x1010], 0x1000, 0x40));
+        assert!(!behind_draft(&[0x1040], 0x1000, 0x40), "the next tag's");
+        assert!(!behind_draft(&[], 0x1000, 0x40));
     }
 }

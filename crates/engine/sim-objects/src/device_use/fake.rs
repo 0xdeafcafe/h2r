@@ -17,6 +17,8 @@ pub const PLAYER_DATA: u32 = 0x6210_0000;
 pub const TAGS: u32 = 0x6300_0000;
 /// The block `view` answers.
 pub const VIEW: u32 = 0x6400_0000;
+/// The group set's iterator block.
+pub const ITERATOR: u32 = 0x6500_0000;
 
 #[derive(Default)]
 pub struct Fake {
@@ -28,6 +30,9 @@ pub struct Fake {
     pub marker: Option<Marker>,
     pub aim_answer: u32,
     pub consider_answer: u32,
+    /// The bodies `object_next` answers in turn, each with the handle it
+    /// writes at the iterator's `+8`; 0 after the last.
+    pub next: Vec<(u32, u32)>,
 }
 
 impl Fake {
@@ -105,6 +110,9 @@ impl UseHost for Fake {
     fn peek_u32(&self, addr: u32) -> u32 {
         self.u32(addr)
     }
+    fn iterator(&self) -> u32 {
+        ITERATOR
+    }
 
     fn object_array(&self) -> u32 {
         OBJECTS
@@ -129,6 +137,22 @@ impl UseHost for Fake {
     async fn group_set(&mut self, group: u32, value: f32) -> u32 {
         self.log.push(format!("group_set {group:#x} {value:?}"));
         self.set_answer
+    }
+    async fn object_next(&mut self, iterator: u32) -> u32 {
+        self.log.push(format!("next {iterator:#x}"));
+        if self.next.is_empty() {
+            return 0;
+        }
+        let (body, handle) = self.next.remove(0);
+        self.set_u32(iterator + 8, handle);
+        body
+    }
+    async fn attach_effect(&mut self, effect: u32, flags: u32) {
+        self.log.push(format!("effect {effect:#x} {flags:#x}"));
+    }
+    async fn group_trigger(&mut self, object: u32, field: u32) -> u32 {
+        self.log.push(format!("group trigger {object:#x} {field:#x}"));
+        self.trigger_answer
     }
     async fn group_set_immediate(&mut self, group: u32, value: f32) {
         self.log.push(format!("immediate {group:#x} {value:?}"));

@@ -294,7 +294,7 @@ call *n* of the run with call *n* of the tape.
 | Stream | What each entry holds | Recorded by |
 |---|---|---|
 | calls | every Live HLE entry the guest made: its guest address, its stack arguments, then what it returned (`eax`), the thread's `WSAGetLastError` when the call changed it, the storage it mapped, every guest byte it wrote, and a QoS result's allocation; or the reason it stopped the guest | `live_hle::tape` at `live_hle::invoke` |
-| pads | every `XInputGetState` result: handle, status and the 22-byte packet | `xapi::tap::Recorder`, XAPI's innermost tap |
+| pads | every `XInputGetState` result: handle, status, the 22-byte packet and the direct look turn the read carried (two f32 bit patterns; [input.md](../../platform/input/input.md#mouse-look)) | `xapi::tap::Recorder`, XAPI's innermost tap |
 
 The calls stream holds every receive: `recv` and `recvfrom` (payload,
 source address and its length, error), `select` (the rewritten sets),
@@ -308,7 +308,7 @@ storage, or more than 16 MiB) ends the session's tape, and a client game
 sealed after it has no film, with the reason in `theater.status`.
 
 **On disk** a tape block (kind 6) is one zstd frame of at most 8 MiB
-inflated: `u8 version (1) | u8 stream (0 calls, 1 pads) | u64 first index
+inflated: `u8 version (2) | u8 stream (0 calls, 1 pads) | u64 first index
 | u32 count`, then at most 4096 entries, numbers in ULEB128
 (`film::tape`). Each stream's blocks run in order from index 0 with no
 gap. The header's flag bit 4 says the file holds a tape; the writer takes

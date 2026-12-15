@@ -31,7 +31,7 @@
 //! logged line, `head eyes: direct VideoToolbox unavailable`.
 
 pub mod hud_tiles;
-#[cfg(any(feature = "head-eyes", test))]
+#[cfg(any(all(feature = "head-eyes", target_os = "macos"), test))]
 mod hevc_units;
 #[cfg(feature = "head-eyes")]
 mod packet_pipe;
@@ -197,7 +197,10 @@ pub fn landing(ten_bit: bool) -> Option<(Box<dyn gfx::readback::RowSink>, Slot)>
         Some((Box::new(Landing { lender, slot: slot.clone(), ten_bit, lent: None }), slot))
     }
     #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
-    None
+    {
+        let _ = ten_bit;
+        None
+    }
 }
 
 /// Whether the next frame's readback should ask for NV12: the
@@ -1182,6 +1185,8 @@ mod latency {
     /// The encoder thread is about to hand the frame to the encoder:
     /// `fed` to here is the wait in the inbox and behind the thread's
     /// previous frame, here to `encoded` the encoder's own work.
+    // Called by the macOS VideoToolbox session only.
+    #[cfg_attr(not(all(feature = "head-eyes", target_os = "macos")), allow(dead_code))]
     pub fn submitted(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1610,7 +1615,7 @@ fn has_slice(bytes: &[u8], codec: Codec) -> bool {
 /// A stand-in for the encoder thread, for the stream's tests: one HEVC unit
 /// a call, a key (VPS and IDR) when a key was requested or the epoch moved
 /// since its last unit, a delta otherwise, tagged with the epoch in force.
-#[cfg(test)]
+#[cfg(all(test, feature = "head-eyes", target_os = "macos"))]
 pub(crate) fn fake_encode(session_epoch: &mut Option<u64>) {
     let epoch = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).epoch;
     let key = KEY.take() || *session_epoch != Some(epoch);

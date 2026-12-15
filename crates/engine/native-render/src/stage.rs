@@ -481,6 +481,13 @@ pub trait Stage: Send {
         false
     }
 
+    /// On a view's effects place: the structure's transparent surfaces
+    /// drawn before it, whose depth hides the soft particles on the
+    /// camera's side of them ([`crate::surface_depth`]). `None` elsewhere.
+    fn surfaces(&self) -> Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>> {
+        None
+    }
+
     /// A mirror replay restricted to a rectangle in attachment pixels.
     /// A world stage can reject geometry outside it before making packets.
     /// The frame graph also intersects the returned draws with the scissor.

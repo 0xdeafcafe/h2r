@@ -1,6 +1,7 @@
 //! The converters of the game's packages: the `convert` items of the game's
 //! set (baked, then `<data>/packages/`, under `set.toml`), run with the
-//! Map Pack install ([`MapPack`]) and the Halo 1 and Halo 3 tag store imports
+//! Map Pack install ([`MapPack`]), the Halo 2 Vista maps ([`Vista`]) and the
+//! Halo 1 and Halo 3 tag store imports
 //! ([`Halo1`], [`Halo3`]) (docs/apps/studio/studio-redesign.md, "How the game
 //! consumes packages", Prepare; "Conversions"). What each converted is
 //! stamped under `<data>/packages/stamps/` (`workspace::convert`). `h2
@@ -9,9 +10,11 @@
 use std::path::{Path, PathBuf};
 
 use cmd_h1::h1_import::package::Halo1;
-use cmd_h1::h3_store_import::package::Halo3;
+use cmd_h1::h3_store_import::package::{Defer, Halo3};
 use cmd_live::mappack_cmd::package::MapPack;
 use workspace::{Converted, Converter, GameSet};
+
+use crate::vista::Vista;
 
 /// Which converters run, and whether the stamps are forgotten.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,12 +23,19 @@ pub struct Opts {
     pub halo1: bool,
     pub halo3: bool,
     pub map_pack: bool,
+    pub halo2_vista: bool,
+    /// The folder of Halo 2 Vista maps the scan found; with none the
+    /// `halo2-vista` package is off for want of input.
+    pub halo2_vista_dir: Option<PathBuf>,
     /// The Halo 3 disc, when the caller scanned the disc folder and found
     /// it; else the converter looks beside the game disc.
     pub halo3_iso: Option<PathBuf>,
     /// The loose Halo 3 maps (`h3x/`), when the caller scanned for them;
     /// else the converter looks in the game disc's folder.
     pub halo3_maps: Option<Vec<PathBuf>>,
+    /// The stale Halo 3 maps this run leaves for later ([`Defer`]): the
+    /// start of `h2 play`, `run` and `serve` leaves the campaign levels.
+    pub halo3_defer: Defer,
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
@@ -56,14 +66,19 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
         force: o.force,
         iso: o.halo3_iso.clone(),
         loose: o.halo3_maps.clone(),
+        defer: o.halo3_defer.clone(),
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),
         data: data.to_owned(),
     };
+    let vista = Vista::new(disc.to_owned(), data.to_owned(), o.halo2_vista_dir.clone());
     let mut converters: Vec<&dyn Converter> = Vec::new();
     if o.map_pack {
         converters.push(&map_pack);
+    }
+    if o.halo2_vista {
+        converters.push(&vista);
     }
     if o.halo1 {
         converters.push(&halo1);

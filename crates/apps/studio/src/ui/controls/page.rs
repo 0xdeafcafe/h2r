@@ -30,6 +30,8 @@ pub struct HeadAction<'a> {
 pub struct PageHead<'a> {
     /// The type glyph before the title.
     pub glyph: Glyph,
+    /// "" in a docked tool whose dock head already names it: the header
+    /// is then the source line, then the write chip and commands.
     pub title: &'a str,
     /// The item's type, on a chip that leads the path line ("" for none).
     pub kind: &'a str,
@@ -50,10 +52,20 @@ pub enum WriteChip<'a> {
     /// scenarios**). `unsaved` counts the changes not yet written, from
     /// comparing the document with its file, never from a flag that can
     /// go stale; the chip shows a dot and the count while it is over 0.
+    /// [`UNCOUNTED`] says there are changes past what was counted.
     To { package: &'a str, scope: &'a str, unsaved: usize },
+    /// Edits go to `package`, which holds `patch`, the last patch written
+    /// for the document; `changes` counts how the open map still differs
+    /// from its file. A disc map's file is never rewritten, so its changes
+    /// stay after a save: they are the map's, apart from the saved patch.
+    Patched { package: &'a str, scope: &'a str, changes: usize, patch: &'a str },
     /// Nothing here can be changed, and why (the chip's tooltip).
     ReadOnly(&'a str),
 }
+
+/// A [`WriteChip::To`] count for a document with more changes than its
+/// count walked: the chip says **Unsaved** with no number.
+pub const UNCOUNTED: usize = usize::MAX;
 
 /// The title a header keeps beside its commands (or its whole width,
 /// when shorter) before the commands move under the path.
@@ -61,6 +73,18 @@ const TITLE_MIN: f32 = 160.0;
 /// The path a header keeps beside its type chip (or its whole width, when
 /// shorter) before the path takes a line of its own.
 const PATH_MIN: f32 = 120.0;
+
+/// A page whose data has a readable width (a table of names) draws its
+/// header, rows and data in one column at most `max_w` wide from the left,
+/// so the header's commands end where the data ends however wide the
+/// window. The column grows with its contents and does not scroll alone.
+pub fn page_column(ui: &Ui, id: &str, max_w: f32, body: impl FnOnce()) {
+    let w = ui.content_region_avail()[0].min(max_w).max(1.0);
+    ui.child_window(id)
+        .size([w, 0.0])
+        .child_flags(dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y)
+        .build(ui, body);
+}
 
 /// A page's header, as the transform editor's: the type glyph and the
 /// title in the title font, the write chip and the page's commands at the
@@ -73,7 +97,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let gap = theme::space().item_spacing[0];
     let left = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
-    let chip_w = head.write.map(|w| chip_width(ui, &w).min(avail));
+    let chip_w = head.write.map(|w| write_chip_width(ui, &w).min(avail));
     let action_ws: Vec<f32> = head.actions.iter().map(|a| theme::action_width(ui, a.text, a.kind)).collect();
     let all: Vec<f32> = chip_w.into_iter().chain(action_ws.iter().copied()).collect();
     let actions_w = row_width(&all, gap);
@@ -81,9 +105,12 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
         let _title = theme::push_title(ui);
         (ui.calc_text_size(head.glyph.0)[0] + 4.0, ui.calc_text_size(head.title)[0], ui.frame_height())
     };
-    let beside = actions_beside(avail - glyph_w, title_w, actions_w, gap);
+    // With no title (the dock above names the tool) the chip and the
+    // commands take their own row under the source.
+    let titled = !head.title.is_empty();
+    let beside = titled && actions_beside(avail - glyph_w, title_w, actions_w, gap);
     let room = avail - glyph_w - if beside && actions_w > 0.0 { actions_w + gap } else { 0.0 };
-    {
+    if titled {
         let _title = theme::push_title(ui);
         ui.align_text_to_frame_padding();
         theme::type_glyph::lead(ui, head.glyph);
@@ -96,15 +123,19 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let mut clicked = None;
     if beside && actions_w > 0.0 {
         ui.same_line_with_pos(left + avail - actions_w);
-        // Centre the chip and commands on the title's line.
+        // Centre the chip and commands on the title's line: one row y for
+        // every one of them (a `same_line` goes back to the line's top,
+        // which would leave the first alone lower).
         let [cx, cy] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([cx, cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round()]);
+        let row_y = cy + ((title_h - theme::control_h()) * 0.5).max(0.0).round();
+        ui.set_cursor_screen_pos([cx, row_y]);
         if let (Some(w), Some(cw)) = (head.write, chip_w) {
             write_chip(ui, &w, cw);
         }
         for (i, a) in head.actions.iter().enumerate() {
             if i > 0 || chip_w.is_some() {
                 ui.same_line_with_spacing(0.0, gap);
+                ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], row_y]);
             }
             if head_action(ui, a) {
                 clicked = Some(i);
@@ -113,8 +144,15 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     }
     meta_line(ui, head.kind, head.path, gap);
     if !beside {
+        // The commands are one group: when the chip and they do not share
+        // the row, the chip takes the row and the commands wrap together
+        // under it, rather than the chip splitting them.
+        let together = actions_w <= avail;
+        if !together && let (Some(w), Some(cw)) = (head.write, chip_w) {
+            write_chip(ui, &w, cw);
+        }
         super::action_group(ui, |row| {
-            if let (Some(w), Some(cw)) = (head.write, chip_w) {
+            if together && let (Some(w), Some(cw)) = (head.write, chip_w) {
                 row.item(cw, |ui| write_chip(ui, &w, cw));
             }
             for (i, (a, aw)) in head.actions.iter().zip(&action_ws).enumerate() {
@@ -146,7 +184,21 @@ fn chip_words(w: &WriteChip<'_>) -> (String, Option<String>) {
     match *w {
         WriteChip::To { package, scope, unsaved } => {
             let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
-            (target, (unsaved > 0).then(|| format!("{unsaved} unsaved")))
+            let count = match unsaved {
+                0 => None,
+                UNCOUNTED => Some("Unsaved".to_owned()),
+                n => Some(format!("{n} unsaved")),
+            };
+            (target, count)
+        }
+        WriteChip::Patched { package, scope, changes, patch } => {
+            let target = if scope.is_empty() { package.to_owned() } else { format!("{package} \u{b7} {scope}") };
+            let count = match changes {
+                0 => format!("saved {patch}"),
+                1 => format!("saved {patch} \u{b7} 1 map change"),
+                n => format!("saved {patch} \u{b7} {n} map changes"),
+            };
+            (target, Some(count))
         }
         WriteChip::ReadOnly(_) => ("Read only".to_owned(), None),
     }
@@ -157,16 +209,27 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
     let target = chip_words(w).0;
     match *w {
         WriteChip::To { unsaved: 0, .. } => format!("Edits go to {target}. Nothing unsaved: the document matches its file."),
+        WriteChip::To { unsaved: UNCOUNTED, .. } => format!("Edits go to {target}. Changes not yet written to its file, more than were counted."),
         WriteChip::To { unsaved, .. } => format!(
             "Edits go to {target}. {unsaved} change{} not yet written to its file.",
             if unsaved == 1 { "" } else { "s" },
+        ),
+        WriteChip::Patched { changes, patch, .. } => format!(
+            "Edits go to {target}. The last patch written for this tag there is {patch}. {}",
+            match changes {
+                0 => "The open map matches its file.".to_owned(),
+                n => format!(
+                    "The open map still differs from its file in {n} change{}: a disc map's file is never rewritten, and File > Save writes any edit not in a patch yet. The game takes the patch at its next map load.",
+                    if n == 1 { "" } else { "s" },
+                ),
+            },
         ),
         WriteChip::ReadOnly(why) => why.to_owned(),
     }
 }
 
 /// The width a write chip asks for, at most [`CHIP_MAX`].
-fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
+pub fn write_chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
     let (target, count) = chip_words(w);
     let count_w = count.map_or(0.0, |c| ui.calc_text_size(&c)[0] + 6.0);
     (2.0 * CHIP_PAD + DOT_ROOM + ui.calc_text_size(&target)[0] + count_w).ceil().min(CHIP_MAX)
@@ -176,7 +239,7 @@ fn chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
 /// neutral well: a filled warning dot and the count while changes are
 /// unsaved (a faint ring when none are), or the view glyph and **Read
 /// only**. It is a readout, not a command; its tooltip says the whole.
-fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
+pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let (target, count) = chip_words(w);
     let h = theme::control_h();
     let [x, y] = ui.cursor_screen_pos();
@@ -197,6 +260,11 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
             dl.add_circle(dot, 4.0, ink(ui, theme::WARN)).filled(true).build();
             theme::TEXT
         }
+        // Written: a quiet dot for the saved patch, not the warning one.
+        WriteChip::Patched { .. } => {
+            dl.add_circle(dot, 3.5, ink(ui, theme::OK)).filled(true).build();
+            theme::TEXT
+        }
         WriteChip::To { .. } => {
             dl.add_circle(dot, 3.5, ink(ui, theme::FAINT)).filled(false).build();
             theme::TEXT
@@ -204,9 +272,9 @@ fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     };
     dl.add_text([x + CHIP_PAD + DOT_ROOM, ty], ink(ui, text), &shown);
     if let Some(c) = &count {
-        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, theme::WARN), c);
+        let tone = if matches!(w, WriteChip::Patched { .. }) { theme::DIM } else { theme::WARN };
+        dl.add_text([x + width - CHIP_PAD - count_w, ty], ink(ui, tone), c);
     }
-    drop(dl);
     ui.dummy([width, h]);
     ui.set_item_tooltip(chip_tip(w));
 }
@@ -266,6 +334,9 @@ pub fn page_section(ui: &Ui, id: &str, title: &str, count: Option<usize>, defaul
 
 /// What a data view holds when it is not simply ready. Each names itself
 /// and the next valid action, so no view is a blank pane.
+// The whole state vocabulary of docs/apps/studio/design-standards.md;
+// views take up the states as they need them.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewState {
     /// The data is on its way.
@@ -327,9 +398,16 @@ impl ViewState {
 /// is the next valid step (its text and stable id). Whether the action
 /// was pressed.
 pub fn view_state(ui: &Ui, state: ViewState, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
+    view_state_marked(ui, state, state.glyph(), title, detail, action)
+}
+
+/// [`view_state`] under the page's own mark (`theme::type_glyph::fonts_page`),
+/// so a page with no source or nothing in it shows the shape its tab and
+/// header show rather than the generic file. A band keeps its state's glyph.
+pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, detail: &str, action: Option<(&str, &str)>) -> bool {
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
-        Look::Centred => theme::empty_inline(ui, state.glyph(), title, detail, label.as_deref()),
+        Look::Centred => theme::empty_inline(ui, mark, title, detail, label.as_deref()),
         Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
     }
 }
@@ -436,6 +514,24 @@ mod tests {
         assert_eq!(chip_tip(&shipped), "Shipped tags are read-only. Copy it to a package to change it.");
         let unscoped = WriteChip::To { package: "mods", scope: "", unsaved: 0 };
         assert_eq!(chip_words(&unscoped).0, "mods");
+        // Past what was counted: a word, never a made-up number.
+        assert_eq!(chip_words(&to(UNCOUNTED)).1.as_deref(), Some("Unsaved"));
+        assert!(chip_tip(&to(UNCOUNTED)).contains("more than were counted"));
+    }
+
+    #[test]
+    fn a_patched_chip_names_the_saved_patch_apart_from_the_maps_changes() {
+        let patched = |changes| WriteChip::Patched { package: "Local scratch", scope: "1 map", changes, patch: "p-0001" };
+        assert_eq!(
+            chip_words(&patched(1)),
+            ("Local scratch \u{b7} 1 map".to_owned(), Some("saved p-0001 \u{b7} 1 map change".to_owned()))
+        );
+        assert_eq!(chip_words(&patched(2)).1.as_deref(), Some("saved p-0001 \u{b7} 2 map changes"));
+        assert_eq!(chip_words(&patched(0)).1.as_deref(), Some("saved p-0001"));
+        let tip = chip_tip(&patched(1));
+        assert!(tip.contains("last patch written for this tag there is p-0001"), "{tip}");
+        assert!(tip.contains("differs from its file in 1 change:"), "{tip}");
+        assert!(!tip.contains("not yet written to its file"), "{tip}");
     }
 
     #[test]

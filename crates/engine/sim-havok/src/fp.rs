@@ -158,6 +158,33 @@ impl X87 {
     pub fn div(&mut self, a: u64, b: u64) -> Option<u64> {
         self.op(arith_op::DIV, a, b)
     }
+
+    /// `fld dword a`, `f<op> dword b`, `fstp dword`: binary32 operands,
+    /// the operation at the control word's precision, one binary32 store.
+    fn op32(&mut self, op: u32, a: u32, b: u32) -> Option<u32> {
+        if abi::ld_f32(&mut self.st, a) & status::MASK != status::OK {
+            return None;
+        }
+        if abi::arith(&mut self.st, op, 0, src_kind::F32, u64::from(b)) & status::MASK != status::OK {
+            return None;
+        }
+        let (rc, store) = abi::st_f32(&self.st, 0);
+        if rc & status::MASK != status::OK {
+            return None;
+        }
+        abi::store_commit(&mut self.st, store.status, true);
+        Some(store.value)
+    }
+
+    pub fn add32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::ADD, a, b)
+    }
+    pub fn sub32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::SUB, a, b)
+    }
+    pub fn mul32(&mut self, a: u32, b: u32) -> Option<u32> {
+        self.op32(arith_op::MUL, a, b)
+    }
 }
 
 #[cfg(test)]

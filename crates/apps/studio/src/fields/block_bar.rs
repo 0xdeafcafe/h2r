@@ -1,27 +1,35 @@
 //! A list on the form (docs/apps/studio/editor-tags.md, "The form"): a
-//! header line, banded, that folds, `Parts  2 items  < 1 of 2 >`, where
-//! the button is the element drop-down (a popup of the list's element rows,
-//! with a filter past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
-//! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
-//! the rest), and, open, the strip of its elements, on the line itself
-//! when they all fit, else under it: a chip each, which a click shows, a
-//! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
-//! of (insert, copy, cut, paste before, after and over, move, delete) and
-//! a drag reorders. The element's fields follow, indented beside a rail, and
-//! share the page's scroll. Over them, a line naming the element they change
-//! and every element it is inside, then a toolbar that needs no hover:
-//! **Add**, **Insert**, **Duplicate** and **Move to** an index. An empty
-//! list is one quiet line with **Add** and **Paste**.
+//! header line, banded, that folds, `Parts  17 elements · 0–16 of 32`
+//! (`app::tag_structure::count_words`), where the button is the element
+//! drop-down (a popup of the list's element titles, with a filter past
+//! [`FILTER_AFTER`] elements). The line has one menu, an ellipsis button
+//! while it is hovered (Add, Insert, Duplicate, Delete, Paste and the
+//! rest). Open, a list opens by its count ([`Opens`]): one element shows
+//! its fields; two to eight show the strip of chips, on the line itself
+//! when they all fit, else under it, which a click shows, a Shift- or
+//! Cmd-click picks into a chunk, a right-click opens the menu of (insert,
+//! copy, cut, paste before, after and over, move, delete, compare) and a
+//! drag reorders; more show the element table (`fields::table`). The
+//! element's fields follow, indented beside a rail, and share the page's
+//! scroll, or the comparison of two elements (`fields::compare`). Over
+//! them, a line naming the element they change and every element it is
+//! inside, then a toolbar that needs no hover: where the change goes,
+//! **Add**, **Insert**, **Duplicate**, **Delete**, ↑ ↓ and **Move to** an
+//! index, each off with its reason. Every one runs as one list command
+//! (`app::tag_structure`). An empty list is one quiet line, "No elements",
+//! with **Add** and **Paste**.
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, TreeNodeToken};
+use dear_imgui_rs::{ListClipper, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
-use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row};
+use super::table::Opens;
+use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
+use crate::app::tag_structure::{self as structure, Op};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
 use crate::ui::interact::{self as pick, Pick};
@@ -34,6 +42,24 @@ const PICKER_ROWS: usize = 14;
 const CHIP_CHARS: usize = 22;
 /// Space between the strip's chips, in points.
 const CHIP_GAP: f32 = 4.0;
+
+/// A command button whose reason is a sentence of its own: off with `why` as
+/// its tooltip, else on with the tooltip `tip` makes (only while hovered).
+/// Whether it was pressed while on.
+fn verb(ui: &Ui, label: &str, why: Option<&str>, tip: impl FnOnce() -> String) -> bool {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(why.is_some());
+        let (text, id) = label.split_once("##").unwrap_or((label, label));
+        crate::ui::controls::ghost(ui, text, id)
+    };
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        match why {
+            Some(why) => ui.set_item_tooltip(why),
+            None => ui.set_item_tooltip(tip()),
+        }
+    }
+    clicked && why.is_none()
+}
 
 impl<'a> Cx<'a, '_> {
     /// The bar's header line: the list's name, folding on a click. Other
@@ -93,7 +119,13 @@ impl Cx<'_, '_> {
         let mut inline_strip = false;
         hierarchy::header_band(ui, top, right, self.is_selected(r));
         self.dot(r);
-        let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
+        // The count, the range and the room: `893 elements · 0–892   of 2,048`.
+        let count = match structure::list(self.doc, tag, &r.path) {
+            Ok(l) => structure::count_words(n, l.capacity, structure::can_grow(self.doc, tag, &l)),
+            Err(_) if n == 0 => "No elements".to_owned(),
+            Err(_) => structure::count_words(n, n, true),
+        };
+        let opens = Opens::of(n);
         let count_width = ui.calc_text_size(&count)[0];
         let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
             .max(crate::fields::label_col(ui))
@@ -197,8 +229,9 @@ impl Cx<'_, '_> {
                     self.st.settings_changed = true;
                 }
                 // A short list's chips follow the stepper on the line; a
-                // longer one's go under it.
-                if self.form {
+                // longer one's go under it. Past [`super::table::CHIPS_UPTO`]
+                // the list opens as its table instead.
+                if self.form && opens == Opens::Chips {
                     let gap = ui.clone_style().item_spacing()[0];
                     let dots = ui.frame_height() + gap;
                     let room = right - self.tail_width(r) - dots - ui.item_rect_max()[0] - 2.0 * gap;
@@ -217,14 +250,27 @@ impl Cx<'_, '_> {
         }
         let opened = node.is_some();
         if let Some(_node) = node {
-            if self.form && n > 1 && !inline_strip {
+            if self.form && opens == Opens::Chips && !inline_strip {
                 self.element_strip(r, &list, child, shown, 0.0);
             }
-            let title = row::element_title(self.doc, tag, list.address + shown * child.size, child);
-            self.scope.push(hierarchy::step(&r.label, shown, title.as_deref()));
+            let titles = titles::of_list(self.doc, tag, pair, &list, child);
+            self.scope.push(hierarchy::step(&r.label, shown, titles::title(&titles, shown)));
             self.scope_line(r, shown, n);
             self.block_toolbar(r, &list, child, shown);
-            self.open_element(r, &list, child, shown);
+            // 9 elements and up: the table, the element's rows under it.
+            if self.form && opens == Opens::Table
+                && let Some(i) = self.element_table(r, &list, child, shown)
+            {
+                self.st.settings.form.set_element(tag, &r.path, i);
+                self.st.settings_changed = true;
+            }
+            // **Compare with** shows the comparison in the element's place.
+            let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
+            let comparing = self.form
+                && other.is_some_and(|o| self.compare_in_place(r, &list, child, shown, o));
+            if !comparing {
+                self.open_element(r, &list, child, shown);
+            }
             self.scope.pop();
         }
         drop(group);
@@ -262,14 +308,23 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The open list's commands, on their own line under it: Add, Insert
-    /// and Duplicate at the element shown, and **Move to** the typed
-    /// index (from 0, as the chips are numbered) for that element or the
-    /// picked chunk. Each is one undo step. What does not fit wraps.
+    /// The open list's commands, on their own line under it: where its
+    /// changes are kept ([`structure::destination`]), then Add, Insert,
+    /// Duplicate and Delete at the element shown, **↑** and **↓**, and
+    /// **Move to** the typed index (from 0, as the chips are numbered) for
+    /// that element or the picked chunk. Each is one undo step, checked
+    /// before it runs ([`structure::refusal`]): an off command says why on
+    /// hover, and a full list's Add, Insert and Duplicate say `(full)` in
+    /// their label. Delete, Insert and the moves name the index fields
+    /// they renumber. What does not fit wraps.
     fn block_toolbar(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
         let ui = self.ui;
-        let (tag, n) = (self.tag, list.count);
-        let b = form::buttons(self.doc, tag, r.address, child, shown, r.read_only);
+        let (doc, tag, n) = (self.doc, self.tag, list.count);
+        let b = form::buttons(doc, tag, r.address, child, shown, r.read_only);
+        // The Tags tool's form runs list commands with their preflight;
+        // the inspector its block commands.
+        let sl = if self.form { structure::list(doc, tag, &r.path).ok() } else { None };
+        let full = sl.as_ref().is_some_and(|l| structure::is_full(doc, tag, l));
         let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
             .into_iter()
             .filter(|&k| k < n)
@@ -286,30 +341,113 @@ impl Cx<'_, '_> {
             }
         };
         let button = |text: &str| ui.calc_text_size(text)[0] + pad;
+        // Why a command is off: the row's reason, else the command's own.
+        let why = |op: Op, plain: Option<&'static str>| -> Option<String> {
+            match &sl {
+                Some(l) => r.read_only.map(str::to_owned).or_else(|| structure::refusal(doc, tag, l, &op)),
+                None => plain.map(str::to_owned),
+            }
+        };
+        let grows = |word: &str| if full { format!("{word} (full)") } else { word.to_owned() };
 
-        if command(ui, "Add##block-add", b.add, "Add a blank element at the end") {
+        if let Some(l) = &sl {
+            let dest = structure::destination(doc, tag, l, &Op::Block(BlockOp::Add));
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(dest.words());
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(match dest {
+                    structure::Destination::Package => "A package line keeps this list's changes",
+                    structure::Destination::ExportMap => {
+                        "A package keeps field values, not a list that grew, shrank or moved: \
+                         Save the map or Export map keeps it"
+                    }
+                });
+            }
+            flow(button(&grows("Add")));
+        }
+        let add = why(Op::Block(BlockOp::Add), b.add);
+        if verb(ui, &format!("{}##block-add", grows("Add")), add.as_deref(), || {
+            "Add a blank element at the end".to_owned()
+        }) {
             self.bar_op(r, child, n, shown, BlockOp::Add);
         }
-        flow(button("Insert"));
-        let tip = format!("Insert a blank element at index {shown}; it and the later ones move up");
-        if command(ui, "Insert##block-insert", b.insert, &tip) {
+        flow(button(&grows("Insert")));
+        let insert = why(Op::Block(BlockOp::Insert(shown)), b.insert);
+        if verb(ui, &format!("{}##block-insert", grows("Insert")), insert.as_deref(), || {
+            self.renumber_tip(
+                r,
+                &Op::Block(BlockOp::Insert(shown)),
+                n,
+                format!("Insert a blank element at index {shown}; it and the later ones move up"),
+            )
+        }) {
             self.bar_op(r, child, n, shown, BlockOp::Insert(shown));
         }
-        flow(button("Duplicate"));
-        let why = if many {
-            Some("Duplicate copies one element: copy the picked ones and paste them")
+        flow(button(&grows("Duplicate")));
+        let duplicate = if many {
+            Some("Duplicate copies one element: copy the picked ones and paste them".to_owned())
         } else {
-            b.duplicate
+            why(Op::Block(BlockOp::Duplicate(shown)), b.duplicate)
         };
-        let tip = format!("Copy element {shown} to index {}", shown + 1);
-        if command(ui, "Duplicate##block-duplicate", why, &tip) {
+        if verb(ui, &format!("{}##block-duplicate", grows("Duplicate")), duplicate.as_deref(), || {
+            let copies = sl
+                .as_ref()
+                .and_then(|l| structure::copy_plan(doc, tag, l, shown).ok())
+                .and_then(|c| c.words())
+                .map_or(String::new(), |w| format!(": {w}"));
+            self.renumber_tip(
+                r,
+                &Op::Block(BlockOp::Duplicate(shown)),
+                n,
+                format!("Copy element {shown} to index {}{copies}", shown + 1),
+            )
+        }) {
             self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
+        }
+        flow(button("Delete"));
+        let delete = if many {
+            b.delete.map(str::to_owned)
+        } else {
+            why(Op::Block(BlockOp::Remove(shown)), b.delete)
+        };
+        let what = if many { format!("Delete the {} picked elements", chunk.len()) } else { format!("Delete element {shown}") };
+        if verb(ui, "Delete##block-delete", delete.as_deref(), || {
+            self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone())
+        }) {
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
+                    tag,
+                    path: r.path.clone(),
+                    indices: chunk.clone(),
+                })));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, shown, BlockOp::Remove(shown));
+            }
         }
         if n < 2 {
             return;
         }
 
+        // ↑ and ↓: the element shown, or the picked chunk, one place.
         let moving = chunk.len() as u32;
+        let first = chunk.iter().copied().min().unwrap_or(shown);
+        let fixed = r.read_only.or_else(|| doc.refusal(tag));
+        for (arrow, id, to) in [
+            ("\u{2191}", "block-up", first.checked_sub(1)),
+            ("\u{2193}", "block-down", (first + moving < n).then_some(first + 1)),
+        ] {
+            flow(button(arrow));
+            let off = fixed.or_else(|| to.is_none().then_some("Already there"));
+            if verb(ui, &format!("{arrow}##{id}"), off, || {
+                let order = form::moved_order(n, &chunk, to.unwrap_or(first));
+                self.renumber_tip(r, &Op::Move(order), n, "Move one place, as one undo step".to_owned())
+            }) && let Some(to) = to
+            {
+                self.move_chunk(r, list, child, &chunk, shown, to);
+            }
+        }
+
         let what = if many {
             format!("Move {moving} picked to index")
         } else {
@@ -349,19 +487,53 @@ impl Cx<'_, '_> {
         let clicked = command(ui, "Move##block-move", why, "Move there, as one undo step");
         if (clicked || entered)
             && why.is_none()
-            && let Ok(order) = order
-            && let Some(action) = form::reorder(self.doc, tag, &r.path, list.address, child, &order)
+            && order.is_ok()
+            && let Ok(to) = to
         {
-            // The element shown stays shown, wherever it went.
-            if let Some(at) = order.iter().position(|&i| i == shown) {
-                self.st.settings.form.set_element(tag, &r.path, at as u32);
-                self.st.settings_changed = true;
-            }
-            pick::clear_elements();
-            self.actions.push(Action::Tag(action));
+            self.move_chunk(r, list, child, &chunk, shown, to);
             draft.clear();
         }
         self.st.settings.form.set_move_draft(tag, &r.path, draft);
+    }
+
+    /// The elements `chunk` of the list in row `r` move together so the
+    /// first lands at `to`, as one undo step; the element shown stays
+    /// shown, wherever it went. On the form the move renumbers the index
+    /// fields into the list ([`structure::Op::Move`]).
+    fn move_chunk(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, chunk: &[u32], shown: u32, to: u32) {
+        let tag = self.tag;
+        let order = form::moved_order(list.count, chunk, to);
+        let action = if self.form {
+            Some(Action::Structure(structure::Command {
+                tag,
+                path: r.path.clone(),
+                op: Op::Move(order.clone()),
+            }))
+        } else {
+            form::reorder(self.doc, tag, &r.path, list.address, child, &order).map(Action::Tag)
+        };
+        let Some(action) = action else {
+            return;
+        };
+        if let Some(at) = order.iter().position(|&i| i == shown) {
+            self.st.settings.form.set_element(tag, &r.path, at as u32);
+            self.st.settings_changed = true;
+        }
+        pick::clear_elements();
+        self.actions.push(action);
+    }
+
+    /// `tip`, with the index fields `op` would renumber when there are
+    /// any (read while the command is hovered).
+    fn renumber_tip(&self, r: &Row, op: &Op, n: u32, tip: String) -> String {
+        if !self.form {
+            return tip;
+        }
+        let refs = structure::index_refs(self.doc, self.tag, &r.path);
+        match structure::renumber_preview(&refs, op, n) {
+            Some(more) => format!("{tip} \u{b7} {more}"),
+            None => tip,
+        }
     }
 
     /// The element drop-down: a button with the shown element's row text
@@ -376,10 +548,8 @@ impl Cx<'_, '_> {
     ) -> Option<u32> {
         let ui = self.ui;
         let (doc, tag, pair) = (self.doc, self.tag, r.address);
-        let text_of = |i: u32| {
-            let title = row::element_title(doc, tag, list.address + i * child.size, child);
-            row::element_text(i, title.as_deref())
-        };
+        let titles = titles::of_list(doc, tag, pair, list, child);
+        let text_of = |i: u32| titles::text(&titles, i);
         // The button reads `2 of 5`; the element's own row text is its tooltip.
         if crate::theme::ButtonKind::Ghost.draw(ui, format!("{}##element", form::position(list.count, shown))) {
             ui.open_popup("##elements");
@@ -529,10 +699,8 @@ impl Cx<'_, '_> {
         let (doc, tag) = (self.doc, self.tag);
         let n = list.count;
         let picked = pick::picked_elements(tag, &r.path);
-        let text_of = |i: u32| {
-            let title = row::element_title(doc, tag, list.address + i * child.size, child);
-            row::element_text(i, title.as_deref())
-        };
+        let titles = titles::of_list(doc, tag, r.address, list, child);
+        let text_of = |i: u32| titles::text(&titles, i);
         let chip_text = |i: u32| {
             let text = text_of(i);
             if text.chars().count() > CHIP_CHARS {
@@ -639,7 +807,7 @@ impl Cx<'_, '_> {
     /// and Delete of the element, or of the picked chunk when it is one of
     /// it; Paste before, after and over; the four moves; then the list's
     /// own commands and the element's bytes.
-    fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+    pub(super) fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
         let ui = self.ui;
         let tag = self.tag;
         let n = list.count;
@@ -746,6 +914,13 @@ impl Cx<'_, '_> {
         }) {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
+        let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
+        if self.form && i != shown && item(&format!("Compare with element {shown}"), true) {
+            let mut view = self.st.settings.form.table(tag, &r.path);
+            view.compare = Some(i);
+            self.st.settings.form.set_table(tag, &r.path, view);
+            self.st.settings_changed = true;
+        }
         ui.separator();
         if item("Show bytes", true) {
             self.show_bytes(list, child, i);
@@ -774,7 +949,7 @@ impl Cx<'_, '_> {
     }
 
     /// Show element `i`'s bytes in the Bytes lens.
-    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
+    pub(super) fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
         self.st.bytes = Some(Element {
             tag: self.tag,
             at: list.address + i * child.size,
@@ -792,6 +967,8 @@ impl Cx<'_, '_> {
 
     /// Run a block command from the bar of a list that has `n` elements
     /// and shows `shown`: the element shown follows it ([`form::Shown::after`]).
+    /// The Tags tool's form runs it as a list command ([`structure`]: a
+    /// deep copy, index fields renumbered); the inspector as a block command.
     fn bar_op(&mut self, r: &Row, child: &Arc<Layout>, n: u32, shown: u32, op: BlockOp) {
         // The picked chunk's indices are the list's before the command.
         pick::clear_elements();
@@ -800,11 +977,16 @@ impl Cx<'_, '_> {
             .form
             .after(self.tag, &r.path, &op, n, shown);
         self.st.settings_changed = true;
-        self.actions.push(Action::Tag(TagAction::Block {
-            tag: self.tag,
-            pair: r.address,
-            layout: child.clone(),
-            op,
-        }));
+        let action = if self.form {
+            Action::Structure(structure::Command { tag: self.tag, path: r.path.clone(), op: Op::Block(op) })
+        } else {
+            Action::Tag(TagAction::Block {
+                tag: self.tag,
+                pair: r.address,
+                layout: child.clone(),
+                op,
+            })
+        };
+        self.actions.push(action);
     }
 }

@@ -172,6 +172,7 @@ fn opts<'a>(kind: PcKind, donors: &'a [&'a PcMap], shared: Vec<(TagKey, TagId)>)
         strings: vec![Some(String::new())],
         donors,
         shared,
+        bump_palette: None,
     }
 }
 
@@ -228,7 +229,7 @@ fn a_port_only_tag_is_removed_and_its_reference_cleared() {
     for kind in KINDS {
         let mut src = Mem(vec![globals(), scenario(Some(&clouds)), plain(&clouds, 4, false)]);
         let (bytes, report) = export(&mut src, &[scenario_key()], kind, &[], Vec::new()).unwrap();
-        assert_eq!(report.removed, [clouds.clone()], "{kind}");
+        assert_eq!(report.removed, std::slice::from_ref(&clouds), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let r = root(&map, id(1));
@@ -264,7 +265,7 @@ fn a_shader_pass_comes_from_a_donor() {
         let mut src = Mem(vec![globals(), scenario(Some(&pass)), plain(&pass, 4, false)]);
         let donors = [&donor];
         let (bytes, report) = export(&mut src, &[scenario_key()], kind, &donors, Vec::new()).unwrap();
-        assert_eq!(report.from_donor, [pass.clone()], "{kind}");
+        assert_eq!(report.from_donor, std::slice::from_ref(&pass), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let mut back = PcSource::with_schema(&map, pc(kind)).unwrap();
@@ -299,6 +300,71 @@ fn a_missing_template_and_cursor_are_refused_by_name() {
     }
 }
 
+/// A shader whose template no donor holds, with a donor that holds no
+/// template at all: nothing to refit onto, so the shader is refused,
+/// naming its template; the template itself is not asked for.
+#[test]
+fn a_shader_no_donor_template_fits_is_refused_by_name() {
+    use crate::import_shaders_tests::{Shad, shader, shader_key, xbox_key, xbox_p};
+    let kind = PcKind::Vista;
+    let donor_opts = PcOptions {
+        kind,
+        cache_type: CacheType::Multiplayer,
+        name: "donor".into(),
+        scenario: scenario_key(),
+        globals: globals_key(),
+        created: 0,
+        strings: vec![Some(String::new())],
+        shared: Vec::new(),
+    };
+    let set = to_pc_set(&mut Mem(Vec::new()), &[globals(), scenario(None)], &donor_opts).unwrap();
+    let donor = PcMap::parse(set.build().unwrap()).unwrap();
+    let mut src = Mem(vec![
+        globals(),
+        scenario(Some(&shader_key())),
+        shader(&xbox_key(), &Shad::default()),
+        xbox_p(),
+    ]);
+    let err = export(&mut src, &[scenario_key()], kind, &[&donor], Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("1 tag(s)"), "{err}: the template is not refused again");
+    assert!(
+        err.contains(&format!(
+            "its template {} is in no donor map and not in the shared map, and no donor map holds a template \
+             to approximate it on (no donor template takes any of its slots",
+            xbox_key()
+        )),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_approximated_refit_says_how_it_was_picked_and_filled() {
+    use crate::export::{Pick, Refitted};
+    use crate::import_shaders::How;
+    let mut f = Refitted {
+        shader: key("shad", "invented\\shader"),
+        own: key("stem", "invented\\xbox template"),
+        onto: key("stem", "invented\\vista template"),
+        how: How::Approximated {
+            resolved: 0,
+            by_role: 2,
+            defaulted: 5,
+            dropped_animations: 1,
+        },
+        pick: Pick::Roles { roles: 2, unheld: 3 },
+    };
+    let why = f.approximation().unwrap();
+    assert!(why.starts_with("shader on invented\\vista template.stem in place of invented\\xbox template.stem"), "{why}");
+    assert!(why.contains("picked by 2 roles of its maps, no shared pass; 3 slots no donor shader holds"), "{why}");
+    assert!(why.contains("0 slots from its own, 2 from its own maps, 5 defaulted"), "{why}");
+    f.pick = Pick::Passes;
+    assert!(f.approximation().unwrap().contains("picked by shared passes"));
+    f.how = How::Reslotted { dropped_animations: 0 };
+    assert_eq!(f.approximation(), None, "an exact refit is not an approximation");
+}
+
 #[test]
 fn a_shared_key_becomes_a_shared_slot() {
     let bitmap = key("bitm", "invented\\shared bitmap");
@@ -309,7 +375,7 @@ fn a_shared_key_becomes_a_shared_slot() {
         let mut src = Mem(vec![globals(), scenario(Some(&bitmap)), plain(&bitmap, 4, false)]);
         let (bytes, report) =
             export(&mut src, &[scenario_key()], kind, &[], vec![(bitmap.clone(), shared)]).unwrap();
-        assert_eq!(report.shared, [bitmap.clone()], "{kind}");
+        assert_eq!(report.shared, std::slice::from_ref(&bitmap), "{kind}");
         assert_eq!(report.converted, 2, "{kind}");
         let map = PcMap::parse(bytes).unwrap();
         let entry = map.slots()[slot].unwrap();
@@ -318,6 +384,6 @@ fn a_shared_key_becomes_a_shared_slot() {
         assert_eq!(word(&root(&map, id(1)), 0xc), shared.0, "{kind}");
         let back = PcSource::with_schema(&map, pc(kind)).unwrap();
         assert_eq!(back.keys(), [globals_key(), scenario_key()], "{kind}");
-        assert_eq!(back.shared_keys(), [bitmap.clone()], "{kind}");
+        assert_eq!(back.shared_keys(), std::slice::from_ref(&bitmap), "{kind}");
     }
 }

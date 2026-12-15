@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 33] = [
+static REGISTRY: [Builder; 34] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -230,6 +230,12 @@ static REGISTRY: [Builder; 33] = [
         apply: crate::sky_preset::apply,
         check: crate::sky_preset::check,
     },
+    Builder {
+        kind: Kind::Cinematic,
+        name: "cinematic",
+        apply: crate::cinematic::apply,
+        check: crate::cinematic::check,
+    },
 ];
 
 /// Every builder this build has, one per kind of "Contents". `data` changes
@@ -284,6 +290,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Lightmap
         | Kind::Water
         | Kind::SkyPreset
+        | Kind::Cinematic
         | Kind::Kit => false,
         Kind::Sound => item.tag.as_deref().is_some_and(|t| !t.is_empty()),
         _ => true,

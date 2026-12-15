@@ -201,6 +201,24 @@ pub static SHARPEN: Def = Def {
     )
 };
 
+/// Soft Particles: a particle fades over a share of its own radius as it
+/// nears the surface behind it, instead of a hard cut where it meets the
+/// floor or a wall, and glass in front of it hides it as a wall does
+/// (docs/engine/native-render/objects/native-particles.md, "Soft particles"
+/// and "Surfaces in front"). Halo 2 retail had neither. On by default.
+pub static SOFT_PARTICLES: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.soft_particles",
+        "Soft Particles",
+        "On fades smoke and sparks where they meet the floor or a wall, with no hard edge, and glass in \
+         front of them hides them: about 0.1 ms a frame (an estimate). Off is the game's own hard cut.",
+        "H2_SOFT_PARTICLES",
+        None,
+        [choice(0, "off", "Off"), choice(1, "on", "On")]
+    )
+};
+
 /// VR Resolution: the headset eye's size as a percentage of the headset's
 /// recommended per-eye size (a Quest 3's 2064x2208), and with it the stream's
 /// bitrate (`frame_types::vr_resolution`, docs/extensions/game/vr-head-look.md,
@@ -235,7 +253,7 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 /// The rows below the preset, in the page's order: each is the field of
 /// `native_render::options::RenderOptions` it feeds
 /// (`native_render::options::ROW_FIELDS`) and its `Def`.
-pub static ROWS: [(&str, &Def); 9] = [
+pub static ROWS: [(&str, &Def); 10] = [
     ("lighting", &LIGHTING),
     ("reflections", &REFLECTIONS),
     ("anti_aliasing", &ANTI_ALIASING),
@@ -245,10 +263,11 @@ pub static ROWS: [(&str, &Def); 9] = [
     ("sun_glare", &SUN_GLARE),
     ("lightmap_filtering", &LIGHTMAP_FILTERING),
     ("sharpen", &SHARPEN),
+    ("soft_particles", &SOFT_PARTICLES),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 11] = [
+pub static DEFS: [&Def; 12] = [
     &PRESET,
     &LIGHTING,
     &REFLECTIONS,
@@ -259,6 +278,7 @@ pub static DEFS: [&Def; 11] = [
     &SUN_GLARE,
     &LIGHTMAP_FILTERING,
     &SHARPEN,
+    &SOFT_PARTICLES,
     &VR_RESOLUTION,
 ];
 
@@ -308,12 +328,12 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`):
 /// Enhanced is Lighting Dynamic, Edge, 16x, Glamour, Sun Glare, Bicubic
-/// and Sharpen, with Reflections Retail and Clouds Off.
-pub const RETAIL: [i64; 9] = [0; 9];
-pub const ENHANCED: [i64; 9] = [2, 0, 1, 3, 1, 0, 1, 1, 1];
+/// Sharpen and Soft Particles, with Reflections Retail and Clouds Off.
+pub const RETAIL: [i64; 10] = [0; 10];
+pub const ENHANCED: [i64; 10] = [2, 0, 1, 3, 1, 0, 1, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 9]) -> i64 {
+pub fn preset_of(values: [i64; 10]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -324,8 +344,8 @@ pub fn preset_of(values: [i64; 9]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 9]> {
-    let mut out = [0; 9];
+fn shown(store: &Store) -> Option<[i64; 10]> {
+    let mut out = [0; 10];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -406,8 +426,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 9], String> {
-    let mut out = [("", ""); 9];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 10], String> {
+    let mut out = [("", ""); 10];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -446,11 +466,16 @@ mod tests {
         let s = store();
         for def in DEFS {
             // Glamour and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
-            // Lightmap Filtering Bicubic, Sharpen) default to On; VR Resolution is a size, 125
-            // percent, and a row of its own. The rest, Lighting too, are Retail (or Off).
+            // Lightmap Filtering Bicubic, Sharpen, Soft Particles) default to On; VR Resolution
+            // is a size, 125 percent, and a row of its own. The rest, Lighting too, are Retail
+            // (or Off).
             let default = match def.key {
                 k if k == TEXTURE_FILTERING.key => 3,
-                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key].contains(&k) => 1,
+                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key, SOFT_PARTICLES.key]
+                    .contains(&k) =>
+                {
+                    1
+                }
                 k if k == VR_RESOLUTION.key => 125,
                 _ => 0,
             };
@@ -468,7 +493,7 @@ mod tests {
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_SHARPEN", "H2_VR_RESOLUTION"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_SHARPEN", "H2_SOFT_PARTICLES", "H2_VR_RESOLUTION"]
         );
         assert_eq!(names(&s).unwrap()[0], ("lighting", "retail"));
         // The knobs the Lighting row drives are no settings.
@@ -505,6 +530,7 @@ mod tests {
         assert_eq!(offered(&SUN_GLARE), [0, 1], "Off and On");
         assert_eq!(offered(&LIGHTMAP_FILTERING), [0, 1], "Retail and Bicubic");
         assert_eq!(offered(&SHARPEN), [0, 1], "Off and On");
+        assert_eq!(offered(&SOFT_PARTICLES), [0, 1], "Off and On");
         assert_eq!(offered(&VR_RESOLUTION), [50, 75, 100, 125]);
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
         for (row, s) in rows.iter().zip(&doc.settings) {
@@ -663,7 +689,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [2, 0, 1, 3, 1, 0, 1, 1, 0]);
+        assert_eq!(values, [2, 0, 1, 3, 1, 0, 1, 1, 0, 1]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "dynamic"));
         assert_eq!(names[8], ("sharpen", "off"));
@@ -704,7 +730,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{Preset, ROW_FIELDS, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), ROW_FIELDS);
-        let apply = |values: [i64; 9]| {
+        let apply = |values: [i64; 10]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();

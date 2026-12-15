@@ -190,13 +190,20 @@ pub fn loading_step(ui: &Ui, step: &str) {
 const EMPTY_CENTRE_MIN_H: f32 = 160.0;
 
 /// `what` as the empty state's title and its dim hint: split at the first
-/// `. ` or `: `.
-fn split_what(what: &str) -> (&str, &str) {
+/// `. ` or `: `. The hint stands on its own line, so it starts with a
+/// capital (`No mission yet: pick a level` hints `Pick a level`).
+pub(super) fn split_what(what: &str) -> (&str, String) {
     let cut = [". ", ": "].iter().filter_map(|s| what.find(s).map(|i| (i, s.len()))).min();
-    match cut {
+    let (title, hint) = match cut {
         Some((i, n)) => (what[..i].trim_end(), what[i + n..].trim()),
         None => (what, ""),
-    }
+    };
+    let mut chars = hint.chars();
+    let hint = match chars.next() {
+        Some(c) => c.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    };
+    (title, hint)
 }
 
 /// The glyph of the panel the cursor's window is.
@@ -207,7 +214,9 @@ fn panel_glyph(window: &str) -> &'static str {
         Some(Panel::Log) => icon::LOG,
         Some(Panel::Browser | Panel::Levels | Panel::TextureList | Panel::ScreenList | Panel::HudList) => icon::SEARCH,
         Some(Panel::Scene) => icon::TREE,
-        Some(Panel::Scripts | Panel::GameScript) => icon::FILE,
+        // The Scripts tool's own mark (`type_glyph::level_tab`), so its
+        // empty list matches its tab.
+        Some(Panel::Scripts | Panel::GameScript) => icon::SCROLL,
         Some(Panel::Viewport | Panel::ScreenPreview | Panel::HudPreview | Panel::TextureCanvas) => icon::EYE,
         Some(Panel::Inspector | Panel::PlaylistInspector | Panel::ScreenInspector | Panel::HudInspector | Panel::TextureInspector) => icon::SLIDERS,
         Some(Panel::Game | Panel::Playtest | Panel::Cinematics) => icon::PLAY,
@@ -219,6 +228,7 @@ fn panel_glyph(window: &str) -> &'static str {
 
 fn empty_drawn(ui: &Ui, what: &str, action: Option<&str>) -> bool {
     let (title, hint) = split_what(what);
+    let hint = hint.as_str();
     let glyph = panel_glyph(&crate::probe::current_window());
     let tall = ui.content_region_avail()[1] > EMPTY_CENTRE_MIN_H;
     match (tall, action) {
@@ -333,29 +343,47 @@ pub fn stale_line(ui: &Ui, what: &str) {
 }
 
 /// Draw `state`; an empty state centred in the room left when `card` is
-/// set (`theme::empty_state`). Nothing for [`State::Ready`].
+/// set (`theme::empty_state`), under the panel's glyph. Nothing for
+/// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
+    let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
+    draw_in(ui, state, glyph);
+}
+
+/// [`draw`] for a page that names itself: its empty state is centred in
+/// the room left under `glyph`, so pages that wait on the same thing stay
+/// told apart.
+pub fn draw_page(ui: &Ui, state: &State, glyph: &str) {
+    draw_in(ui, state, Some(glyph));
+}
+
+fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
     match state {
         State::Ready => {}
         State::Loading(l) => {
             loading(ui, l);
         }
+        // A panel beside it asks for the same thing.
+        State::Empty(e) if e.quiet => record(Kind::Empty, &e.what),
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
             let pressed = match card {
-                true => {
+                // The bold title and the dim hint, split as `empty` does.
+                Some(glyph) => {
                     record(Kind::Empty, &e.what);
+                    let (title, hint) = split_what(&e.what);
+                    let hint = hint.as_str();
                     match label {
                         Some(label) => {
-                            theme::empty_state_action(ui, "", &e.what, "", &format!("{label}##state-{}", e.what))
+                            theme::empty_state_action(ui, glyph, title, hint, &format!("{label}##state-{}", e.what))
                         }
                         None => {
-                            theme::empty_state(ui, "", &e.what, "");
+                            theme::empty_state(ui, glyph, title, hint);
                             false
                         }
                     }
                 }
-                false => match label {
+                None => match label {
                     Some(label) => empty_action(ui, &e.what, label),
                     None => {
                         empty(ui, &e.what);
@@ -369,6 +397,29 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         }
         State::Error(f) => error(ui, f),
         State::Stale(s) => stale(ui, s),
+    }
+}
+
+/// [`draw`] for an empty state with a second command beside its own: a
+/// disc or map, and a folder of maps (`Fix::OpenFolder`).
+pub fn draw_with_also(ui: &Ui, state: &State, also: Fix) {
+    let State::Empty(e) = state else {
+        return draw(ui, state, false);
+    };
+    let Some(fix) = e.fix.filter(|_| !e.quiet) else {
+        return draw(ui, state, false);
+    };
+    record(Kind::Empty, &e.what);
+    let (title, hint) = split_what(&e.what);
+    let glyph = panel_glyph(&crate::probe::current_window());
+    let avail = ui.content_region_avail()[1];
+    let centre = (avail > EMPTY_CENTRE_MIN_H).then_some(avail);
+    let first = format!("{}##state-{}", fix.label(), e.what);
+    let second = format!("{}##state-also-{}", also.label(), e.what);
+    match theme::empty_state_actions(ui, glyph, title, &hint, &[&first, &second], centre) {
+        Some(0) => press(fix),
+        Some(_) => press(also),
+        None => {}
     }
 }
 
@@ -452,12 +503,44 @@ mod tests {
         );
         assert!(shown.iter().all(|s| s.window == "states-test"), "{shown:?}");
         assert_eq!(shown[2].text, "No pending edits");
-        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open a disc or scenario..."] {
+        for label in ["Cancel", "New playlist file", "Show the log", "?", "Open disc or map..."] {
             assert!(
                 h.scene.items.iter().any(|i| i.label.split("##").next() == Some(label)),
                 "no {label} button in {:?}",
                 h.scene.items
             );
         }
+    }
+
+    /// A disc or map and a folder of maps are offered side by side, named
+    /// as File > Open names them.
+    #[test]
+    fn an_empty_state_offers_a_disc_or_map_and_a_maps_folder_side_by_side() {
+        let turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([640.0, 480.0], 1.0) else {
+            return;
+        };
+        let shown = h
+            .draw(|ui| {
+                let window = ui
+                    .window("States###states-also")
+                    .size([600.0, 440.0], dear_imgui_rs::Condition::Always);
+                window.build(|| {
+                    let state = State::empty_with("No campaign level is installed: open a disc", Fix::OpenSource);
+                    draw_with_also(ui, &state, Fix::OpenFolder);
+                });
+            })
+            .unwrap();
+        drop(turn);
+        assert_eq!(shown.iter().map(|s| s.kind).collect::<Vec<_>>(), [Kind::Empty]);
+        let button = |label: &str| {
+            h.scene
+                .items
+                .iter()
+                .find(|i| i.label.split("##").next() == Some(label))
+                .unwrap_or_else(|| panic!("no {label} button in {:?}", h.scene.items))
+        };
+        let (disc, folder) = (button("Open disc or map..."), button("Open maps folder..."));
+        assert_eq!(disc.rect[1], folder.rect[1], "on one row");
     }
 }

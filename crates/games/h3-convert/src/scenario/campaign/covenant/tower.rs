@@ -1141,8 +1141,7 @@ pub(crate) fn check_tower(
             assert!(
                 host.log
                     .iter()
-                    .filter(|e| e.index == 752)
-                    .last()
+                    .rfind(|e| e.index == 752)
                     .unwrap()
                     .tick
                     >= 1300

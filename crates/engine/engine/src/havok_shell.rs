@@ -36,8 +36,14 @@
 //! merge `0x30ed40` (a merge of two sorted record lists, inline), the removals, `0x279740`
 //! and the destructor) is inline or a callout; the island's `vt[+4]` `0x316060` is inline too. The island collide's
 //! passes, the integrate phase `0x30fef0` and all four listener walks are
-//! Rust too, the integrate phase's step terms and island loop over the
-//! callouts [`Callee::ConstraintStep`] to [`Callee::Listener1`] (the island integrate `0x316a20` is inline); its island
+//! Rust too, the integrate phase's step terms and island loop included: the
+//! deactivation test `0x316b30` is [`sim_havok::deactivation::test`] over the
+//! deactivators' virtuals, and the island integrate `0x316a20` runs each
+//! motion's two virtuals as [`sim_havok::motion_solve::forces`] and
+//! [`sim_havok::motion_solve::pose`] by its class (slice HV4); a class or
+//! state those kernels do not cover is a named gap (`integrate_motion`,
+//! `deactivation_test`), never a call of the lifted virtual; an action at
+//! `I+0x4c` is one too, since the image builds none. Its island
 //! bookkeeping is inline: the islands to deactivate first `0x30ce20`, the
 //! island deactivation `0x30cc60` with its listener walk `0x318620`, and
 //! the release `0x30d400` with `0x30d320` and `0x30d390`
@@ -54,12 +60,16 @@
 //! the shell's `stmxcsr`, `or`, `ldmxcsr` and the `and` after the step
 //! change the CPU's MXCSR, so the call that follows each carries the edit
 //! ([`guest_layout::entry::GuestCall::mxcsr`]). The x87 control word is set
-//! by the lifted `_controlfp` the shell calls, as retail does.
+//! by the lifted `_controlfp` the shell calls, as retail does. The step's
+//! kernels (the solve, the motions, the deactivators) raise their SSE flags
+//! in their own MXCSR copy, so the guest's sticky flags after them are only
+//! those the shell's own edits set; the `and` after the step clears them all.
 //!
 //! The sequencer [`Shell`] is plain Rust over guest memory and returns what
 //! to call next; the row ([`ROW`]) makes each call, so
 //! `tests/sim_havok_differential.rs::havok_shell_matches_lifted` drives it
-//! beside the lifted body with every callee stubbed and logged.
+//! beside the lifted body with every callee stubbed and logged, the
+//! motions' and deactivators' virtuals run lifted.
 //!
 //! Stores. The step record, the walk depth, the timer object and the world
 //! pointer are Halo's physics globals, not a store; the Havok heap is the
@@ -71,7 +81,10 @@ use guest_layout::entry::GuestCall;
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_world::{Access, StoreId, StoreSet, Tick};
 
+use sim_havok::deactivation;
+use sim_havok::island_integrate;
 use sim_havok::island_solve;
+use sim_havok::motion_solve::{self, FreeClass};
 
 use std::collections::VecDeque;
 
@@ -118,10 +131,6 @@ pub const FRAME: u32 = 0x30 + crate::havok_passes::BYTES;
 pub const STEP_ARGS: u32 = 0;
 const ITERATOR: u32 = 0x10;
 const FLAG_SLOT: u32 = 0x28;
-/// The deactivation test's out byte, the phase's own stack slot.
-const OUT_SLOT: u32 = 0x2c;
-/// The test's second time, whose address the bodies' virtuals take.
-const TEST_SLOT: u32 = 0x8;
 
 /// Every guest function the shell calls, in the order [`CALLEES`] declares
 /// them.
@@ -157,7 +166,9 @@ pub enum Callee {
     LifoGrow,
     /// The LIFO's `vt[+0x10]`: storage of a class (`(bytes, class)`).
     LifoTake,
-    /// A shape's AABB, `vt[+0x18]` (thiscall shape, `(transform, tolerance, out)`).
+    /// A shape's AABB, `vt[+0x18]` (thiscall shape, `(transform, tolerance, out)`), or a BV tree's
+    /// container's child shape, `vt[+0x34]` (thiscall container, `(key, buffer)`, eax the shape;
+    /// `havok_passes::collide`, `Work::TreeChild`).
     Aabb,
     /// The broadphase's batch update, `vt[+0x14]` (thiscall broadphase,
     /// `(handles, aabbs, n, &added, &removed)`).
@@ -169,16 +180,6 @@ pub enum Callee {
     AgentCollide,
     /// A sphere pair's new point, manager slot 1 (a, b, input, point).
     ContactAdd,
-    /// A body's `vt[+0x14]` in the deactivation test: whether its island's first time may pass (thiscall body, `(&time, entity)`, `ret 8`, `eax` = a byte).
-    Quiet,
-    /// A body's `vt[+0x18]`: the same for the second time.
-    QuietRest,
-    /// A constraint's `vt[+0x14]` in the island integrate (thiscall, `(input + 0x10)`, `ret 4`).
-    ConstraintStep,
-    /// An entity body's `vt[+8]` (thiscall body, `(input + 0x10, world + 0xe0)`, `ret 8`).
-    EntityStep,
-    /// An entity body's `vt[+4]` (thiscall body, `(input + 0x10)`, `ret 4`).
-    EntityFinish,
     /// A deactivation listener's virtual (thiscall, `ecx` = the listener,
     /// one argument, `ret 4`): slot 2 with the island for the world's listeners,
     /// slot 1 with the entity for an entity's.
@@ -210,7 +211,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 30] = [
+pub const CALLEES: [Declared; 25] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -233,13 +234,6 @@ pub const CALLEES: [Declared; 30] = [
     declared(0x0037_28c0, "havok_pair_update", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_contact_add", BOTH, BOTH),
-    // Not functions: the targets are the bodies' tables', read at the call.
-    declared(0, "havok_body_quiet", BOTH, BOTH),
-    declared(0, "havok_body_quiet_rest", BOTH, BOTH),
-    // Not functions: the targets are the constraint's and the body's tables', read at the call.
-    declared(0, "havok_constraint_step", BOTH, BOTH),
-    declared(0, "havok_entity_step", BOTH, BOTH),
-    declared(0, "havok_entity_finish", BOTH, BOTH),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_deactivation_listener", BOTH, BOTH),
     // Not functions: the targets are the LIFO's table's, read at the call.
@@ -422,21 +416,16 @@ enum Stage {
     IntLoop,
     /// Island `i` (index from the last): the deactivation test, if the world has one.
     IntIsland { i: u32 },
-    /// The test returned for island `island`; `eax` is the out pointer.
-    IntTested { i: u32, island: u32 },
-    /// `0x316b30`: the island's deactivation test, in steps between its virtuals.
+    /// `0x316b30`: the island's deactivation test ([`deactivation_test`]).
     IntTest { i: u32, island: u32 },
-    QuietEntity { i: u32, island: u32, edi: u32, bl: bool, rest: bool },
-    QuietAfter { i: u32, island: u32, edi: u32, bl: bool, rest: bool },
-    QuietEnd { i: u32, island: u32, bl: bool, rest: bool },
     /// Island `island` integrates.
     IntIntegrate { i: u32, island: u32 },
-    /// `0x316a20`: the island integrates, in steps between its virtuals.
+    /// `0x316a20`: the island integrates; its actions first.
     IslandIntegrate { island: u32, input: u32 },
-    IntegrateConstraint { island: u32, input: u32, at: u32, end: u32 },
+    /// The solve for an island with pairs, else its entities from the last.
     IntegratePairs { island: u32, input: u32 },
+    /// Entity `b`'s two virtuals ([`integrate_motion`]).
     IntegrateEntity { island: u32, input: u32, b: u32 },
-    IntegrateFinish { island: u32, input: u32, b: u32, body: u32 },
     IntegrateNext { island: u32, input: u32, b: u32 },
     /// The island integrate (or the deactivation) returned: the per-island listeners.
     IntListeners { i: u32, island: u32 },
@@ -601,8 +590,6 @@ pub struct Shell {
     after_wake: Stage,
     /// Where an island integrate returns to.
     after_int: Stage,
-    /// The deactivation test's entity had no body: the byte of the last call is not read.
-    quiet_skip: bool,
     /// Where an agent pass run for a removal returns to.
     agents_next: Stage,
     /// Where the releases loop returns to, when a removal ran it (else the integrate phase's walk).
@@ -681,7 +668,7 @@ enum Pass {
 impl Shell {
     /// A shell whose locals ([`FRAME`] bytes) are at `block`.
     pub fn new(block: u32) -> Self {
-        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, quiet_skip: false, agents_next: Stage::Finished, saved_pass: None, key_checked: false, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
+        Shell { block, stage: Stage::Start, world: 0, record: 0, step_world: 0, edit: None, walk: Walk::CollideStep, walk_arg: 0, kept: false, after_remove: Stage::Finished, after_merge: Stage::Finished, after_wake: Stage::Finished, after_int: Stage::Finished, agents_next: Stage::Finished, saved_pass: None, key_checked: false, rel_after: None, after_walk: Stage::Finished, after_pass: Stage::Finished, constraints: false, step_only: false, divide_flags: 0, check: None, after_check: Stage::Finished, pass: None, integrated: None, deact_island: 0, deact_entity: 0, after_deact: Stage::Finished, op: None, chain: VecDeque::new(), defer: None }
     }
 
     /// The step alone, from `_controlfp(0x9001f, 0x8001f)` to the
@@ -1888,88 +1875,17 @@ impl Shell {
                     }
                     self.stage = Stage::IntTest { i, island };
                 }
-                // `0x316b30(island; out, step)`: the island's two times grow by `dt`. Past the world's
-                // limit (`W+0x30`) the first falls by it and every entity's body must agree (`vt[+0x14]`),
-                // and the count in `I+0x2c` runs to 5; else past the second limit (`W+0x34`) the second
-                // falls and every body must agree (`vt[+0x18]`). The x87 runs at [`X87_CONTROL`].
+                // `0x316b30(island; out, step)`: [`deactivation_test`]. Its out byte, a slot of the
+                // phase's frame, is not stored; 1 deactivates the island instead of integrating it.
                 Stage::IntTest { i, island } => {
                     let step = self.block.wrapping_add(STEP_ARGS);
-                    let dt = f32::from_bits(m.u32(step)?) as f64;
-                    let first = (dt + f32::from_bits(m.u32(island.wrapping_add(0x34))?) as f64) as f32;
-                    m.set_u32(island.wrapping_add(0x34), first.to_bits())?;
-                    let second = (f32::from_bits(m.u32(island.wrapping_add(0x38))?) as f64 + dt) as f32;
-                    m.set_u32(self.block.wrapping_add(TEST_SLOT), second.to_bits())?;
-                    m.set_u32(island.wrapping_add(0x38), second.to_bits())?;
-                    let world = m.u32(island.wrapping_add(0x20))?;
-                    let limit = f32::from_bits(m.u32(world.wrapping_add(0x30))?);
-                    let second_limit = f32::from_bits(m.u32(world.wrapping_add(0x34))?);
-                    // `fcomp` then `test ah, 0x41`: only an ordered greater-than passes.
-                    let (rest, bits) = if first > limit {
-                        (false, ((first as f64) - (limit as f64)) as f32)
-                    } else if second > second_limit {
-                        (true, ((second as f64) - (second_limit as f64)) as f32)
+                    if deactivation_test(m, island, step)? {
+                        self.deact_island = island;
+                        self.after_deact = Stage::IntListeners { i, island };
+                        self.stage = Stage::Deactivate;
                     } else {
-                        m.set_u8(self.block.wrapping_add(OUT_SLOT), 0)?;
-                        self.stage = Stage::IntTested { i, island };
-                        continue;
-                    };
-                    m.set_u32(island.wrapping_add(if rest { 0x38 } else { 0x34 }), bits.to_bits())?;
-                    let count = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))? as i32;
-                    self.stage = if count <= 0 { Stage::QuietEnd { i, island, bl: true, rest } } else { Stage::QuietEntity { i, island, edi: 0, bl: true, rest } };
-                }
-                Stage::QuietEntity { i, island, edi, bl, rest } => {
-                    let entities = m.u32(island.wrapping_add(ISLAND_ENTITIES))?;
-                    let entity = m.u32(entities.wrapping_add(edi.wrapping_mul(4)))?;
-                    let body = m.u32(entity.wrapping_add(0x54))?;
-                    if body == 0 {
-                        self.stage = Stage::QuietAfter { i, island, edi, bl: false, rest };
-                        // The byte is not read: the next stage takes `bl` as it stands.
-                        self.quiet_skip = true;
-                        continue;
-                    }
-                    let table = m.u32(body)?;
-                    let target = m.u32(table.wrapping_add(if rest { 0x18 } else { 0x14 }))?;
-                    self.stage = Stage::QuietAfter { i, island, edi, bl, rest };
-                    self.quiet_skip = false;
-                    let tmp = self.block.wrapping_add(TEST_SLOT);
-                    let callee = if rest { Callee::QuietRest } else { Callee::Quiet };
-                    return Ok(self.call(Want::new(callee).ecx(body).args(&[tmp, entity]).at(target)));
-                }
-                Stage::QuietAfter { i, island, edi, bl, rest } => {
-                    let skipped = std::mem::take(&mut self.quiet_skip);
-                    let bl = if skipped { bl } else { bl && m.u8(eax)? != 0 };
-                    let edi = edi.wrapping_add(1);
-                    let count = m.u32(island.wrapping_add(ISLAND_ENTITY_COUNT))?;
-                    self.stage = if (edi as i32) < count as i32 { Stage::QuietEntity { i, island, edi, bl, rest } } else { Stage::QuietEnd { i, island, bl, rest } };
-                }
-                Stage::QuietEnd { i, island, bl, rest } => {
-                    let out = self.block.wrapping_add(OUT_SLOT);
-                    let verdict = if !bl {
-                        0
-                    } else if rest {
-                        1
-                    } else {
-                        let count = m.u8(island.wrapping_add(0x2c))? as i8;
-                        if count >= 5 {
-                            m.set_u8(island.wrapping_add(0x2c), 0)?;
-                            1
-                        } else {
-                            m.set_u8(island.wrapping_add(0x2c), (count + 1) as u8)?;
-                            0
-                        }
-                    };
-                    m.set_u8(out, verdict)?;
-                    self.stage = Stage::IntTested { i, island };
-                }
-                Stage::IntTested { i, island } => {
-                    // The test's out byte: 1 deactivates the island instead.
-                    if m.u8(self.block.wrapping_add(OUT_SLOT))? == 0 {
                         self.stage = Stage::IntIntegrate { i, island };
-                        continue;
                     }
-                    self.deact_island = island;
-                    self.after_deact = Stage::IntListeners { i, island };
-                    self.stage = Stage::Deactivate;
                 }
                 Stage::IntIntegrate { i, island } => {
                     let input = self.step_world.wrapping_add(W_INPUT);
@@ -1979,21 +1895,25 @@ impl Shell {
                     self.after_int = self.stage;
                     self.stage = Stage::IslandIntegrate { island, input };
                 }
-                // `0x316a20(island; input)`: each constraint steps (`vt[+0x14]`), then an island with no
-                // pairs steps its entities' bodies from the last (`vt[+8]`, `vt[+4]`) and one with pairs
-                // runs the solver `0x31c100`. The timer records of the first have no port.
+                // `0x316a20(island; input)`: each action at `I+0x4c` steps (`vt[+0x14]`), then an
+                // island with no pairs steps its entities' motions from the last (`vt[+8]`, `vt[+4]`,
+                // [`integrate_motion`]) and one with pairs runs the solver `0x31c100`. The timer
+                // records of the first have no port.
                 Stage::IslandIntegrate { island, input } => {
-                    let at = m.u32(island.wrapping_add(0x4c))?;
-                    let end = at.wrapping_add(m.u32(island.wrapping_add(0x50))?.wrapping_mul(4));
-                    self.stage = if at == end { Stage::IntegratePairs { island, input } } else { Stage::IntegrateConstraint { island, input, at, end } };
-                }
-                Stage::IntegrateConstraint { island, input, at, end } => {
-                    let constraint = m.u32(at)?;
-                    let table = m.u32(constraint)?;
-                    let target = m.u32(table.wrapping_add(0x14))?;
-                    let at = at.wrapping_add(4);
-                    self.stage = if at == end { Stage::IntegratePairs { island, input } } else { Stage::IntegrateConstraint { island, input, at, end } };
-                    return Ok(self.call(Want::new(Callee::ConstraintStep).ecx(constraint).args(&[input.wrapping_add(0x10)]).at(target)));
+                    // The loop runs while its cursor differs from the end `count * 4` bytes on.
+                    // The image builds no action class (havok-step.md, "Actions"): a held action is
+                    // a named gap, and the island integrates without it.
+                    let actions = m.u32(island.wrapping_add(island_integrate::ISLAND_ACTION_COUNT))?;
+                    if actions.wrapping_mul(4) != 0 {
+                        island_integrate::count(island_integrate::Fallback::Action);
+                        logging::gap!(
+                            (),
+                            "physics.integrate: the island {:#x} holds {} actions, of which no class is ported: their vt[+0x14] is left out",
+                            island,
+                            actions
+                        );
+                    }
+                    self.stage = Stage::IntegratePairs { island, input };
                 }
                 Stage::IntegratePairs { island, input } => {
                     let pairs = m.u32(island.wrapping_add(0x5c))?;
@@ -2031,20 +1951,13 @@ impl Shell {
                     }
                 }
                 Stage::IntegrateEntity { island, input, b } => {
+                    // The array, the motion and the world are read again for each entity.
                     let entities = m.u32(island.wrapping_add(0x3c))?;
                     let entity = m.u32(entities.wrapping_add(b.wrapping_mul(4)))?;
-                    let world = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
-                    let body = m.u32(entity.wrapping_add(0x3c))?;
-                    let table = m.u32(body)?;
-                    let target = m.u32(table.wrapping_add(8))?;
-                    self.stage = Stage::IntegrateFinish { island, input, b, body };
-                    return Ok(self.call(Want::new(Callee::EntityStep).ecx(body).args(&[input.wrapping_add(0x10), world]).at(target)));
-                }
-                Stage::IntegrateFinish { island, input, b, body } => {
-                    let table = m.u32(body)?;
-                    let target = m.u32(table.wrapping_add(4))?;
+                    let gravity = m.u32(island.wrapping_add(0x20))?.wrapping_add(0xe0);
+                    let motion = m.u32(entity.wrapping_add(0x3c))?;
+                    integrate_motion(m, motion, input.wrapping_add(0x10), gravity)?;
                     self.stage = Stage::IntegrateNext { island, input, b };
-                    return Ok(self.call(Want::new(Callee::EntityFinish).ecx(body).args(&[input.wrapping_add(0x10)]).at(target)));
                 }
                 Stage::IntegrateNext { island, input, b } => {
                     let b = b.wrapping_sub(1);
@@ -2586,7 +2499,7 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
     let writes = {
         let words = SolveWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
-        let fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+        let fpu = STEP_FPU;
         // The shell is the solve's only caller, so it counts each island for `havok.islands`
         // (`solved`, `fallbacks`); without the counts every island reads 0 there.
         match island_solve::solve(&mut journal, args, fpu) {
@@ -2615,6 +2528,89 @@ fn solve_island(m: &mut dyn GuestMemory, args: &island_solve::Args) -> Result<()
         m.set_u32(at, word)?;
     }
     Ok(())
+}
+
+/// The float state the step's kernels run under: every exception masked, round to nearest, the
+/// x87 at [`X87_CONTROL`] (`_controlfp(0x9001f, 0x8001f)` before the step).
+const STEP_FPU: sim_havok::jacobian::Fpu = sim_havok::jacobian::Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+
+/// One entity's unconstrained virtuals in the island integrate `0x316a20`: the motion's `vt[+8]`
+/// (the pending forces, `(step, gravity)`, `ret 8`) then its `vt[+4]` (the pose, `(step)`,
+/// `ret 4`), as `sim_havok::motion_solve::forces` and `pose` for the [`FreeClass`] the two slots
+/// name: the sphere types' `0x319cd0` and `0x319f70`, the box types' `0x31b1c0` and `0x31b060`,
+/// the keyframed `0x24dc50` (a bare return) and `0x3195d0`, the fixed `0x24dc50` and `0x72c70`
+/// (both bare returns). The kernels make the virtuals' float operations in their order
+/// (`the_unconstrained_motion_virtuals_match_the_lifted_virtuals`); they run on a journal over the
+/// guest's words, then the words are stored. A pair of slots no class has, or a motion the kernels
+/// decline (a word they cannot read, a non-finite float the x87 code would load), is a named gap:
+/// the journal is dropped, so that entity's step is left out, and no lifted virtual runs in its
+/// place. The kernels raise their SSE flags in their own MXCSR copy, not the guest's.
+fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u32) -> Result<(), MemFault> {
+    use island_integrate::Fallback as Decline;
+    // `mov eax, [ecx]; call [eax + 8]`: the table and its slots are read as the guest reads them.
+    let table = m.u32(motion)?;
+    let forces_at = m.u32(table.wrapping_add(island_integrate::MOTION_FORCES_SLOT))?;
+    let pose_at = m.u32(table.wrapping_add(island_integrate::MOTION_POSE_SLOT))?;
+    let writes = {
+        let words = SolveWords(&*m);
+        let mut journal = sim_havok::mem::Journal::new(&words);
+        let stepped = match FreeClass::of(forces_at, pose_at) {
+            None => Err(("an unported class", Decline::Motion)),
+            Some(class) => motion_solve::forces(&mut journal, class, motion, step, gravity, STEP_FPU)
+                .and_then(|()| motion_solve::pose(&mut journal, class, motion, step, STEP_FPU))
+                .map_err(|f| (f.name(), if f == island_solve::Fallback::Float { Decline::Float } else { Decline::Memory })),
+        };
+        match stepped {
+            Ok(()) => journal.finish(),
+            Err((reason, counted)) => {
+                island_integrate::count(counted);
+                logging::gap!(
+                    std::collections::BTreeMap::new(),
+                    "physics.integrate: the motion {:#x} (vt[+8] {:#x}, vt[+4] {:#x}) declined ({}): its forces and pose are left out",
+                    motion,
+                    forces_at,
+                    pose_at,
+                    reason
+                )
+            }
+        }
+    };
+    for (at, word) in writes {
+        m.set_u32(at, word)?;
+    }
+    Ok(())
+}
+
+/// The deactivation test `0x316b30(island; out, step)`: `sim_havok::deactivation::test`, the
+/// island's two times advanced by `dt`, the two period compares and, on the period that fired,
+/// each entity's deactivator at `entity+0x54` through its slot `+0x14` or `+0x18` (the
+/// never-resting `0x3192a0`, Havok's `0x3144b0` and `0x314580`, Halo's `0x1d1870` and `0x1d18c0`
+/// over its object check `0x1d1910`), in the guest's float operations
+/// (`the_deactivation_test_matches_the_lifted_test`). Whether the island deactivates; the out byte
+/// is the phase's dead stack slot and is not stored. A deactivator no class covers, a non-finite
+/// time or a word the kernel cannot read is a named gap: nothing is written, the island stays
+/// awake and integrates this step, and no lifted virtual runs in its place.
+fn deactivation_test(m: &mut dyn GuestMemory, island: u32, step: u32) -> Result<bool, MemFault> {
+    let (deactivates, writes) = {
+        let words = SolveWords(&*m);
+        let mut journal = sim_havok::mem::Journal::new(&words);
+        match deactivation::test(&mut journal, island, None, step, STEP_FPU) {
+            Ok(out) => (out, journal.finish()),
+            Err(reason) => {
+                deactivation::count(reason);
+                logging::gap!(
+                    (false, std::collections::BTreeMap::new()),
+                    "physics.deactivation: the deactivation test declined ({}): the island {:#x} is left awake",
+                    reason.name(),
+                    island
+                )
+            }
+        }
+    };
+    for (at, word) in writes {
+        m.set_u32(at, word)?;
+    }
+    Ok(deactivates)
 }
 
 /// `0x279740(object)`: whether an object whose count fell to 0 is kept: its address, signed, is
@@ -3192,39 +3188,87 @@ mod tests {
         assert_eq!((g.u8(a + 0x28).unwrap(), g.u8(a + 0xae).unwrap()), (1, 1));
     }
 
-    /// `0x316a20`: an island with no pairs steps each constraint, then its entities' bodies from the
-    /// last (two virtuals each); an island with pairs runs the solver with nine arguments.
-    #[test]
-    fn an_island_integrate_steps_its_constraints_and_bodies_or_runs_the_solver_for_its_pairs() {
-        let mut g = guest(WORLD_OBJECT);
-        g.map(0x0061_0000, 0x2000);
+    /// Run the shell from the island integrate `0x316a20` of `island` over `input`.
+    fn integrate_island(g: &mut dyn GuestMemory, island: u32, input: u32) -> Vec<Want> {
+        let mut shell = Shell::new(BLOCK);
+        (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IslandIntegrate { island, input }, Stage::Finished);
+        let mut calls = Vec::new();
+        while let Next::Call(want) = shell.advance(g, 0).unwrap() {
+            calls.push(want);
+        }
+        calls
+    }
+
+    /// An island of two entities whose motions are keyframed (`e1`) and a sphere (`e2`), with the
+    /// image constants the pose reads: island, input, world, the two motions.
+    fn free_island(g: &mut FakeGuest) -> (u32, u32, u32, u32, u32) {
+        g.map(0x0061_0000, 0x2000).map(0x0041_5000, 0x1000);
         g.put_u32(STREAM_HEAD, 0x10).put_u32(STREAM_END, 0x10);
         let (island, input, world) = (0x0061_0000, 0x0061_0400, 0x0061_0800);
-        let (cons, ctable, c1, c2) = (0x0061_0100, 0x0061_0200, 0x0061_0240, 0x0061_0280);
-        let (ents, e1, e2, b1, b2, btable) = (0x0061_0300, 0x0061_0340, 0x0061_0360, 0x0061_0380, 0x0061_03c0, 0x0061_0600);
-        g.put_u32(island + 0x20, world).put_u32(island + 0x4c, cons).put_u32(island + 0x50, 2).put_u32(cons, c1).put_u32(cons + 4, c2);
-        g.put_u32(c1, ctable).put_u32(c2, ctable).put_u32(ctable + 0x14, 0x0070_0140);
-        g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 2).put_u32(ents, e1).put_u32(ents + 4, e2);
-        g.put_u32(e1 + 0x3c, b1).put_u32(e2 + 0x3c, b2).put_u32(b1, btable).put_u32(b2, btable);
-        g.put_u32(btable + 4, 0x0070_0204).put_u32(btable + 8, 0x0070_0208);
-        let run = |g: &mut dyn GuestMemory| {
-            let mut shell = Shell::new(BLOCK);
-            (shell.step_world, shell.stage, shell.after_int) = (WORLD_OBJECT, Stage::IslandIntegrate { island, input }, Stage::Finished);
-            let mut calls = Vec::new();
-            while let Next::Call(want) = shell.advance(g, 0).unwrap() {
-                calls.push(want);
+        let (ents, e1, e2, m1, m2, tables) = (0x0061_0300, 0x0061_0340, 0x0061_0380, 0x0061_0a00, 0x0061_0c00, 0x0061_0e00);
+        g.put_u32(island + 0x20, world).put_u32(island + 0x3c, ents).put_u32(island + 0x40, 2).put_u32(ents, e1).put_u32(ents + 4, e2);
+        g.put_u32(e1 + 0x3c, m1).put_u32(e2 + 0x3c, m2).put_u32(m1, tables).put_u32(m2, tables + 0x40);
+        for (table, class) in [(tables, FreeClass::Keyframed), (tables + 0x40, FreeClass::Sphere)] {
+            let (forces, pose) = class.slots();
+            g.put_u32(table + 8, forces).put_u32(table + 4, pose);
+        }
+        for k in 0..3 {
+            g.put_u32(motion_solve::constant::VELOCITY_MASK + 4 * k, u32::MAX);
+        }
+        g.put_f32(motion_solve::constant::NEWTON_BIAS, 3.0).put_f32(motion_solve::constant::NEWTON_SCALE, 0.5);
+        g.put_f32(input + 0x10, 0.25).put_f32(input + 0x14, 4.0).put_f32(world + 0xe4, -10.0);
+        // A unit orientation, a velocity and a spin, the sweep scale and the inverse mass.
+        for m in [m1, m2] {
+            g.put_f32(m + 0x3c, 1.0).put_f32(m + 0x40, 1.0).put_f32(m + 0x58, 2.0).put_f32(m + 0x0c, 0.5).put_f32(m + 0x2c, 1.0);
+        }
+        (island, input, world, m1, m2)
+    }
+
+    /// `0x316a20` with no pairs: each entity's motion, the last first, steps by its class through
+    /// `sim_havok::motion_solve` (`vt[+8]`, then `vt[+4]`) with no call out, and leaves the
+    /// kernels' words. An island with pairs runs the solver (`the_island_solve_is_inline_...`).
+    #[test]
+    fn an_island_integrate_steps_its_motions_by_class_with_no_call() {
+        let mut g = guest(WORLD_OBJECT);
+        let (island, input, world, m1, m2) = free_island(&mut g);
+        let expected = {
+            let words = SolveWords(&g);
+            let mut j = sim_havok::mem::Journal::new(&words);
+            for (m, class) in [(m2, FreeClass::Sphere), (m1, FreeClass::Keyframed)] {
+                motion_solve::forces(&mut j, class, m, input + 0x10, world + 0xe0, STEP_FPU).unwrap();
+                motion_solve::pose(&mut j, class, m, input + 0x10, STEP_FPU).unwrap();
             }
-            calls
+            j.finish()
         };
-        let calls = run(&mut g);
-        let kinds: Vec<_> = calls.iter().map(|c| c.callee).collect();
-        assert_eq!(kinds, [C::ConstraintStep, C::ConstraintStep, C::EntityStep, C::EntityFinish, C::EntityStep, C::EntityFinish]);
-        assert_eq!((calls[0].ecx, calls[0].target, calls[0].args.clone()), (Some(c1), 0x0070_0140, vec![input + 0x10]));
-        assert_eq!(calls[1].ecx, Some(c2));
-        // The last entity first, with the world's `+0xe0` second.
-        assert_eq!((calls[2].ecx, calls[2].target, calls[2].args.clone()), (Some(b2), 0x0070_0208, vec![input + 0x10, world + 0xe0]));
-        assert_eq!((calls[3].ecx, calls[3].target, calls[3].args.clone()), (Some(b2), 0x0070_0204, vec![input + 0x10]));
-        assert_eq!(calls[4].ecx, Some(b1));
+        let calls = integrate_island(&mut g, island, input);
+        assert!(calls.is_empty(), "{calls:?}");
+        // Both motions moved: the keyframed's pose, the sphere's velocities and pose.
+        assert!(expected.keys().any(|&at| (m1..m1 + 0x200).contains(&at)) && expected.keys().any(|&at| (m2..m2 + 0x200).contains(&at)));
+        for (at, word) in expected {
+            assert_eq!(g.u32(at).unwrap(), word, "{at:#x}");
+        }
+    }
+
+    /// The image builds no action class (havok-step.md, "Actions"): an island holding actions at
+    /// `I+0x4c` is a named gap, with no call of their `vt[+0x14]`.
+    #[test]
+    #[should_panic(expected = "physics.integrate: the island 0x610000 holds 2 actions")]
+    fn a_held_action_is_a_named_gap() {
+        let mut g = guest(WORLD_OBJECT);
+        let (island, input, ..) = free_island(&mut g);
+        g.put_u32(island + 0x4c, island + 0x100).put_u32(island + 0x50, 2);
+        integrate_island(&mut g, island, input);
+    }
+
+    /// A motion whose two slots name no class the kernels cover is a named gap, never a call of
+    /// the lifted virtual.
+    #[test]
+    #[should_panic(expected = "physics.integrate: the motion 0x610c00 (vt[+8] 0x70208")]
+    fn an_unported_motion_class_is_a_named_gap() {
+        let mut g = guest(WORLD_OBJECT);
+        let (island, input, ..) = free_island(&mut g);
+        g.put_u32(0x0061_0e48, 0x0007_0208);
+        integrate_island(&mut g, island, input);
     }
 
     /// `0x31c100` is `sim_havok::island_solve`, run inline, with no lifted entry behind it: an
@@ -3262,62 +3306,65 @@ mod tests {
         assert!(declined() > before, "the decline was not counted");
     }
 
-    /// `0x316b30`: the island's times grow by `dt`; past the first limit it falls by it and the
-    /// bodies must all agree, the count in `+0x2c` running to 5 before the island deactivates.
+    /// `0x316b30` is `sim_havok::deactivation::test`, inline and with no call out: the island's
+    /// times grow by `dt`; past the first limit it falls by it and every entity's deactivator must
+    /// find its entity at rest, the count in `+0x2c` running to 5 before the island deactivates;
+    /// past the second limit the second time falls and the deactivators' second slot answers.
     #[test]
-    fn the_deactivation_test_counts_up_to_five_agreeing_passes_past_the_first_limit() {
+    fn the_deactivation_test_counts_up_to_five_resting_passes_past_the_first_limit() {
         let mut g = guest(WORLD_OBJECT);
         g.map(0x0061_0000, 0x2000);
-        let (island, world, ents, e1, e2, b1, table) = (0x0061_0000, 0x0061_0200, 0x0061_0300, 0x0061_0340, 0x0061_0380, 0x0061_03c0, 0x0061_0600);
+        let (island, world, ents, e1, e2, d1, table, motion) = (0x0061_0000, 0x0061_0200, 0x0061_0300, 0x0061_0340, 0x0061_0380, 0x0061_0400, 0x0061_0600, 0x0061_0800);
         g.put_f32(island + 0x34, 0.5).put_f32(island + 0x38, 0.25).put_u32(island + 0x20, world);
         g.put_f32(world + 0x30, 0.75).put_f32(world + 0x34, 1.0);
         g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 2).put_u32(ents, e1).put_u32(ents + 4, e2);
-        // The first entity has a body, the second none.
-        g.put_u32(e1 + 0x54, b1).put_u32(b1, table).put_u32(table + 0x14, 0x0070_0140).put_u32(table + 0x18, 0x0070_0180);
-        g.put_f32(BLOCK + STEP_ARGS, 0.5);
-        let run = |g: &mut FakeGuest, answer: u8| {
-            let mut shell = Shell::new(BLOCK);
-            shell.stage = Stage::IntTest { i: 0, island };
-            let mut calls = Vec::new();
-            let mut eax = 0;
-            // The machine runs on past the test into the integrate or the deactivation, whose
-            // reads may fault in this small guest: only the test's own calls and byte count.
-            loop {
-                match shell.advance(g, eax) {
-                    Ok(Next::Call(want)) if matches!(want.callee, C::Quiet | C::QuietRest) => {
-                        g.put_u8(BLOCK + 0x40, answer);
-                        eax = BLOCK + 0x40;
-                        calls.push(want);
-                    }
-                    _ => break,
-                }
-            }
-            (calls, g.u8(BLOCK + OUT_SLOT).unwrap())
-        };
-        // 0.5 + 0.5 = 1.0 > 0.75: the first time falls to 0.25; the body agrees, the second had no body.
-        let (calls, out) = run(&mut g, 1);
-        assert_eq!((f32::from_bits(g.u32(island + 0x34).unwrap()), f32::from_bits(g.u32(island + 0x38).unwrap())), (0.25, 0.75));
-        assert_eq!(calls.len(), 1);
-        assert_eq!((calls[0].callee, calls[0].ecx, calls[0].target, calls[0].args.clone()), (C::Quiet, Some(b1), 0x0070_0140, vec![BLOCK + TEST_SLOT, e1]));
-        // The second entity has no body, so the verdict is no.
-        assert_eq!((out, g.u8(island + 0x2c).unwrap()), (0, 0));
-        // With one entity that agrees, the count runs 0 to 5 and the sixth pass says yes.
+        // The first entity has Havok's deactivator, whose references are its motion's state (at
+        // rest); the second has none.
+        g.put_u32(e1 + 0x54, d1).put_u32(e1 + 0x3c, motion).put_u32(d1, table);
+        g.put_u32(table + 0x14, deactivation::Deactivator::HAVOK_A).put_u32(table + 0x18, deactivation::Deactivator::HAVOK_B);
+        g.put_f32(motion + 0x3c, 1.0).put_f32(d1 + 0x2c, 1.0).put_f32(d1 + 0x4c, 1.0).put_f32(d1 + 8, 1.0);
+        for at in [0x50, 0x54, 0x58, 0x5c] {
+            g.put_f32(d1 + at, 0.1);
+        }
+        let step = BLOCK + STEP_ARGS;
+        g.put_f32(step, 0.5);
+        let times = |g: &FakeGuest| (f32::from_bits(g.u32(island + 0x34).unwrap()), f32::from_bits(g.u32(island + 0x38).unwrap()));
+        // 0.5 + 0.5 = 1.0 > 0.75: the first time falls to 0.25; the first entity rests, the second
+        // has no deactivator, so the verdict is no and the count stays.
+        assert!(!deactivation_test(&mut g, island, step).unwrap());
+        assert_eq!((times(&g), g.u8(island + 0x2c).unwrap()), ((0.25, 0.75), 0));
+        // With one entity at rest, the count runs 0 to 5 and the sixth pass says yes.
         g.put_u32(island + 0x40, 1);
         let mut outs = Vec::new();
         for _ in 0..6 {
             g.put_f32(island + 0x34, 0.5);
-            outs.push(run(&mut g, 1).1);
+            outs.push(deactivation_test(&mut g, island, step).unwrap());
         }
-        assert_eq!((outs, g.u8(island + 0x2c).unwrap()), (vec![0, 0, 0, 0, 0, 1], 0));
-        // Below the first limit but past the second, the second time falls and the other slot answers.
-        g.put_f32(island + 0x34, 0.0).put_f32(island + 0x38, 1.0).put_f32(BLOCK + STEP_ARGS, 0.125);
-        let (calls, out) = run(&mut g, 1);
-        assert_eq!((calls[0].callee, calls[0].target, out), (C::QuietRest, 0x0070_0180, 1));
-        assert_eq!((f32::from_bits(g.u32(island + 0x34).unwrap()), f32::from_bits(g.u32(island + 0x38).unwrap())), (0.125, 0.125));
-        // Neither limit passed: no call, no.
+        assert_eq!((outs, g.u8(island + 0x2c).unwrap()), (vec![false, false, false, false, false, true], 0));
+        // Below the first limit but past the second, the second time falls and the second slot answers.
+        g.put_f32(island + 0x34, 0.0).put_f32(island + 0x38, 1.0).put_f32(step, 0.125);
+        assert!(deactivation_test(&mut g, island, step).unwrap());
+        assert_eq!(times(&g), (0.125, 0.125));
+        // Neither limit passed: no.
         g.put_f32(island + 0x34, 0.0).put_f32(island + 0x38, 0.0);
-        let (calls, out) = run(&mut g, 1);
-        assert_eq!((calls.len(), out), (0, 0));
+        assert!(!deactivation_test(&mut g, island, step).unwrap());
+        // A deactivator that never rests keeps the island.
+        g.put_u32(table + 0x18, deactivation::Deactivator::NEVER).put_f32(island + 0x38, 1.0);
+        assert!(!deactivation_test(&mut g, island, step).unwrap());
+    }
+
+    /// A deactivator no kernel class covers is a named gap, never a call of the lifted virtual.
+    #[test]
+    #[should_panic(expected = "physics.deactivation: the deactivation test declined (deactivator)")]
+    fn an_unported_deactivator_is_a_named_gap() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x2000);
+        let (island, world, ents, e1, d1, table) = (0x0061_0000, 0x0061_0200, 0x0061_0300, 0x0061_0340, 0x0061_0400, 0x0061_0600);
+        g.put_f32(island + 0x34, 0.5).put_u32(island + 0x20, world).put_f32(world + 0x30, 0.75).put_f32(world + 0x34, 1.0);
+        g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 1).put_u32(ents, e1);
+        g.put_u32(e1 + 0x54, d1).put_u32(d1, table).put_u32(table + 0x14, 0x0070_0140);
+        g.put_f32(BLOCK + STEP_ARGS, 0.5);
+        let _ = deactivation_test(&mut g, island, BLOCK + STEP_ARGS);
     }
 
     #[test]
@@ -3373,7 +3420,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::ContactAdd, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery, C::Quiet, C::QuietRest, C::ConstraintStep, C::EntityStep, C::EntityFinish]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::ContactAdd, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

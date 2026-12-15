@@ -40,8 +40,8 @@ pub enum Format {
 impl Format {
     pub fn describe(self) -> &'static str {
         match self {
-            Format::Envelope => "download envelope",
-            Format::Image => "raw image",
+            Format::Envelope => "Live download (the compressed file Live serves)",
+            Format::Image => "console copy (the uncompressed file the console caches)",
         }
     }
 }
@@ -95,6 +95,17 @@ impl State {
             base,
             baseline,
         }
+    }
+
+    /// Takes `from`'s entry keys ([`EditHopper`] records, position for
+    /// position), for the image `from` was just written to.
+    fn keep_keys(&mut self, from: &[EditHopper]) {
+        for (h, old) in self.hoppers.iter_mut().zip(from) {
+            for (r, o) in h.records.iter_mut().zip(&old.records) {
+                r.key = o.key;
+            }
+        }
+        self.baseline = Arc::new(self.hoppers.clone());
     }
 }
 
@@ -405,7 +416,10 @@ impl HopperSession {
             doc.saved = doc.state.base.clone();
         } else {
             let base = Arc::new(file);
-            let next = State::new(base.clone());
+            let mut next = State::new(base.clone());
+            // The image was written from the working copy, entry for
+            // entry: each entry keeps its identity through the save.
+            next.keep_keys(&doc.state.hoppers);
             doc.undo.record(std::mem::replace(&mut doc.state, next));
             doc.saved = base;
         }
@@ -453,7 +467,7 @@ impl HopperSession {
     pub fn catalog_note(&self) -> Option<String> {
         match &self.catalog {
             CatalogState::None => {
-                Some("No disc open: maps show as numbers and presets cannot resolve.".to_string())
+                Some("Presets cannot fill a playlist and maps show as numbers until a disc is open.".to_string())
             }
             CatalogState::Failed(_, e) => Some(format!("No map list from the disc ({e}).")),
             CatalogState::Loaded(..) => None,

@@ -15,7 +15,7 @@
 //! | 2 | `1e6360` with the body's `+2c4` and `+3a0` |
 //! | 3 | `1e67a0` with the byte `+34b` |
 //! | 6 | the vehicle-seat aim: a sweep (`1697c0`, twice) from the unit's position toward the seat's target, the clearance `df5f0`, then `1e6850` |
-//! | 4, 5 | `e59e0`, `1d0870` and `1cd510` into `1e67f0` (both entries of retail's table are `dd051`) |
+//! | 4, 5 | `e59e0` (the kernel [`super::movement_callees::vectors`]), `1d0870` and `1cd510` into `1e67f0` (both entries of retail's table are `dd051`) |
 //!
 //! Any other state indexes past retail's table into code; it is a named gap.
 //!
@@ -70,9 +70,7 @@ pub mod addr {
     pub const SWEEP: u32 = 0x0016_97c0;
     pub const SEAT_CLEARANCE: u32 = 0x000d_f5f0;
     pub const SEAT_AIM: u32 = 0x000d_f380;
-    pub const CROUCH_GATE: u32 = 0x000d_fa60;
     pub const IMPORT_FRACTION: u32 = 0x000d_1210;
-    pub const VECTORS: u32 = 0x000e_59e0;
     pub const NORMALIZE: u32 = 0x0003_0bf0;
     pub const REFERENCE: u32 = 0x0011_d090;
     pub const BODY_VELOCITY: u32 = 0x001d_0870;
@@ -186,8 +184,8 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             if b != 0 && h.read_u8(s(0x38)) == 0 {
                 let globals = h.read_u32(at::GAME_GLOBALS);
                 let g = h.read_u32(globals.wrapping_add(0x134));
-                let r = call!("movement crouch gate dfa60", GuestCall::new(a::CROUCH_GATE).eax(object).ebx(body).esi(g).edi(object));
-                x.r[0] = f32::from_bits(r.xmm0 as u32);
+                // `dfa60` (`movement_callees::crouch_gate`) leaves the gate in `xmm0`.
+                super::movement_callees::crouch_gate(h, sp.wrapping_sub(4), object, &mut x).await;
                 x.r[1] = h.f32_at(body.wrapping_add(0x2e4));
                 x.mul(1, h.f32_at(g.wrapping_add(0x78)));
                 x.r[5] = h.f32_at(ONE);
@@ -318,7 +316,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
         }
         6 => seat_aim(h, &mut x, &mut f, sp, object, out, body, def).await,
         4 | 5 => {
-            call!("movement vectors e59e0", GuestCall::new(a::VECTORS).eax(object).ebx(s(0x3c)).esi(s(0x74)).edi(out));
+            super::movement_callees::vectors(h, sp.wrapping_sub(4), object, s(0x3c), s(0x74), &mut x).await;
             let ecx = h.read_u32(s(0xa8));
             call!("movement body velocity 1d0870", GuestCall::new(a::BODY_VELOCITY).eax(0).ecx(ecx).edi(s(0x2c)));
             let r = call!("movement component 1cd510", GuestCall::new(a::COMPONENT).eax(s(0xa0)).ecx(part));

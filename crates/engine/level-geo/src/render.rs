@@ -72,6 +72,14 @@ pub struct WideSection {
     pub indices: Vec<u32>,
     pub parts: Vec<WidePart>,
     pub subparts: Vec<WideSubpart>,
+    /// The section info's opaque-vertex count (`+0xc`), which sizes an
+    /// instanced placement's lightmap bucket run (the bake's inputs and the
+    /// lighting census read it through
+    /// `store::StructureSections::opaque_vertices`). A
+    /// `tags::geometry::Section` does not carry it: [`Self::from_retail`]
+    /// leaves it 0 and its caller sets it from the owner's geometry header
+    /// ([`Self::with_opaque_vertices`]).
+    pub opaque_vertices: u32,
 }
 
 const RECORD: &str = "section";
@@ -121,7 +129,16 @@ impl WideSection {
             indices: section.indices.iter().map(|&i| u32::from(i)).collect(),
             parts,
             subparts,
+            opaque_vertices: 0,
         }
+    }
+
+    /// The section with the owner's opaque-vertex count
+    /// ([`Self::opaque_vertices`]): the `u16` at section info `+0xc`
+    /// (`GeometryHeader::info`'s `unknown_0c`).
+    pub fn with_opaque_vertices(mut self, count: u32) -> Self {
+        self.opaque_vertices = count;
+        self
     }
 
     /// The stream of a kind, if present (kinds never repeat).
@@ -153,6 +170,141 @@ impl WideSection {
             true => list_triangles_of(indices),
             false => strip_triangles_of(indices),
         })
+    }
+
+    /// A section with no geometry ([`Self::is_empty`]).
+    pub fn none() -> Self {
+        Self {
+            vertex_count: 0,
+            streams: Vec::new(),
+            indices: Vec::new(),
+            parts: Vec::new(),
+            subparts: Vec::new(),
+            opaque_vertices: 0,
+        }
+    }
+
+    /// Whether the section has no geometry: no vertices and no parts, as an
+    /// owner whose `sbsp` geometry block is none.
+    pub fn is_empty(&self) -> bool {
+        self.vertex_count == 0 && self.parts.is_empty()
+    }
+
+    /// The section in retail form, for a reader that takes a
+    /// `tags::geometry::Section` (docs/engine/wide-geometry.md, "What the
+    /// guest keeps"): its parts (a part's retail element when it has one),
+    /// subparts, `u16` indices, descriptors and streams encoded as a
+    /// structure section's raw block and decoded as `GeometryHeader::load`
+    /// decodes one. `None` for a section with no geometry
+    /// ([`Self::is_empty`]). A count or range past retail's `u16` fields is
+    /// refused naming it (`tags::Error::Field`).
+    pub fn to_retail(&self) -> tags::Result<Option<Section>> {
+        use map::{RawPointer, ResourceFile, TagId};
+        use tags::geometry::{GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section};
+        use tags::geometry_write::{ResourceData, SectionData, encode_section};
+        use tags::structure::STRUCTURE_SECTION;
+
+        if self.is_empty() {
+            return Ok(None);
+        }
+        // Every value of the field, 0xffff included: an index or a count,
+        // not an id with a none.
+        let narrow = |record: &'static str, field: &'static str, v: u32| {
+            u16::try_from(v).map_err(|_| tags::Error::Field {
+                record,
+                field,
+                source: Box::new(tags::Error::Invalid("past retail's 16-bit field")),
+            })
+        };
+        let layout = STRUCTURE_SECTION;
+        narrow(RECORD, "vertices", self.vertex_count.saturating_sub(1))?;
+        let stride = usize::from(layout.part_stride);
+        let mut parts = Vec::with_capacity(self.parts.len() * stride);
+        for p in &self.parts {
+            let mut e = vec![0u8; stride];
+            let keep = p.raw.len().min(stride);
+            e[..keep].copy_from_slice(&p.raw[..keep]);
+            let fields = [
+                (0, p.kind),
+                (2, p.flags),
+                (4, p.material),
+                (6, narrow("part", "first index", p.first_index)?),
+                (8, narrow("part", "index count", p.index_count)?),
+                (0xa, narrow("part", "first subpart", p.first_subpart)?),
+                (0xc, narrow("part", "subpart count", p.subpart_count)?),
+            ];
+            for (at, v) in fields {
+                e[at..at + 2].copy_from_slice(&v.to_le_bytes());
+            }
+            parts.extend(e);
+        }
+        let mut subparts = Vec::with_capacity(self.subparts.len() * 8);
+        for s in &self.subparts {
+            for v in [
+                narrow("subpart", "first index", s.first_index)?,
+                narrow("subpart", "index count", s.index_count)?,
+                s.unknown_4,
+                narrow("subpart", "part", s.part)?,
+            ] {
+                subparts.extend(v.to_le_bytes());
+            }
+        }
+        let mut indices = Vec::with_capacity(self.indices.len() * 2);
+        for &i in &self.indices {
+            indices.extend(narrow(RECORD, "index", i)?.to_le_bytes());
+        }
+        let descriptor = usize::from(layout.descriptor_stride);
+        let slots = self.streams.iter().map(|s| s.slot + 1).max().unwrap_or(0);
+        let mut descriptors = vec![0u8; slots * descriptor];
+        for s in &self.streams {
+            descriptors[s.slot * descriptor] = s.type_id;
+            descriptors[s.slot * descriptor + 1] = s.stride;
+        }
+        let block = |field: Option<u16>, secondary: u16, bytes: Vec<u8>| {
+            field.filter(|_| !bytes.is_empty()).map(|field| ResourceData {
+                kind: ResourceKind::Block,
+                unknown_1: 2,
+                field,
+                secondary,
+                declared_size: bytes.len() as u32,
+                bytes: Some(bytes),
+            })
+        };
+        let mut resources: Vec<ResourceData> = [
+            block(layout.parts, layout.part_stride, parts),
+            block(layout.subparts, layout.subpart_stride, subparts),
+            block(layout.indices, 2, indices),
+            block(Some(layout.vertex_buffers), layout.descriptor_stride, descriptors),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for s in &self.streams {
+            resources.push(ResourceData {
+                kind: ResourceKind::VertexBuffer,
+                unknown_1: 2,
+                field: layout.vertex_buffers,
+                secondary: narrow("stream", "slot", s.slot as u32)?,
+                declared_size: s.data.len() as u32,
+                bytes: Some(s.data.clone()),
+            });
+        }
+        let data = SectionData::new(vec![0; layout.section_size as usize], resources);
+        let e = encode_section(&layout, &data)?;
+        let info = GeometryBlockInfo {
+            block: Some(RawPointer { file: ResourceFile::Local, offset: 0 }),
+            block_size: e.block.len() as u32,
+            section_size: e.section_size,
+            resource_size: e.resource_size,
+            resources: e.resources,
+            owner: TagId::NULL,
+            runtime_block_offset: GeometryBlockInfo::SIZE as i16,
+            runtime_loaded: 0,
+            unknown_1f: 1,
+            runtime_cache_handle: u32::MAX,
+        };
+        let block = LoadedBlock::parse(&info, e.block)?;
+        decode_section(block, &layout, Some(self.vertex_count as usize)).map(Some)
     }
 
     /// Whether every count and range is within `limits` and packs into
@@ -319,6 +471,39 @@ mod tests {
             }]
         );
         assert_eq!(wide.fits(&GeoLimits::RETAIL), Ok(()));
+    }
+
+    #[test]
+    fn to_retail_reads_back_the_retail_section() {
+        let retail = retail_section();
+        let wide = WideSection::from_retail(&retail);
+        let back = wide.to_retail().unwrap().expect("a section with geometry");
+        assert_eq!(back.indices, retail.indices);
+        assert_eq!(back.vertex_count(), retail.vertex_count());
+        let raw = |s: &Section| s.parts.iter().map(|p| p.raw.clone()).collect::<Vec<_>>();
+        assert_eq!(raw(&back), raw(&retail));
+        let sub = |s: &Section| {
+            s.subparts
+                .iter()
+                .map(|p| (p.first_index, p.index_count, p.unknown_4, p.part))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sub(&back), sub(&retail));
+        assert_eq!(WideSection::from_retail(&back), wide);
+        // No geometry is no section; a range past `u16` is refused by name.
+        let none = WideSection {
+            vertex_count: 0,
+            streams: Vec::new(),
+            indices: Vec::new(),
+            parts: Vec::new(),
+            subparts: Vec::new(),
+            opaque_vertices: 0,
+        };
+        assert!(none.to_retail().unwrap().is_none());
+        let mut long = wide.clone();
+        long.parts[0].index_count = 0x1_0000;
+        let e = long.to_retail().unwrap_err();
+        assert_eq!(e.to_string(), "part.index count: invalid tag: past retail's 16-bit field");
     }
 
     #[test]

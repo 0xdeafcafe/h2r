@@ -36,7 +36,7 @@
 //!   the game neutral pads while it is open (docs/extensions/debug-menu/debug-menu.md).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::backend::HostBackend;
 use crate::backend::keyboard::KeyboardMouse;
@@ -47,6 +47,7 @@ use crate::gamepad::{
 };
 use crate::host::{ConfigError, ConvertConfig, HostPad, HostPadId};
 use crate::lightbar::{Lightbars, Rgb};
+use crate::look::Turn;
 use crate::report::{HostReportHandle, PadInfo};
 
 /// One pad as a [`PadGate`] sees it: which backend reported it, and its
@@ -130,6 +131,22 @@ struct Device {
     pending: Vec<FeedbackRequest>,
     /// `get_state` returned this device's state since the last `sync`.
     read: AtomicBool,
+    /// The direct look turn of the newest host state
+    /// ([`HostBackend::look_turn`]).
+    latest_look: Turn,
+    /// The published state's turn, packed ([`pack_turn`]); the first guest
+    /// read takes it ([`InputManager::take_look`]), so a turn is given
+    /// once however often the guest reads.
+    published_look: AtomicU64,
+}
+
+fn pack_turn(turn: Turn) -> u64 {
+    let [x, y] = crate::look::turn_bits(turn);
+    u64::from(x) | u64::from(y) << 32
+}
+
+fn unpack_turn(bits: u64) -> Turn {
+    crate::look::turn_from_bits([bits as u32, (bits >> 32) as u32])
 }
 
 /// One queued `XInputSetState`.
@@ -330,6 +347,8 @@ impl InputManager {
                 lightbar_sent: None,
                 pending: Vec::new(),
                 read: AtomicBool::new(false),
+                latest_look: [0.0; 2],
+                published_look: AtomicU64::new(0),
             });
         }
         if !self.gates.is_empty() {
@@ -356,6 +375,7 @@ impl InputManager {
             let Some(d) = &mut port.device else { continue };
             let pad = &seen[&d.host];
             d.latest = pad.state.to_gamepad(&cfg, d.physical);
+            d.latest_look = self.backends[d.host.0].look_turn(d.host.1);
             if d.polling.auto_poll {
                 publish(d);
             }
@@ -481,6 +501,15 @@ impl InputManager {
         })
     }
 
+    /// The direct look turn (`crate::look::Turn`) the published state
+    /// carries, taken: the read that calls this right after
+    /// [`get_state`](Self::get_state) gets it, any later read of the same
+    /// state gets none. Zero for a stale handle or a pad without one.
+    pub fn take_look(&self, h: Handle) -> Turn {
+        self.device(h)
+            .map_or([0.0; 2], |d| unpack_turn(d.published_look.swap(0, Ordering::Relaxed)))
+    }
+
     /// The published state, without counting as a guest read.
     pub fn peek_state(&self, h: Handle) -> Result<State, InputError> {
         self.device(h).map(|d| d.published)
@@ -562,6 +591,7 @@ impl InputManager {
             Some(d) => {
                 d.published = saved.published;
                 d.polling = saved.polling;
+                d.published_look.store(0, Ordering::Relaxed);
                 true
             }
             None => false,
@@ -593,6 +623,9 @@ fn publish(d: &mut Device) {
         d.published.gamepad = d.latest;
         d.published.packet_number = d.published.packet_number.wrapping_add(1);
     }
+    // Replaced, not added: the newest turn already holds every count the
+    // guest has not read (the backend spends a turn only once it was read).
+    d.published_look.store(pack_turn(d.latest_look), Ordering::Relaxed);
 }
 
 #[cfg(test)]
@@ -1005,6 +1038,42 @@ mod tests {
         feed.key_up("Space");
         m.sync();
         assert_eq!(m.get_state(h).unwrap().gamepad.analog[0], 0);
+    }
+
+    #[test]
+    fn a_direct_turn_is_given_to_the_first_read_once_and_spent_by_the_next_sync() {
+        use crate::backend::keyboard::KeyboardMouse;
+        use crate::bindings::Bindings;
+        let kb = KeyboardMouse::new(Bindings::default()).with_menu_flag(std::sync::Arc::new(|| false));
+        kb.set_direct_look(Some(true));
+        let feed = kb.clone();
+        let mut m = InputManager::new(ConvertConfig::default()).unwrap();
+        m.add_backend(Box::new(kb));
+        m.sync();
+        let h = m.open(p(0)).unwrap();
+        feed.mouse_motion(10.0, 0.0);
+        m.sync();
+        m.sync(); // unread: the turn is replaced, not added
+        let want = crate::look::direct_turn((10.0, 0.0), 0.04, false, crate::touch_look::zoom());
+        let s = m.get_state(h).unwrap();
+        assert_eq!(s.gamepad.thumb_rx, 0, "no stick deflection");
+        assert_eq!(m.take_look(h), want);
+        let _ = m.get_state(h);
+        assert_eq!(m.take_look(h), [0.0; 2], "a second read of the state gets none");
+        m.sync();
+        let _ = m.get_state(h);
+        assert_eq!(m.take_look(h), [0.0; 2], "the read turn is spent");
+        // Motion between two reads is all delivered, none twice.
+        feed.mouse_motion(3.0, 0.0);
+        m.sync();
+        let _ = m.get_state(h);
+        let a = m.take_look(h);
+        feed.mouse_motion(4.0, 0.0);
+        m.sync();
+        let _ = m.get_state(h);
+        let b = m.take_look(h);
+        let total = crate::look::direct_turn((7.0, 0.0), 0.04, false, crate::touch_look::zoom());
+        assert!((a[0] + b[0] - total[0]).abs() < 1e-7, "{a:?} {b:?} {total:?}");
     }
 
     #[test]

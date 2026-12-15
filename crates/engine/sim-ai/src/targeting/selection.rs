@@ -322,7 +322,7 @@ pub async fn f267840(cx: &mut AiCx<'_>, reference: u32, actor: Handle, out: &mut
     };
     let near = if rd8(obs.bytes(cx.ai), 0x63) == 0 {
         let ticks = l2::ticks(cx, f32::from_bits(0x4020_0000));
-        let stamp = cx.ai.player_slots.slot(slot).o0c();
+        let stamp = cx.ai.player_slot(slot).o0c();
         (cx.tick.tick.wrapping_sub(stamp) as i32) < ticks
     } else {
         true
@@ -555,8 +555,9 @@ async fn facing_driver(cx: &mut AiCx<'_>, actor: Handle) {
         (a.o30c(), a.o310() as i16, a.level2())
     };
     let mut counting = false;
-    if flag != 0 && (0..2).contains(&index) && level < 8 {
-        let slot = cx.ai.player_slots.slot(index as usize);
+    // `26692d`: retail takes slots 0 and 1 (`cmp ax, 2`), its block's two; here every slot of the store.
+    if flag != 0 && (0..cx.ai.player_slot_count() as i16).contains(&index) && level < 8 {
+        let slot = cx.ai.player_slot(index as usize);
         let stamp = slot.o0c();
         let held_back = if (stamp as i32) > 0 {
             let since = cx.tick.tick.wrapping_sub(stamp) as i32;
@@ -659,6 +660,7 @@ enum Goto {
 
 /// One pass of `266b70`'s loop body for the player `player`, the actor's target object being `held`.
 async fn player_step(cx: &mut AiCx<'_>, actor: Handle, player: u32, held: u32) {
+    // `266b70` to `266b94`: `1c8180` in line, over the block's two (`266b8b`: `cmp eax, 2`); here every slot.
     let slot = notices::f1c8180(cx, player);
     let lo = slot.map_or(NONE, |i| i as u32) as u16;
     let ticks2 = l2::ticks(cx, f32::from_bits(0x4000_0000));

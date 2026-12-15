@@ -56,15 +56,16 @@ impl LightmapsView {
 
 impl App {
     /// Content > Lightmaps and `lighting.view {open}`: the World's
-    /// Environment tool on its Bake section, with the side panel shown
-    /// even when the session kept it hidden. A map that is not custom keeps
-    /// the lighting it shipped with: the tool shows and the status line
-    /// says why there is nothing to bake.
+    /// Environment tool on its lightmaps' section ([`Self::lightmaps_section`]),
+    /// with the side panel shown even when the session kept it hidden. A
+    /// map that is not custom keeps the lighting it shipped with: the tool
+    /// shows its Lightmaps section and the status line says why there is
+    /// nothing to bake.
     pub fn show_lightmaps(&mut self) -> Result<(), String> {
         if !self.choose_level_tab(LevelTab::Environment) {
             return Err("Open a level first: its lightmaps belong to it".to_owned());
         }
-        let _ = self.env_tab_show("bake");
+        let _ = self.env_tab_show(self.lightmaps_section());
         let index = self.dock_index();
         self.frame.docks[index].side_hidden = false;
         if let Some(map) = self.light_bake_map(None)
@@ -75,10 +76,17 @@ impl App {
         Ok(())
     }
 
-    /// The Bake section is what the World's side panel shows.
+    /// The section that holds the open map's lightmaps: Bake for a custom
+    /// map, the only kind with that section (`ui::light::Tab::shown`), else
+    /// Lightmaps (`bounce`), the shipped lightmaps' brightness and set.
+    pub fn lightmaps_section(&self) -> &'static str {
+        if self.light_bake_custom_map().is_some() { "bake" } else { "bounce" }
+    }
+
+    /// The lightmaps' section is what the World's side panel shows.
     pub fn lightmaps_shown(&self) -> bool {
         self.level_tab() == Some(LevelTab::Environment)
-            && self.env_tab.now == "bake"
+            && self.env_tab.now == self.lightmaps_section()
             && self.frame.docks[self.dock_index()].side_open()
     }
 }

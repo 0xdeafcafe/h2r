@@ -16,6 +16,8 @@ const DEF: u32 = 0x0060_2800;
 const LINK_DEF: u32 = 0x0060_2900;
 const INFO: u32 = 0x0060_3000;
 const SECTIONS_AT: u32 = 0x0060_3400;
+/// The body's section records (`+122` names them).
+const RECORDS: u32 = 0x140;
 /// The object: slot 1.
 const OBJECT: u32 = 0xe200_0001;
 
@@ -78,7 +80,8 @@ fn destroyed_entry_fn(cx: Cx) -> EntryFuture {
 }
 
 /// What the destruction reads beside `d6a70`'s: the information's sections
-/// (count `+bc`, records at `+c0`, `0x38` apiece), and the type byte.
+/// (count `+bc`, records at `+c0`, `0x38` apiece), and the type byte. `dae60`
+/// is lifted on one side and Rust on the other.
 fn destroyed_world(kind: u8, flags: &[u8], count: i32, with_info: bool) -> Vec<(u32, Vec<u8>)> {
     let mut w = world(0, 0.0, with_info, 0, 0xfeed);
     w.push((BODY + 0xaa, vec![kind]));
@@ -89,7 +92,15 @@ fn destroyed_world(kind: u8, flags: &[u8], count: i32, with_info: bool) -> Vec<(
     w.push((INFO + 0xc0, le(SECTIONS_AT)));
     for (i, &f) in flags.iter().enumerate() {
         w.push((SECTIONS_AT + 0x38 * i as u32 + 4, vec![f]));
+        // `dae60` runs as Rust on the typed side and lifted on the other:
+        // the section's state count `+0c` (none here).
+        w.push((SECTIONS_AT + 0x38 * i as u32 + 0x0c, le(0)));
     }
+    // `dae60`'s: the body's section records (a signed offset at `+122`),
+    // whose level byte `+2` it sets, and the image's 1.0.
+    w.push((BODY + 0x122, 0x140u16.to_le_bytes().to_vec()));
+    w.push((BODY + RECORDS, vec![0; 0x20]));
+    w.push((sim_objects::damage::guest::ONE, 1.0f32.to_bits().to_le_bytes().to_vec()));
     w
 }
 
@@ -97,7 +108,6 @@ fn destroyed_world(kind: u8, flags: &[u8], count: i32, with_info: bool) -> Vec<(
 fn the_typed_destruction_matches_the_lifted_one() {
     let stubs = [
         Stub::new(DEPLETE, 4, 16, 0x1111),
-        Stub::new(SECTION_EFFECT, 5, 20, 0x2222),
         Stub::new(FINISH, 1, 4, 0x5555_6666),
     ];
     for kind in [0u8, 1, 0xff] {
@@ -110,7 +120,7 @@ fn the_typed_destruction_matches_the_lifted_one() {
                     regs: Regs { eax: 0xdead_beef, ecx: 0x1234, edx: 0x5678, ebx: 9, ebp: 10, esi: 11, edi: 12, ..Default::default() },
                     stack: &[OBJECT],
                     stubs: &stubs,
-                    watch: &[(BODY + 0xaa, 1)],
+                    watch: &[(BODY + 0xaa, 1), (BODY + RECORDS, 0x20)],
                 };
                 let name = format!("d6bc0 kind {kind} info {with_info} flags {flags:?} count {count}");
                 if !check(&name, &case, &destroyed_entry_fn) {

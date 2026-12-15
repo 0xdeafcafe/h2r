@@ -296,8 +296,9 @@ fn log_wire_and_batch_caps() {
 fn folding_an_inverse_restores_the_block_count_and_add_budget() {
     let doc = draft();
     let start = LogHead::genesis(&doc).unwrap();
+    let cap = map::scenario_layout::block(BlockKind::Weapons).max_count.unwrap();
     let limits = Limits {
-        base_counts: [(BlockKind::Weapons, 127)].into(),
+        base_counts: [(BlockKind::Weapons, cap as u32 - 1)].into(),
         max_adds: 1,
         ..Limits::default()
     };
@@ -306,7 +307,7 @@ fn folding_an_inverse_restores_the_block_count_and_add_budget() {
     let overflow = stamp(head(&first), next.clone(), "Editor", 2);
     assert_eq!(
         fold_from(&doc, start, &[first.clone(), overflow], &limits).unwrap_err(),
-        Refusal::limit("weapons", 128)
+        Refusal::limit("weapons", cap)
     );
 
     let undo = inverse(&first.op, &Before::capture(&doc)).unwrap();

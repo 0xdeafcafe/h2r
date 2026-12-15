@@ -330,6 +330,8 @@ impl Profile {
         if cmp::lt(((t * 0.5) * v) * 0.5 + x, 0.0) {
             // `0x3c2df`.
             let mut p = Profile::build(-x0, -v0, vmax, amax);
+            // Kept as the retail multiply by -1.0, not a negation (bit-exact port).
+            #[allow(clippy::neg_multiply)]
             let neg = |c: f32| st(ld(c) * -1.0);
             (p.x0, p.v0, p.a1, p.a2) = (neg(p.x0), neg(p.v0), neg(p.a1), neg(p.a2));
             return p;

@@ -170,8 +170,20 @@ of the tag:
   set:
     - {path: "barrels[0].rounds_per_second.upper", value: 12.0}
     - {path: rounds_per_second, from: 8.0, value: 10.0}   # a mod's line: the value it replaces
-  block: [{path: "magazines", op: add, like: 0}]
+    - {path: "barrels[0].+0x14", from: "00000000", value: "0000803f"}   # raw bytes at an offset
+    - {path: "functions[0].default_function#data", from: <SHA-256>, value: "0108..."}   # a payload
+  block:
+    - {path: magazines, op: add, like: 0}
+    - {path: magazines, op: remove, index: 2}
+    - {path: magazines, op: move, index: 0, to: 1}
 ```
+
+| Line | Says | Guard (`from`) |
+|---|---|---|
+| `set` of a field | its value, as `tag.read` shows it | the value it replaces |
+| `set` of `<element>.+0x<offset>` | raw bytes at that offset of the element, hex: a field the definition has no name for | the bytes it replaces, hex |
+| `set` of `<field>#data` | a data reference's payload (a curve, a blob), hex, at any length | the SHA-256 of the payload it replaces |
+| `block` `add` / `remove` / `move` | a new element (a copy of `like`, else defaults), a removed one, element `index` moved to slot `to` | none |
 
 | Home | A project names it | `was` |
 |---|---|---|
@@ -187,6 +199,10 @@ edit file, so two files that set different fields of one tag both apply,
 and the later of two that set one field wins and is listed
 (`Edited::overrides`, the receipt's `overrides`). An edit keeps the tag's
 losses: it does not make a lossy tag exact.
+
+A flag field's value is a list of its bits by name; a bit the definition
+leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
+`[bit2]` guards a field holding 4 (`edit::to_val`).
 
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
@@ -209,10 +225,15 @@ and with a project records the tag's hash under its layers as `was`. An
 entry made on another hash is refused. A local file is written whole, so
 comments are for files in Git.
 
-Studio's document stays what it is, an open map with a journal and
-undo. What changes is what a save writes: the journal as patches in the
-write target's package (below). The scenario tool's placement edits are
-edit lines on the `scnr`.
+Studio's document is the open map with a draft per tag and undo. Save
+writes the draft as patches in the write target's package (below,
+`patches::file_draft`): a tag's list changes as one new `block` patch
+appended after the patches it builds on, each field as the `set` patch
+that holds it over the open map (updated) or a new one (after the tag's
+new `block` patch when it has one, since the line's index is after
+those lines), and a field taken back to the disc's value out of the
+package. The scenario tool's placement edits are edit lines on the
+`scnr`.
 
 ### Patches
 
@@ -220,7 +241,9 @@ An edit made with a package chosen is a **patch** in that package's
 `patches.yaml` (`workspace::patches`, `app/patch_store.rs`; the package
 `scratch` takes edits when none is chosen). A patch holds `id` (`p-NNNN`),
 `label`, `tag` (`group:path`), `maps`, `on` and one op: `set` (with the
-`from` it was made over, a guard), `block`, `raw`, `new` or `take`.
+`from` it was made over, a guard; fields, raw bytes at an offset and data
+payloads, as in the table above), `block` (`add`, `remove`, `move`), `raw`,
+`new` or `take`.
 
 `maps` is a class word (`all`, `multiplayer`, `campaign`, `mainmenu`,
 `shared`) or a list of map names, as a package item's `maps`. An edit made
@@ -277,8 +300,10 @@ is refused and nothing is written. A raw resource that points into
 pointer, and whether a multiplayer session reads it is checked on a game.
 
 Every edit of the document is written through the same journal
-(`edit_target::sync_edit_lines`): the tag's touched lines update or create
-`set` patches, and an undo back to the original removes them. An edit is
+(`edit_target::sync_edit_lines`): the changed lines update or create `set`
+patches, and an undo back to the original removes the lines the journal
+wrote. A line already in the package stays, and choosing another write
+target writes nothing: the new target gets only the edits made after it. An edit is
 always a patch in a package; there is no project the edits go to quietly,
 and no File > Save or Export map for it.
 

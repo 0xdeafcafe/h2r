@@ -933,7 +933,7 @@ cargo.rust_library(
             deps = [
                 ":clipboard-win-5",
                 ":log-0.4",
-                ":windows-sys-0.52",
+                ":windows-sys-0.61",
             ],
         ),
     },
@@ -13425,6 +13425,42 @@ cargo.rust_library(
     visibility = [],
 )
 
+alias(
+    name = "lztans",
+    actual = ":lztans-0.1",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "lztans-0.1.1.crate",
+    sha256 = "4bad6ebd0a522f78e2889049a78d31ec62cd646a37524215fa00ea548b20bed0",
+    strip_prefix = "lztans-0.1.1",
+    urls = ["https://static.crates.io/crates/lztans/0.1.1/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "lztans-0.1",
+    srcs = [":lztans-0.1.1.crate"],
+    crate = "lztans",
+    crate_root = "lztans-0.1.1.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "lztans",
+        "CARGO_MANIFEST_DIR": "lztans-0.1.1.crate",
+        "CARGO_PKG_AUTHORS": "patodois",
+        "CARGO_PKG_DESCRIPTION": "Safe, dependency-free decoder for a family of LZ + Huffman/tANS block-compressed streams (Kraken, Mermaid/Selkie and Leviathan block formats).",
+        "CARGO_PKG_NAME": "lztans",
+        "CARGO_PKG_REPOSITORY": "https://github.com/patodois/lztans",
+        "CARGO_PKG_VERSION": "0.1.1",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "1",
+        "CARGO_PKG_VERSION_PATCH": "1",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+)
+
 http_archive(
     name = "mach2-0.6.0.crate",
     sha256 = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b",
@@ -24295,7 +24331,7 @@ cargo.rust_library(
     visibility = [],
     deps = [
         ":fastrand-2",
-        ":getrandom-0.3",
+        ":getrandom-0.4",
         ":once_cell-1",
     ],
 )
@@ -29549,14 +29585,10 @@ cargo.rust_library(
         "Win32_Graphics_Gdi",
         "Win32_Media",
         "Win32_Security",
-        "Win32_Storage",
-        "Win32_Storage_FileSystem",
         "Win32_System",
         "Win32_System_Com",
         "Win32_System_Com_StructuredStorage",
-        "Win32_System_DataExchange",
         "Win32_System_LibraryLoader",
-        "Win32_System_Memory",
         "Win32_System_Ole",
         "Win32_System_SystemInformation",
         "Win32_System_SystemServices",
@@ -29639,12 +29671,14 @@ cargo.rust_library(
         "Win32_System",
         "Win32_System_Com",
         "Win32_System_Console",
+        "Win32_System_DataExchange",
         "Win32_System_Diagnostics",
         "Win32_System_Diagnostics_Debug",
         "Win32_System_IO",
         "Win32_System_Kernel",
         "Win32_System_LibraryLoader",
         "Win32_System_Memory",
+        "Win32_System_Ole",
         "Win32_System_Pipes",
         "Win32_System_ProcessStatus",
         "Win32_System_Registry",

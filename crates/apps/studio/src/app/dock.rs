@@ -8,7 +8,7 @@
 //! |                             ||| or a tool    |
 //! +-----------------------------+-+--------------+
 //! | drawer: Console, Problems, Jobs, Pending     |
-//! | edits or Imports                             |
+//! | edits, Imports or Review                     |
 //! +----------------------------------------------+
 //! ```
 //!
@@ -16,7 +16,7 @@
 //! is dragged from one region to another, and there are no layout presets.
 //! What changes is the side panel's edge (left or right), whether it is
 //! hidden, and where the two dividers sit. [`Dock::place`] turns that into
-//! rectangles (`ui::frame::docking`); `layout.set`, the Workspace menu and a
+//! rectangles (`ui::frame::docking`); `layout.set`, View → Layout and Panels, and a
 //! drag of a divider all change the same [`Dock`], and the session keeps it
 //! ([`Dock::snapshot`], [`Dock::restore`]).
 use serde_json::{Value, json};
@@ -50,10 +50,12 @@ pub enum Panel {
     Patches,
     /// The Halo 1 and Halo 3 conversions.
     Imports,
+    /// The work agents left for the owner's verdict.
+    Review,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 18] = [
+    pub const ALL: [Panel; 19] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
@@ -72,9 +74,10 @@ impl Panel {
         Panel::Jobs,
         Panel::Patches,
         Panel::Imports,
+        Panel::Review,
     ];
 
-    /// The id `layout.get` and the Workspace menu use.
+    /// The id `layout.get` and View → Panels use.
     pub fn id(self) -> &'static str {
         match self {
             Panel::World => "world",
@@ -85,6 +88,7 @@ impl Panel {
             Panel::Jobs => "jobs",
             Panel::Patches => "patches",
             Panel::Imports => "imports",
+            Panel::Review => "review",
             other => other.tool().map_or("", LevelTab::id),
         }
     }
@@ -99,6 +103,7 @@ impl Panel {
             Panel::Jobs => "Jobs",
             Panel::Patches => "Pending edits",
             Panel::Imports => "Imports",
+            Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }
     }
@@ -135,7 +140,7 @@ impl Panel {
     pub fn region(self) -> Region {
         match self {
             Panel::World | Panel::Library => Region::Main,
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => Region::Drawer,
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => Region::Drawer,
             _ => Region::Side,
         }
     }
@@ -160,6 +165,7 @@ impl Panel {
             Panel::Jobs => Some(Drawer::Jobs),
             Panel::Patches => Some(Drawer::Patches),
             Panel::Imports => Some(Drawer::Imports),
+            Panel::Review => Some(Drawer::Review),
             _ => None,
         }
     }
@@ -171,6 +177,7 @@ impl Panel {
             Drawer::Jobs => Panel::Jobs,
             Drawer::Patches => Panel::Patches,
             Drawer::Imports => Panel::Imports,
+            Drawer::Review => Panel::Review,
         }
     }
 }
@@ -182,7 +189,7 @@ pub enum Region {
     Main,
     /// The Inspector, or a World tool with the rail of their icons.
     Side,
-    /// The drawer under both: one of its five panels, chosen by the footer row.
+    /// The drawer under both: one of its six panels, chosen by the footer row.
     Drawer,
 }
 
@@ -200,7 +207,7 @@ const SIDE: [Panel; 11] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Imports];
+const DRAWERS: [Panel; 6] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Imports, Panel::Review];
 
 impl Region {
     pub const ALL: [Region; 3] = [Region::Main, Region::Side, Region::Drawer];
@@ -330,7 +337,7 @@ pub struct Placed {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dock {
     pub side: Side,
-    /// The side panel is hidden (reversible: the Workspace menu's rows,
+    /// The side panel is hidden (reversible: View → Layout's and Panels' rows,
     /// `layout.set {side_open}`, or choosing a World tool).
     pub side_hidden: bool,
     /// The side panel's width a divider drag pinned, points; `None`
@@ -499,7 +506,7 @@ impl super::App {
     }
 
     /// Both workspaces back to the default layout, the widths back to what
-    /// the window gives them (Workspace > Reset layout). The lock stays.
+    /// the window gives them (View → Layout → Reset layout). The lock stays.
     pub fn reset_layout(&mut self) {
         self.frame.docks = Default::default();
         self.frame.widths = Default::default();
@@ -507,7 +514,7 @@ impl super::App {
         super::bench_share::reset(self);
     }
 
-    /// A Workspace menu row. A side panel shows the side panel (a tool also
+    /// A View → Panels row. A side panel shows the side panel (a tool also
     /// becomes the World's tool), or hides it when it is already showing
     /// that panel; a drawer panel opens or closes the drawer on it. The
     /// main region's panels do not hide.

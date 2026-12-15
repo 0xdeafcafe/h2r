@@ -1,6 +1,6 @@
 # Studio Get Started
 
-Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
+Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps and Halo 2 Vista maps list and install but do not open in Studio. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
 Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
@@ -26,19 +26,20 @@ without knowing about tags, packages or scenarios.
  [ Lockout ] [ Midship ] [ Zanzibar ] ...
 
  More
- Devices · Game content · Rules · Tag repo · Disc and maps
+ Devices · Packages · Game content · Tag library · Disc and maps
 ```
 
 | Part | Does |
 |---|---|
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
 | Safe start | After a run that did not end: the warning and **Start safe**. With no session left it says so, and the offer is withdrawn |
+| Unsaved text | Strings a run that did not end left unsaved, apart from Continue: each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
-| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose** and opens the source |
+| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`) |
 | **New scenario** | The New scenario dialog |
-| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`) |
+| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Game content** (packages), **Rules**, **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
+| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Disc and maps** (the Maps page below). Each is one two-line target: its title, its description 5 pt under it, equal 10 pt insets above and below, a chevron at the right, then a hairline (`ui/workspace.rs` `destination`) |
 
 ### Continue
 
@@ -53,16 +54,36 @@ brings Get Started back with why (`App::settle_continue`, each frame),
 so Continue can be tried again. **Forget** drops the held session.
 Opening anything else makes that the session saved at the next close.
 
+### Recover unsaved text
+
+A window run journals its unsaved string drafts as they change to
+`<data>/studio/drafts.json` (`app/draft_journal.rs`,
+`StringDrafts::persist`): each with its map, package, language, key, text
+and when it changed. The workspace session is written only at a clean
+close, so the journal is what carries typed text past a crash.
+
+| Step | Result |
+|---|---|
+| Next run starts (`App::begin_run`) | A journal with drafts is set aside as `<data>/studio/recovered/drafts-<newest change>.json`; an empty one is removed. This run journals afresh |
+| Get Started | Lists every set-aside draft, newest first, apart from Continue |
+| **Restore** | Puts the draft back among the unsaved strings with its own time (`App::settle_recovered`). Nothing is written to a package until it is saved |
+| **Discard** | Drops it |
+| Either | Takes it out of its file; the file goes with its last draft. A draft left unanswered is offered again at the next start |
+
+A second Studio on the same data folder (its run marker alive) neither
+sets the journal aside nor journals.
+
 A start that names what to show (`--map`, `--disc`, `--tool`, ...) skips
 Get Started. A restart's `--restore` applies at once. Agents read the
 page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
 
-**Workspace → Home** brings Get Started back while the map and its edits
+**Go → Get Started** (Cmd+1) brings Get Started back while the map and its edits
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 
+### Device builds
 
 **Devices** in the global bar opens the Devices page from anywhere in
 Studio: a page of the strip of its own, one of it, over whatever was in
@@ -112,7 +133,8 @@ way the recipe checks it (`device_discovery::destination`):
 | Unavailable now, or not in the last look (stale) | Refused with why. Refresh, or pick another. |
 | devicectl did not answer | Sent as typed. |
 
-**Detected content** lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
+**Detected content** sits under the disc fields, which stay put while the
+look arrives, and lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
 images in the disc folder; picking one fills its path. Halo 1 and Halo 3
 levels already imported into the tag store are carried by **Carry imported
 levels** (`Options::carry` in `device_build.rs`): it fills a blank `halo1=`
@@ -120,10 +142,41 @@ or `halo3=` with the disc image the store's `sources.txt` names, found in
 the disc folder, and the recipe's pack step (`ship/platform/pack-content.sh`)
 imports them again for the device. The device takes only a fresh import
 (`crates/apps/h2host/src/maps/imports.rs`), never a copy of this Mac's
-store. Levels whose disc image is not in the disc folder, folders of maps
-and custom maps (`<data>/maps`, `<data>/packages`) are listed with why they
-stay on the Mac. A Separate ISO build carries no levels; use Data after
-installing. The same data is
+store.
+
+Custom maps, the packages Studio made (File > New scenario, block-out
+builds) or imported under `<data>/maps`, are picked by clicking their
+rows (`device_discovery::custom_map`). A row says what goes and its size:
+
+| Goes to the device | Stays on the Mac |
+|---|---|
+| `manifest.toml` and every file it names (the map or its layers, variants, Forge files, the preview image) | Studio's receipt, `report.json` and `sources/` |
+| the newest `.h2lm` bundle of each BSP in `<data>/lightmaps/<map>-bsp<N>` | older bundles |
+
+The picks go to the recipe as `custom=` (package names) and `customdata=`
+(this data root), checked against the last look first
+(`device_discovery::custom_picks`):
+
+| Pick | Result |
+|---|---|
+| Listed, every named file there and matching its manifest's hash | Sent. |
+| Listed with why: stale (a file changed since its manifest was written), a named file missing, no `manifest.toml`, a manifest that does not read | Refused with that why. Build or save the map again in Studio, then Refresh. |
+| Not in the last look | Refused as missing. |
+
+The picks the last look does not offer, listed with why or not at all
+(`device_discovery::missing_picks`), are named above the content list
+whatever the look found, even nothing. **Remove missing map** drops them,
+there and beside the refusal, and **Clear selection** drops every pick.
+
+The pack step and the device check the same again, so a map changed after
+the look still stops the build. Levels whose disc image is not in the disc
+folder, folders of maps, loose `.map` files and content packages
+(`<data>/packages`) are listed with why they stay on the Mac. A Separate
+ISO build carries no levels or custom maps; use Data after installing.
+When the look finds no custom map, Install and Data say what makes one
+(a map package from **New scenario** or a block-out build, then
+**Refresh**) with a **New scenario…** button.
+The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
 Browse for disc images or type their paths. Blank fields use the root
@@ -149,7 +202,7 @@ For Xbox, set up Device Portal in Developer Mode.
 | Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. Keep the headset awake while Standalone checks for a first frame. |
 | Run | Launches the installed app without rebuilding. |
 | Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
-| Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |
+| Data | Stages Apple disc images and maps for an external build, or copies the standalone Quest pack. The installed app stays in place. |
 | Reload | Sends a UI screen to a running Apple or Xbox development build. The change appears the next time the screen opens. |
 
 **Apple signing.** Choose an Apple Development identity’s team, use the
@@ -166,9 +219,27 @@ Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
 `maps=external` and need the game disc to generate code. **Install**
 launches the app without transferring the images.
 
-Close the app, choose **Data** and transfer the game disc and optional
-Map Pack. Choose **Run** to launch again. On iPhone and iPad you can also
-open the ISO from Files.
+Close the app, choose **Data** and send the game disc, the optional Map
+Pack and the custom maps picked. On iPhone and iPad you can also open the
+ISO from Files.
+
+Data copies files into the app's Incoming folder
+(`ship/platform/apple/data.sh`), which only an external build reads: a
+Bundled app reads its own bundle and skips Incoming
+(`crates/apps/h2host/src/layout.rs`). Studio checks the mode before it
+sends (`device_build::data_refusal`):
+
+| Installed app | Data |
+|---|---|
+| Installed by this Studio (a successful **Install** to that device) | Uses the mode it was built with. |
+| Not installed from here | Asks **How was the installed app built?** (**Not sure**, **Bundled**, **ISO in Files** or **Separate ISO**). Off until answered. |
+| Bundled | Off: the app ignores transferred files. **Install with these maps** switches to a Bundled **Install** with the disc and maps picked kept. |
+| External | Shows what it sends and the total, each part with its size (`device_build::payload`); a part sized only by the pack step (an auto-detected Map Pack, imported levels) makes the total "at least". |
+
+A finished transfer reads **Staged on the device**: the files are in
+Incoming, and the app accepts them only when it next opens. Choose
+**Run**, then look for the maps in the game; **Debug** shows the app's
+console.
 
 On **Quest**, close H2 Standalone and choose **Data** to copy the existing
 pack over USB. Use the pack built with the installed APK. To change the
@@ -208,8 +279,7 @@ and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
  [ Lockout ] [ Ascension ] [ Midship ] [ Zanzibar ] ...
  (o) Halo 2 Multiplayer Map Pack (Xbox disc)  2.0 GB · 9 maps [Out of date] Update
  [ Warlock ] [ Sanctuary ] ...
- [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not supported]
-    Halo 2 Vista maps are not supported
+ [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not installed] Install
  [ lockout ] [ ascension ] ...                       (dimmed)
 
  Halo 1
@@ -308,8 +378,9 @@ App::content() -> ui::content_home::draw
   Halo 1 level with `"halo1:a10"` (the card opens Halo 1 in its own
   read-only viewer instead).
 - Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
-  reads Xbox and Custom Edition maps), Halo 2 Vista (not supported
-  anywhere). Their cards stay, dimmed.
+  reads Xbox and Custom Edition maps), Halo 2 Vista (Install converts
+  them for the game, [vista-import.md](../../formats/map/vista-import.md)).
+  Their cards stay, dimmed.
 - The install state is per converter, as `h2 import` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
   store's ([import](../cli/import.md#discovery-and-execution)).

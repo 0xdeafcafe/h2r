@@ -1522,11 +1522,11 @@ impl H3World {
             for (&(m, keys), &pair) in &drawn {
                 let s = &looks[&m].shader;
                 let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
-                    if !pages.contains_key(&p) {
+                    if let std::collections::hash_map::Entry::Vacant(e) = pages.entry(p) {
                         let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
                         let l = sp.mips.first()?;
                         let layers = sh_texture(device, queue, sp.width, sp.height, [&l.sh[0], &l.sh[1], &l.sh[2], &l.sh[3]], "h3 sh page");
-                        pages.insert(p, Page { layers });
+                        e.insert(Page { layers });
                     }
                     pages.get(&p).cloned()
                 }) };
@@ -1666,7 +1666,7 @@ impl H3World {
         world: &World,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        parts: &[(native_render::world::Owner, u8)],
+        parts: &[(native_render::world::Owner, u32)],
     ) -> Option<Vec<TransparentDraw>> {
         let stencil = wgpu::StencilState::default();
         if !self.pipelines(device, color, depth, &stencil) {
@@ -1865,7 +1865,7 @@ pub fn transparents(
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     view: &ViewInputs,
-    parts: &[(native_render::world::Owner, u8)],
+    parts: &[(native_render::world::Owner, u32)],
 ) -> Option<Transparents> {
     gpu.with_family(|h3: &mut H3World, world, vertices, indices| {
         let draws = h3.transparent_draws(device, world, color, depth, parts)?;

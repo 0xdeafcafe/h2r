@@ -137,6 +137,7 @@ pub fn vehicle_points(vehicle: &LooseTag, read: &mut ReadTag<'_>) -> Result<Opti
         root_node: String::new(),
         suspension: Vec::new(),
         wheel_circumference: words.wheel_circumference,
+        bodies: false,
     }))
 }
 
@@ -178,6 +179,7 @@ pub fn make_entry(
             .map(|s| GroundSuspension { point: s.point, extension: s.extension, compression: s.compression })
             .collect(),
         wheel_circumference: own.wheel_circumference,
+        bodies: own.bodies,
     };
     let made = entry::from_halo2_points(&body, &donor_entry).map_err(|e| format!("from donor {donor_key}: {e}"))?;
     let key = TagKey::new(FourCC(entry::GROUP), vehicle.key.path.clone());
@@ -195,7 +197,7 @@ pub fn make_entry(
     }
     let root = made.root();
     nodes[0] = Node { size: root.len() as u32, bytes: root, count: 1, align: 4, fields };
-    let region = vehicle.tree().map(|t| t.region.clone()).unwrap_or_default();
+    let region = vehicle.tree().map(|t| t.region).unwrap_or_default();
     let h1mv = LooseTag {
         key: key.clone(),
         body: Body::Tree(Tree { region, nodes, raws: Vec::new(), losses: Vec::new(), format: TagFormat::Halo1 }),
