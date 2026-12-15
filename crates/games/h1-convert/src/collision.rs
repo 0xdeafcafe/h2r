@@ -449,6 +449,184 @@ pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
     Ok(bsp)
 }
 
+/// A Halo 1 collision BSP in the game-neutral form (`level_geo::wide_bsp`,
+/// docs/engine/wide-geometry.md, "The neutral entry"): every index a `u32`,
+/// so nothing past a Halo 2 `u16` field is refused. What [`convert`] keeps
+/// reads as [`convert`] then `level_geo::wide_bsp::from_tags` gives it
+/// (test `the_wide_form_is_the_narrow_one_widened`). Refused by name, as
+/// the guest's records hold them in the wide form too: a 3D child past 23
+/// bits, a leaf's flags past bit 0, its reference count past a byte, its
+/// first reference past [`level_geo::wide_bsp::LEAF_FIRST_LIMIT`].
+pub fn wide(src: &CollisionBsp) -> Result<level_geo::wide_bsp::WideBsp> {
+    use level_geo::wide_bsp::{
+        LEAF_FIRST_LIMIT, NONE, SURFACE, WideBsp, WideEdge, WideLeaf, WideNode, WideNode2d, WideRef, WideSurface, WideVertex,
+        leaf_child,
+    };
+    let too_big = |what: &'static str, value: u32, max: u32| Error::TooBig { what, value, max };
+    let child = |c: h1::Child| -> Result<u32> {
+        Ok(match c {
+            h1::Child::Solid => NONE,
+            h1::Child::Node(n) if n <= MAX_CHILD => n,
+            h1::Child::Leaf(l) if l <= MAX_CHILD => leaf_child(l),
+            h1::Child::Node(n) => return Err(too_big("3D node", n, MAX_CHILD)),
+            h1::Child::Leaf(l) => return Err(too_big("leaf", l, MAX_CHILD)),
+        })
+    };
+    // Bit 31 the flag, bits 0 to 30 the index.
+    let flagged = |v: u32| (v & 0x7fff_ffff, v & 0x8000_0000 != 0);
+    let child2d = |v: u32| if v & 0x8000_0000 != 0 { SURFACE | (v & 0x7fff_ffff) } else { v };
+    let nodes = src
+        .nodes
+        .iter()
+        .map(|n| Ok(WideNode { plane: n.plane, child: [child(n.back)?, child(n.front)?] }))
+        .collect::<Result<_>>()?;
+    let leaves = src
+        .leaves
+        .iter()
+        .map(|l| {
+            let flag = u8::try_from(l.flags).ok().filter(|f| *f <= 1).ok_or(too_big("leaf flags", l.flags.into(), 1))?;
+            let ref_count =
+                u8::try_from(l.ref_count).map_err(|_| too_big("leaf 2D reference count", l.ref_count.into(), 0xff))?;
+            let first_ref = match l.first_ref {
+                u32::MAX => 0xffff,
+                f if f < LEAF_FIRST_LIMIT => f,
+                f => return Err(too_big("leaf first 2D reference", f, LEAF_FIRST_LIMIT - 1)),
+            };
+            Ok(WideLeaf { flag, ref_count, first_ref })
+        })
+        .collect::<Result<_>>()?;
+    Ok(WideBsp {
+        nodes,
+        planes: src.planes.iter().map(|p| p.map(f32::to_bits)).collect(),
+        leaves,
+        refs: src
+            .refs
+            .iter()
+            .map(|r| {
+                let (plane, flip) = flagged(r.plane);
+                let node = if r.node == u32::MAX { NONE } else { child2d(r.node) };
+                WideRef { plane, flip, node }
+            })
+            .collect(),
+        nodes_2d: src
+            .nodes_2d
+            .iter()
+            .map(|n| WideNode2d { plane: n.plane.map(f32::to_bits), child: [child2d(n.back), child2d(n.front)] })
+            .collect(),
+        surfaces: src
+            .surfaces
+            .iter()
+            .map(|s| {
+                let (plane, flip) = flagged(s.plane);
+                WideSurface {
+                    plane,
+                    flip,
+                    first_edge: s.first_edge,
+                    flags: s.flags,
+                    breakable: s.breakable_surface as u8,
+                    material: s.material,
+                }
+            })
+            .collect(),
+        edges: src
+            .edges
+            .iter()
+            .map(|e| WideEdge {
+                vertex: [e.start_vertex, e.end_vertex],
+                edge: [e.forward_edge, e.reverse_edge],
+                surface: [e.left_surface, e.right_surface],
+            })
+            .collect(),
+        vertices: src.vertices.iter().map(|v| WideVertex { point: v.point.map(f32::to_bits), edge: v.first_edge }).collect(),
+    })
+}
+
+/// [`convert`]'s refusal of `src` for map `map`, named for what stops the
+/// level: when the BSP is past a `u16` field and its [`wide`] form
+/// converts, the refusal says the wide form is there and that the
+/// converter's steps after it (the leaf triangles, the scenery merged into
+/// the BSP, the placement and bounds checks, the MOPP and the `sbsp`
+/// collision block) read Halo 2's `u16` form. Any other error is `e`.
+pub fn past_u16(map: &str, src: &CollisionBsp, e: Error) -> Error {
+    if !matches!(e, Error::TooBig { .. }) {
+        return e;
+    }
+    match wide(src) {
+        Ok(_) => Error::no_rebuild(
+            map,
+            "collision",
+            format!(
+                "{e}: the BSP converts to the wide form (collision::wide) and its wgeo collision writes \
+                 (collision::wide_collision), but the leaf triangles, the scenery merge, the placement and \
+                 bounds checks, the MOPP and the sbsp collision block read Halo 2's u16 form \
+                 (docs/engine/wide-geometry.md, \"The neutral entry\")"
+            ),
+        ),
+        Err(_) => e,
+    }
+}
+
+/// The `wgeo` collision of a structure whose collision BSP is `bsp` (no
+/// instanced geometry), through the neutral entry with the neutral writer
+/// (`sim_collision_bridge::wide_twin::Writer`) under the limits that cover
+/// it (`level_geo::entry::covering`): the collision block and the `sbsp`
+/// MOPP over its collidables.
+pub fn wide_collision(bsp: level_geo::wide_bsp::WideBsp) -> std::result::Result<level_geo::entry::Wgeo, String> {
+    use level_geo::entry::{Level, LevelCollision, covering, write};
+    let limits = covering(level_geo::GeoLimits::RETAIL, &[], std::slice::from_ref(&bsp));
+    let level = Level {
+        limits,
+        slot: 0,
+        sections: Vec::new(),
+        collision: Some(LevelCollision { bsps: vec![bsp], placements: Vec::new(), path_refs: None }),
+    };
+    write(&level, Some(&sim_collision_bridge::wide_twin::Writer)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod wide_tests {
+    use super::*;
+
+    /// What the narrow conversion keeps, the wide one gives widened.
+    #[test]
+    fn the_wide_form_is_the_narrow_one_widened() {
+        let room = crate::tests::room();
+        let narrow = convert(&room).unwrap();
+        assert_eq!(wide(&room).unwrap(), level_geo::wide_bsp::from_tags(&narrow));
+    }
+
+    /// A BSP past Halo 2's `u16` fields (an edge naming vertex 70,000, a
+    /// surface plane past 15 bits) is refused narrow and converts wide; the
+    /// neutral entry writes its collision block, which reads back.
+    #[test]
+    fn a_bsp_past_a_u16_field_converts_wide_and_writes() {
+        let mut room = crate::tests::room();
+        let far = 70_000u32;
+        let last = room.vertices.len() - 1;
+        room.vertices.resize(far as usize + 1, room.vertices[last]);
+        room.edges[0].start_vertex = far;
+        assert!(matches!(convert(&room), Err(Error::TooBig { what: "edge vertex", .. })));
+        let w = wide(&room).unwrap();
+        assert_eq!(w.edges[0].vertex[0], far);
+        assert_eq!(w.vertices.len(), far as usize + 1);
+        let out = wide_collision(w).unwrap();
+        let c = out.collision.expect("a collision block");
+        assert_eq!(out.root.collision.size as usize, c.block.len());
+        assert_eq!(c.surfaces as usize, room.surfaces.len());
+        assert_eq!(out.root.limits.vertices as usize, far as usize + 1);
+    }
+
+    /// What the wide form still holds in a narrower field is refused by name.
+    #[test]
+    fn a_leaf_past_its_record_is_refused_by_name() {
+        let mut room = crate::tests::room();
+        room.leaves[0].first_ref = level_geo::wide_bsp::LEAF_FIRST_LIMIT;
+        room.leaves[0].ref_count = 1;
+        let e = wide(&room).unwrap_err().to_string();
+        assert!(e.contains("leaf first 2D reference"), "{e}");
+    }
+}
+
 #[cfg(test)]
 mod bounds_tests {
     use super::*;

@@ -133,7 +133,7 @@ pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
 
 /// `h2 maps widen`: the map's wide twin (`level_geo::twin::write`,
 /// docs/engine/wide-geometry.md, "The twin") with its collision
-/// ([`TwinCollision`]) written to `--out`.
+/// (`sim_collision_bridge::wide_twin::Writer`) written to `--out`.
 fn widen(args: &[String]) -> Result<()> {
     let help = &HELP_WIDEN;
     let (mut map, mut out, mut disc, mut force) = (None, None, None, false);
@@ -161,7 +161,7 @@ fn widen(args: &[String]) -> Result<()> {
         return Err(help.error("--out is the source map"));
     }
     let mut source = load_map(&map, disc)?;
-    let twin = level_geo::twin::write(&mut source, Some(&TwinCollision)).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let twin = level_geo::twin::write(&mut source, Some(&sim_collision_bridge::wide_twin::Writer)).map_err(|e| anyhow::anyhow!("{e}"))?;
     if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
@@ -190,30 +190,6 @@ fn widen(args: &[String]) -> Result<()> {
     }
     println!("{}: {} bytes, checksum {:#010x}", out.display(), twin.bytes.len(), twin.checksum);
     Ok(())
-}
-
-/// The twin's collision writer: `sim_collision_bridge::wide_twin`, the
-/// codec `level_geo::twin` has no dependency on.
-struct TwinCollision;
-
-impl level_geo::twin::CollisionWriter for TwinCollision {
-    fn write(
-        &self,
-        bsps: &[level_geo::wide_bsp::WideBsp],
-        placements: &[level_geo::wide_bsp::WidePlacement],
-        limits: &level_geo::GeoLimits,
-    ) -> Result<level_geo::twin::Collision, level_geo::store::Error> {
-        let c = sim_collision_bridge::wide_twin::collision_from_source(bsps, placements, limits)?;
-        Ok(level_geo::twin::Collision {
-            block: c.block,
-            mopp: c.mopp,
-            surfaces: c.surfaces,
-            collidables: c.collidables,
-            keyed: c.keyed,
-            breakable: c.breakable,
-            ringless: c.ringless,
-        })
-    }
 }
 
 fn list_maps(path: &Path) -> Result<()> {

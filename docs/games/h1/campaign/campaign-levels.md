@@ -21,6 +21,15 @@ exported gameplay keys before allocating a new scenario. For campaign,
 a new `sbsp` and `ltmp` in Halo 1 order so that BSP switches, AI zones
 and placements keep their indices.
 
+A BSP with a cluster past one section's `u16` indices takes the wide
+render path on its own: its clusters go into a render-only `wgeo` tag
+for its scenario slot (the Halo 1 BSP index), the `sbsp` keeping the
+part tables (`h1_campaign::structure::Prepared::write_wide`; the path is
+the multiplayer converter's,
+[multiplayer-structure.md](../multiplayer/multiplayer-structure.md)).
+The BSP's notes say which path it took and why. A collision BSP past a
+`u16` field is refused by name (`h1_convert::collision::past_u16`).
+
 ### Placed bipeds
 
 `scenario::write_biped_placement` copies the body vitality at `+0x48`

@@ -406,7 +406,7 @@ fn prepare_with(
         .collision_bsps()?
         .try_into()
         .map_err(|_| Error::Invalid("a structure BSP should have one collision BSP"))?;
-    let collision = collision::convert(&col)?;
+    let collision = collision::convert(&col).map_err(|e| collision::past_u16(&h1_name, &col, e))?;
     let largest = collision
         .surfaces
         .iter()
@@ -457,10 +457,7 @@ fn prepare_with(
         .notes
         .extend(no_draw.iter().map(|n| crate::textures::no_draw_note(n)));
     // The render path the level takes, and why, either way.
-    textures.notes.push(match &wide {
-        None => "render: retail sections in the sbsp (every cluster fits one section's u16 indices)".to_owned(),
-        Some((_, why)) => format!("render: wide sections in a wgeo render block, the sbsp keeping each cluster's part table ({why})"),
-    });
+    textures.notes.push(structure::wide::note(wide.as_ref()));
 
     let lightmap = match (
         crate::clusters::lightmap_bitmap(h1, &src, &laid.pages)?,
@@ -538,10 +535,7 @@ impl Prepared {
     /// Each cluster's bounds: its section's, or on the wide render path its
     /// run's.
     pub fn cluster_bounds(&self) -> Vec<[f32; 6]> {
-        match &self.wide {
-            Some((runs, _)) => runs.iter().map(|r| r.bounds()).collect(),
-            None => self.sections.iter().map(Section::bounds).collect(),
-        }
+        structure::wide::cluster_bounds(&self.sections, self.wide.as_ref().map(|(runs, _)| runs.as_slice()))
     }
 
     /// Each structure material's base material and Halo 1 shader name.
@@ -634,18 +628,8 @@ impl Prepared {
             return Ok((section, structure.checksum, None));
         };
         let (section, sections) = structure.write_wide(set, self.sbsp, self.ltmp, runs)?;
-        let level = level_geo::entry::Level {
-            limits: structure::wide::limits(&sections),
-            slot: 0,
-            sections,
-            collision: None,
-        };
-        let wgeo = level_geo::entry::write(&level, None)
-            .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
-        set.add_group(map::FourCC(level_geo::wgeo::GROUP), None, None);
-        let id = wgeo
-            .add_to(set, &scenario_path(&self.h1_name))
-            .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", format!("the wgeo tag: {e}")))?;
+        let id = structure::wide::write_wgeo(set, self.sbsp, 0, sections)
+            .map_err(|e| Error::no_rebuild(&self.h1_name, "structure", e))?;
         Ok((section, structure.checksum, Some(id)))
     }
 

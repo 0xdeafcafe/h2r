@@ -10,6 +10,7 @@ mod scenery;
 use std::collections::BTreeMap;
 
 use h1_convert::structure::{self, Mesh, Section, Structure, Templates};
+use h1_convert::structure::wide::WideRun;
 use h1_map::H1Map;
 use h1_objects::base::Base;
 use map::build::{TagPayload, TagSet};
@@ -35,6 +36,10 @@ pub struct Prepared {
     pub scenery_variants: std::collections::HashMap<usize, String>,
     pub collision_materials: usize,
     pub sections: Vec<Section>,
+    /// On the wide render path, each cluster's run and why the level took
+    /// the path (`h1_convert::structure::wide::pack`); `sections` then holds
+    /// each run's part table. `None` on the retail path.
+    pub wide: Option<(Vec<WideRun>, String)>,
     /// Per structure material, the base material it draws with.
     pub materials: Vec<usize>,
     /// Per structure material, its base material and Halo 1 shader name.
@@ -116,10 +121,12 @@ impl std::fmt::Display for BspReport {
 
 /// FNV-1a over the render positions: the structure checksum the BSP, its
 /// lightmap and its pathfinding agree on.
-fn fnv(sections: &[Section]) -> u32 {
+/// On the wide render path the positions are the runs' (`runs`), the
+/// sections being part tables with none.
+fn fnv(sections: &[Section], runs: &[WideRun]) -> u32 {
     let mut h = 0x811c_9dc5u32;
-    for s in sections {
-        for v in &s.vertices {
+    for vertices in sections.iter().map(|s| &s.vertices).chain(runs.iter().map(|r| &r.vertices)) {
+        for v in vertices {
             for f in v.position {
                 for b in f.to_le_bytes() {
                     h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
@@ -146,8 +153,8 @@ pub fn prepare_all(
         report.bsps.push(BspReport {
             index: i,
             clusters: p.sections.len().max(1),
-            vertices: p.sections.iter().map(|s| s.vertices.len()).sum(),
-            triangles: p.sections.iter().map(|s| s.indices.len() / 3).sum(),
+            vertices: p.sections.iter().map(|s| s.vertices.len()).sum::<usize>() + p.runs().iter().map(|r| r.vertices.len()).sum::<usize>(),
+            triangles: p.sections.iter().map(|s| s.indices.len() / 3).sum::<usize>() + p.runs().iter().map(|r| r.indices.len() / 3).sum::<usize>(),
             materials: p.materials.len(),
             surfaces: p.collision.surfaces.len(),
             lightmap_pages: p.lightmap.as_ref().map_or(0, |_| {
@@ -181,7 +188,8 @@ fn prepare(
         .collision_bsps()?
         .try_into()
         .map_err(|_| invalid(format!("bsp {index}: not one collision BSP")))?;
-    let collision = h1_convert::collision::convert(&col)?;
+    let collision = h1_convert::collision::convert(&col)
+        .map_err(|e| h1_convert::collision::past_u16(&h1.header().name, &col, e))?;
     let largest = collision
         .surfaces
         .iter()
@@ -215,6 +223,7 @@ fn prepare(
         .collect();
     let laid = h1_convert::clusters::lay_out(h1, &src, &mut meshes, &material, col.planes.len())?;
     let sections = laid.sections;
+    let wide = laid.wide;
     // Ambient sound: the scenario's palettes are rebuilt, so every entry
     // up to the engine's bound is written (`scenario::write`).
     let written = h1_convert::ambience::written(ambience);
@@ -236,6 +245,8 @@ fn prepare(
     textures
         .notes
         .extend(no_draw.iter().map(|n| h1_convert::textures::no_draw_note(n)));
+    // The render path the BSP takes, and why, either way.
+    textures.notes.push(structure::wide::note(wide.as_ref()));
 
     let skyless = h1_convert::clusters::skyless(&src)?;
     let lightmap = h1_convert::clusters::lightmap_bitmap(h1, &src, &laid.pages)?
@@ -245,7 +256,7 @@ fn prepare(
     )?;
     let collision_materials = textures.collision.len();
     let mopp = instances.level_mopp(&collision)?;
-    let checksum = fnv(&sections);
+    let checksum = fnv(&sections, wide.as_ref().map_or(&[][..], |(runs, _)| runs.as_slice()));
     let pathfinding = pathfind::generate::generate(
         &collision, instances.placements.len(), checksum, &Default::default(),
     )
@@ -258,6 +269,7 @@ fn prepare(
         scenery_variants,
         collision_materials,
         sections,
+        wide,
         materials,
         picks,
         textures,
@@ -276,16 +288,27 @@ fn prepare(
 }
 
 impl Prepared {
+    /// The wide render path's runs, one per cluster; none on the retail
+    /// path.
+    pub fn runs(&self) -> &[WideRun] {
+        self.wide.as_ref().map_or(&[][..], |(runs, _)| runs.as_slice())
+    }
+
+    /// Each cluster's bounds: its section's, or on the wide render path its
+    /// run's.
+    pub fn cluster_bounds(&self) -> Vec<[f32; 6]> {
+        structure::wide::cluster_bounds(&self.sections, self.wide.as_ref().map(|(runs, _)| runs.as_slice()))
+    }
+
     /// Each cluster's centroid (the middle of its vertices' bounds), for
     /// the scenario's per-cluster data; one at the origin with none.
     pub fn centroids(&self) -> Vec<[f32; 3]> {
         if self.sections.is_empty() {
             return vec![[0.0; 3]];
         }
-        self.sections
-            .iter()
-            .map(|s| {
-                let b = s.bounds();
+        self.cluster_bounds()
+            .into_iter()
+            .map(|b| {
                 [
                     (b[0] + b[1]) / 2.0,
                     (b[2] + b[3]) / 2.0,
@@ -349,7 +372,10 @@ impl Prepared {
             visibility: &self.visibility,
             atmosphere: &self.atmosphere(indoor),
         };
-        let section = s.write(set, sbsp, ltmp)?;
+        let section = match &self.wide {
+            None => s.write(set, sbsp, ltmp)?,
+            Some((runs, _)) => self.write_wide(set, &s, sbsp, ltmp, runs)?,
+        };
         let element = pathfind::build::element(&self.pathfinding)
             .map_err(|e| invalid(format!("bsp {} pathfinding: {e}", self.index)))?;
         let tag = set
@@ -358,10 +384,23 @@ impl Prepared {
         let TagPayload::Built(root) = &mut tag.payload else {
             return Err(invalid("the converted sbsp should be built"));
         };
-        let clusters = scenery::clusters(&self.instances.placements, self.sections.iter().map(Section::bounds))?;
+        let clusters = scenery::clusters(&self.instances.placements, self.cluster_bounds().into_iter())?;
         self.instances.write_instances(root, TagId::NULL, &clusters)?;
         root.fixups.retain(|f| f.offset != PATHFINDING);
         root.block(PATHFINDING, 1, element);
+        Ok(section)
+    }
+
+    /// The wide render path's write (docs/engine/wide-geometry.md, "The
+    /// neutral entry"): the `sbsp` with each cluster's part table
+    /// (`Structure::write_wide`), and the BSP's render-only `wgeo` tag
+    /// through `level_geo::entry`, for scenario structure slot
+    /// [`Self::index`], at the `sbsp`'s path, where a build from the store
+    /// finds it (`tags::repo::companion`).
+    fn write_wide(&self, set: &mut TagSet, s: &Structure<'_>, sbsp: TagId, ltmp: TagId, runs: &[WideRun]) -> Result<usize> {
+        let (section, sections) = s.write_wide(set, sbsp, ltmp, runs)?;
+        structure::wide::write_wgeo(set, sbsp, self.index as u32, sections)
+            .map_err(|e| invalid(format!("bsp {} ({}): {e}", self.index, self.name)))?;
         Ok(section)
     }
 }
