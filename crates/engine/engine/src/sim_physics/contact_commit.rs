@@ -241,7 +241,7 @@ impl Words for Over<'_> {
 /// kernel's, with `c` as it was.
 fn advance(c: &mut Commit, base: &dyn Words, fpu: Fpu, ports: &mut Ports) -> Result<(Step, BTreeMap<u32, u32>), Fallback> {
     loop {
-        let from = *c;
+        let from = c.clone();
         let mut j = Journal::new(base);
         ports.failed = None;
         match c.advance(&mut j, fpu, ports) {
@@ -273,6 +273,9 @@ fn probe(args: Args, g: &Guest, fpu: Fpu, ports: &mut Ports) -> Result<(), Fallb
         match step {
             Step::Call(_) => {}
             Step::Remove(_) | Step::Done(_) => return Ok(()),
+            // `Ports` answers no listener as a resumable one, so the kernel
+            // gives the arm no call inside a listener.
+            Step::Guest(_) => return Err(Fallback::First),
         }
     }
 }
@@ -381,6 +384,7 @@ impl Drive {
                 self.removing = matches!(step, Step::Remove(_));
                 (vec![(Reg::Ecx, call.this)], call.esp.wrapping_add(4), Next::Call(call))
             }
+            Step::Guest(_) => return Err(Fallback::First),
         };
         let answer = Answer::new(writes, regs, esp, g).ok_or(Fallback::Memory)?;
         if !answer.apply(cpu, g) {

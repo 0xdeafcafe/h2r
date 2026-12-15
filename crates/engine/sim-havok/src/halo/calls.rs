@@ -6,7 +6,7 @@
 //! [`commit::Calls`] and [`manifold::PointCalls`]; a listener or class the
 //! ports do not transcribe is a decline, with the slot's value in the
 //! [`Fallback::Virtual`] the port returned.
-use super::{Fallback, Fpu, callback, removal, word};
+use super::{Fallback, Fpu, callback, removal, resume, word};
 use crate::commit::{self, Calls, Committed};
 use crate::convex;
 use crate::manifold::{self, PointCalls};
@@ -66,6 +66,17 @@ impl Calls for Halo {
             return Err(commit::Fallback::First);
         }
         callback::listener(j, self.fpu, listener, event, esp).map_err(commit_decline)
+    }
+
+    /// Halo's listener with the holds' effect calls as guest calls
+    /// ([`resume::listener`]): each stops the walk at retail's stack and
+    /// the listener replays past it on the next advance.
+    fn listener_resumable(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32, state: &mut commit::Resume) -> Result<Option<commit::GuestCall>, commit::Fallback> {
+        let vt = word(j, listener).map_err(commit_decline)?;
+        if word(j, vt).map_err(commit_decline)? != CONTACT_LISTENER {
+            return Err(commit::Fallback::First);
+        }
+        resume::listener(j, self.fpu, listener, event, esp, state).map_err(commit_decline)
     }
 
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, commit::Fallback> {

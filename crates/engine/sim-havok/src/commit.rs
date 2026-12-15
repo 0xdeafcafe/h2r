@@ -15,7 +15,10 @@
 //!   walk (`0x00318320`) and each body's (`0x00315d20`), a rejected
 //!   contact's removal, then the impulse seed. Contact listeners and the
 //!   removal go through [`Calls`] when it answers them; the activation and
-//!   constraint listeners are always guest calls ([`Callout`]).
+//!   constraint listeners are always guest calls ([`Callout`]). A contact
+//!   listener answered in Rust may itself stop at a guest call it does not
+//!   port ([`Calls::listener_resumable`], [`Step::Guest`]): the walk
+//!   resumes it after the guest's call by replaying it ([`Resume`]).
 //! - [`add`]: [`Commit`] on one journal, a guest call a decline.
 //!
 //! The array growth (`0x002d9160`, `0x002d91d0`) runs the memory system's
@@ -29,6 +32,7 @@ use crate::jacobian::{Fpu, Fx, Sse, put_vector, shuf, vector};
 use crate::layout;
 use crate::mem::{self, Journal, System};
 use crate::solver::{finite, load};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::{F80, Mode};
 
@@ -664,6 +668,51 @@ pub trait Calls {
     fn answers_removal(&mut self, _j: &Journal, _manager: u32) -> bool {
         true
     }
+    /// [`Calls::listener`] as a walk that may stop at a guest call inside
+    /// the listener: `Some` is that call, its stack (return address and
+    /// arguments) and the memory it reads written to `j`; the listener has
+    /// not finished. [`Commit`] keeps `resume` across the call, adds the
+    /// call's eax to it ([`Commit::returned`]) and calls this again for the
+    /// same listener, which replays what ran before ([`Resume`]). The
+    /// default answers the whole listener at once.
+    fn listener_resumable(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32, resume: &mut Resume) -> Result<Option<GuestCall>, Fallback> {
+        let _ = resume;
+        self.listener(j, listener, event, esp).map(|()| None)
+    }
+}
+
+/// A call a Rust listener makes into guest code it does not port: the
+/// guest runs `target` from `esp` (the return address `ret` and the stack
+/// arguments above it already stored) with these registers until it
+/// returns to `ret` with `esp + 4 + pop`. Registers not named by the
+/// callee's convention are retail's where the port knows them and zero
+/// otherwise; the callees read only their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GuestCall {
+    pub target: u32,
+    pub esp: u32,
+    pub ret: u32,
+    /// The stack bytes the callee pops besides the return address.
+    pub pop: u32,
+    pub eax: u32,
+    pub ecx: u32,
+    pub edx: u32,
+    pub ebx: u32,
+    pub esi: u32,
+    pub edi: u32,
+    /// `xmm0`'s low lane.
+    pub xmm0: u32,
+}
+
+/// What a resumable listener needs to replay up to its next guest call:
+/// for each guest call already made, the guest words the listener read
+/// before it (the memory as it was then; the listener's own writes are in
+/// the guest already) and the call's eax. Replaying is exact because the
+/// listener is a function of those reads and answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resume {
+    pub segments: Vec<BTreeMap<u32, u32>>,
+    pub answers: Vec<u32>,
 }
 
 /// [`ADD`]'s arguments: thiscall on `manager`, `(A, B, input, contact)`,
@@ -1061,6 +1110,10 @@ pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Resul
 /// What [`Commit::advance`] stopped at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// A guest call inside a Rust listener ([`GuestCall`]) for the guest to
+    /// run, then [`Commit::returned`] with its eax and [`Commit::advance`]
+    /// again.
+    Guest(GuestCall),
     /// A listener for the guest to run (its argument and return address
     /// stored), then [`Commit::advance`] again.
     Call(Callout),
@@ -1081,6 +1134,9 @@ enum Stage {
     Walks(Head, u8),
     /// Walk `n`'s listeners.
     Walk(Head, u8, Listeners),
+    /// Walk `n`'s listener `listener` (the walk past it) stopped at a
+    /// guest call ([`Step::Guest`]).
+    Listening(Head, u8, Listeners, u32),
     Settle(Head),
     Removing,
     Done,
@@ -1089,24 +1145,35 @@ enum Stage {
 /// [`ADD`] whole, as a walk that stops at each call it does not answer in
 /// Rust: the activation and constraint listeners of a first point's world
 /// add ([`WorldAdd`]), a contact listener [`Calls::answers`] refuses, and
-/// a removal [`Calls::answers_removal`] refuses. State is plain values;
-/// each advance may use a new journal over the guest's memory as the
-/// call out left it. A decline after a call out is the caller's to
-/// handle: the guest's call has run.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// a removal [`Calls::answers_removal`] refuses, and a guest call inside a
+/// contact listener answered in Rust ([`Calls::listener_resumable`]).
+/// State is plain values; each advance may use a new journal over the
+/// guest's memory as the call out left it. A decline after a call out is
+/// the caller's to handle: the guest's call has run.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
     args: Args,
     stage: Stage,
+    /// The listener stopped at a guest call: what it replays.
+    resume: Resume,
+    /// A [`Step::Guest`] waits for [`Commit::returned`].
+    awaiting: bool,
 }
 
 impl Commit {
     pub fn new(args: Args) -> Self {
-        Self { args, stage: Stage::Start }
+        Self { args, stage: Stage::Start, resume: Resume::default(), awaiting: false }
     }
 
     /// [`ADD`] from its listener walk, after [`head`].
     pub fn after(args: Args, head: Head) -> Self {
-        Self { args, stage: Stage::Walks(head, 0) }
+        Self { args, stage: Stage::Walks(head, 0), resume: Resume::default(), awaiting: false }
+    }
+
+    /// The eax of the guest call after [`Step::Guest`].
+    pub fn returned(&mut self, eax: u32) {
+        self.resume.answers.push(eax);
+        self.awaiting = false;
     }
 
     /// The removal's eax after [`Step::Remove`]: the call returns.
@@ -1118,6 +1185,9 @@ impl Commit {
     pub fn advance(&mut self, j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls) -> Result<Step, Fallback> {
         if !fpu.masked() {
             return Err(Fallback::Float);
+        }
+        if self.awaiting {
+            return Err(Fallback::Unobserved);
         }
         let a = self.args;
         loop {
@@ -1177,10 +1247,23 @@ impl Commit {
                             call.push(j)?;
                             return Ok(Step::Call(call));
                         }
-                        calls.listener(j, listener, ev, esp)?;
+                        if let Some(call) = calls.listener_resumable(j, listener, ev, esp, &mut self.resume)? {
+                            self.stage = Stage::Listening(h, n, list, listener);
+                            self.awaiting = true;
+                            return Ok(Step::Guest(call));
+                        }
                     }
                     list.compact(j)?;
                     self.stage = Stage::Walks(h, n + 1);
+                }
+                Stage::Listening(h, n, list, listener) => {
+                    let esp = h.walk_esp().wrapping_sub(20);
+                    if let Some(call) = calls.listener_resumable(j, listener, h.event(), esp, &mut self.resume)? {
+                        self.awaiting = true;
+                        return Ok(Step::Guest(call));
+                    }
+                    self.resume = Resume::default();
+                    self.stage = Stage::Walk(h, n, list);
                 }
                 Stage::Settle(h) => {
                     let f = h.frame;
@@ -1243,7 +1326,7 @@ fn seed(j: &mut Journal, a: &Args, h: &Head, fpu: Fpu) -> Result<Committed, Fall
 fn run(mut c: Commit, j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
     match c.advance(j, fpu, calls)? {
         Step::Done(done) => Ok(done),
-        Step::Call(_) | Step::Remove(_) => Err(Fallback::First),
+        Step::Call(_) | Step::Remove(_) | Step::Guest(_) => Err(Fallback::First),
     }
 }
 

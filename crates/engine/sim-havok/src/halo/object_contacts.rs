@@ -22,12 +22,14 @@
 //! may rely on; the stack is not modelled, so a stack slot the guest
 //! fills for its caller (an out pointer) is a returned value here.
 //!
-//! [`function_value`] ports every function type but the two that call
-//! `pow` (`0x00372d48`): the ramp table `0x0017ca10` ([`sine_ramp`]), the
-//! cycle table `0x0017c900` ([`cycle`]) and `_CIfmod` with them, and the
-//! cubic. Types `9` and `10` return [`Fallback::Virtual`] with [`POW`]
-//! and [`NOISE_POINTS`].
+//! [`function_value`] ports every function type: the ramp table
+//! `0x0017ca10` ([`sine_ramp`]), the cycle table `0x0017c900` ([`cycle`])
+//! and `_CIfmod` with them, the cubic, and the two that call `pow`
+//! (`0x00372d48`, [`ci_pow`]). A `pow` step the port does not reproduce
+//! (the CRT's error paths) is [`Fallback::Virtual`] with [`POW`], noted
+//! once as a named gap.
 use super::*;
+use super::activity_hold::{Calls as HoldCalls, NoCalls};
 use crate::fp::{Arith, Exact};
 use crate::jacobian::Fx;
 use crate::solver::{finite, load};
@@ -451,6 +453,17 @@ pub struct AddArgs {
 /// when refused. Ebx, ebp, esi and edi are kept; ecx and edx are
 /// clobbered.
 pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, &mut NoCalls, a, None)
+}
+
+/// [`add_contact`] entered at `esp` (its return address there), its hold
+/// calls out through `calls` ([`super::activity_hold::Calls`]): the
+/// eviction's [`remove_contact`] is entered at `esp - 0x1c`.
+pub fn add_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: u32) -> Result<u32, Fallback> {
+    add_contact_in(j, fpu, calls, a, Some(esp))
+}
+
+fn add_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, a: &AddArgs, esp: Option<u32>) -> Result<u32, Fallback> {
     let c = a.component;
     let array = c.wrapping_add(component::ARRAY);
     let count = word(j, c.wrapping_add(component::COUNT))? as i32;
@@ -476,7 +489,7 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
         if pick == u32::MAX {
             return Ok(u32::MAX);
         }
-        remove_contact(j, fpu, c, pick)?;
+        remove_contact_in(j, fpu, calls, c, pick, esp.map(|e| e.wrapping_sub(0x1c)))?;
     }
     let index = word(j, c.wrapping_add(component::COUNT))?;
     let count = word(j, c.wrapping_add(component::COUNT))?;
@@ -529,6 +542,17 @@ pub fn add_contact(j: &mut Journal, fpu: Fpu, a: &AddArgs) -> Result<u32, Fallba
 /// [`contact_response`] at its own index byte (`+0x45`). Ebx, ebp, esi
 /// and edi are kept; eax, ecx and edx are clobbered.
 pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, &mut NoCalls, component, index, None)
+}
+
+/// [`remove_contact`] entered at `esp` (its return address there), the
+/// hold's release ([`super::activity_hold::release_hold_at`]) entered at
+/// `esp - 0x14` and calling out through `calls`.
+pub fn remove_contact_at(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: u32) -> Result<(), Fallback> {
+    remove_contact_in(j, fpu, calls, component, index, Some(esp))
+}
+
+fn remove_contact_in(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, component: u32, index: u32, esp: Option<u32>) -> Result<(), Fallback> {
     let data = word(j, component.wrapping_add(component::ARRAY))?;
     let off = index.wrapping_mul(contact::BYTES);
     let entry = data.wrapping_add(off);
@@ -538,7 +562,10 @@ pub fn remove_contact(j: &mut Journal, fpu: Fpu, component: u32, index: u32) -> 
     let responds = flags >> 5 & 1 != 0;
     if hold != u32::MAX {
         let at = datum(j, ACTIVITY, hold, 0xa0)?;
-        super::activity_hold::release_hold(j, fpu, &mut super::activity_hold::NoCalls, at, hold)?;
+        match esp {
+            Some(esp) => super::activity_hold::release_hold_at(j, fpu, calls, at, hold, esp.wrapping_sub(0x14))?,
+            None => super::activity_hold::release_hold(j, fpu, calls, at, hold)?,
+        }
         put_word(j, entry.wrapping_add(contact::HOLD), u32::MAX)?;
     }
     let count = word(j, component.wrapping_add(component::COUNT))?;
@@ -909,7 +936,7 @@ fn map_range(j: &Journal, f: &mut Flt, range: u32, v: u32) -> Result<u32, Fallba
 
 /// `pow` (`0x00372d48`), which types `9` and `10` call.
 pub const POW: u32 = 0x0037_2d48;
-/// `0x0013bec0`, type `10`'s control points, before its `pow`.
+/// `0x0013bec0`, type `10`'s control points ([`bend`]).
 pub const NOISE_POINTS: u32 = 0x0013_bec0;
 /// `1023.0`: [`sine_ramp`]'s table position scale.
 const RAMP_SCALE: u32 = 0x0045_df04;
@@ -1038,18 +1065,183 @@ fn cycle(j: &Journal, f: &mut Flt, table: u32, t: u32) -> Result<u32, Fallback> 
     Ok(v)
 }
 
+/// `[0x00480cd4]`: the CRT's fast flag. Set, `pow` skips its range check
+/// of the result.
+const CRT_FAST: u32 = 0x0048_0cd4;
+/// `0.5` (a double): `pow`'s test for an odd integer exponent.
+const POW_HALF: u32 = 0x0046_6e00;
+/// `[0x0044178c + type]`: the words between two segments' control points
+/// (`0x0013bec0`).
+const POINT_STRIDE: u32 = 0x0044_178c;
+/// `0.0`: below it a mapped `x` is zero.
+const POW_FLOOR: u32 = 0x0045_dbd8;
+
+/// Note a step the curve code cannot reproduce: a named gap
+/// ([`super::gap`]) and the refusal, [`Fallback::Virtual`] with [`POW`].
+fn pow_gap(name: &'static str) -> Fallback {
+    super::gap(name);
+    Fallback::Virtual(POW)
+}
+
+/// The integer test `0x00372f31` makes of the exponent: `0` not an
+/// integer, `1` odd, `2` even (`frndint` to nearest, `fcomp`; then times
+/// the double at [`POW_HALF`] and the same again).
+fn integer_kind(j: &Journal, mode: Mode, y: F80) -> Result<u8, Fallback> {
+    let round = |v: F80| x87::rndint(v, mode.rc).0;
+    if x87::compare(round(y), y, false).0 != Cmp::Equal {
+        return Ok(0);
+    }
+    let half = u64::from(word(j, POW_HALF)?) | u64::from(word(j, POW_HALF.wrapping_add(4))?) << 32;
+    let h = x87::mul(y, F80::from_f64_bits(half), mode).0;
+    Ok(if x87::compare(round(h), h, false).0 == Cmp::Equal { 2 } else { 1 })
+}
+
+/// `pow` (`0x00372d48`, the CRT's `_CIpow`) as `0x0013b390` calls it:
+/// `fld base; fld exponent; call`, both floats, the result left in `st0`.
+/// Inside, the control word is the caller's precision with rounding to
+/// nearest (`0x00327f99`), restored at the exit (`0x00328022`). The steps
+/// it reproduces:
+///
+/// - base `±0`: an exponent `±0` is `1`; a positive one `+0`, `-0` for a
+///   negative base and an odd integer exponent (`0x00372ea2`);
+/// - base below zero with an integer exponent: the base's magnitude, the
+///   result negated for an odd one (`0x00372f0c`);
+/// - otherwise `fyl2x`, then `0x00327f84`: `n = frndint(t)`,
+///   `f2xm1(t - n) + 1`, `fscale` by `n`.
+///
+/// Unless the fast flag ([`CRT_FAST`]) is set the result goes through the
+/// range check `0x0032806d`: a result whose double is zero, denormal or
+/// out of range takes the CRT's error path (`_87except`), as does a
+/// negative base with a fractional exponent, a zero base with a negative
+/// exponent, and a NaN or infinite operand. Those are refused, each a
+/// named gap.
+pub fn ci_pow(j: &Journal, control: u16, base: u32, exponent: u32) -> Result<F80, Fallback> {
+    if !finite(base) || !finite(exponent) {
+        return Err(pow_gap("pow: a NaN or infinite operand (the CRT's special cases)"));
+    }
+    let inner = if control == 0x027f { control } else { (control & 0x0300) | 0x007f };
+    let mode = Mode::from_cw(inner);
+    let x = load(base);
+    let y = load(exponent);
+    if base & 0x7fff_ffff == 0 {
+        if exponent & 0x7fff_ffff == 0 {
+            return Ok(F80::ONE);
+        }
+        let kind = integer_kind(j, mode, y)?;
+        if exponent >> 31 != 0 {
+            return Err(pow_gap("pow: a zero base with a negative exponent (the CRT's error path)"));
+        }
+        let odd_negative = base >> 31 != 0 && kind == 1;
+        return Ok(if odd_negative { F80::ZERO.neg() } else { F80::ZERO });
+    }
+    let mut odd = false;
+    let mut x = x;
+    if base >> 31 != 0 {
+        match integer_kind(j, mode, y)? {
+            0 => return Err(pow_gap("pow: a negative base with a fractional exponent (the CRT's domain error)")),
+            kind => odd = kind == 1,
+        }
+        x = x.neg();
+    }
+    let t = x87::yl2x(y, x).0;
+    let n = x87::rndint(t, mode.rc).0;
+    let fraction = x87::sub(n, t, mode).0.neg();
+    let e = x87::x2m1(fraction).0;
+    let e = x87::add(e, F80::ONE, mode).0;
+    let mut r = x87::scale(e, n, mode.rc).0;
+    if odd {
+        r = r.neg();
+    }
+    if word(j, CRT_FAST)? == 0 {
+        let (double, _) = r.to_f64_bits(mode);
+        let exp = (double >> 52) & 0x7ff;
+        if exp == 0 || exp == 0x7ff {
+            return Err(pow_gap("pow: a result out of the double's normal range (the CRT's range check)"));
+        }
+    }
+    Ok(r)
+}
+
+/// One part of type `9` (0x0013b45f): `x` to the power at `part+0x08`,
+/// on the line from `part+0x00` to `part+0x04` (`fld; fsub; fmulp; fadd`
+/// under the caller's control word, stored as a float). An exponent
+/// within `[0x0045dbdc]` of zero, or a negative one with `x` within it,
+/// is `1` instead.
+fn power_part(j: &Journal, f: &mut Flt, control: u16, part: u32, x: u32) -> Result<u32, Fallback> {
+    let e = word(j, part.wrapping_add(8))?;
+    let one = word(j, ONE)?;
+    if f.tiny(j, load(e))? {
+        return Ok(one);
+    }
+    if f.gt(ZERO, e) && f.tiny(j, load(x))? {
+        return Ok(one);
+    }
+    let p = ci_pow(j, control, x, e)?;
+    let lo = load(word(j, part)?);
+    let span = f.x.sub(load(word(j, part.wrapping_add(4))?), lo);
+    let v = f.fmul(p, span);
+    Ok(f.fst(f.fadd(v, lo)))
+}
+
+/// Type `10`'s map of `x` through segment `segment`'s four control points
+/// (0x0013b7d0 and 0x0013b95e, the points from `0x0013bec0`: the record's
+/// `+0x14` plus four bytes times `stride * segment + 2 i`). With `d01` and
+/// `d23` the squared distances between points 0 and 1 and points 2 and
+/// 3: `fallback` when `d23` is not above `[0x0045dbdc]` or `d01` is
+/// within it of `d23`, `1` when `d01` is within it of zero, else `x` to
+/// the power `sqrt(d01) / sqrt(d23)` (the half-exponent trick on `d01`'s
+/// bits times `rsqrtss` of `d23`, rounded to a float), zero below
+/// [`POW_FLOOR`] and at most `1`.
+fn bend(j: &Journal, f: &mut Flt, control: u16, record: u32, segment: u32, x: u32, fallback: u32) -> Result<u32, Fallback> {
+    let stride = u32::from(byte(j, POINT_STRIDE.wrapping_add(u32::from(byte(j, record)?)))?);
+    let point = |i: u32| record.wrapping_add(0x14).wrapping_add(4u32.wrapping_mul(stride.wrapping_mul(segment).wrapping_add(2 * i)));
+    let (p0, p1, p2, p3) = (point(0), point(1), point(2), point(3));
+    let dy = f.sub(word(j, p2.wrapping_add(4))?, word(j, p3.wrapping_add(4))?);
+    let dx = f.sub(word(j, p2)?, word(j, p3)?);
+    let dx = f.mul(dx, dx);
+    let dy = f.mul(dy, dy);
+    let d23 = f.add(dx, dy);
+    if !f.gt(d23, word(j, TINY)?) {
+        return Ok(fallback);
+    }
+    let dy = f.sub(word(j, p0.wrapping_add(4))?, word(j, p1.wrapping_add(4))?);
+    let dx = f.sub(word(j, p0)?, word(j, p1)?);
+    let dx = f.mul(dx, dx);
+    let dy = f.mul(dy, dy);
+    let d01 = f.add(dx, dy);
+    let near = load(d01);
+    if f.tiny(j, near)? {
+        return Ok(word(j, ONE)?);
+    }
+    if f.tiny(j, f.x.sub(near, load(d23)))? {
+        return Ok(fallback);
+    }
+    let half = ((d01 as i32) >> 1).wrapping_add(0x1fc0_0000) as u32;
+    let r = f.e.rsqrt(d23);
+    let e = f.fst(f.fmul(load(r), load(half)));
+    let p = ci_pow(j, control, x, e)?;
+    let stored = f.fst(p);
+    if x87::compare(load(word(j, POW_FLOOR)?), p, false).0 == Cmp::Greater {
+        return Ok(ZERO);
+    }
+    let one = word(j, ONE)?;
+    Ok(if f.gt(stored, one) { one } else { stored })
+}
+
 /// `0x0013b390`: `edi` the function (`+0x00` a count, `+0x04` its
 /// record), stdcall `(x, y)` floats, `ret 8`; the value in xmm0. The
 /// record's type byte selects the formula: `0` is `x`, `1` is `y` (zero
 /// without the record's `+0x01` bit 0), `2` a line through a ramp table
 /// of `x` ([`sine_ramp`], the table in byte `+0x02`), `3` a line through
 /// a cycle table of a line in `x` ([`cycle`]), `4` a line in `x`, `5`
-/// three clamped ramps summed, `7` a cubic in `x`; under that bit each
-/// of `2`, `3`, `4`, `5` and `7` blends with a second segment (the table
+/// three clamped ramps summed, `7` a cubic in `x`, `9` a line through
+/// `x` to a power ([`power_part`]), `10` the cubic of `x` mapped through
+/// control points ([`bend`]); under that bit each of `2`, `3`, `4`, `5`,
+/// `7`, `9` and `10` blends with a second segment (the table
 /// in byte `+0x03`) by `y`. `6` and `8` and anything above `10` are zero;
-/// the result is clamped to `[0, 1]` (types `6` and `8` are not). Types
-/// `9` and `10` go through `pow` and return [`Fallback::Virtual`] with
-/// [`POW`] and [`NOISE_POINTS`]. Ebx, ebp and esi are kept.
+/// the result is clamped to `[0, 1]` (types `6` and `8` are not). A
+/// `pow` step [`ci_pow`] refuses is [`Fallback::Virtual`] with [`POW`].
+/// Ebx, ebp and esi are kept.
 pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> Result<u32, Fallback> {
     let mut f = Flt::new(fpu)?;
     let record = word(j, function.wrapping_add(4))?;
@@ -1180,11 +1372,30 @@ pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> R
                 v
             }
         }
-        7 => {
+        9 => {
+            // 0x0013b45f: the first part's exponent at `+0x08`, its line
+            // `+0x00` to `+0x04`; the second's `0x0c` further on.
+            let v = power_part(j, &mut f, fpu.control, body, x)?;
+            if flag(j)? {
+                let w = power_part(j, &mut f, fpu.control, body.wrapping_add(0x0c), x)?;
+                // 0x0013b52a: `(1 - y) v + w y`, the first product first.
+                let rest = f.sub(one, y);
+                let rest = f.mul(rest, v);
+                let w = f.mul(w, y);
+                f.add(rest, w)
+            } else {
+                v
+            }
+        }
+        7 | 10 => {
             // 0x0013b908: a cubic in `x`, coefficients at `+0x34` (cube),
             // `+0x38` (square), `+0x3c` (line) and `+0x40`; the second
-            // segment's `0x30` further on.
+            // segment's `0x30` further on. Type `10` first maps `x` through
+            // each segment's control points (0x0013b7d0, 0x0013b95e).
             let c = |j: &Journal, o: u32| word(j, record.wrapping_add(o));
+            let arg = x;
+            let x0 = if kind == 10 { bend(j, &mut f, fpu.control, record, 0, arg, arg)? } else { arg };
+            let x = x0;
             let square = f.mul(x, x);
             let v = f.mul(c(j, 0x38)?, square);
             let line = f.mul(c(j, 0x3c)?, x);
@@ -1194,7 +1405,17 @@ pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> R
             let v = f.add(v, t);
             let v = f.add(v, c(j, 0x40)?);
             if flag(j)? {
-                // 0x0013baa2: the same powers of `x`.
+                // 0x0013baa2: the same powers of `x`; type `10`'s second
+                // map (0x0013ba94) starts from `arg` and falls back to the
+                // first map's `x`.
+                let (x, square, cube) = if kind == 10 {
+                    let x = bend(j, &mut f, fpu.control, record, 1, arg, x0)?;
+                    let square = f.mul(x, x);
+                    let cube = f.mul(square, x);
+                    (x, square, cube)
+                } else {
+                    (x, square, cube)
+                };
                 let w = f.mul(c(j, 0x68)?, square);
                 let line = f.mul(c(j, 0x6c)?, x);
                 let w = f.add(w, line);
@@ -1209,8 +1430,7 @@ pub fn function_value(j: &Journal, fpu: Fpu, function: u32, x: u32, y: u32) -> R
                 v
             }
         }
-        9 => return Err(Fallback::Virtual(POW)),
-        _ => return Err(Fallback::Virtual(NOISE_POINTS)),
+        _ => return Ok(ZERO),
     };
     f.done()?;
     // The tail: clamp to [0, 1], a NaN passing through.
@@ -1451,15 +1671,71 @@ mod tests {
         assert_eq!(j.get(CONTACTS), Some(0x100));
     }
 
+    /// The CRT words `pow` reads: the fast flag clear, the double `0.5`.
+    fn pow_words() -> Vec<(u32, u32)> {
+        vec![(CRT_FAST, 0), (POW_HALF, 0), (POW_HALF + 4, 0x3fe0_0000), (TINY, 1.0e-6f32.to_bits()), (ONE, 1.0f32.to_bits())]
+    }
+
+    /// Powers of two come out exact; the sign follows an odd exponent of
+    /// a negative base; a zero base gives `1`, `+0` or `-0`; the CRT's
+    /// error paths are refused as `pow`, never answered.
     #[test]
-    fn a_function_type_this_does_not_port_names_its_helper() {
+    fn pow_answers_the_steps_it_reproduces_and_refuses_the_rest() {
+        let m = mem(&pow_words());
+        let j = Journal::new(&m);
+        let pow = |b: f32, e: f32| ci_pow(&j, 0x027f, b.to_bits(), e.to_bits()).map(|r| r.to_f32_bits(Mode::from_cw(0x027f)).0);
+        assert_eq!(pow(2.0, 3.0), Ok(8.0f32.to_bits()));
+        assert_eq!(pow(0.5, 2.0), Ok(0.25f32.to_bits()));
+        assert_eq!(pow(-2.0, 3.0), Ok((-8.0f32).to_bits()));
+        assert_eq!(pow(-2.0, 2.0), Ok(4.0f32.to_bits()));
+        assert_eq!(pow(0.0, 0.0), Ok(1.0f32.to_bits()));
+        assert_eq!(pow(0.0, 2.0), Ok(0));
+        assert_eq!(pow(-0.0, 3.0), Ok(0x8000_0000));
+        assert_eq!(pow(-0.0, 2.0), Ok(0));
+        assert_eq!(pow(-2.0, 0.5), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(0.0, -1.0), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(f32::NAN, 1.0), Err(Fallback::Virtual(POW)));
+        assert_eq!(pow(2.0, 200.0), Ok(f32::INFINITY.to_bits()), "a double still in range, a float past it");
+        assert_eq!(pow(2.0, 2000.0), Err(Fallback::Virtual(POW)), "past the double's range");
+        assert!(super::super::gaps().iter().any(|g| g.starts_with("pow:")));
+    }
+
+    /// Type `9`: `x` to the exponent on the line, `1` for an exponent
+    /// near zero; type `10` with coincident control points is the cubic
+    /// of `x` itself.
+    #[test]
+    fn the_power_types_follow_the_guest() {
+        let f = 0x9000;
+        let mut words = pow_words();
+        words.extend([(f, 1), (f + 4, 0x9100), (0x9100, 9), (0x9114, 0), (0x9118, 1.0f32.to_bits()), (0x911c, 2.0f32.to_bits())]);
+        let mut m = mem(&words);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(0.25f32.to_bits()));
+        assert_eq!(function_value(&j, FPU, f, (-0.5f32).to_bits(), 0), Ok(0.25f32.to_bits()), "an even exponent");
+        m.0.insert(0x911c, 0);
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(1.0f32.to_bits()), "an exponent near zero is one");
+        m.0.insert(0x911c, 0.5f32.to_bits());
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, (-0.5f32).to_bits(), 0), Err(Fallback::Virtual(POW)));
+        // Type 10: every control point at zero, so `d23` is not above the
+        // tiny and `x` goes to the cubic as it is: `x` squared here.
+        m.0.insert(0x9100, 10);
+        m.0.insert(POINT_STRIDE + 8, 0x000a_0000);
+        for k in 0..8 {
+            m.0.insert(0x9114 + 4 * k, 0);
+        }
+        for (o, v) in [(0x34, 0), (0x38, 1.0f32.to_bits()), (0x3c, 0), (0x40, 0)] {
+            m.0.insert(0x9100 + o, v);
+        }
+        let j = Journal::new(&m);
+        assert_eq!(function_value(&j, FPU, f, 0.5f32.to_bits(), 0), Ok(0.25f32.to_bits()));
+    }
+
+    #[test]
+    fn the_types_six_and_eight_are_zero_and_zero_is_x() {
         let f = 0x9000;
         let mut m = mem(&[(f, 1), (f + 4, 0x9100), (ONE, 1.0f32.to_bits())]);
-        for (kind, helper) in [(9u32, POW), (10, NOISE_POINTS)] {
-            m.0.insert(0x9100, kind);
-            let j = Journal::new(&m);
-            assert_eq!(function_value(&j, FPU, f, 0, 0), Err(Fallback::Virtual(helper)));
-        }
         m.0.insert(0x9100, 6);
         let j = Journal::new(&m);
         assert_eq!(function_value(&j, FPU, f, 0, 0), Ok(0));
