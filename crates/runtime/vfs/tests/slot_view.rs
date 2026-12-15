@@ -262,3 +262,161 @@ fn a_raised_slot_answers_its_capacity_with_no_host_bytes_behind_it() {
     assert_eq!(vfs.query_information(other).unwrap().metadata.end_of_file, HELD);
     vfs.close(other).unwrap();
 }
+
+/// Storage that keeps N: and may bind `cache000.map` and `cache001.map`
+/// back at `CAPACITY` (`Config::keep_cache_slots`, `bindable_slots`).
+fn kept(temp: &TempDir) -> Vfs {
+    let mut config = Config::new(&temp.0, 0x4D530064);
+    config.keep_cache_slots = true;
+    config.bindable_slots = vec![("cache000.map".into(), CAPACITY), ("CACHE001.MAP".into(), CAPACITY)];
+    Vfs::with_storage(config).unwrap()
+}
+
+/// The header the game writes at publish, into the view's overlay.
+fn published() -> Vec<u8> {
+    (0..SLOT_HEADER_LEN as u32).map(|i| (i * 7 + 3) as u8).collect()
+}
+
+/// In a kept storage: the source on Partition2, `slot` bound to it with the
+/// published header written; every handle closed.
+fn bind_published(vfs: &mut Vfs, slot: &str) {
+    let source = open(vfs, SOURCE, CreateDisposition::OpenIf);
+    if vfs.query_information(source).unwrap().metadata.end_of_file == 0 {
+        assert_eq!(vfs.write(source, Offset::Absolute(0), &source_bytes()), Ok(SOURCE_LEN));
+        vfs.flush(source).unwrap();
+    }
+    let h = open(vfs, slot, CreateDisposition::OpenIf);
+    vfs.bind_slot_view(h, source, CAPACITY).unwrap();
+    assert_eq!(vfs.write(h, Offset::Absolute(0), &published()), Ok(SLOT_HEADER_LEN));
+    vfs.close(h).unwrap();
+    vfs.close(source).unwrap();
+}
+
+/// A new process finds the binding's record: the slot comes back bound as
+/// it is opened, its published header and the source's bytes served, and
+/// nothing was copied into its host file.
+#[test]
+fn a_bound_slot_comes_back_bound_after_a_relaunch() {
+    let temp = TempDir::new();
+    let host = {
+        let mut vfs = kept(&temp);
+        bind_published(&mut vfs, SLOT);
+        assert!(vfs.host_file(SLOT).is_none(), "bound: no host file served");
+        temp.0.join("disk").join("Partition3").join("cache000.map")
+    };
+    let mut vfs = kept(&temp);
+    let slot = open(&mut vfs, SLOT, CreateDisposition::OpenIf);
+    assert!(vfs.slot_view(slot).is_some(), "bound again");
+    assert_eq!(read(&mut vfs, slot, 0, SLOT_HEADER_LEN), published());
+    assert_eq!(read(&mut vfs, slot, 0x800, 0x100), source_bytes()[0x800..0x900]);
+    assert_eq!(vfs.query_information(slot).unwrap().metadata.end_of_file, CAPACITY);
+    assert_eq!(fs::metadata(&host).unwrap().len(), 0, "nothing copied");
+    vfs.close(slot).unwrap();
+}
+
+/// A source that changed since the binding drops its record: the slot is
+/// its host file (an empty one, so the game copies it), and binds again.
+#[test]
+fn a_changed_source_drops_the_binding_and_the_slot_is_copied_again() {
+    let temp = TempDir::new();
+    {
+        let mut vfs = kept(&temp);
+        bind_published(&mut vfs, SLOT);
+    }
+    let source_host = temp.0.join("disk").join("Partition2").join("src.map");
+    let mut grown = source_bytes();
+    grown.extend_from_slice(&[9; 0x100]);
+    fs::write(&source_host, &grown).unwrap();
+    let mut vfs = kept(&temp);
+    let slot = open(&mut vfs, SLOT, CreateDisposition::OpenIf);
+    assert!(vfs.slot_view(slot).is_none(), "not bound to a changed source");
+    let mut buf = [0u8; 4];
+    assert_eq!(vfs.read(slot, Offset::Absolute(0), &mut buf), Err(Error::EndOfFile), "an empty slot");
+    let record = temp.0.join("metadata").join(SLOT_VIEWS).join("partition3").join("cache000.map");
+    assert!(!record.exists(), "the record is gone");
+    // The game copies it: bound again to the source as it is now.
+    let source = open(&mut vfs, SOURCE, CreateDisposition::Open);
+    vfs.bind_slot_view(slot, source, CAPACITY).unwrap();
+    assert_eq!(vfs.slot_view(slot).unwrap().source_len(), grown.len() as u64);
+    assert!(record.exists(), "recorded again");
+    vfs.close(source).unwrap();
+    vfs.close(slot).unwrap();
+}
+
+/// N:'s format at boot keeps a bound slot's file (judged by its record and
+/// source, not its empty host file), keeps the slot below it at its size
+/// with its header zeroed, and the slot is bound again when opened.
+#[test]
+fn the_cache_format_keeps_a_bound_slot_and_it_binds_again() {
+    let temp = TempDir::new();
+    {
+        let mut vfs = kept(&temp);
+        let below = open(&mut vfs, SLOT, CreateDisposition::OpenIf);
+        assert_eq!(vfs.write(below, Offset::Absolute(0), &[5; 0x1000]), Ok(0x1000));
+        vfs.close(below).unwrap();
+        bind_published(&mut vfs, r"\Device\Harddisk0\Partition3\cache001.map");
+    }
+    let mut vfs = kept(&temp);
+    assert_eq!(vfs.format_cache_device(CACHE).unwrap(), ["cache001.map"]);
+    let slot = open(&mut vfs, r"\Device\Harddisk0\Partition3\cache001.map", CreateDisposition::OpenIf);
+    assert!(vfs.slot_view(slot).is_some(), "bound again after the format");
+    assert_eq!(read(&mut vfs, slot, 0, SLOT_HEADER_LEN), published());
+    vfs.close(slot).unwrap();
+    let below = open(&mut vfs, SLOT, CreateDisposition::Open);
+    let bytes = read(&mut vfs, below, 0, 0x1000);
+    assert!(bytes[..SLOT_HEADER_LEN].iter().all(|&b| b == 0), "the slot below is kept empty");
+    assert!(bytes[SLOT_HEADER_LEN..].iter().all(|&b| b == 5));
+    vfs.close(below).unwrap();
+    // Without map-copy.keep nothing comes back, and the record goes.
+    drop(vfs);
+    let mut vfs = Vfs::with_storage(Config::new(&temp.0, 0x4D530064)).unwrap();
+    assert!(vfs.format_cache_device(CACHE).unwrap().is_empty());
+    assert!(!temp.0.join("metadata").join(SLOT_VIEWS).join("partition3").join("cache001.map").exists());
+}
+
+/// A source's whole-payload checksum stored by one process is read by the
+/// next: the first copy there needs no read of the source for it.
+#[test]
+fn a_slot_checksum_outlives_its_process() {
+    let temp = TempDir::new();
+    let key = "v2 some-identity 0x800 0x123456";
+    {
+        let vfs = kept(&temp);
+        assert_eq!(vfs.slot_checksum(key), None);
+        vfs.set_slot_checksum(key, Some(0xdead_beef_0123_4567));
+    }
+    let vfs = kept(&temp);
+    assert_eq!(vfs.slot_checksum(key), Some(0xdead_beef_0123_4567));
+    assert_eq!(vfs.slot_checksum("v2 some-identity 0x800 0x123457"), None, "another range");
+    vfs.set_slot_checksum(key, None);
+    assert_eq!(vfs.slot_checksum(key), None);
+}
+
+/// A snapshot carries the slot's binding and header: a load after the
+/// binding ended, in this VFS or a new process's, serves the bound
+/// payload, not the host file.
+#[test]
+fn a_snapshot_restore_serves_the_bound_payload() {
+    let temp = TempDir::new();
+    let mut vfs = kept(&temp);
+    bind_published(&mut vfs, SLOT);
+    let rw = OpenOptions {
+        access: Access::READ | Access::WRITE,
+        disposition: CreateDisposition::Open,
+        ..Default::default()
+    };
+    let slot = vfs.open(SLOT, rw).unwrap().handle;
+    let state = vfs.state().unwrap();
+    assert_eq!(state.views.len(), 1);
+    assert!(vfs.unbind_slot_view(slot).is_some());
+    vfs.restore_state(&state).unwrap();
+    assert!(vfs.slot_view(slot).is_some(), "bound as saved");
+    assert_eq!(read(&mut vfs, slot, 0, SLOT_HEADER_LEN), published());
+    assert_eq!(read(&mut vfs, slot, 0x1000, 0x10), source_bytes()[0x1000..0x1010]);
+    drop(vfs);
+    // A new process, with no record kept.
+    let mut fresh = Vfs::with_storage(Config::new(&temp.0, 0x4D530064)).unwrap();
+    fresh.restore_state(&state).unwrap();
+    assert!(fresh.slot_view(slot).is_some());
+    assert_eq!(read(&mut fresh, slot, 0x1000, 0x10), source_bytes()[0x1000..0x1010]);
+}

@@ -158,6 +158,12 @@ impl SlotView {
     pub fn header(&self) -> &[u8; SLOT_HEADER_LEN] {
         &self.header
     }
+    /// Puts back a header overlay the game wrote in an earlier process or
+    /// before a snapshot (docs/runtime/cache-slots-host-copy.md, "Bound
+    /// slots across launches").
+    pub(crate) fn set_header(&mut self, header: &[u8; SLOT_HEADER_LEN]) {
+        self.header.copy_from_slice(header);
+    }
     /// The change [`SlotView::check_identity`] found, if any.
     pub fn changed(&self) -> Option<&SlotViewError> {
         self.changed.as_ref()
