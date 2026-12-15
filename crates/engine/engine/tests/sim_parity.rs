@@ -1073,9 +1073,11 @@ fn regions(m: &Machine, xbe: Option<&xbe::Xbe<'_>>) -> Vec<Region> {
     if let Some(a) = m.word(ARENA_POINTER).filter(|&a| a != 0) {
         out.push(Region { start: a, end: a.saturating_add(ARENA_LEN), label: "game-state arena".into(), element: None });
     }
-    // The Havok heap (`sim_havok::heap`): `[0x479888]` is its base.
+    // The Havok heap (`sim_havok::heap`): `[0x479888]` is its base, its
+    // usable size the word 8 below (retail's `0x105470` or a raised limit's).
     if let Some(h) = m.word(0x0047_9888).filter(|&h| h != 0) {
-        out.push(Region { start: h, end: h.saturating_add(0x0010_5470), label: "havok heap".into(), element: None });
+        let size = m.word(h.wrapping_sub(8)).unwrap_or(0x0010_5470);
+        out.push(Region { start: h, end: h.saturating_add(size), label: "havok heap".into(), element: None });
     }
     if let Some(x) = xbe {
         for s in &x.sections {

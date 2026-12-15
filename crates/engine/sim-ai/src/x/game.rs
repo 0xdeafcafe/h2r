@@ -8,12 +8,17 @@ use crate::fp;
 /// `bfe60` (`edx` a bit index, stack 0 the pair table at `[0x4f55ec] + 0xc4`): whether the bit
 /// is set. The table is the game store's second pair table (`sim_game::timers::State`).
 pub fn fbfe60(cx: &mut AiCx, index: i32) -> bool {
-    let words = &cx.game.timers.pairs_b;
-    let word = words.get((index >> 5) as usize).copied();
-    match word {
-        Some(w) => w >> (index & 31) & 1 != 0,
-        None => panic!("sim-ai: pair bit {index} lies outside the 16x16 table"),
-    }
+    let at = index >> 5;
+    let word = match usize::try_from(at).ok().and_then(|i| cx.game.timers.pairs_b.get(i)) {
+        Some(w) => *w,
+        None => {
+            // `bfe70`: `sar edx, 5; and eax, [ecx+edx*4]` reads whatever word the index names.
+            crate::gap!((), "bfe60: a pair bit outside the 16x16 table, read from guest memory", 0xbfe73u32);
+            let table = cx.mem_u32(0x004f_55ec).wrapping_add(0xc4);
+            cx.mem_u32(table.wrapping_add((at as u32).wrapping_mul(4)))
+        }
+    };
+    word >> (index & 31) & 1 != 0
 }
 
 /// `15e020` (stack 0 and 1 two teams, `ret 8`): the game engine's own allegiance test, a virtual call
@@ -193,6 +198,19 @@ mod tests {
             host: m,
         };
         body(&mut cx)
+    }
+
+    /// `bfe70`: a bit past the store's 16x16 table reads the word the index names past the guest's table
+    /// at `[0x4f55ec] + 0xc4`, a gap.
+    #[test]
+    fn a_pair_bit_past_the_table_reads_the_guests_word_there() {
+        let table = 0x0200_0000u32;
+        let mut m = Mem::default();
+        m.write_mem(0x004f_55ec, &table.to_le_bytes());
+        m.write_mem(table + 0xc4 + 16 * 4, &(1u32 << 5).to_le_bytes());
+        let (set, clear) = logging::gap::carry_on(|| with_cx(&mut m, |cx| (fbfe60(cx, 16 * 32 + 5), fbfe60(cx, 16 * 32 + 6))));
+        assert!(set);
+        assert!(!clear);
     }
 
     const SESSION_AT: u32 = 0x0100_0000;

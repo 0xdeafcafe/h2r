@@ -294,7 +294,8 @@ mod tests {
 
     #[test]
     fn free_is_the_block_less_both_ends() {
-        let m = block(0x2f_0000, 0x1_4000);
+        let mut m = block(0x2f_0000, 0x1_4000);
+        m.put_u32(SIDE_BASE, 0x8370_0000).put_u32(SIDE_USED, 0x4000).put_u32(SIDE_CRC, 0x9abc_def0);
         let v = state(&m, Some(0x31_0000), false);
         assert_eq!(v["allocated"], true);
         assert_eq!(v["base"], BLOCK);
@@ -305,8 +306,7 @@ mod tests {
         assert_eq!(v["allocator"], BLOCK + 0x1288);
         assert_eq!(v["allocator_alloc"], 0x0012_4700);
         assert_eq!(v["backing"]["asked"], SIZE);
-        // The side arena is unmapped here: its words read as null.
-        assert!(v["side_arena"]["base"].is_null());
+        assert_eq!(v["side_arena"], serde_json::json!({ "base": 0x8370_0000u32, "used": 0x4000, "size_crc": 0x9abc_def0u32 }));
     }
 
     #[test]

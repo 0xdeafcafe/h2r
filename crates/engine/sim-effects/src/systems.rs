@@ -58,13 +58,14 @@ pub trait Records {
     fn set_word(&mut self, m: &mut dyn GuestMemory, slot: u16, at: usize, v: u32) -> Result<(), MemFault>;
 }
 
-/// The store's records. A slot the store does not hold panics by name: a
-/// system naming a freed effect would have retail write a dead datum.
+/// The store's records. A slot the store does not hold is a gap: a system
+/// naming a freed effect has retail read and write a dead datum, which
+/// nothing live reads; the read answers 0 and the write is dropped.
 impl Records for EffectTable {
     fn word(&mut self, _: &dyn GuestMemory, slot: u16, at: usize) -> Result<u32, MemFault> {
         match self.handle_at(slot).and_then(|h| self.get(h)) {
             Some(e) => Ok(e.raw_u32(at)),
-            None => panic!("effects: particle systems: word {at:#x} of effect slot {slot}, which is not live"),
+            None => logging::gap!(Ok(0), "effects: particle systems read a word of an effect slot that is not live (retail reads the dead datum); it reads 0"),
         }
     }
 
@@ -74,7 +75,7 @@ impl Records for EffectTable {
                 self.get_mut(h).expect("a live handle").set_raw_u32(at, v);
                 Ok(())
             }
-            None => panic!("effects: particle systems: word {at:#x} of effect slot {slot}, which is not live"),
+            None => logging::gap!(Ok(()), "effects: particle systems write a word of an effect slot that is not live (retail writes the dead datum); the write is dropped"),
         }
     }
 }
@@ -570,6 +571,20 @@ mod tests {
             g.put_u32(fx + 0x114 + pair * 8, 0x8000_0000 | i);
         }
         g
+    }
+
+    #[test]
+    fn a_word_of_a_free_effect_slot_reads_0_and_drops_the_write() {
+        let mut g = world();
+        let mut t = EffectTable::new(4, 0x6566);
+        let read = logging::gap::probe(|| Records::word(&mut t, &g, 3, 0x10).unwrap());
+        if let Some(v) = read {
+            assert_eq!(v, 0);
+        }
+        let wrote = logging::gap::probe(|| Records::set_word(&mut t, &mut g, 3, 0x10, 7).unwrap());
+        if wrote.is_some() {
+            assert!(t.handle_at(3).is_none());
+        }
     }
 
     #[test]

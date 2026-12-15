@@ -37,6 +37,10 @@ impl Mem for RtMem {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         Some(Arc::new(RtMem(Arc::clone(&self.0))))
     }
+    /// The counter generated code's `rdtsc` reads (`h2shim_v1_rdtsc`).
+    fn tsc(&self) -> Option<u64> {
+        Some(self.0.read_tsc())
+    }
 }
 
 // A guest call unwinds out of the poll before the executor starts it.
@@ -210,7 +214,7 @@ pub fn start_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::with_mxcsr(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr);
+    let cx = Cx::with_fpu(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr, cpu.x87.control);
     let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
     drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, _nest: nest }, at)
@@ -236,7 +240,7 @@ pub(crate) fn start_render_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::with_mxcsr(RenderMem, entry, cpu.mxcsr);
+    let cx = Cx::with_fpu(RenderMem, entry, cpu.mxcsr, cpu.x87.control);
     let rt = Arc::clone(ctx.runtime());
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();
@@ -341,6 +345,18 @@ fn transfer(
             if let Some(x) = ret.xmm0 {
                 cpu.xmm[0] = u128::from(x).to_le_bytes();
             }
+            // The body's own float instructions' flags and condition codes.
+            if let Some((and, or)) = ret.mxcsr {
+                cpu.mxcsr = (cpu.mxcsr & and) | or;
+            }
+            if let Some((and, or)) = ret.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
+            }
+            if let Some(t) = ret.tail {
+                // Retail's `jmp` after its epilogue: `ESP` is the entry's, the
+                // caller's return address on top, and `t` returns through it.
+                return Ok(TransferAbi::jump(t));
+            }
             mem.ret(cpu, u32::from(ret.pop))
         }
         Step::Done(Err(e)) => {
@@ -383,6 +399,9 @@ fn transfer(
             }
             if let Some((and, or)) = c.mxcsr {
                 cpu.mxcsr = (cpu.mxcsr & and) | or;
+            }
+            if let Some((and, or)) = c.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
             }
             let before = x87_top(cpu);
             for v in &c.x87 {

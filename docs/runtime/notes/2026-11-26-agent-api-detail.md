@@ -2207,8 +2207,8 @@ h2 agent sim spawn <vehi tag name> 'pos=[40,-80,2]' yaw=180
 - **Set** passes the position pointer in EAX, forward in ECX and up in
   EDX to `OBJECT_SET_POSITION` (`0xb75a0`), with `(datum, 0, 0)` on the
   stack. The projectile step loads all three registers before its call
-  to `OBJECT_SET_TRANSFORM`. [Retail call sites](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L114),
-  [register setup and call](../../../crates/engine/engine/src/sim_objects/projectile_step.rs#L1767).
+  to `OBJECT_SET_TRANSFORM`. [The step's call](../../../crates/engine/sim-objects/src/projectile_step.rs#L205),
+  [register setup and call](../../../crates/engine/sim-bridge/src/sim_projectile/step.rs#L463).
   The orientation-only teleport uses a null position.
   A position-only move leaves the orientation pointers null. A partial
   turn reads the missing axis from the body and requires the resulting

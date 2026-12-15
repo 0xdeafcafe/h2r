@@ -1,9 +1,7 @@
 //! The unit update as typed Rust over typed guest callouts
 //! (docs/engine/sim-world/sim-world-design.md, slice K1): `c6b30` and everything
-//! under it that is typed (`sim_objects::unit_update`), replacing the
-//! register-level bodies of `engine::sim_objects::{unit,
-//! unit_state::seats}` that only `c6b30` called, and (`anim`, slice K2) the
-//! unit animation state `111650` that replaces `unit_anim`.
+//! under it that is typed (`sim_objects::unit_update`), and (`anim`, slice K2) the unit animation
+//! state `111650`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
 //! [`UnitCalls`] runs on the World's table. [`UpdateObjects`] publishes
@@ -74,11 +72,13 @@ pub mod anim;
 pub mod anim_leaves;
 pub mod kernels;
 pub mod leaves;
+pub mod requests;
+pub mod biped_leaves;
 
 /// The label of the entry.
 pub const LABEL: &str = "units: typed";
 
-/// The points whose register-level bodies this replaces: `c6b30` and the
+/// The points this replaces: `c6b30` and the
 /// children only it called (`c6740`, `c6810`, `c6990`, `114c60`, `c50a0`,
 /// `c5eb0`, `ce0c0`), which the kernel runs typed, the movement `c60c0` and
 /// the animation state `111650`. The clamp `cba50` stays a body: the
@@ -1081,8 +1081,10 @@ pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::Type
         (leaves::LABEL, &leaves::REPLACED),
         (kernels::LABEL, &kernels::REPLACED),
         (anim_leaves::LABEL, &anim_leaves::REPLACED),
+        (requests::LABEL, &requests::REPLACED),
+        (biped_leaves::LABEL, &biped_leaves::REPLACED),
     ],
-    calls: &[GUEST_CALLS, kernels::GUEST_CALLS, anim_leaves::GUEST_CALLS],
+    calls: &[GUEST_CALLS, kernels::GUEST_CALLS, anim_leaves::GUEST_CALLS, requests::GUEST_CALLS, biped_leaves::GUEST_CALLS],
     install,
 };
 
@@ -1108,6 +1110,8 @@ pub(crate) fn install(b: &mut Builder) {
     leaves::install(b);
     kernels::install(b);
     anim_leaves::install(b);
+    requests::install(b);
+    biped_leaves::install(b);
 }
 
 /// `c5890`'s registers: its callers (`c50a0`, `c57a0`) hold the unit in

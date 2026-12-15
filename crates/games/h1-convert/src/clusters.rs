@@ -576,8 +576,13 @@ pub fn split_by_cluster(
 /// A structure's render geometry laid out by cluster.
 #[derive(Debug, Clone, Default)]
 pub struct Laid {
-    /// One section per Halo 1 cluster.
+    /// One section per Halo 1 cluster; on the wide render path each is
+    /// its cluster's part table ([`crate::structure::wide::WideRun::part_table`]).
     pub sections: Vec<Section>,
+    /// On the wide render path, each cluster's run and why the level took
+    /// the path ([`crate::structure::wide::pack`]); `None` on the retail
+    /// path.
+    pub wide: Option<(Vec<crate::structure::wide::WideRun>, String)>,
     /// The portals and each cluster's portal list.
     pub visibility: Visibility,
     /// Each lit cluster's lightmap page, in the order the sections'
@@ -588,7 +593,9 @@ pub struct Laid {
 /// Lays out `meshes` ([`crate::structure::meshes`], `material[i]` mesh
 /// `i`'s structure material) by Halo 1 cluster: each lit cluster's
 /// lightmap page ([`lightmap_pages`], over the Halo 1 lightmap bitmap's
-/// page sizes), one section per cluster ([`pack_clusters`]) and the
+/// page sizes), one section per cluster ([`pack_clusters`]; past one
+/// section's `u16` indices, one wide run per cluster instead,
+/// [`crate::structure::wide::pack`]) and the
 /// portals ([`portals`]; `planes` is the collision BSP's plane count).
 pub fn lay_out(
     h1: &H1Map,
@@ -610,8 +617,13 @@ pub fn lay_out(
             .collect()
     };
     let pages = lightmap_pages(meshes, &page_sizes, clusters)?;
+    let (sections, wide) = match crate::structure::wide::pack(meshes, material, clusters)? {
+        crate::structure::wide::Packing::Retail(sections) => (sections, None),
+        crate::structure::wide::Packing::Wide { runs, why } => (runs.iter().map(|r| r.part_table()).collect(), Some((runs, why))),
+    };
     Ok(Laid {
-        sections: pack_clusters(meshes, material, clusters)?,
+        sections,
+        wide,
         visibility: portals(src, clusters, planes)?,
         pages,
     })

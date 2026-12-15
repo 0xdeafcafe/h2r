@@ -167,11 +167,27 @@ fn held_weapon(body: &ObjectRecord) -> u32 {
     if slot == -1 {
         return NONE;
     }
+    weapon_in_slot(body, slot).unwrap_or_else(|w| {
+        crate::gap!((), "1e1f20: a held weapon slot outside the unit's four, read where the index points", 0x1e1f20u32);
+        w
+    })
+}
+
+/// The weapon in the unit's slot `slot` (`[unit + 0x218 + slot * 4]`, as `1e1f20` and `1e2a90` read it):
+/// `Ok` for one of the four, `Err` with the word retail reads where a slot outside them points, in the
+/// body or past it (guest memory, zero where it faults).
+pub(crate) fn weapon_in_slot(body: &ObjectRecord, slot: i8) -> Result<u32, u32> {
     let weapons = body.unit_field(UnitPart::WEAPONS);
-    match weapons.get(slot as usize) {
-        Some(w) => w.0,
-        None => panic!("sim-ai: held weapon slot {slot} is outside the unit's four"),
+    if let Some(w) = usize::try_from(slot).ok().and_then(|s| weapons.get(s)) {
+        return Ok(w.0);
     }
+    let at = sim_objects::unit_part::BODY_OFFSET as i64 + i64::from(UnitPart::WEAPONS.offset) + i64::from(slot) * 4;
+    if let Some(b) = usize::try_from(at).ok().and_then(|a| body.body.get(a..a + 4)) {
+        return Err(u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    }
+    let mut b = [0u8; 4];
+    crate::guest::guest_bytes(body.body_addr.wrapping_add(at as u32), &mut b);
+    Err(u32::from_le_bytes(b))
 }
 
 /// `1e13f0` (`eax` an actor): whether the actor's object is clear of the two body flags
@@ -193,10 +209,7 @@ pub async fn f1e13f0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     if other == NONE {
         return false;
     }
-    let swarm = match cx.ai.swarms.handle_at(other as u16).and_then(|h| cx.ai.swarms.get(h)) {
-        Some(s) => s,
-        None => panic!("sim-ai: swarm slot {:#x} is free", other & 0xffff),
-    };
+    let swarm = crate::slot!(cx.ai, swarms, other);
     let mut current = swarm.object();
     while current != NONE {
         let next = {
@@ -542,7 +555,16 @@ pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
         let block_3c = f1e53e0(cx, character, key);
         let weapons = {
             let u = cx.obj(unit_raw);
-            let pick = |slot: i8| if slot == -1 { NONE } else { u.unit_field(UnitPart::WEAPONS)[slot as usize].0 };
+            // `1e2d12`, `1e2d44`: `[unit + 0x218 + slot * 4]`, a slot outside the four read where it points.
+            let pick = |slot: i8| {
+                if slot == -1 {
+                    return NONE;
+                }
+                weapon_in_slot(u, slot).unwrap_or_else(|w| {
+                    crate::gap!((), "1e2a90: a weapon slot outside the unit's four, read where the index points", 0x1e2d12u32);
+                    w
+                })
+            };
             [pick(u.unit_field(UnitPart::WEAPON_INDEX)), pick(u.unit_field(UnitPart::LEFT_WEAPON_INDEX))]
         };
         let mode = cx.engine_mode();
@@ -590,9 +612,7 @@ pub async fn f1e2a90(cx: &mut AiCx<'_>, actor: Handle) {
     }
     let clump = cx.actor(actor).clump();
     if clump != NONE {
-        let slot = clump as u16;
-        let Some(h) = cx.ai.clumps.handle_at(slot) else { panic!("sim-ai: clump slot {slot:#x} is free") };
-        let c = cx.ai.clumps.get_mut(h).expect("live");
+        let c = crate::slot_mut!(cx.ai, clumps, clump);
         c.set_actors(c.actors().wrapping_add(1));
     }
     f1e1a00(cx, actor, 1).await;
@@ -694,10 +714,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
         }
         let slot = word(at + 2) as isize as usize;
         let joint = u32::from_le_bytes([refs[at + 4], refs[at + 5], refs[at + 6], refs[at + 7]]);
-        let Some(h) = cx.ai.joints.handle_at(joint as u16) else {
-            panic!("sim-ai: joint slot {:#x} is free", joint & 0xffff);
-        };
-        let j = cx.ai.joints.get_mut(h).expect("live");
+        let j = crate::slot_mut!(cx.ai, joints, joint);
         j.bytes[slot * 12 + 4..slot * 12 + 8].copy_from_slice(&NONE.to_le_bytes());
         j.bytes[slot * 12 + 8..slot * 12 + 10].copy_from_slice(&1u16.to_le_bytes());
         let mut refs = cx.actor(actor).joint_refs();
@@ -717,21 +734,13 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
     // The prop references: let go of each, free its track and itself.
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let slot = pr as u16;
-        let next = {
-            let Some(h) = cx.ai.prop_refs.handle_at(slot) else {
-                panic!("sim-ai: prop reference slot {slot:#x} is free");
-            };
-            cx.ai.prop_refs.get(h).expect("live").next()
-        };
+        let next = crate::slot!(cx.ai, prop_refs, pr).next();
         f1e2150(cx, pr, actor).await;
-        let h = cx.ai.prop_refs.handle_at(slot).expect("the reference is still live");
-        let track = cx.ai.prop_refs.get(h).expect("live").track();
+        let track = crate::slot!(cx.ai, prop_refs, pr).track();
         if track != NONE {
-            let th = cx.ai.tracks.handle_at(track as u16).expect("the track is live");
-            let _ = cx.ai.tracks.free(th);
+            crate::slots::delete(&mut cx.ai.tracks, "track", track);
         }
-        let _ = cx.ai.prop_refs.free(h);
+        crate::slots::delete(&mut cx.ai.prop_refs, "prop reference", pr);
         pr = next;
     }
     cx.actor_mut(actor).set_prop_refs(NONE);
@@ -804,8 +813,7 @@ pub async fn f1e1a00(cx: &mut AiCx<'_>, actor: Handle, flag: u32) {
         let n = cx.ai.globals.active_actors();
         cx.ai.globals.set_active_actors(n.wrapping_sub(1));
     }
-    let h = cx.ai.actors.handle_at(actor.index()).expect("the actor is still live");
-    let _ = cx.ai.actors.free(h);
+    crate::slots::delete(&mut cx.ai.actors, "actor", actor.raw());
 }
 
 /// `1e3b60` (`actor` on the stack): the actor's behaviour update for the tick it is selected.
@@ -1252,12 +1260,8 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             if reference == NONE {
                 break 'noted;
             }
-            let rh = match cx.ai.prop_refs.handle_at(reference as u16) {
-                Some(h) => h,
-                None => panic!("sim-ai: prop reference slot {:#x} is free", reference & 0xffff),
-            };
             let (track, perception) = {
-                let r = cx.ai.prop_refs.get(rh).expect("live");
+                let r = crate::slot!(cx.ai, prop_refs, reference);
                 (r.track(), r.o18())
             };
             if track == NONE {
@@ -1272,7 +1276,7 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
             }
             x::ai::f264210(cx, reference, actor).await;
             let (track, prop_raw, level) = {
-                let r = cx.ai.prop_refs.get(rh).expect("live");
+                let r = crate::slot!(cx.ai, prop_refs, reference);
                 (r.track(), r.prop(), r.o24())
             };
             let seen = crate::notices::prop_at(cx, prop_raw).o25() != 0;
@@ -1407,7 +1411,8 @@ fn block_34_pointer(character: u32, read: &mut dyn FnMut(u32) -> u32, tags: u32)
         }
         tag = read(def.wrapping_add(8));
     }
-    panic!("sim-ai: f1e4990 (0x1e4990): the parent chain of {character:#010x} loops")
+    // Retail walks a looping chain for ever; the walk ends as one with no such block.
+    logging::gap!(0, "sim-ai: f1e4990 (0x1e4990): a character's parent chain loops; the walk ends")
 }
 
 #[cfg(test)]
@@ -1467,8 +1472,9 @@ pub(crate) enum PositionRecord {
     Track(u32),
 }
 
-pub(crate) fn position_record(cx: &AiCx, reference: Handle) -> PositionRecord {
-    let r = cx.ai.prop_refs.get(reference).expect("the reference is live");
+#[track_caller]
+pub(crate) fn position_record(cx: &AiCx, reference: u32) -> PositionRecord {
+    let r = crate::slot!(cx.ai, prop_refs, reference);
     let kind = r.o18();
     let word = match PERCEPTION_KIND_RECORD_WORD.get(kind as usize) {
         Some(w) => *w,
@@ -1541,15 +1547,11 @@ pub async fn f1e23c0(cx: &mut AiCx<'_>, actor: Handle) {
     }
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
-            Some(h) => h,
-            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
-        };
         let (next, track) = {
-            let r = cx.ai.prop_refs.get(reference).expect("live");
+            let r = crate::slot!(cx.ai, prop_refs, pr);
             (r.next(), r.track())
         };
-        let at = position_record(cx, reference);
+        let at = position_record(cx, pr);
         {
             let (bytes, base) = record_bytes(cx, at);
             bytes[base + 0x28..base + 0x2c].copy_from_slice(&NONE.to_le_bytes());
@@ -1605,15 +1607,11 @@ pub async fn f1e1500(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     }
     let mut pr = cx.actor(actor).prop_refs();
     while pr != NONE {
-        let reference = match cx.ai.prop_refs.handle_at(pr as u16) {
-            Some(h) => h,
-            None => panic!("sim-ai: prop reference slot {:#x} is free", pr & 0xffff),
-        };
         let (next, track) = {
-            let r = cx.ai.prop_refs.get(reference).expect("live");
+            let r = crate::slot!(cx.ai, prop_refs, pr);
             (r.next(), r.track())
         };
-        let at = position_record(cx, reference);
+        let at = position_record(cx, pr);
         let from = {
             let (bytes, base) = record_bytes(cx, at);
             let f = |o: usize| f32::from_le_bytes([bytes[base + o], bytes[base + o + 1], bytes[base + o + 2], bytes[base + o + 3]]);
@@ -1699,7 +1697,8 @@ mod perception_rate_tests {
         let mut objects = crate::cx::Objects::default();
         let players = crate::cx::Players::default();
         let game = crate::cx::Game::default();
-        let (mut rng, tags, nav, mut host) = (Rng::new(1), AiTags::default(), Nav::default(), Quiet);
+        let tags = AiTags::default().with_scenario_ai(None);
+        let (mut rng, nav, mut host) = (Rng::new(1), Nav::default(), Quiet);
         let mut cx = AiCx {
             ai,
             objects: &mut objects,
@@ -1753,5 +1752,42 @@ mod perception_rate_tests {
         ai.globals.set_cursor(-1);
         tick(&mut ai);
         assert_eq!((selected(&ai).len(), ai.globals.cursor()), (5, 4));
+    }
+}
+
+#[cfg(test)]
+mod weapon_slot_tests {
+    use super::*;
+
+    /// A unit body whose four weapon slots (`+0x218`) hold 1 to 4 and whose words past them hold 5 and 6, and the word before them (`+0x214`) 0x80000000.
+    fn unit(held: i8) -> ObjectRecord {
+        let mut body = vec![0u8; 0x400];
+        for (i, w) in [0x8000_0001u32, 0x8000_0002, 0x8000_0003, 0x8000_0004, 0x8000_0005, 0x8000_0006].into_iter().enumerate() {
+            body[0x218 + 4 * i..0x21c + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        body[0x214..0x218].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+        let mut r = ObjectRecord { body_size: 0x400, body, ..Default::default() };
+        r.set_unit_field(UnitPart::WEAPON_INDEX, held);
+        r
+    }
+
+    /// `1e1f20`: a held slot outside the four reads `[unit + 0x218 + slot * 4]`, past them or before them.
+    #[test]
+    fn a_held_slot_outside_the_four_reads_where_the_index_points() {
+        assert_eq!(held_weapon(&unit(1)), 0x8000_0002);
+        assert_eq!(held_weapon(&unit(-1)), NONE);
+        let (past, before) = logging::gap::carry_on(|| (held_weapon(&unit(5)), held_weapon(&unit(-2))));
+        assert_eq!(past, 0x8000_0006);
+        // Slot -2 is `+0x210`: two zero bytes, the held index itself (0xfe) and the left index (0).
+        assert_eq!(before, 0x00fe_0000);
+    }
+
+    /// `1e2d12`, `1e2d44`: `1e2a90` reads both slots the same way.
+    #[test]
+    fn a_weapon_slot_outside_the_four_is_the_word_it_names() {
+        let u = unit(0);
+        assert_eq!(weapon_in_slot(&u, 3), Ok(0x8000_0004));
+        assert_eq!(weapon_in_slot(&u, 4), Err(0x8000_0005));
+        assert_eq!(weapon_in_slot(&u, -1), Err(0x8000_0000));
     }
 }

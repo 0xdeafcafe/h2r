@@ -10,6 +10,8 @@
 use h1_map::bsp::{self as h1, CollisionBsp};
 use tags::collision::{Bsp, Bsp2dRef, Child, Child2d, Edge, Leaf, Node3d, Plane, Surface, Vertex};
 
+pub use crate::surface_query::{Kid, Kid2};
+
 use crate::{Error, Result};
 
 /// Largest 3D node or leaf index Halo 2's 24-bit children hold (bit 23 is
@@ -83,40 +85,191 @@ pub const MAX_RING: usize = 64;
 /// path (docs/engine/sim-collision/collision-queries.md, "Volume search").
 pub const MAX_DEPTH: usize = 128;
 
+/// A collision BSP as the tree checks and walks below read it: Halo 2's
+/// `u16` form ([`Bsp`]) or the neutral wide form
+/// ([`level_geo::wide_bsp::WideBsp`], every index a `u32`), so one
+/// implementation answers a level past a `u16` field
+/// (docs/engine/wide-geometry.md, "The neutral entry").
+pub trait Tree {
+    fn node_count(&self) -> usize;
+    fn leaf_count(&self) -> usize;
+    fn edge_count(&self) -> usize;
+    fn node_2d_count(&self) -> usize;
+    fn surface_count(&self) -> usize;
+    /// A 3D node's plane index (no flag) and its back and front children.
+    fn node(&self, i: usize) -> Option<(usize, Kid, Kid)>;
+    fn plane(&self, i: usize) -> Option<[f32; 4]>;
+    /// A leaf's first 2D reference and reference count.
+    fn leaf_refs(&self, i: usize) -> Option<(usize, usize)>;
+    /// A 2D reference's plane index, flip and root.
+    fn reference(&self, i: usize) -> Option<(usize, bool, Kid2)>;
+    /// A 2D node's line `a, b, d` and its back and front children.
+    fn node_2d(&self, i: usize) -> Option<([f32; 3], Kid2, Kid2)>;
+    /// Surface `k`'s ring as the Rust walk follows it: the edges walked
+    /// from its first edge, the right side taking the reverse edge, until
+    /// the first edge comes round, an edge is missing, or one past
+    /// [`Tree::edge_count`] have been walked.
+    fn ring_edges(&self, k: usize) -> usize;
+}
+
+impl Tree for Bsp {
+    fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+    fn leaf_count(&self) -> usize {
+        self.leaves.len()
+    }
+    fn edge_count(&self) -> usize {
+        self.edges.len()
+    }
+    fn node_2d_count(&self) -> usize {
+        self.nodes_2d.len()
+    }
+    fn surface_count(&self) -> usize {
+        self.surfaces.len()
+    }
+    fn node(&self, i: usize) -> Option<(usize, Kid, Kid)> {
+        let n = self.nodes.get(i)?;
+        let kid = |c| match c {
+            Child::Node(n) => Kid::Node(n as usize),
+            Child::Leaf(l) => Kid::Leaf(l as usize),
+            Child::None => Kid::Solid,
+        };
+        Some((usize::from(n.plane & 0x7fff), kid(n.back), kid(n.front)))
+    }
+    fn plane(&self, i: usize) -> Option<[f32; 4]> {
+        self.planes.get(i).map(|p| p.0)
+    }
+    fn leaf_refs(&self, i: usize) -> Option<(usize, usize)> {
+        let l = self.leaves.get(i)?;
+        Some((l.first_ref as usize, usize::from(l.ref_count)))
+    }
+    fn reference(&self, i: usize) -> Option<(usize, bool, Kid2)> {
+        let r = self.refs.get(i)?;
+        Some((usize::from(r.plane & 0x7fff), r.plane & 0x8000 != 0, kid2(r.target())))
+    }
+    fn node_2d(&self, i: usize) -> Option<([f32; 3], Kid2, Kid2)> {
+        let n = self.nodes_2d.get(i)?;
+        Some((n.plane, kid2(n.back), kid2(n.front)))
+    }
+    fn ring_edges(&self, k: usize) -> usize {
+        let Some(s) = self.surfaces.get(k) else { return 0 };
+        let (mut e, mut n) = (s.first_edge, 0usize);
+        while let Some(edge) = self.edges.get(usize::from(e)) {
+            n += 1;
+            e = if usize::from(edge.right_surface) == k { edge.reverse_edge } else { edge.forward_edge };
+            if e == s.first_edge || n > self.edges.len() {
+                break;
+            }
+        }
+        n
+    }
+}
+
+/// A `u16`-form 2D child: `Surface(0x7fff)`, the engine's none, stays a
+/// surface word, as the sphere walk counts it.
+fn kid2(c: Child2d) -> Kid2 {
+    match c {
+        Child2d::Node(n) => Kid2::Node(n.into()),
+        Child2d::Surface(s) => Kid2::Surface(s.into()),
+    }
+}
+
+impl Tree for level_geo::wide_bsp::WideBsp {
+    fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+    fn leaf_count(&self) -> usize {
+        self.leaves.len()
+    }
+    fn edge_count(&self) -> usize {
+        self.edges.len()
+    }
+    fn node_2d_count(&self) -> usize {
+        self.nodes_2d.len()
+    }
+    fn surface_count(&self) -> usize {
+        self.surfaces.len()
+    }
+    fn node(&self, i: usize) -> Option<(usize, Kid, Kid)> {
+        let n = self.nodes.get(i)?;
+        Some((n.plane as usize, wide_kid(n.child[0]), wide_kid(n.child[1])))
+    }
+    fn plane(&self, i: usize) -> Option<[f32; 4]> {
+        self.planes.get(i).map(|p| p.map(f32::from_bits))
+    }
+    fn leaf_refs(&self, i: usize) -> Option<(usize, usize)> {
+        let l = self.leaves.get(i)?;
+        Some((l.first_ref as usize, usize::from(l.ref_count)))
+    }
+    fn reference(&self, i: usize) -> Option<(usize, bool, Kid2)> {
+        let r = self.refs.get(i)?;
+        Some((r.plane as usize, r.flip, wide_kid2(r.node)))
+    }
+    fn node_2d(&self, i: usize) -> Option<([f32; 3], Kid2, Kid2)> {
+        let n = self.nodes_2d.get(i)?;
+        Some((n.plane.map(f32::from_bits), wide_kid2(n.child[0]), wide_kid2(n.child[1])))
+    }
+    fn ring_edges(&self, k: usize) -> usize {
+        let Some(s) = self.surfaces.get(k) else { return 0 };
+        let (mut e, mut n) = (s.first_edge, 0usize);
+        while let Some(edge) = self.edges.get(e as usize) {
+            n += 1;
+            e = if edge.surface[1] as usize == k { edge.edge[1] } else { edge.edge[0] };
+            if e == s.first_edge || n > self.edges.len() {
+                break;
+            }
+        }
+        n
+    }
+}
+
+/// A neutral 3D child word: [`level_geo::wide_bsp::NONE`] solid, the leaf
+/// bit a leaf, else a node.
+pub fn wide_kid(c: u32) -> Kid {
+    use level_geo::wide_bsp::{LEAF, NONE};
+    if c == NONE {
+        Kid::Solid
+    } else if c & LEAF != 0 {
+        Kid::Leaf((c & (LEAF - 1)) as usize)
+    } else {
+        Kid::Node(c as usize)
+    }
+}
+
+/// A neutral 2D child word: [`level_geo::wide_bsp::NONE`] none, the
+/// surface bit a surface, else a node.
+pub fn wide_kid2(c: u32) -> Kid2 {
+    use level_geo::wide_bsp::{NONE, SURFACE};
+    if c == NONE {
+        Kid2::None
+    } else if c & SURFACE != 0 {
+        Kid2::Surface((c & !SURFACE) as usize)
+    } else {
+        Kid2::Node(c as usize)
+    }
+}
+
 /// The longest surface ring (edges) and the deepest 3D path (nodes) of
 /// `bsp`. A ring that doesn't close counts as one past `edges.len()`; a
 /// tree that loops counts as unbounded (`usize::MAX`).
-pub fn extent(bsp: &Bsp) -> (usize, usize) {
+pub fn extent<T: Tree + ?Sized>(bsp: &T) -> (usize, usize) {
     let (ring, depth, _) = shape(bsp);
     (ring, depth)
 }
 
 /// [`extent`], and the most parents any 3D node has (1 in a tree).
-pub fn shape(bsp: &Bsp) -> (usize, usize, usize) {
-    let mut ring = 0;
-    for (k, s) in bsp.surfaces.iter().enumerate() {
-        let (mut e, mut n) = (s.first_edge, 0usize);
-        while let Some(edge) = bsp.edges.get(usize::from(e)) {
-            n += 1;
-            e = if usize::from(edge.right_surface) == k {
-                edge.reverse_edge
-            } else {
-                edge.forward_edge
-            };
-            if e == s.first_edge || n > bsp.edges.len() {
-                break;
-            }
-        }
-        ring = ring.max(n);
-    }
+pub fn shape<T: Tree + ?Sized>(bsp: &T) -> (usize, usize, usize) {
+    let ring = (0..bsp.surface_count()).map(|k| bsp.ring_edges(k)).max().unwrap_or(0);
     // Longest root-to-leaf path, heights memoised per node; only a node
     // reached again while it is still on the current path is a loop.
-    let n = bsp.nodes.len();
+    let n = bsp.node_count();
     let mut parents = vec![0usize; n];
-    for node in &bsp.nodes {
-        for c in [node.back, node.front] {
-            if let Child::Node(k) = c
-                && let Some(p) = parents.get_mut(k as usize)
+    for i in 0..n {
+        let Some((_, back, front)) = bsp.node(i) else { continue };
+        for c in [back, front] {
+            if let Kid::Node(k) = c
+                && let Some(p) = parents.get_mut(k)
             {
                 *p += 1;
             }
@@ -126,9 +279,9 @@ pub fn shape(bsp: &Bsp) -> (usize, usize, usize) {
     let mut height = vec![0usize; n];
     let mut state = vec![0u8; n]; // 0 new, 1 on the path, 2 done
     let kids = |i: usize| {
-        let node = &bsp.nodes[i];
-        [node.back, node.front].into_iter().filter_map(|c| match c {
-            Child::Node(k) if (k as usize) < n => Some(k as usize),
+        let (back, front) = bsp.node(i).map_or((Kid::Solid, Kid::Solid), |(_, b, f)| (b, f));
+        [back, front].into_iter().filter_map(|c| match c {
+            Kid::Node(k) if k < n => Some(k),
             _ => None,
         })
     };
@@ -167,7 +320,7 @@ pub fn shape(bsp: &Bsp) -> (usize, usize, usize) {
 /// recurse with no memory of where they have been, so a shared subtree is
 /// walked once per path to it; a compiled BSP is a tree. Nothing is split
 /// or trimmed.
-pub fn check_bounds(bsp: &Bsp) -> Result<()> {
+pub fn check_bounds<T: Tree + ?Sized>(bsp: &T) -> Result<()> {
     let (ring, depth, shared) = shape(bsp);
     if ring > MAX_RING {
         return Err(Error::CollisionBound { what: "surface ring edges", value: ring, max: MAX_RING });
@@ -184,16 +337,16 @@ pub fn check_bounds(bsp: &Bsp) -> Result<()> {
 /// The leaf the engine's point walk puts `p` in (`d >= 0` is the front,
 /// docs/formats/tags/collision.md, "What the engine does with a BSP"), or
 /// `None` in solid. A looping tree ends at its node count.
-pub fn locate(bsp: &Bsp, p: [f32; 3]) -> Option<usize> {
-    let mut c = Child::Node(0);
-    for _ in 0..=bsp.nodes.len() {
+pub fn locate<T: Tree + ?Sized>(bsp: &T, p: [f32; 3]) -> Option<usize> {
+    let mut c = Kid::Node(0);
+    for _ in 0..=bsp.node_count() {
         match c {
-            Child::None => return None,
-            Child::Leaf(l) => return Some(l as usize),
-            Child::Node(n) => {
-                let node = bsp.nodes.get(n as usize)?;
-                let [x, y, z, d] = bsp.planes.get(usize::from(node.plane & 0x7fff))?.0;
-                c = if x * p[0] + y * p[1] + z * p[2] - d >= 0.0 { node.front } else { node.back };
+            Kid::Solid => return None,
+            Kid::Leaf(l) => return Some(l),
+            Kid::Node(n) => {
+                let (plane, back, front) = bsp.node(n)?;
+                let [x, y, z, d] = bsp.plane(plane)?;
+                c = if x * p[0] + y * p[1] + z * p[2] - d >= 0.0 { front } else { back };
             }
         }
     }
@@ -222,27 +375,27 @@ pub const MAX_PLACEMENT_SURFACE_TESTS: usize = 20_000;
 
 /// The volume search's sphere walk (`0x001ddea0`) over `bsp` for the sphere
 /// at `centre` of `radius`, counted: a node the sphere straddles records
-/// its plane with bit 15 set and walks the back child, then records it
-/// clear and walks the front; a leaf's references whose plane word is
-/// recorded walk their 2D tree (`0x001de220`: the child at `+0xc` when the
+/// its plane flipped and walks the back child, then records it clear and
+/// walks the front; a leaf's references whose plane and flip are recorded
+/// walk their 2D tree (`0x001de220`: the child at `+0xc` when the
 /// projected centre's distance is at most the radius, the one at `+0xe`
 /// when it is at least minus the radius), and each surface reached is one
 /// test. The surface tests' own cost (their vertex, edge and surface lists
 /// scanned up to 256 entries each) is what spends the game thread's
 /// budget, and the engine keeps no record of the surfaces it has tested.
-pub fn sphere_walk(bsp: &Bsp, centre: [f32; 3], radius: f32) -> SphereWalk {
+pub fn sphere_walk<T: Tree + ?Sized>(bsp: &T, centre: [f32; 3], radius: f32) -> SphereWalk {
     let mut out = SphereWalk::default();
-    let mut rec: Vec<u16> = Vec::new();
+    let mut rec: Vec<(usize, bool)> = Vec::new();
     // (child, recorded entries to keep): an explicit stack, the walk's
     // order, so a looping tree is bounded by the work cap below.
     enum Step {
-        Visit(Child),
-        Record(u16),
+        Visit(Kid),
+        Record(usize, bool),
         Drop,
     }
-    let cap = bsp.nodes.len().saturating_add(bsp.leaves.len()).saturating_mul(64).max(1 << 20);
+    let cap = bsp.node_count().saturating_add(bsp.leaf_count()).saturating_mul(64).max(1 << 20);
     let mut work = 0usize;
-    let mut stack = vec![Step::Visit(Child::Node(0))];
+    let mut stack = vec![Step::Visit(Kid::Node(0))];
     while let Some(s) = stack.pop() {
         work += 1;
         if work > cap {
@@ -250,42 +403,39 @@ pub fn sphere_walk(bsp: &Bsp, centre: [f32; 3], radius: f32) -> SphereWalk {
             return out;
         }
         match s {
-            Step::Record(w) => rec.push(w),
+            Step::Record(p, flip) => rec.push((p, flip)),
             Step::Drop => {
                 rec.pop();
             }
-            Step::Visit(Child::None) => {}
-            Step::Visit(Child::Leaf(l)) => {
+            Step::Visit(Kid::Solid) => {}
+            Step::Visit(Kid::Leaf(l)) => {
                 out.leaves += 1;
-                let Some(leaf) = bsp.leaves.get(l as usize) else { continue };
-                let first = leaf.first_ref as usize;
-                for r in bsp.refs.iter().skip(first).take(usize::from(leaf.ref_count)) {
-                    if rec.contains(&r.plane) {
-                        out.surface_tests = out
-                            .surface_tests
-                            .saturating_add(sphere_walk_2d(bsp, *r, centre, radius));
+                let Some((first, count)) = bsp.leaf_refs(l) else { continue };
+                for r in first..first.saturating_add(count) {
+                    let Some((plane, flip, root)) = bsp.reference(r) else { break };
+                    if rec.contains(&(plane, flip)) {
+                        out.surface_tests =
+                            out.surface_tests.saturating_add(sphere_walk_2d(bsp, plane, flip, root, centre, radius));
                     }
                 }
             }
-            Step::Visit(Child::Node(n)) => {
-                let Some(node) = bsp.nodes.get(n as usize) else { continue };
-                let Some(plane) = bsp.planes.get(usize::from(node.plane & 0x7fff)) else { continue };
-                let [x, y, z, d] = plane.0;
+            Step::Visit(Kid::Node(n)) => {
+                let Some((p, back, front)) = bsp.node(n) else { continue };
+                let Some([x, y, z, d]) = bsp.plane(p) else { continue };
                 let dist = x * centre[0] + y * centre[1] + z * centre[2] - d;
                 if radius > dist && dist > -radius {
-                    let p = node.plane & 0x7fff;
                     // Popped in reverse: record flipped, back; record
                     // clear, front; drop.
                     stack.push(Step::Drop);
-                    stack.push(Step::Visit(node.front));
-                    stack.push(Step::Record(p));
+                    stack.push(Step::Visit(front));
+                    stack.push(Step::Record(p, false));
                     stack.push(Step::Drop);
-                    stack.push(Step::Visit(node.back));
-                    stack.push(Step::Record(p | 0x8000));
+                    stack.push(Step::Visit(back));
+                    stack.push(Step::Record(p, true));
                 } else if dist >= radius {
-                    stack.push(Step::Visit(node.front));
+                    stack.push(Step::Visit(front));
                 } else {
-                    stack.push(Step::Visit(node.back));
+                    stack.push(Step::Visit(back));
                 }
             }
         }
@@ -293,39 +443,46 @@ pub fn sphere_walk(bsp: &Bsp, centre: [f32; 3], radius: f32) -> SphereWalk {
     out
 }
 
-/// The surfaces `0x001de220` reaches from reference `r` for the sphere.
-fn sphere_walk_2d(bsp: &Bsp, r: Bsp2dRef, centre: [f32; 3], radius: f32) -> usize {
-    let Some(plane) = bsp.planes.get(usize::from(r.plane & 0x7fff)) else { return 0 };
-    let [x, y, z, d] = plane.0;
+/// The surfaces `0x001de220` reaches from a reference on plane `plane`
+/// (`flip`) whose root is `root`, for the sphere. A none child counts as a
+/// surface word, as the `u16` form's `0xffff` is one.
+fn sphere_walk_2d<T: Tree + ?Sized>(
+    bsp: &T,
+    plane: usize,
+    flip: bool,
+    root: Kid2,
+    centre: [f32; 3],
+    radius: f32,
+) -> usize {
+    let Some(p) = bsp.plane(plane) else { return 0 };
+    let [x, y, z, d] = p;
     let dist = x * centre[0] + y * centre[1] + z * centre[2] - d;
     let on = [centre[0] - dist * x, centre[1] - dist * y, centre[2] - dist * z];
-    let uv = crate::surface_query::project(plane.0, r.plane & 0x8000 != 0, on);
+    let uv = crate::surface_query::project(p, flip, on);
     let mut tests = 0;
-    let mut stack = vec![r.target()];
+    let mut stack = vec![root];
     let mut steps = 0;
     while let Some(c) = stack.pop() {
         match c {
-            Child2d::Surface(_) => tests += 1,
-            Child2d::Node(n) => {
+            Kid2::Surface(_) | Kid2::None => tests += 1,
+            Kid2::Node(n) => {
                 steps += 1;
-                let Some(node) = bsp.nodes_2d.get(usize::from(n)) else { continue };
-                if steps > bsp.nodes_2d.len() {
+                let Some(([a, b, d2], back, front)) = bsp.node_2d(n) else { continue };
+                if steps > bsp.node_2d_count() {
                     break;
                 }
-                let [a, b, d2] = node.plane;
                 let e = a * uv[0] + b * uv[1] - d2;
                 if e >= -radius {
-                    stack.push(node.front);
+                    stack.push(front);
                 }
                 if radius >= e {
-                    stack.push(node.back);
+                    stack.push(back);
                 }
             }
         }
     }
     tests
 }
-
 /// Converts a Halo 1 collision BSP. Fails when an index or count is past
 /// what Halo 2's packed fields hold; nothing is dropped silently.
 pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
@@ -447,6 +604,315 @@ pub fn convert(src: &CollisionBsp) -> Result<Bsp> {
     };
     check_bounds(&bsp)?;
     Ok(bsp)
+}
+
+/// A Halo 1 collision BSP in the game-neutral form (`level_geo::wide_bsp`,
+/// docs/engine/wide-geometry.md, "The neutral entry"): every index a `u32`,
+/// so nothing past a Halo 2 `u16` field is refused. What [`convert`] keeps
+/// reads as [`convert`] then `level_geo::wide_bsp::from_tags` gives it
+/// (test `the_wide_form_is_the_narrow_one_widened`). Refused by name, as
+/// the guest's records hold them in the wide form too: a 3D child past 23
+/// bits, a leaf's flags past bit 0, its reference count past a byte, its
+/// first reference past [`level_geo::wide_bsp::LEAF_FIRST_LIMIT`].
+pub fn wide(src: &CollisionBsp) -> Result<level_geo::wide_bsp::WideBsp> {
+    use level_geo::wide_bsp::{
+        LEAF_FIRST_LIMIT, NONE, SURFACE, WideBsp, WideEdge, WideLeaf, WideNode, WideNode2d, WideRef, WideSurface, WideVertex,
+        leaf_child,
+    };
+    let too_big = |what: &'static str, value: u32, max: u32| Error::TooBig { what, value, max };
+    let child = |c: h1::Child| -> Result<u32> {
+        Ok(match c {
+            h1::Child::Solid => NONE,
+            h1::Child::Node(n) if n <= MAX_CHILD => n,
+            h1::Child::Leaf(l) if l <= MAX_CHILD => leaf_child(l),
+            h1::Child::Node(n) => return Err(too_big("3D node", n, MAX_CHILD)),
+            h1::Child::Leaf(l) => return Err(too_big("leaf", l, MAX_CHILD)),
+        })
+    };
+    // Bit 31 the flag, bits 0 to 30 the index.
+    let flagged = |v: u32| (v & 0x7fff_ffff, v & 0x8000_0000 != 0);
+    let child2d = |v: u32| if v & 0x8000_0000 != 0 { SURFACE | (v & 0x7fff_ffff) } else { v };
+    let nodes = src
+        .nodes
+        .iter()
+        .map(|n| Ok(WideNode { plane: n.plane, child: [child(n.back)?, child(n.front)?] }))
+        .collect::<Result<_>>()?;
+    let leaves = src
+        .leaves
+        .iter()
+        .map(|l| {
+            let flag = u8::try_from(l.flags).ok().filter(|f| *f <= 1).ok_or(too_big("leaf flags", l.flags.into(), 1))?;
+            let ref_count =
+                u8::try_from(l.ref_count).map_err(|_| too_big("leaf 2D reference count", l.ref_count.into(), 0xff))?;
+            let first_ref = match l.first_ref {
+                u32::MAX => 0xffff,
+                f if f < LEAF_FIRST_LIMIT => f,
+                f => return Err(too_big("leaf first 2D reference", f, LEAF_FIRST_LIMIT - 1)),
+            };
+            Ok(WideLeaf { flag, ref_count, first_ref })
+        })
+        .collect::<Result<_>>()?;
+    Ok(WideBsp {
+        nodes,
+        planes: src.planes.iter().map(|p| p.map(f32::to_bits)).collect(),
+        leaves,
+        refs: src
+            .refs
+            .iter()
+            .map(|r| {
+                let (plane, flip) = flagged(r.plane);
+                let node = if r.node == u32::MAX { NONE } else { child2d(r.node) };
+                WideRef { plane, flip, node }
+            })
+            .collect(),
+        nodes_2d: src
+            .nodes_2d
+            .iter()
+            .map(|n| WideNode2d { plane: n.plane.map(f32::to_bits), child: [child2d(n.back), child2d(n.front)] })
+            .collect(),
+        surfaces: src
+            .surfaces
+            .iter()
+            .map(|s| {
+                let (plane, flip) = flagged(s.plane);
+                WideSurface {
+                    plane,
+                    flip,
+                    first_edge: s.first_edge,
+                    flags: s.flags,
+                    breakable: s.breakable_surface as u8,
+                    material: s.material,
+                }
+            })
+            .collect(),
+        edges: src
+            .edges
+            .iter()
+            .map(|e| WideEdge {
+                vertex: [e.start_vertex, e.end_vertex],
+                edge: [e.forward_edge, e.reverse_edge],
+                surface: [e.left_surface, e.right_surface],
+            })
+            .collect(),
+        vertices: src.vertices.iter().map(|v| WideVertex { point: v.point.map(f32::to_bits), edge: v.first_edge }).collect(),
+    })
+}
+
+/// A structure's converted collision BSP: Halo 2's `u16` form when every
+/// index fits, else the neutral wide form ([`wide`]), which the level
+/// carries in its `wgeo` tag while its `sbsp` keeps the empty collision
+/// header a wide twin keeps (docs/engine/wide-geometry.md, "The neutral
+/// entry").
+#[derive(Clone, Debug, PartialEq)]
+pub enum LevelBsp {
+    Retail(Bsp),
+    Wide(level_geo::wide_bsp::WideBsp),
+}
+
+impl LevelBsp {
+    /// The BSP as the tree checks and walks read it.
+    pub fn tree(&self) -> &dyn Tree {
+        match self {
+            Self::Retail(b) => b,
+            Self::Wide(w) => w,
+        }
+    }
+
+    /// The wide form; none on a retail level.
+    pub fn wide(&self) -> Option<&level_geo::wide_bsp::WideBsp> {
+        match self {
+            Self::Retail(_) => None,
+            Self::Wide(w) => Some(w),
+        }
+    }
+
+    /// The `u16` form; none on a wide level.
+    pub fn retail(&self) -> Option<&Bsp> {
+        match self {
+            Self::Retail(b) => Some(b),
+            Self::Wide(_) => None,
+        }
+    }
+
+    /// Each surface's collision material (`u16::MAX` none).
+    pub fn materials(&self) -> Vec<u16> {
+        match self {
+            Self::Retail(b) => b.surfaces.iter().map(|s| s.material).collect(),
+            Self::Wide(w) => w.surfaces.iter().map(|s| s.material).collect(),
+        }
+    }
+
+    /// The level's `wgeo` collision on a wide level ([`wide_collision`]);
+    /// none on a retail one.
+    pub fn wgeo(&self) -> std::result::Result<Option<level_geo::entry::Wgeo>, String> {
+        match self {
+            Self::Retail(_) => Ok(None),
+            Self::Wide(w) => wide_collision(w.clone()).map(Some),
+        }
+    }
+
+    /// The structure's MOPP code (`sbsp+0x1e0`): over the structure
+    /// surfaces keyed by index on a retail level
+    /// ([`crate::convert::structure_mopp`]), over the collidables keyed
+    /// type 7 on a wide one, as the twin writes it (the `wgeo`
+    /// collision's MOPP).
+    pub fn mopp(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::Retail(b) => crate::convert::structure_mopp(b),
+            Self::Wide(_) => match self.wgeo() {
+                Ok(Some(w)) => w.collision.map(|c| c.mopp).ok_or(Error::Invalid("the wide collision wrote no MOPP")),
+                Ok(None) => Err(Error::Invalid("the wide collision wrote no wgeo")),
+                Err(e) => Err(Error::CollisionWide(e)),
+            },
+        }
+    }
+}
+
+/// `src` converted for a level: Halo 2's `u16` form ([`convert`]), or past
+/// a `u16` field the neutral wide form ([`wide`]) under the same bounds
+/// ([`check_bounds`]). A BSP the wide form refuses too is refused with
+/// [`convert`]'s error.
+pub fn convert_level(src: &CollisionBsp) -> Result<LevelBsp> {
+    match convert(src) {
+        Ok(b) => Ok(LevelBsp::Retail(b)),
+        Err(e @ Error::TooBig { .. }) => {
+            let w = wide(src).map_err(|_| e)?;
+            check_bounds(&w)?;
+            Ok(LevelBsp::Wide(w))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// A campaign BSP's refusal of `src` for map `map`, named for what stops
+/// it: when the BSP is past a `u16` field and its [`wide`] form converts,
+/// the refusal says the wide form is there and that the campaign's steps
+/// after it (its pathfinding, `pathfind::generate`, and its instanced
+/// geometry's MOPP, `Instances::level_mopp`) read Halo 2's `u16` form. A
+/// multiplayer level takes the wide form ([`convert_level`]). Any other
+/// error is `e`.
+pub fn past_u16(map: &str, src: &CollisionBsp, e: Error) -> Error {
+    if !matches!(e, Error::TooBig { .. }) {
+        return e;
+    }
+    match wide(src) {
+        Ok(_) => Error::no_rebuild(
+            map,
+            "collision",
+            format!(
+                "{e}: the BSP converts to the wide form (collision::wide), but a campaign BSP's \
+                 pathfinding (pathfind::generate) and instanced geometry MOPP (Instances::level_mopp) \
+                 read Halo 2's u16 form (docs/engine/wide-geometry.md, \"The neutral entry\")"
+            ),
+        ),
+        Err(_) => e,
+    }
+}
+
+/// The `wgeo` collision of a structure whose collision BSP is `bsp` (no
+/// instanced geometry), through the neutral entry with the neutral writer
+/// (`sim_collision_bridge::wide_twin::Writer`) under the limits that cover
+/// it (`level_geo::entry::covering`): the collision block and the `sbsp`
+/// MOPP over its collidables.
+pub fn wide_collision(bsp: level_geo::wide_bsp::WideBsp) -> std::result::Result<level_geo::entry::Wgeo, String> {
+    use level_geo::entry::{Level, LevelCollision, covering, write};
+    let limits = covering(level_geo::GeoLimits::RETAIL, &[], std::slice::from_ref(&bsp));
+    let level = Level {
+        limits,
+        slot: 0,
+        sections: Vec::new(),
+        collision: Some(LevelCollision { bsps: vec![bsp], placements: Vec::new(), path_refs: None, lit: None }),
+    };
+    write(&level, Some(&sim_collision_bridge::wide_twin::Writer)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod wide_tests {
+    use super::*;
+
+    /// What the narrow conversion keeps, the wide one gives widened.
+    #[test]
+    fn the_wide_form_is_the_narrow_one_widened() {
+        let room = crate::tests::room();
+        let narrow = convert(&room).unwrap();
+        assert_eq!(wide(&room).unwrap(), level_geo::wide_bsp::from_tags(&narrow));
+    }
+
+    /// A BSP past Halo 2's `u16` fields (an edge naming vertex 70,000, a
+    /// surface plane past 15 bits) is refused narrow and converts wide; the
+    /// neutral entry writes its collision block, which reads back.
+    #[test]
+    fn a_bsp_past_a_u16_field_converts_wide_and_writes() {
+        let mut room = crate::tests::room();
+        let far = 70_000u32;
+        let last = room.vertices.len() - 1;
+        room.vertices.resize(far as usize + 1, room.vertices[last]);
+        room.edges[0].start_vertex = far;
+        assert!(matches!(convert(&room), Err(Error::TooBig { what: "edge vertex", .. })));
+        let w = wide(&room).unwrap();
+        assert_eq!(w.edges[0].vertex[0], far);
+        assert_eq!(w.vertices.len(), far as usize + 1);
+        let out = wide_collision(w).unwrap();
+        let c = out.collision.expect("a collision block");
+        assert_eq!(out.root.collision.size as usize, c.block.len());
+        assert_eq!(c.surfaces as usize, room.surfaces.len());
+        assert_eq!(out.root.limits.vertices as usize, far as usize + 1);
+    }
+
+    /// The tree checks and walks read the wide form as the narrow one: the
+    /// room's shape, its leaf at a few points and a sphere walk across its
+    /// floor agree; and a room past a `u16` field passes the checks.
+    #[test]
+    fn the_checks_and_walks_read_the_wide_form_as_the_narrow_one() {
+        let room = crate::tests::room();
+        let (narrow, w) = (convert(&room).unwrap(), wide(&room).unwrap());
+        assert_eq!(shape(&w), shape(&narrow));
+        check_bounds(&w).unwrap();
+        for p in [[0.5, 0.5, 0.5], [0.5, 0.5, -1.0], [2.0, 0.5, 0.5], [0.0, 0.0, 0.0]] {
+            assert_eq!(locate(&w, p), locate(&narrow, p), "{p:?}");
+        }
+        for (centre, radius) in [([0.5, 0.5, 0.1], 0.3), ([0.5, 0.5, 0.5], 1.0), ([3.0, 3.0, 3.0], 0.5)] {
+            assert_eq!(sphere_walk(&w, centre, radius), sphere_walk(&narrow, centre, radius), "{centre:?}");
+        }
+        let mut far = crate::tests::room();
+        let last = far.vertices.len() - 1;
+        far.vertices.resize(70_001, far.vertices[last]);
+        far.edges[0].start_vertex = 70_000;
+        let w = wide(&far).unwrap();
+        check_bounds(&w).unwrap();
+        assert_eq!(locate(&w, [0.5, 0.5, 0.5]), Some(0));
+    }
+
+    /// A level whose BSP fits stays in the `u16` form; past a `u16` field it
+    /// takes the wide form, whose MOPP is the `wgeo` collision's (type 7
+    /// keys, as the twin writes them).
+    #[test]
+    fn a_level_past_a_u16_field_converts_to_the_wide_form_with_its_mopp() {
+        assert!(matches!(convert_level(&crate::tests::room()).unwrap(), LevelBsp::Retail(_)));
+        let mut far = crate::tests::room();
+        let last = far.vertices.len() - 1;
+        far.vertices.resize(70_001, far.vertices[last]);
+        far.edges[0].start_vertex = 70_000;
+        let level = convert_level(&far).unwrap();
+        let LevelBsp::Wide(w) = &level else { panic!("the wide form") };
+        assert_eq!(w, &wide(&far).unwrap());
+        assert!(level.retail().is_none());
+        assert_eq!(level.tree().leaf_count(), far.leaves.len());
+        assert_eq!(level.materials().len(), far.surfaces.len());
+        let code = level.mopp().unwrap();
+        assert!(!code.is_empty());
+        assert_eq!(code, level.wgeo().unwrap().unwrap().collision.unwrap().mopp);
+    }
+
+    /// What the wide form still holds in a narrower field is refused by name.
+    #[test]
+    fn a_leaf_past_its_record_is_refused_by_name() {
+        let mut room = crate::tests::room();
+        room.leaves[0].first_ref = level_geo::wide_bsp::LEAF_FIRST_LIMIT;
+        room.leaves[0].ref_count = 1;
+        let e = wide(&room).unwrap_err().to_string();
+        assert!(e.contains("leaf first 2D reference"), "{e}");
+    }
 }
 
 #[cfg(test)]

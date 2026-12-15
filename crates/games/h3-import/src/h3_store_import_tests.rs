@@ -573,6 +573,29 @@ fn disc_guardian_imports_into_a_temp_store() {
     unit_result(&sum, "guardian").unwrap();
     drop(store);
 
+    // `materials/` removed: the packs alone are rebuilt from the recorded
+    // job inputs, no tag converted, to the same bytes.
+    let materials = data.path().join(level_packs::texture_pack::DIRECTORY);
+    let files = |dir: &Path| -> BTreeMap<PathBuf, Vec<u8>> {
+        walk(dir).into_iter().map(|p| (p.strip_prefix(dir).unwrap().to_owned(), std::fs::read(&p).unwrap())).collect()
+    };
+    let whole = files(&materials);
+    assert!(whole.keys().any(|p| p.ends_with(level_packs::texture_pack::FILE)), "{:?}", whole.keys());
+    assert!(crate::h3_store_parts::JobInputs::load(&root.join(Game::Halo3.dir())).of("guardian").is_some());
+    std::fs::remove_dir_all(&materials).unwrap();
+    let rebuilt = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    let g = &rebuilt.maps[0];
+    assert!(g.skipped && g.failed.is_none(), "{}", g.line());
+    assert_eq!(g.refreshed, vec![crate::h3_store_parts::PACKS]);
+    assert_eq!((g.bitmaps.new + g.bitmaps.reused, g.bsps.new + g.bsps.reused), (0, 0), "no tag converted");
+    assert!(packs_present(data.path(), "guardian"));
+    let again_files = files(&materials);
+    assert_eq!(again_files.keys().collect::<Vec<_>>(), whole.keys().collect::<Vec<_>>());
+    for (path, bytes) in &whole {
+        assert!(again_files[path] == *bytes, "{} differs from the whole conversion's", path.display());
+    }
+    unit_result(&rebuilt, "guardian").unwrap();
+
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
     let again = import(&req, &mut |_| {}).unwrap();
     assert!(again.maps[0].skipped);
@@ -591,6 +614,20 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(store.keys().count(), keys);
     let level = workspace::level_sandbox::level_ref(&root, "guardian").unwrap();
     assert_eq!(level.variants[&hud], variant);
+}
+
+/// Every file under `dir`, sorted.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() { todo.push(p) } else { out.push(p) }
+        }
+    }
+    out.sort();
+    out
 }
 
 /// A temporary store over an extracted one: its top files copied, every

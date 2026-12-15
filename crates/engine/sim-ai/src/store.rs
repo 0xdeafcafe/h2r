@@ -121,6 +121,8 @@ pub struct Ai {
     /// Each pool's place at the last crossing and the write watch's drain it agrees with the
     /// guest at ([`crate::guest::Ai::refresh_with`]). Not state.
     pub watched: crate::guest::Watched,
+    /// The free slots read by a guest handle this crossing ([`crate::slots`]). Not state.
+    pub stale: crate::slots::StaleRecords,
 }
 
 impl Ai {
@@ -168,6 +170,7 @@ impl Ai {
             flock_tables: Default::default(),
             scratch: Default::default(),
             watched: Default::default(),
+            stale: Default::default(),
         }
     }
 }

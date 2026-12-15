@@ -1,28 +1,29 @@
-//! The typed projectile step against the register-level body it replaces
-//! (`engine::sim_objects::projectile_step`, kept as the oracle), on one
-//! guest image and one set of fake callees: the old body runs through
-//! `drive` with every callout answered by [`fake`], the new entry runs as
-//! an async entry with each awaited guest call answered by the same
-//! [`fake`]. Both must leave the same projectile body and make the same
-//! callouts, with the same inputs the callee reads (registers, stack
-//! arguments and the memory they point at, never a pointer into either
-//! side's own frame). The x87 runs under the game's control word `0x27f`
-//! on both.
+//! The typed projectile step and update against the lifted `f8eb0` and
+//! `f8de0` they replace, on one guest image and one set of fake callees:
+//! the lifted function runs on the IR interpreter over the case's memory
+//! with every call to a faked callee answered by [`fake`], the new entry
+//! runs as an async entry with each awaited guest call answered by the
+//! same [`fake`]. Both
+//! must leave the same projectile body and make the same callouts, with
+//! the same inputs the callee reads (registers, stack arguments and the
+//! memory they point at, never a pointer into either side's own frame).
+//! The x87 runs under the game's control word `0x27f` on both. Needs the
+//! base XBE (`H2_XBE`); the test passes without running when it is absent.
 //!
 //! Over 400 seeded projectiles: free flight, homing, acceleration, range,
 //! hits (at most ten), flyby, both orientations and the spin, and every
-//! end state.
+//! end state. Over 200 more, the update: the early mover `109a00` (faked)
+//! and the step it runs on the velocity copy.
 
 use super::step::entry;
-use engine::sim_objects::{self as objects, Table};
 use guest_layout::entry::{self, Regs, Step};
 use guest_layout::points;
+use ir::interp::{Cpu, MemFault, Memory};
+use lifted::code::{Code, step};
 use lifted::image::Image;
-use runtime::abi::{CALL, TransferAbi};
+use runtime::exec::HARNESS_EXIT;
 use runtime::guest::{Guest, Permissions};
-use runtime::CpuAbi;
 use std::sync::{Arc, Mutex};
-use x87::abi::{self as fp, X87Abi};
 
 const STACK: u32 = 0x0060_8000;
 const CALLER: u32 = 0xdead;
@@ -40,7 +41,7 @@ const OBJECT: u32 = 0xe200_0001;
 const TARGET: u32 = 0xe300_0002;
 const VELOCITY_ARGUMENT: u32 = 0x0060_4000;
 const NONE: u32 = u32::MAX;
-/// The retail code the register-level body marks its x87 instructions from.
+/// The image's code mapped into each case.
 const CODE: u32 = 0x0020_0000;
 const BODY_LEN: usize = 0x1b0;
 
@@ -74,8 +75,7 @@ fn image(seed: u64) -> Guest {
         r.next();
     }
     let mut g = Guest::new();
-    // The register-level body reads the retail code at each x87 instruction
-    // it marks (the opcode it leaves in the environment): the image's code.
+    // The image's code, as both sides may read it.
     if let Some(image) = Image::get() {
         let code = CODE.min(image.ram.bytes.len() as u32);
         g.map_zeroed(0, CODE, Permissions::RW).unwrap();
@@ -89,6 +89,17 @@ fn image(seed: u64) -> Guest {
         (0x0060_0000, 0x1_0000),
     ] {
         g.map_zeroed(at, len, Permissions::RW).unwrap();
+    }
+    // The constant pages hold the image's constants, which the lifted
+    // side reads wherever the typed one has them inline; the writes below
+    // set the ones the cases depend on.
+    if let Some(image) = Image::get() {
+        for at in [0x0044_a000u32, 0x0045_d000] {
+            let from = at.wrapping_sub(image.ram.base) as usize;
+            if let Some(page) = image.ram.bytes.get(from..from + 0x1000) {
+                g.write_bytes(at, page, 1).unwrap();
+            }
+        }
     }
     for (at, v) in [
         (0x0045_dbc0, 1.0f32),
@@ -321,7 +332,10 @@ fn fake(g: &mut Guest, i: &In, log: &mut Vec<(u32, u32)>) -> Out {
             out.pop = 20;
             let mut w = bits(v).to_vec();
             w.extend(bits(p));
-            w.extend([a[0], a[3], a[4], frac]);
+            // The velocity argument by its contents: under the update it
+            // is the copy in each side's own frame.
+            w.extend(if a[3] == 0 { [0; 3] } else { bits(triple(g, a[3])) });
+            w.extend([a[0], a[4], frac]);
             mix(&w)
         }
         0x1c_a690 => {
@@ -384,6 +398,21 @@ fn fake(g: &mut Guest, i: &In, log: &mut Vec<(u32, u32)>) -> Out {
             mix(&a)
         }
         0xb_8b70 => 0x77,
+        // The early mover's displacement, `f8de0`'s own callee: it rewrites
+        // the velocity copy in `ebx` and, when it answers yes in `al`,
+        // writes the displacement at its second argument.
+        0x10_9a00 => {
+            let v = triple(g, i.ebx);
+            let h = mix(&[a[0], a[2], v[0].to_bits(), v[1].to_bits(), v[2].to_bits()]);
+            put_triple(g, i.ebx, [v[0] * 0.5, v[1] + 1.0, v[2]]);
+            let moved = h & 1 != 0;
+            if moved {
+                put_triple(g, a[1], [0, 1, 2].map(|k| unit_of(h.rotate_left(k * 7)) - 0.5));
+            }
+            out.eax = 0x1234_5600 | u32::from(moved);
+            out.pop = 12;
+            h
+        }
         t if t == points::OBJECT_DELETE.base => {
             out.pop = 4;
             mix(&[a[0]])
@@ -394,78 +423,92 @@ fn fake(g: &mut Guest, i: &In, log: &mut Vec<(u32, u32)>) -> Out {
     out
 }
 
-// ---- the old side -----------------------------------------------------
+// ---- the lifted side --------------------------------------------------
 
-fn old_table() -> Table {
-    Table::new(objects::BODIES.iter().filter(|b| b.point.base == points::PROJECTILE_STEP.base)).expect("consistent")
+/// Whether [`fake`] answers a call to `target`: the lifted side answers
+/// those and runs every other function the step reaches.
+fn faked(target: u32) -> bool {
+    const CALLEES: [u32; 26] = [
+        0x10_9a00,
+        0xf_d410, 0x17_c880, 0x16_ba40, 0xf_d460, 0xb_adc0, 0x1e_9700, 0xf_87f0, 0x3_0bf0, 0xb_75a0,
+        0xf_aa30, 0x2_4590, 0xf_c030, 0x1c_a9f0, 0xf_aa60, 0x1c_a690, 0x18_97c0, 0x11_d000, 0xb_7740,
+        0x1c_4b00, 0xb_9b90, 0x17_bbd0, 0xf_c330, 0xb_9d20, 0xb_ef30, 0xb_8b70,
+    ];
+    CALLEES.contains(&target)
+        || [&points::OBJECT_WAKE, &points::OBJECT_WAKE_FOR_POST, &points::OBJECT_DELETE].iter().any(|p| p.base == target)
 }
 
-/// The x87 stack gets a pushed `st(0)` the way a callee leaves it.
-fn push_st0(c: &mut CpuAbi, v: f32) {
-    let s = &c.x87;
-    let mut x = X87Abi {
-        st: s.st,
-        control: s.control,
-        status: s.status,
-        tag: s.tag,
-        opcode: s.opcode,
-        instruction_pointer: s.instruction_pointer,
-        data_pointer: s.data_pointer,
-        instruction_selector: s.instruction_selector,
-        data_selector: s.data_selector,
-    };
-    fp::ld_f32(&mut x, v.to_bits());
-    c.x87.st = x.st;
-    c.x87.control = x.control;
-    c.x87.status = x.status;
-    c.x87.tag = x.tag;
+/// The case's memory as the IR interpreter reads and writes it.
+struct Mem<'a>(&'a mut Guest);
+
+impl Memory for Mem<'_> {
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        self.0.read_bytes(addr, buf, 1).map_err(|_| MemFault { addr, write: false })
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        self.0.write_bytes(addr, data, 1).map_err(|_| MemFault { addr, write: true })
+    }
 }
 
-fn run_old(g: &mut Guest, log: &mut Vec<(u32, u32)>) {
-    let table = old_table();
-    let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..Default::default() };
-    c.x87.control = 0x027f;
-    c.ebx = 0xb0;
-    c.ebp = 0xb9;
-    c.esi = 0x51;
-    c.edi = 0xd1;
-    g.set_u32(STACK, CALLER).unwrap();
+/// The lifted `root` (the step `f8eb0`, or the update `f8de0` that calls
+/// it) over the case's memory, under the game's x87 control word, each
+/// call to a [`faked`] callee answered by [`fake`] as the runtime would
+/// return from it.
+fn run_lifted(g: &mut Guest, log: &mut Vec<(u32, u32)>, root: u32) {
+    let image = Image::get().expect("the test checks the image first");
+    let mut code = image.original();
+    code.prime(root);
+    let mut cpu = Cpu { eip: root, ..Cpu::default() };
+    cpu.x87.control = 0x027f;
+    cpu.mxcsr = 0x1f80;
+    cpu.gpr = [0, 0, 0, 0xb0, STACK, 0xb9, 0x51, 0xd1];
+    g.set_u32(STACK, HARNESS_EXIT).unwrap();
     g.set_u32(STACK + 4, OBJECT).unwrap();
     g.set_u32(STACK + 8, VELOCITY_ARGUMENT).unwrap();
-    let mut out: TransferAbi = objects::drive(&mut c, g, &table, points::PROJECTILE_STEP.base).unwrap();
-    let mut n = 0;
-    while out.kind == CALL {
-        n += 1;
-        assert!(n < 400, "old side: never ends after {n} callouts, last {:?}", log.last());
-        let sp = c.esp;
-        let a = [0, 4, 8, 12, 16].map(|k| g.u32(sp + 4 + k).unwrap_or(0));
-        let i = In {
-            target: out.target_pc,
-            eax: c.eax,
-            ecx: c.ecx,
-            edx: c.edx,
-            ebx: c.ebx,
-            esi: c.esi,
-            edi: c.edi,
-            xmm0: u128::from_le_bytes(c.xmm[0]) as u32,
-            args: a,
-        };
-        let o = fake(g, &i, log);
-        c.eax = o.eax;
-        if [0x1e_9700, 0x3_0bf0, 0xf_aa30].contains(&out.target_pc) {
-            c.xmm[0] = u128::from(o.xmm0).to_le_bytes();
+    let (mut calls, mut steps) = (0, 0u32);
+    while cpu.eip != HARNESS_EXIT {
+        if faked(cpu.eip) {
+            calls += 1;
+            assert!(calls < 400, "lifted side: never ends after {calls} callouts, last {:?}", log.last());
+            let sp = cpu.gpr[4];
+            let i = In {
+                target: cpu.eip,
+                eax: cpu.gpr[0],
+                ecx: cpu.gpr[1],
+                edx: cpu.gpr[2],
+                ebx: cpu.gpr[3],
+                esi: cpu.gpr[6],
+                edi: cpu.gpr[7],
+                xmm0: cpu.xmm[0] as u32,
+                args: [0, 4, 8, 12, 16].map(|k| g.u32(sp + 4 + k).unwrap_or(0)),
+            };
+            let o = fake(g, &i, log);
+            cpu.eip = g.u32(sp).unwrap();
+            cpu.gpr[4] = sp.wrapping_add(4 + o.pop);
+            cpu.gpr[0] = o.eax;
+            if [0x1e_9700, 0x3_0bf0, 0xf_aa30].contains(&i.target) {
+                cpu.xmm[0] = u128::from(o.xmm0);
+            }
+            if let Some(v) = o.st0 {
+                // Push: TOP down one, the register valid.
+                let top = ((cpu.x87.status >> 11) & 7).wrapping_add(7) & 7;
+                cpu.x87.st[top as usize] = entry::f80_from_f32(v);
+                cpu.x87.tag &= !(3 << (2 * top));
+                cpu.x87.status = (cpu.x87.status & !0x3800) | top << 11;
+            }
+            continue;
         }
-        if let Some(v) = o.st0 {
-            push_st0(&mut c, v);
-        }
-        c.esp = sp.wrapping_add(4 + o.pop);
-        out = objects::drive(&mut c, g, &table, out.resume_pc).unwrap();
+        steps += 1;
+        assert!(steps < 2_000_000, "lifted side: ran past {steps} steps at {:#x}", cpu.eip);
+        step(&mut code, &mut cpu, &mut Mem(&mut *g)).unwrap_or_else(|e| panic!("lifted side: {e}"));
     }
 }
 
 // ---- the new side -----------------------------------------------------
 
-fn run_new(g: Guest, log: &mut Vec<(u32, u32)>) -> Guest {
+/// The typed entry `start` makes (the step's, or the update's) over the
+/// case's memory, each awaited guest call answered by [`fake`].
+fn run_new(g: Guest, log: &mut Vec<(u32, u32)>, start: fn(entry::Cx) -> entry::EntryFuture) -> Guest {
     let mem = Arc::new(Mutex::new(g));
     {
         let mut m = mem.lock().unwrap();
@@ -475,7 +518,7 @@ fn run_new(g: Guest, log: &mut Vec<(u32, u32)>) -> Guest {
     }
     let regs = Regs { esp: STACK, ..Default::default() };
     let cx = entry::Cx::new(Arc::clone(&mem), regs);
-    let mut fut: entry::EntryFuture = Box::pin(entry(cx.clone()));
+    let mut fut: entry::EntryFuture = start(cx.clone());
     let mut n = 0;
     loop {
         n += 1;
@@ -525,27 +568,53 @@ fn body(g: &Guest) -> Vec<u8> {
 }
 
 #[test]
-fn the_typed_step_matches_the_register_level_step() {
-    // The register-level side needs retail's code.
+fn the_typed_step_matches_the_lifted_step() {
+    // The lifted side needs retail's code.
     if Image::get().is_none() {
         return;
     }
     let mut callouts = 0;
     let mut kinds = std::collections::BTreeSet::new();
     for seed in 1..=400u64 {
-        let mut old = image(seed);
+        let mut lifted = image(seed);
         let new = image(seed);
-        let (mut old_log, mut new_log) = (Vec::new(), Vec::new());
-        run_old(&mut old, &mut old_log);
-        let new = run_new(new, &mut new_log);
-        assert_eq!(old_log, new_log, "seed {seed}: the callouts");
-        assert_eq!(body(&old), body(&new), "seed {seed}: the projectile's body");
-        callouts += old_log.len();
-        kinds.extend(old_log.iter().map(|(t, _)| *t));
+        let (mut lifted_log, mut new_log) = (Vec::new(), Vec::new());
+        run_lifted(&mut lifted, &mut lifted_log, points::PROJECTILE_STEP.base);
+        let new = run_new(new, &mut new_log, |cx| Box::pin(entry(cx)));
+        assert_eq!(lifted_log, new_log, "seed {seed}: the callouts");
+        assert_eq!(body(&lifted), body(&new), "seed {seed}: the projectile's body");
+        callouts += lifted_log.len();
+        kinds.extend(lifted_log.iter().map(|(t, _)| *t));
     }
     assert!(callouts > 2000, "the cases exercise the callouts: {callouts}");
     // Hits, the flyby, the transform and the end by state are reached.
     for t in [0xf_c030, 0xf_aa60, 0x18_97c0, 0xb_75a0, 0xf_c330, 0x2_4590] {
         assert!(kinds.contains(&t), "no case reached {t:#x}: {kinds:x?}");
     }
+}
+
+/// The typed update against the lifted `f8de0`: the early mover (faked)
+/// rewrites the velocity copy and may answer a displacement, then the
+/// step runs on the copy, lifted on one side and in the entry on the
+/// other. The step's own velocity argument is a pointer into each side's
+/// frame, so the fakes read it by its contents.
+#[test]
+fn the_typed_update_matches_the_lifted_update() {
+    if Image::get().is_none() {
+        return;
+    }
+    let (mut moved, mut stepped) = (0, 0);
+    for seed in 1..=200u64 {
+        let mut lifted = image(seed);
+        let new = image(seed);
+        let (mut lifted_log, mut new_log) = (Vec::new(), Vec::new());
+        run_lifted(&mut lifted, &mut lifted_log, points::PROJECTILE_UPDATE.base);
+        let new = run_new(new, &mut new_log, |cx| Box::pin(super::update_entry(cx)));
+        assert_eq!(lifted_log, new_log, "seed {seed}: the callouts");
+        assert_eq!(body(&lifted), body(&new), "seed {seed}: the projectile's body");
+        moved += usize::from(lifted_log.iter().any(|(t, _)| *t == 0x10_9a00));
+        stepped += usize::from(lifted_log.iter().any(|(t, _)| *t != 0x10_9a00));
+    }
+    assert!(moved > 20, "the cases reach the early mover: {moved}");
+    assert!(stepped > 20, "the cases reach the step's callouts: {stepped}");
 }

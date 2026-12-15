@@ -1,137 +1,93 @@
 //! Lane 2's shared helpers: the records of the arrays lane 2 walks, taken as retail takes them,
-//! by the handle's low word with no salt compare. A free slot is where retail reads whatever
-//! the array holds: a named crash.
-
-use std::any::TypeId;
-use std::sync::Mutex;
+//! by the handle's low word with no salt compare. A free slot is a gap at the caller's site and
+//! reads the guest's stale element ([`crate::slots`]).
 
 use sim_world::{Handle, Pool};
 
 use crate::records::{Clump, CommandScript, FiringSet, Joint, Prop, PropRef, Track};
+use crate::slots::{at, at_mut};
 use crate::store::Ai;
 
 /// The all-ones word retail uses for none.
 pub const NONE: u32 = u32::MAX;
 
-/// A free slot, or an index beyond the pool, is a named gap logged once per array (`what`): retail
-/// reads whatever the array holds there. A pool keeps no record of a freed slot, so the answer is
-/// the record's zeroed default, as a never-used slot reads.
-fn free_slot<T>(pool: &Pool<T>, raw: u32, what: &str) {
-    static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
-    if seen.iter().any(|w| w == what) && !logging::gap::panics() {
-        return;
-    }
-    seen.push(what.to_string());
-    drop(seen);
-    let index = raw & 0xffff;
-    let why = if index >= pool.capacity() { "beyond the pool's capacity" } else { "free" };
-    logging::gap!(
-        (),
-        "sim-ai gap: {what} slot {index:#x} is {why} (capacity {:#x}, handle {raw:#x}); reading a zeroed record",
-        pool.capacity()
-    );
-}
-
-/// The leaked record of type `T`, reset to its default: what a free slot reads.
-fn scratch<T: Default + Send + 'static>() -> *mut T {
-    static MAP: Mutex<Vec<(TypeId, usize)>> = Mutex::new(Vec::new());
-    let mut map = MAP.lock().unwrap_or_else(|e| e.into_inner());
-    let id = TypeId::of::<T>();
-    let p = match map.iter().find(|(t, _)| *t == id) {
-        Some(&(_, p)) => p as *mut T,
-        None => {
-            let p = Box::into_raw(Box::default());
-            map.push((id, p as usize));
-            p
-        }
-    };
-    // SAFETY: `p` is a live leaked `T`; the game thread is the only caller and holds no
-    // reference to the previous free-slot answer across a call.
-    unsafe { *p = T::default() };
-    p
-}
-
-fn slot<'a, T: Default + Send + 'static>(pool: &'a Pool<T>, raw: u32, what: &str) -> &'a T {
-    match pool.handle_at(raw as u16).and_then(|h| pool.get(h)) {
-        Some(r) => r,
-        None => {
-            free_slot(pool, raw, what);
-            // SAFETY: the leaked default is never freed.
-            unsafe { &*scratch::<T>() }
-        }
-    }
-}
-
-fn slot_mut<'a, T: Default + Send + 'static>(pool: &'a mut Pool<T>, raw: u32, what: &str) -> &'a mut T {
-    let Some(h) = pool.handle_at(raw as u16) else {
-        free_slot(pool, raw, what);
-        // SAFETY: a throwaway record the caller's writes land in; the next free-slot read resets
-        // it, and the game thread holds one such answer at a time.
-        return unsafe { &mut *scratch::<T>() };
-    };
-    pool.get_mut(h).expect("a handle just read is live")
-}
-
 /// The handle of the slot `raw` names (the low word), for a call that takes a handle. A free slot
-/// is a named gap and answers none, which every call that takes it refuses as stale.
+/// is a named gap at the caller's site and answers none, which every call that takes it refuses
+/// as stale.
+#[track_caller]
 pub fn handle<T>(pool: &Pool<T>, raw: u32, what: &str) -> Handle {
     match pool.handle_at(raw as u16) {
         Some(h) => h,
         None => {
-            free_slot(pool, raw, what);
-            Handle::NONE
+            let at = std::panic::Location::caller();
+            logging::gap!(Handle::NONE, "sim-ai gap: {what} slot taken by a handle is free ({}:{}); none", at.file(), at.line())
         }
     }
 }
 
+#[track_caller]
 pub fn prop(ai: &Ai, raw: u32) -> &Prop {
-    slot(&ai.props, raw, "prop")
+    at(&ai.props, &ai.stale.props, "prop", raw)
 }
+#[track_caller]
 pub fn prop_mut(ai: &mut Ai, raw: u32) -> &mut Prop {
-    slot_mut(&mut ai.props, raw, "prop")
+    at_mut(&mut ai.props, &mut ai.stale.props, "prop", raw)
 }
+#[track_caller]
 pub fn prop_ref(ai: &Ai, raw: u32) -> &PropRef {
-    slot(&ai.prop_refs, raw, "prop reference")
+    at(&ai.prop_refs, &ai.stale.prop_refs, "prop reference", raw)
 }
+#[track_caller]
 pub fn prop_ref_mut(ai: &mut Ai, raw: u32) -> &mut PropRef {
-    slot_mut(&mut ai.prop_refs, raw, "prop reference")
+    at_mut(&mut ai.prop_refs, &mut ai.stale.prop_refs, "prop reference", raw)
 }
+#[track_caller]
 pub fn track(ai: &Ai, raw: u32) -> &Track {
-    slot(&ai.tracks, raw, "track")
+    at(&ai.tracks, &ai.stale.tracks, "track", raw)
 }
+#[track_caller]
 pub fn track_mut(ai: &mut Ai, raw: u32) -> &mut Track {
-    slot_mut(&mut ai.tracks, raw, "track")
+    at_mut(&mut ai.tracks, &mut ai.stale.tracks, "track", raw)
 }
+#[track_caller]
 pub fn clump(ai: &Ai, raw: u32) -> &Clump {
-    slot(&ai.clumps, raw, "clump")
+    at(&ai.clumps, &ai.stale.clumps, "clump", raw)
 }
+#[track_caller]
 pub fn clump_mut(ai: &mut Ai, raw: u32) -> &mut Clump {
-    slot_mut(&mut ai.clumps, raw, "clump")
+    at_mut(&mut ai.clumps, &mut ai.stale.clumps, "clump", raw)
 }
+#[track_caller]
 pub fn command_script(ai: &Ai, raw: u32) -> &CommandScript {
-    slot(&ai.command_scripts, raw, "command script")
+    at(&ai.command_scripts, &ai.stale.command_scripts, "command script", raw)
 }
+#[track_caller]
 pub fn command_script_mut(ai: &mut Ai, raw: u32) -> &mut CommandScript {
-    slot_mut(&mut ai.command_scripts, raw, "command script")
+    at_mut(&mut ai.command_scripts, &mut ai.stale.command_scripts, "command script", raw)
 }
+#[track_caller]
 pub fn firing_set(ai: &Ai, raw: u32) -> &FiringSet {
-    slot(&ai.firing_sets, raw, "firing set")
+    at(&ai.firing_sets, &ai.stale.firing_sets, "firing set", raw)
 }
+#[track_caller]
 pub fn firing_set_mut(ai: &mut Ai, raw: u32) -> &mut FiringSet {
-    slot_mut(&mut ai.firing_sets, raw, "firing set")
+    at_mut(&mut ai.firing_sets, &mut ai.stale.firing_sets, "firing set", raw)
 }
+#[track_caller]
 pub fn squad(ai: &Ai, raw: u32) -> &crate::records::Squad {
-    slot(&ai.squads, raw, "squad")
+    at(&ai.squads, &ai.stale.squads, "squad", raw)
 }
+#[track_caller]
 pub fn squad_mut(ai: &mut Ai, raw: u32) -> &mut crate::records::Squad {
-    slot_mut(&mut ai.squads, raw, "squad")
+    at_mut(&mut ai.squads, &mut ai.stale.squads, "squad", raw)
 }
+#[track_caller]
 pub fn joint(ai: &Ai, raw: u32) -> &Joint {
-    slot(&ai.joints, raw, "joint")
+    at(&ai.joints, &ai.stale.joints, "joint", raw)
 }
+#[track_caller]
 pub fn joint_mut(ai: &mut Ai, raw: u32) -> &mut Joint {
-    slot_mut(&mut ai.joints, raw, "joint")
+    at_mut(&mut ai.joints, &mut ai.stale.joints, "joint", raw)
 }
 
 /// `cvtsi2ss` of the tick rate times `scale` stored as an `f32` and rounded by `fistp` under the
@@ -237,6 +193,16 @@ pub fn track_block(t: &Track) -> &[u8] {
     &t.bytes[0x70..0x70 + 0xb4]
 }
 
+/// What a read through a null track block finds: retail's block pointer for a reference with no
+/// track is null (`25d700`), and a read through it is an unmapped read, zero.
+pub const NULL_TRACK_BLOCK: [u8; 0xb4] = [0; 0xb4];
+
+/// The block of the track `raw` names, or [`NULL_TRACK_BLOCK`] for none: the caller logs the gap.
+#[track_caller]
+pub fn track_block_or_null(ai: &Ai, raw: u32) -> &[u8] {
+    if raw == NONE { &NULL_TRACK_BLOCK } else { track_block(track(ai, raw)) }
+}
+
 /// As [`track_block`], writable.
 pub fn track_block_mut(t: &mut Track) -> &mut [u8] {
     &mut t.bytes[0x70..0x70 + 0xb4]
@@ -266,31 +232,26 @@ pub fn body_u32(cx: &crate::cx::AiCx, object: u32, off: u32) -> u32 {
 pub fn body_f32(cx: &crate::cx::AiCx, object: u32, off: u32) -> f32 {
     cx.obj(object).field(guest_layout::Off::<f32>::new(off))
 }
-
 #[cfg(test)]
 mod free_slot_tests {
     use super::*;
 
-    fn reads(pool: &mut Pool<PropRef>) {
-        assert_eq!(*slot(pool, 0, "test prop reference"), PropRef::default());
-        assert_eq!(*slot(pool, 0x18b0, "test prop reference"), PropRef::default());
-        slot_mut(pool, 0x18b0, "test prop reference").bytes[8] = 7;
-        assert_eq!(*slot(pool, 0x18b0, "test prop reference"), PropRef::default());
-        assert_eq!(handle(pool, 0x18b0, "test prop reference"), Handle::NONE);
-    }
-
-    /// A free slot and an index beyond the capacity read a zeroed record (logged once); under
-    /// `H2_GAPS=panic` (every xtask run) the same read panics.
+    /// A free slot of a pool with no guest array reads a zeroed record, a write to it stays in the
+    /// crossing's copy, and its handle is none; under `H2_GAPS=panic` the read panics.
     #[test]
     fn a_free_slot_reads_a_zeroed_record_or_panics_under_gaps_panic() {
-        let mut pool: Pool<PropRef> = Pool::new(16, 0x1234);
-        let h = pool.alloc(PropRef::default()).unwrap();
-        pool.free(h).unwrap();
+        let mut ai = Ai::new();
+        let h = ai.prop_refs.alloc(PropRef::default()).unwrap();
+        ai.prop_refs.free(h).unwrap();
         if logging::gap::panics() {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| reads(&mut pool)));
-            assert!(r.is_err());
-        } else {
-            reads(&mut pool);
+            let free = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| prop_ref(&ai, 0x18b0).bytes[0]));
+            assert!(free.is_err());
         }
+        logging::gap::carry_on(|| {
+            assert_eq!(*prop_ref(&ai, h.raw()), PropRef::default());
+            prop_ref_mut(&mut ai, 0x18b0).bytes[8] = 7;
+            assert_eq!(prop_ref(&ai, 0x18b0).bytes[8], 7);
+            assert_eq!(handle(&ai.prop_refs, 0x18b0, "prop reference"), Handle::NONE);
+        });
     }
 }

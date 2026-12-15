@@ -2,8 +2,10 @@
 //! `0x1cec30` (docs/engine/sim-havok/havok-runtime.md, "The component
 //! pool"), over `sim_objects::physics_components::initialize`, and the
 //! Havok heap's reservation `0x146b30` (docs/engine/sim-havok/havok-step.md,
-//! "Page limit"), each at the size [`LIMITS`] gives it. The entries never
-//! run the lifted bodies.
+//! "Page limit"), each at the size [`LIMITS`] gives it; and the room check
+//! `0x1c3930` ([`tag_ready`]), which compares with the array's maximum
+//! where retail compares with `0x200`. The entries never run the lifted
+//! bodies; `0x1c3930` calls nothing.
 //!
 //! | Entry | Callee | Registers in | Out |
 //! |---|---|---|---|
@@ -30,6 +32,7 @@ use sim_objects::pool_setup::PoolHost;
 
 pub const LABEL: &str = "pool setup: physics components 1cec30";
 pub const LABEL_HEAP: &str = "pool setup: havok heap 146b30";
+pub const LABEL_TAG_READY: &str = "physics components: room for a tag 1c3930";
 
 /// The sizes the game makes its physics pools at: retail's.
 pub const LIMITS: PhysicsLimits = PHYSICS_LIMITS;
@@ -143,6 +146,52 @@ pub async fn heap_entry(cx: Cx, pages: ClassPages) -> EntryResult {
     Ok(Ret::new(block, 0))
 }
 
+/// `0x1c3930`'s tag table `[0x4e3b44]` (16-byte entries, the record at
+/// `+8`, its first byte the tag's group).
+const TAG_TABLE: u32 = 0x004e_3b44;
+/// The groups whose objects take a component: bits 0, 1, 7, 11 and 12.
+const PHYSICS_GROUPS: u32 = 0x1883;
+/// Set while the world's components are live (`[0x47f058]`).
+const COMPONENTS_LIVE: u32 = 0x0047_f058;
+/// The count of objects marked for a component, `[[0x51e9a0]]`.
+const MARKED: u32 = 0x0051_e9a0;
+/// The datum array's maximum and live count.
+const ARRAY_MAX: u32 = 0x20;
+const ARRAY_COUNT: u32 = 0x3c;
+
+/// `0x1c3930 (tag: ecx) -> al`: whether one more object of `tag` can
+/// have a component. A tag outside the physics groups always can (`al` 1,
+/// the rest of `eax` as entered). While the components are live, the
+/// array's count is below its maximum (`eax` the array). Before, the
+/// marked count `[[0x51e9a0]]` is below the array's maximum, where retail
+/// compares it with `0x200` (`0x1c3964`); with no array yet, below
+/// `components` (`eax` the counter's pointer). Signed compares, as
+/// `setl`.
+pub fn tag_ready(m: &dyn GuestMemory, eax: u32, tag: u32, components: u32) -> Result<u32, MemFault> {
+    let table = m.u32(TAG_TABLE)?;
+    let record = m.u32(((tag & 0xffff) << 4).wrapping_add(table).wrapping_add(8))?;
+    let group = m.u8(record)?;
+    let low = |word: u32, yes: bool| (word & !0xff) | u32::from(yes);
+    if (1u32 << (group & 31)) & PHYSICS_GROUPS == 0 {
+        return Ok(low(eax, true));
+    }
+    let array = m.u32(pc::ARRAY)?;
+    if m.u8(COMPONENTS_LIVE)? != 0 {
+        let count = m.u32(array.wrapping_add(ARRAY_COUNT))? as i32;
+        return Ok(low(array, count < m.u32(array.wrapping_add(ARRAY_MAX))? as i32));
+    }
+    let max = if array == 0 { components } else { m.u32(array.wrapping_add(ARRAY_MAX))? };
+    let counter = m.u32(MARKED)?;
+    Ok(low(counter, (m.u32(counter)? as i32) < max as i32))
+}
+
+/// `0x1c3930 (tag: ecx)`; `ret`, `al` the answer.
+pub async fn tag_ready_entry(cx: Cx, components: u32) -> EntryResult {
+    let e = cx.entry();
+    let eax = cx.read(|m| tag_ready(m, e.eax, e.ecx, components))?;
+    Ok(Ret::new(eax, 0))
+}
+
 /// The registry row: no table body is replaced; the entries' guest calls
 /// are declared before they install.
 pub const TYPED: crate::typed_entries::TypedEntries =
@@ -158,6 +207,12 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw()
         .implement_async(&points::HAVOK_HEAP_RESERVE, LABEL_HEAP, move |cx| -> EntryFuture { Box::pin(heap_entry(cx, pages)) })
+        .replaces_guest();
+    let components = limits.components;
+    b.raw()
+        .implement_async(&points::OBJECT_NEW_TAG_READY, LABEL_TAG_READY, move |cx| -> EntryFuture {
+            Box::pin(tag_ready_entry(cx, components))
+        })
         .replaces_guest();
 }
 

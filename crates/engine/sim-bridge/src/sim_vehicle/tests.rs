@@ -30,8 +30,12 @@ fn image(kind: u16, damage: u16) -> FakeGuest {
     for (at, len) in [(K_ONE, 0x40), (K_POW_BASE, 8), (IDLE_NAME, 4), (PAIR, 4)] {
         g.map(at & !3, len);
     }
+    // The game time, a block in its page: the update notes the tick it moved the vehicle at
+    // (`vehicle::mover`).
+    g.map(points::GAME_TIME.base & !0xfff, 0x1000);
     g.set_u32(STACK + 4, OBJECT).unwrap();
     g.set_u32(points::OBJECTS.base, ARRAY).unwrap();
+    g.set_u32(points::GAME_TIME.base, (points::GAME_TIME.base & !0xfff) + 0x100).unwrap();
     g.set_u32(ARRAY + DATA, DATA_AT).unwrap();
     let header = DATA_AT + 12;
     g.set_u8(header + 2, 0x10).unwrap();

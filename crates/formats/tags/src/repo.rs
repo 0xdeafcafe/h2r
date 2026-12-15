@@ -482,13 +482,27 @@ impl Closure {
     }
 }
 
-/// Follow references from `roots` through `src`.
+/// The group of a structure's wide geometry (`level_geo::wgeo::GROUP`,
+/// docs/engine/wide-geometry.md, "The `wgeo` tag"). No field names a
+/// `wgeo` tag: [`closure`] reaches it as its structure BSP's companion.
+pub const WGEO: FourCC = FourCC(*b"wgeo");
+
+/// The companion a reached tag brings that no field of it names: a
+/// structure BSP's `wgeo` tag at the BSP's own path, when the source has
+/// one.
+pub fn companion(key: &TagKey) -> Option<TagKey> {
+    (key.group == FourCC(*b"sbsp")).then(|| TagKey::new(WGEO, key.path.clone()))
+}
+
+/// Follow references from `roots` through `src`, and each reached tag's
+/// [`companion`]: a companion the source lacks is no missing key.
 pub fn closure(src: &mut dyn TagSource, roots: &[TagKey]) -> Result<Closure> {
     let mut out = Closure::default();
     let mut seen: HashMap<TagKey, ()> = HashMap::new();
-    let mut todo: VecDeque<(TagKey, Option<TagKey>)> =
-        roots.iter().map(|k| (k.clone(), None)).collect();
-    while let Some((key, from)) = todo.pop_front() {
+    // (key, the tag naming it, whether it is a companion).
+    let mut todo: VecDeque<(TagKey, Option<TagKey>, bool)> =
+        roots.iter().map(|k| (k.clone(), None, false)).collect();
+    while let Some((key, from, optional)) = todo.pop_front() {
         if seen.insert(key.clone(), ()).is_some() {
             continue;
         }
@@ -496,11 +510,15 @@ pub fn closure(src: &mut dyn TagSource, roots: &[TagKey]) -> Result<Closure> {
             Some(tag) => {
                 for r in tag.references() {
                     if !seen.contains_key(&r) {
-                        todo.push_back((r, Some(key.clone())));
+                        todo.push_back((r, Some(key.clone()), false));
                     }
+                }
+                if let Some(c) = companion(&key).filter(|c| !seen.contains_key(c)) {
+                    todo.push_back((c, Some(key.clone()), true));
                 }
                 out.tags.push(tag);
             }
+            None if optional => {}
             None => {
                 out.missing
                     .insert(key.clone(), from.unwrap_or_else(|| key.clone()));
@@ -604,3 +622,5 @@ pub fn canonical_with(tag: &LooseTag, full: bool) -> (Vec<String>, Vec<RawRes>) 
 
 #[cfg(test)]
 mod format_tests;
+#[cfg(test)]
+mod closure_tests;

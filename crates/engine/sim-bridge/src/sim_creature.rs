@@ -83,7 +83,7 @@ pub use crate::sim_device_use::Leaves;
 /// The label of the entries.
 pub const LABEL: &str = "creature: typed";
 
-/// The points whose register-level bodies these replace.
+/// The points these replace.
 pub const REPLACED: [&points::Point; 8] = [
     &points::CREATURE_UPDATE,
     &points::CREATURE_POST_UPDATE,

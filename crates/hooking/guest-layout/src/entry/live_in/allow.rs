@@ -588,4 +588,9 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         ECX | EDX | EBX,
         "Both early exits test only al. The island walk reloads edx at 0x278f51, loads esi from [edx+4] at 0x278f55 and zeroes ecx at 0x278f58. The active and inactive array branches at 0x278f35 and 0x278f44 each load their own world pointer. The code tests only bl after mov bl,[eax+0AEh] at 0x278f67, then sets bl at 0x279025 or 0x27902f. Both object loops define full ebx at 0x2790e7 or 0x279221 before any call. The code zeroes edi at 0x278f88 and 0x2790c1 before use. The pushes of ebx, esi and edi save them for the pops at 0x2792b2, 0x2792a2 and 0x2792a1.",
     ),
+    n(
+        0x00168f40,
+        EBX,
+        "ebx: push ebx at 0x168f49 saves it; xor bl,bl at 0x168f4f writes the byte the code uses (mov [esp+1Ch],bl 0x168f56, mov al,bl 0x16918f); mov ebx,[edx+30h] at 0x168f8e writes all of it before any other read; 0x14a280 (0x168f5a) does not touch ebx; pop 0x168f6a and 0x169194",
+    ),
 ];

@@ -36,7 +36,7 @@ sets its game's marker on every tag (Halo 3's store, `halo3\`, sets Halo
 | tag `<path>`, converted to Halo 2 group `<g>` | `halo1\<path>.<g>` |
 | one tag giving several Halo 2 tags of different groups | the same path, one file per group |
 | one tag giving two tags of one group | `halo1\<path>\<part>.<g>`, `<part>` named by the converter |
-| a scenario, its BSPs, its lightmaps | `halo1\<scenario path>.scnr`, `halo1\<bsp path>.sbsp`, `.ltmp` |
+| a scenario, its BSPs, its lightmaps, a BSP's wide geometry | `halo1\<scenario path>.scnr`, `halo1\<bsp path>.sbsp`, `.ltmp`, `.wgeo` |
 | a Halo 2 tag | its retail path, no prefix |
 
 The path is Halo 1's own, read from the source map; `level_store::key`
@@ -88,7 +88,7 @@ Sources, by kind (`h1_store::SourceKind`), imported in this fixed order:
 
 A tag is stored once under its inputs hash (SHA-256 of the converter version and the converted tag; for an object's keys, of the Halo 1 tags it reads); a shader or object another map of the run converted from the same sources is not converted again ("Conversion memo"), every other tag is converted in each map that holds it; the disc wins a key it shares with a PC or CE map (the copy the disc's levels of the same kind read, `Store::disc_copy`; see "What a Halo PC level reads"), a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level.
 
-Each level keeps its own scenario, BSPs and lightmaps (`h1_store::LEVEL_OWN`, `Store::classify`). A multiplayer level uses the Halo 1 scenario path for all three keys. Sources sharing that path can select different variants.
+Each level keeps its own scenario, BSPs, lightmaps and wide geometry (`h1_store::LEVEL_OWN`, `Store::classify`). A multiplayer level uses the Halo 1 scenario path for all four keys. No field names a `wgeo` tag: a build reaches it as its BSP's companion, the `wgeo` key at the BSP's path (`tags::repo::companion`, followed by `tags::repo::closure` when the source holds it). Sources sharing that path can select different variants.
 
 An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. The disc takes the main file from Halo PC's the same way whatever the import order (a disc map met again after Halo PC's, as a retry), Halo PC's copy staying as a variant. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
 

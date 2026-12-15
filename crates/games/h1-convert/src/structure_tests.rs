@@ -134,6 +134,29 @@ fn build_full(
     visibility: &crate::clusters::Visibility,
     atmosphere: &[u8],
 ) -> Built {
+    build_level(sections, lit, sounds, visibility, atmosphere, false)
+}
+
+/// The invented room past a `u16` field: an edge names vertex 70,000.
+fn far_room() -> h1_map::bsp::CollisionBsp {
+    let mut far = room();
+    let last = far.vertices.len() - 1;
+    far.vertices.resize(70_001, far.vertices[last]);
+    far.edges[0].start_vertex = 70_000;
+    far
+}
+
+/// [`build_full`]; with `wide`, over [`far_room`] in the wide form
+/// ([`Structure::write_wide_collision`]), `Built::collision` the empty BSP
+/// the `sbsp` keeps.
+fn build_level(
+    sections: &[Section],
+    lit: bool,
+    sounds: bool,
+    visibility: &crate::clusters::Visibility,
+    atmosphere: &[u8],
+    wide: bool,
+) -> Built {
     let mut set = TagSet::new(CacheType::Multiplayer, "t", "invented\\t");
     for g in [b"matg", b"scnr", b"sbsp", b"ltmp"] {
         set.add_group(FourCC(*g), None, None);
@@ -168,7 +191,12 @@ fn build_full(
     } else {
         TagId::NULL
     };
-    let collision = crate::collision::convert(&room()).unwrap();
+    let level = if wide {
+        crate::collision::convert_level(&far_room()).unwrap()
+    } else {
+        crate::collision::LevelBsp::Retail(crate::collision::convert(&room()).unwrap())
+    };
+    let collision = level.retail().cloned().unwrap_or_default();
     let t = templates(&mut set);
     let mopp = stand_in_mopp();
     let mut sound = Sound::default();
@@ -198,7 +226,7 @@ fn build_full(
         sound.clusters = (0..n)
             .map(|c| [(c % 2) as i16, if c % 2 == 0 { 0 } else { -1 }])
             .collect();
-        sound.leaves = (0..collision.leaves.len())
+        sound.leaves = (0..level.tree().leaf_count())
             .map(|k| (k % n) as u16)
             .collect();
     }
@@ -217,7 +245,10 @@ fn build_full(
         visibility,
         atmosphere,
     };
-    let section = s.write(&mut set, sbsp, ltmp).unwrap();
+    let section = match level.wide() {
+        Some(w) => s.write_wide_collision(&mut set, sbsp, ltmp, None, w).unwrap().0,
+        None => s.write(&mut set, sbsp, ltmp).unwrap(),
+    };
     let mut descriptor = Block::zeroed(0x44);
     for (at, field) in [
         (0, BspField::FileOffset),
@@ -243,6 +274,26 @@ fn build_full(
 
 fn word(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A level past a `u16` collision field: its `sbsp` keeps the empty
+/// collision BSP a wide twin keeps, and its leaf runs, one per leaf of the
+/// wide BSP, as the retail form's.
+#[test]
+fn a_wide_collision_level_keeps_an_empty_collision_bsp_and_its_leaf_runs() {
+    let sections = pack(&meshes(), &[0, 1]);
+    let b = build_level(&sections, false, false, &Default::default(), &[], true);
+    let mut map = Map::from_reader(Cursor::new(b.bytes.clone())).unwrap();
+    let at = map.tag(b.sbsp).unwrap().location.unwrap().address;
+    let p = map.read_tag_bytes(b.sbsp).unwrap();
+    let off = |a: u32| (a - at) as usize;
+    assert_eq!(word(&p, 0x14), 1);
+    let col = tags::collision::Bsp::decode_blocks(&p, at, off(word(&p, 0x18))).unwrap();
+    assert_eq!(col, b.collision);
+    assert_eq!(col, tags::collision::Bsp::default(), "the wide twin's empty header");
+    assert_eq!(word(&p, 0x2c) as usize, far_room().leaves.len());
+    let leaves = off(word(&p, 0x30));
+    assert_eq!(p[leaves + 2..leaves + 8], [3, 0, 0, 0, 0, 0], "leaf 0's run, as the retail form's");
 }
 
 #[test]
@@ -1001,6 +1052,143 @@ fn a_cluster_too_big_for_one_section_is_refused() {
         "a cluster with nothing gets an empty section"
     );
     assert!(sections[1].indices.is_empty() && sections[2].indices.is_empty());
+}
+
+#[test]
+fn a_level_past_one_section_takes_the_wide_path_and_says_why() {
+    use crate::structure::wide::{Packing, pack};
+    // Under the caps: the retail sections, exactly as `pack_clusters`.
+    let small = &meshes()[..1];
+    assert_eq!(pack(small, &[0], 3).unwrap(), Packing::Retail(crate::clusters::pack_clusters(small, &[0], 3).unwrap()));
+
+    // Cluster 1 past one section's u16 indices: every cluster a wide run.
+    let n = SECTION_MAX as u32 / 3 + 1;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for i in 0..n {
+        for p in [[i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], [i as f32, 0.0, 1.0]] {
+            vertices.push(vertex(p));
+        }
+        triangles.push([3 * i, 3 * i + 1, 3 * i + 2]);
+    }
+    let big = Mesh { shader: "a".into(), page: None, cluster: 1, vertices, triangles };
+    let ms = vec![meshes().remove(0), big];
+    let Packing::Wide { runs, why } = pack(&ms, &[0, 1], 3).unwrap() else {
+        panic!("the wide path");
+    };
+    assert_eq!(why, format!("cluster 1 holds {} vertices and {} indices, past one section's 65535 (u16)", 3 * n, 3 * n));
+    assert_eq!(runs.len(), 3);
+    assert_eq!((runs[0].indices.len(), runs[2].indices.len()), (6, 0));
+    let run = &runs[1];
+    assert_eq!(run.parts, [crate::structure::wide::WidePartRun { material: 1, first: 0, count: 3 * n }]);
+    assert_eq!(*run.indices.last().unwrap(), 3 * n - 1);
+    // The guest keeps the part table, every range zero.
+    let table = run.part_table();
+    assert!(table.vertices.is_empty() && table.indices.is_empty());
+    assert_eq!(table.parts, [Part { material: 1, first: 0, count: 0 }]);
+    let (block, resources) = run.part_table_block(|_| PART_KIND);
+    assert_eq!(resources.len(), 3, "parts, visibility and its table");
+    assert!(block.len() > RAW_FRAME + SECTION + PART);
+
+    // The wide section holds u32 indices past retail's and writes through
+    // the neutral entry under the limits that hold it, not retail's.
+    let sections: Vec<_> = runs.iter().map(|r| r.to_wide(|_| PART_KIND)).collect();
+    assert_eq!((sections[1].vertex_count, sections[1].indices.len()), (3 * n, 3 * n as usize));
+    assert_eq!(sections[1].streams.len(), STREAMS.len());
+    assert_eq!(sections[1].streams[0].data.len(), 12 * 3 * n as usize);
+    let limits = crate::structure::wide::limits(&sections);
+    let level = level_geo::entry::Level { limits, slot: 0, sections: sections.clone(), collision: None };
+    let wgeo = level_geo::entry::write(&level, None).unwrap();
+    assert_eq!(wgeo.root.section_count, 3);
+    let retail = level_geo::entry::Level { limits: level_geo::GeoLimits::RETAIL, ..level };
+    assert!(level_geo::entry::write(&retail, None).unwrap_err().to_string().starts_with("section 1: geo: section: "));
+}
+
+/// An invented level with one cluster past 65,535 vertices goes the wide
+/// path end to end: the `sbsp` with each cluster's part table, the `wgeo`
+/// tag beside it, built into a map, and read back through the store's
+/// reader (`level_geo::store::structure_geo`, which checks the render
+/// block against the `sbsp`'s part tables) and Halo 2's `sbsp` decoder.
+/// What no unit test reaches: the game drawing it.
+#[test]
+fn a_cluster_past_65535_vertices_reads_back_from_the_built_map() {
+    use crate::structure::wide::{self, Packing, pack};
+    let n = SECTION_MAX as u32 / 3 + 1;
+    let mut vertices = Vec::new();
+    let mut triangles = Vec::new();
+    for i in 0..n {
+        for p in [[i as f32, 0.0, 0.0], [i as f32, 1.0, 0.0], [i as f32, 0.0, 1.0]] {
+            vertices.push(vertex(p));
+        }
+        triangles.push([3 * i, 3 * i + 1, 3 * i + 2]);
+    }
+    let big = Mesh { shader: "b".into(), page: None, cluster: 1, vertices, triangles };
+    let ms = vec![meshes().remove(0), big];
+    let Packing::Wide { runs, .. } = pack(&ms, &[0, 1], 2).unwrap() else {
+        panic!("the wide path");
+    };
+    assert!(runs[1].vertices.len() > SECTION_MAX);
+    let sections: Vec<Section> = runs.iter().map(wide::WideRun::part_table).collect();
+
+    let mut set = TagSet::new(CacheType::Multiplayer, "t", "invented\\t");
+    for g in [b"matg", b"scnr", b"sbsp", b"ltmp"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    set.strings = vec![Some(String::new())];
+    let globals = set.add_tag(FourCC(*b"matg"), "globals\\globals", TagPayload::Built(Block::zeroed(0x40))).unwrap();
+    let scenario = set.add_tag(FourCC(*b"scnr"), "invented\\t", TagPayload::Empty).unwrap();
+    let sbsp = set.add_tag(FourCC(*b"sbsp"), "invented\\t", TagPayload::Empty).unwrap();
+    let ltmp = set.add_tag(FourCC(*b"ltmp"), "invented\\t", TagPayload::Empty).unwrap();
+    let collision = crate::collision::convert(&room()).unwrap();
+    let t = templates(&mut set);
+    let mopp = stand_in_mopp();
+    let sound = Sound::default();
+    let s = Structure {
+        collision: &collision,
+        collision_materials: 2,
+        sections: &sections,
+        materials: &[0, 1],
+        bounds: [-1.0, n as f32, -1.0, 2.0, -1.0, 2.0],
+        vehicle_limits: (-4.0, 30.0),
+        mopp: &mopp,
+        checksum: 0x1234_5678,
+        templates: &t,
+        lightmap_bitmap: TagId::NULL,
+        sound: &sound,
+        visibility: &crate::clusters::Visibility::default(),
+        atmosphere: &[],
+    };
+    let (section, written) = s.write_wide(&mut set, sbsp, ltmp, &runs).unwrap();
+    let wgeo = wide::write_wgeo(&mut set, sbsp, 0, written.clone(), None).unwrap().0;
+    assert_eq!(set.slots[wgeo.index()].name.as_deref(), Some("invented\\t"), "at the sbsp's path");
+    let mut descriptor = Block::zeroed(0x44);
+    for (at, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
+        descriptor.fixup(at, FixupKind::Bsp { section, field });
+    }
+    descriptor.tag_id(0x14, sbsp).tag_id(0x1c, ltmp);
+    let mut scen = Block::zeroed(0x3e0);
+    scen.block(0x210, 1, descriptor);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(scen);
+    set.scenario = scenario;
+    set.globals = globals;
+    let (bytes, _) = set.build().unwrap();
+
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let geo = level_geo::store::structure_geo(&mut map, &mut Mem(bytes), sbsp)
+        .unwrap()
+        .expect("the wgeo tag names the structure");
+    assert_eq!(geo.sections.len(), runs.len());
+    let big = &geo.sections[1];
+    assert_eq!(big.vertex_count as usize, runs[1].vertices.len());
+    assert_eq!(big.indices, runs[1].indices);
+    assert_eq!(big.parts.len(), 1);
+    for (got, want) in geo.sections.iter().zip(&written) {
+        assert_eq!((got.vertex_count, &got.indices, got.parts.len()), (want.vertex_count, &want.indices, want.parts.len()));
+        assert_eq!(got.streams.iter().map(|s| &s.data).collect::<Vec<_>>(), want.streams.iter().map(|s| &s.data).collect::<Vec<_>>());
+    }
+    // The sbsp keeps the part tables, with no vertices or indices.
+    let render = StructureRender::read(&mut map, sbsp).unwrap();
+    assert_eq!(render.clusters.len(), runs.len());
 }
 
 #[test]

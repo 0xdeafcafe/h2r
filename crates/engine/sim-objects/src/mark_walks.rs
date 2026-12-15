@@ -291,11 +291,25 @@ pub struct MarkerRegs {
     pub ecx: u32,
 }
 
-/// `1a54a0`'s frame below `E`: the stack probe's `2410`. Its `S` is
-/// `E - AIM_CANDIDATES_FRAME`.
-pub const AIM_CANDIDATES_FRAME: u32 = 0x2410;
+/// `1a54a0`'s frame below `E` at retail's marks: the stack probe's
+/// `2410`. Its `S` is `E - aim_frame(marks)`, this at [`Marks::RETAIL`].
+pub const AIM_CANDIDATES_FRAME: u32 = aim_frame(&Marks::RETAIL);
 /// The same at its calls: and `ebp`, `edi`, `ebx`, `esi`.
-pub const AIM_CANDIDATES_CALL_FRAME: u32 = 0x2420;
+pub const AIM_CANDIDATES_CALL_FRAME: u32 = AIM_CANDIDATES_FRAME + 0x10;
+
+/// The object list's capacity: retail's `800` (`push 800` at
+/// `0x1a5595`), or one word per slot of a larger pool, so `bb430` can list
+/// every object a cone reaches and the players' roots still fit after.
+pub const fn aim_object_capacity(marks: &Marks) -> u32 {
+    if marks.slots > AIM_OBJECT_CAPACITY { marks.slots } else { AIM_OBJECT_CAPACITY }
+}
+
+/// `1a54a0`'s frame below `E`: the floats (`S..S+10`), the cluster list
+/// (`S+10`, `200` `i16`s) and the object list (`S+410`), which ends at `E`.
+pub const fn aim_frame(marks: &Marks) -> u32 {
+    0x410 + 4 * aim_object_capacity(marks)
+}
+
 /// `14a6d0 (cluster: edx, scale: xmm5; point, direction, range, width,
 /// capacity, out, count) -> ax`; `ret 1c`: the clusters a cone reaches.
 pub const CONE_FLOOD: u32 = points::COLLISION_CONE_FLOOD.base;
@@ -306,9 +320,8 @@ pub const AIM_CANDIDATE: u32 = points::AIM_TARGET_CANDIDATE.base;
 /// below its arguments.
 const AIM_PROBE_RETURN: u32 = 0x001a_54aa;
 const AIM_CLUSTERS_RETURN: u32 = 0x001a_55aa;
-/// The cluster list's and the object list's capacities (`push 200` at
-/// `0x1a5559`, `push 800` at `0x1a5595`): the frame's sizes, not the
-/// pool's.
+/// The cluster list's capacity (`push 200` at `0x1a5559`) and retail's
+/// object list's (`push 800` at `0x1a5595`; [`aim_object_capacity`]).
 const AIM_CLUSTER_CAPACITY: u32 = 0x200;
 const AIM_OBJECT_CAPACITY: u32 = 0x800;
 /// The candidate count that ends the walk (`cmp edi, 40` at `0x1a5694`).
@@ -373,7 +386,8 @@ fn next_index<H: GuestMem>(h: &H, array: u32, from: u32) -> u32 {
 /// flood `14a6d0` lists up to `200` clusters at `S+10` from `cluster`
 /// (width `sin`, scale `cos` of the angle, at `S+c` and `S+8`), `bb430`
 /// ([`cluster_objects`], Rust) lists both lists' objects in them at
-/// `S+410` (capacity `800`, the count at `S`), and with the in-use byte
+/// `S+410` (capacity [`aim_object_capacity`], retail `800`, the count at
+/// `S`), and with the in-use byte
 /// held each player's unit's root parent not yet marked is marked and
 /// appended (no bound, as retail). Then `1a56c0` runs for each listed
 /// object with the running candidate count, until it answers `40` or
@@ -381,7 +395,10 @@ fn next_index<H: GuestMem>(h: &H, array: u32, from: u32) -> u32 {
 /// slot walk, runs inline. `ecx` is the entry's: the probe leaves it at
 /// `E-8`.
 pub async fn aim_candidates<H: Callout>(h: &mut H, marks: &Marks, entry: u32, ecx: u32) -> u32 {
-    let s = entry.wrapping_sub(AIM_CANDIDATES_FRAME);
+    let capacity = aim_object_capacity(marks);
+    let frame = aim_frame(marks);
+    let call_frame = frame + 0x10;
+    let s = entry.wrapping_sub(frame);
     let arg = move |k: u32| entry.wrapping_add(4 + 4 * k);
     h.write_u32(entry.wrapping_sub(4), AIM_PROBE_RETURN);
     h.write_u32(entry.wrapping_sub(8), ecx);
@@ -408,14 +425,14 @@ pub async fn aim_candidates<H: Callout>(h: &mut H, marks: &Marks, entry: u32, ec
         .edx(h.read_u32(arg(1)))
         .xmm(5, u128::from(cos))
         .args([h.read_u32(arg(2)), h.read_u32(arg(3)), range, sin, AIM_CLUSTER_CAPACITY, clusters, 0])
-        .reserve(AIM_CANDIDATES_CALL_FRAME);
+        .reserve(call_frame);
     let count = sx16(h.call("aim candidates 14a6d0", c).await.eax);
     // `bb430`'s entry `ESP`: its five arguments and return address below
     // the frame.
     let objects = s.wrapping_add(0x410);
-    let walk = entry.wrapping_sub(AIM_CANDIDATES_CALL_FRAME).wrapping_sub(0x18);
+    let walk = entry.wrapping_sub(call_frame).wrapping_sub(0x18);
     h.write_u32(walk, AIM_CLUSTERS_RETURN);
-    for (k, v) in [1, count, clusters, AIM_OBJECT_CAPACITY, objects].into_iter().enumerate() {
+    for (k, v) in [1, count, clusters, capacity, objects].into_iter().enumerate() {
         h.write_u32(walk.wrapping_add(4 + 4 * k as u32), v);
     }
     let mut found = sx16(cluster_objects(h, marks, walk));
@@ -452,6 +469,10 @@ pub async fn aim_candidates<H: Callout>(h: &mut H, marks: &Marks, entry: u32, ec
         if let Some(mark) = marks::at_or_gap(marks, root, "aim candidates 1a54a0")
             && h.read_u32(mark) != generation
         {
+            if found >= capacity {
+                logging::gap!((), "aim candidates 1a54a0: the object list is full ({capacity:#x}); a player's root is left out");
+                continue;
+            }
             h.write_u32(mark, generation);
             h.write_u32(objects.wrapping_add(found.wrapping_mul(4)), root);
             found = found.wrapping_add(1);
@@ -476,7 +497,7 @@ pub async fn aim_candidates<H: Callout>(h: &mut H, marks: &Marks, entry: u32, ec
                 candidates,
                 h.read_u32(arg(6)),
             ])
-            .reserve(AIM_CANDIDATES_CALL_FRAME);
+            .reserve(call_frame);
         candidates = h.call("aim candidates 1a56c0", c).await.eax;
         if candidates as i32 >= AIM_CANDIDATES_FULL {
             break;
@@ -496,8 +517,9 @@ pub const SET_POSITION: u32 = points::CREATURE_PROBE_OBJECT_POSITION.base;
 /// `168f40 (flags, point, a, b) -> al`; `ret 10`: the point is in the
 /// world's solid (and nudged).
 pub const POINT_TEST: u32 = points::COLLISION_POINT_TEST.base;
-/// `df5f0 (unit: eax, out: ecx; a, height)`; `ret 8`.
-pub const UNIT_PLACEMENT: u32 = points::UNIT_PLACEMENT.base;
+/// `df5f0 (unit: eax, out: ecx; height, radius)`; `ret 8`: the biped clearance.
+/// Its typed entry answers the call (`sim_units::biped_leaves`).
+pub const UNIT_PLACEMENT: u32 = points::BIPED_CLEARANCE.base;
 /// `6b380 (iterator: esi) -> al`; `ret`: the next player.
 pub const PLAYER_NEXT: u32 = points::PLAYER_ITERATOR_NEXT.base;
 /// `1c7e70 (player: eax, bsp: edi)`; `ret`.
@@ -861,7 +883,8 @@ mod tests {
         let marks = Marks::RETAIL;
         let mut m = cluster_objects_world(&[0xe200_0800, 0xe200_0001], &[], 1, 16);
         let before = globals(&m);
-        let eax = cluster_objects(&mut m, &marks, ENTRY);
+        // Slot 0x800 is past the marks: a gap, carried on from.
+        let eax = logging::gap::carry_on(|| cluster_objects(&mut m, &marks, ENTRY));
         assert_eq!(eax & 0xffff, 1);
         assert_eq!(m.read_u32(OUT), 0xe200_0001);
         assert_eq!(globals(&m), before, "nothing past retail's slots");
@@ -883,7 +906,8 @@ mod tests {
         let before = globals(&m);
         assert_eq!(mark_object(&mut m, &marks, 0xe200_0abc), 0x0a00 | 1);
         assert_eq!(m.read_u32(MOVED + 4 * 0xabc), 9);
-        assert_eq!(mark_object(&mut m, &Marks::RETAIL, 0xe200_0abc), 0x0a00, "past retail's marks: not marked");
+        let past = logging::gap::carry_on(|| mark_object(&mut m, &Marks::RETAIL, 0xe200_0abc));
+        assert_eq!(past, 0x0a00, "past retail's marks: not marked, a gap");
         assert_eq!(globals(&m), before, "0x4e0300..0x4e0340");
     }
 
@@ -1034,7 +1058,9 @@ mod tests {
         let objects: Vec<u32> = h.calls.iter().filter(|c| c.target == AIM_CANDIDATE).map(|c| c.args[1]).collect();
         assert_eq!(objects, [high, 0xe200_0005, 0xe200_0b00]);
         let flood = &h.calls[0];
-        assert_eq!((flood.target, flood.edx, flood.esp(ENTRY)), (CONE_FLOOD, Some(0x0001_0003), ENTRY - 0x2420 - 0x1c - 4));
+        assert_eq!((flood.target, flood.edx, flood.esp(ENTRY)), (CONE_FLOOD, Some(0x0001_0003), ENTRY - 0x4420 - 0x1c - 4));
+        assert_eq!((aim_object_capacity(&marks), aim_frame(&marks)), (0x1000, 0x4410), "a list of 4,096 below a larger frame");
+        assert_eq!((AIM_CANDIDATES_FRAME, AIM_CANDIDATES_CALL_FRAME), (0x2410, 0x2420), "retail's");
         for slot in [0x900, 5, 0xb00] {
             assert_eq!(h.mem.read_u32(MOVED + 4 * slot), 1, "slot {slot:#x}");
         }

@@ -43,3 +43,23 @@ pub fn f64_from_f80(v: [u8; 10]) -> f64 {
 pub fn bit(word: u32, n: u32) -> bool {
     (word >> n) & 1 != 0
 }
+
+/// A Rust caller running a kernel inline at retail's depth: writes what
+/// retail's `call` leaves below `call_esp` (the caller's `ESP` before it
+/// pushes `args`, first argument lowest) and the return address `ret`,
+/// then the callee's prologue pushes, `pushes[0]` first, from `skip` bytes
+/// under its entry `ESP` (a `sub esp` before the pushes) down. Answers the
+/// callee's entry `ESP`, which the kernel takes as `Some(entry)`; the
+/// caller places itself back at `call_esp` after.
+pub fn inline_frame<H: GuestMem>(h: &mut H, call_esp: u32, ret: u32, args: &[u32], skip: u32, pushes: &[u32]) -> u32 {
+    let entry = call_esp.wrapping_sub(4 * args.len() as u32).wrapping_sub(4);
+    h.write_u32(entry, ret);
+    for (i, a) in args.iter().enumerate() {
+        h.write_u32(entry.wrapping_add(4 + 4 * i as u32), *a);
+    }
+    let top = entry.wrapping_sub(skip);
+    for (i, p) in pushes.iter().enumerate() {
+        h.write_u32(top.wrapping_sub(4 + 4 * i as u32), *p);
+    }
+    entry
+}

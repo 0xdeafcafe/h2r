@@ -1,6 +1,6 @@
-//! The six typed entries against the register-level bodies they replace
-//! (`engine::sim_objects::{transform, bounds}`, kept as the oracle) and,
-//! with `H2_XBE`, the lifted originals, from one seeded memory per case.
+//! The six typed entries against the lifted originals they replace
+//! (needs `H2_XBE`; without it each case runs the typed side alone), from
+//! one seeded memory per case.
 //!
 //! Every guest callee is a stub answered the same way on all sides
 //! ([`answer`]): the rigid body velocities write three words at `ecx`, the
@@ -9,10 +9,9 @@
 //! on the callout log (target, the registers the callee reads, its stack
 //! arguments; `1c4a80`'s two on their low byte, which is all it reads),
 //! on `eax` under the entry's mask and the bytes popped, and on every byte
-//! of the constant pages and the synthetic objects afterwards. The
-//! register-level and lifted sides also agree on all eight general
-//! registers, leave EBX, EBP, ESI and EDI as entered, and leave the x87
-//! stack, status and tag as entered. The stack below the return address
+//! of the constant pages and the synthetic objects afterwards. The lifted
+//! side leaves EBX, EBP, ESI and EDI as entered, and the x87 stack, status
+//! and tag as entered. The stack below the return address
 //! (the callees' frames) is not compared.
 //!
 //! Seeds reach: unparented and parented objects, a two-level parent chain,
@@ -31,7 +30,6 @@
 
 use super::*;
 use crate::lifted_diff::{Rng, STACK, Writes, put, putf};
-use engine::sim_objects::{self as objects, Table};
 use guest_layout::entry::{EntryFn, testing};
 use guest_layout::memory::GuestMemory;
 use guest_layout::testing::FakeGuest;
@@ -39,13 +37,10 @@ use ir::interp::{Cpu, Memory};
 use lifted::Code;
 use lifted::code::step;
 use lifted::image::Image;
-use runtime::CpuAbi;
-use runtime::abi::CALL;
 use runtime::exec::HARNESS_EXIT;
-use runtime::guest::{Guest, Permissions};
 
 const NONE: u32 = u32::MAX;
-/// The register-level side's return address (no body's site).
+/// The typed side's return address.
 const CALLER: u32 = 0xdead;
 const STEPS: u32 = 100_000;
 
@@ -156,7 +151,7 @@ struct Outcome {
     pop: u32,
     calls: Vec<Call>,
     memory: Vec<Vec<u8>>,
-    /// The register-level and lifted sides' general registers at the end.
+    /// The lifted side's general registers at the end.
     gpr: Option<[u32; 8]>,
 }
 
@@ -178,56 +173,6 @@ fn base() -> Writes {
     }
     w.push((SYN, vec![0; SYN_LEN as usize]));
     w
-}
-
-fn register(case: &Case, base: &Writes) -> Outcome {
-    let mut g = Guest::new();
-    for (at, len) in regions().chain([(STACK - 0x1800, 0x2000)]) {
-        g.map_zeroed(at, len, Permissions::RW).unwrap();
-    }
-    for (at, b) in base.iter().chain(&case.writes) {
-        g.write_bytes(*at, b, 1).unwrap();
-    }
-    g.set_u32(STACK, CALLER).unwrap();
-    for (i, a) in case.stack.iter().enumerate() {
-        g.set_u32(STACK + 4 + 4 * i as u32, *a).unwrap();
-    }
-    let r = case.gpr;
-    let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..Default::default() };
-    c.x87.control = 0x027f;
-    (c.eax, c.ecx, c.edx, c.ebx, c.ebp, c.esi, c.edi) = (r[0], r[1], r[2], r[3], r[5], r[6], r[7]);
-    let x87 = (c.x87.st, c.x87.status, c.x87.tag);
-    let table = Table::new(objects::BODIES.iter().filter(|b| b.point.base == case.point)).expect("one body");
-    let mut calls = Vec::new();
-    let mut out = objects::drive(&mut c, &mut g, &table, case.point).unwrap();
-    while out.kind == CALL {
-        assert!(calls.len() < 16, "{}: register-level: too many callouts", case.name);
-        let sp = c.esp;
-        let gpr = [c.eax, c.ecx, c.edx, c.ebx, c.esp, c.ebp, c.esi, c.edi];
-        let k = callee(out.target_pc);
-        let args: Vec<u32> = (0..k.args).map(|i| g.u32(sp + 4 + 4 * i).unwrap()).collect();
-        let eax = answer(out.target_pc, gpr, &args, case.sphere, &mut |at, v| g.set_u32(at, v).unwrap());
-        calls.push(call(out.target_pc, gpr, args));
-        c.eax = eax;
-        c.esp = sp + 4 + k.pop;
-        out = objects::drive(&mut c, &mut g, &table, out.resume_pc).unwrap();
-    }
-    assert_eq!(out.target_pc, CALLER, "{}: register-level: returned elsewhere", case.name);
-    assert_eq!((c.x87.st, c.x87.status, c.x87.tag), x87, "{}: register-level: the x87 stack", case.name);
-    let memory = regions()
-        .map(|(at, len)| {
-            let mut v = vec![0; len as usize];
-            g.read_bytes(at, &mut v, 1).unwrap();
-            v
-        })
-        .collect();
-    Outcome {
-        eax: c.eax,
-        pop: c.esp - STACK - 4,
-        calls,
-        memory,
-        gpr: Some([c.eax, c.ecx, c.edx, c.ebx, c.esp, c.ebp, c.esi, c.edi]),
-    }
 }
 
 fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
@@ -343,14 +288,10 @@ fn agree(case: &Case, what: &str, a: &Outcome, b: &Outcome) {
 fn check(case: &Case) -> (u32, Vec<u32>) {
     let base = base();
     let typed = typed(case, &base);
-    let old = register(case, &base);
-    agree(case, "typed vs register-level", &typed, &old);
-    let r = case.gpr;
-    let kept = |g: [u32; 8]| (g[3], g[5], g[6], g[7]);
-    assert_eq!(kept(old.gpr.unwrap()), (r[3], r[5], r[6], r[7]), "{}: register-level: EBX, EBP, ESI, EDI", case.name);
     if let Some(l) = lifted(case, &base) {
         agree(case, "typed vs lifted", &typed, &l);
-        assert_eq!(l.gpr, old.gpr, "{}: lifted vs register-level: the general registers", case.name);
+        let (r, g) = (case.gpr, l.gpr.expect("the lifted side's registers"));
+        assert_eq!((g[3], g[5], g[6], g[7]), (r[3], r[5], r[6], r[7]), "{}: lifted: EBX, EBP, ESI, EDI", case.name);
     }
     (typed.eax & case.mask, typed.calls.iter().map(|c| c.target).collect())
 }

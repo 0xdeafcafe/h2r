@@ -311,3 +311,76 @@ fn a_refused_retail_count_is_not_retried() {
     assert_eq!(asked, [0x1409b]);
     assert_eq!(run.guest.u32(pc::ARRAY).unwrap(), 0);
 }
+
+// ---- the room check 0x1c3930 -----------------------------------------------
+
+const TAGS: u32 = 0x0062_0000;
+const RECORD: u32 = 0x0063_0000;
+const ARRAY_AT: u32 = 0x0064_0000;
+const COUNTER_AT: u32 = 0x0065_0000;
+/// A tag index with junk in its high half (`and ecx, 0xffff`).
+const TAG: u32 = 0xabcd_0003;
+
+/// A tag of `group`, the components live or not, the array at `max` with
+/// `count` live, and `marked` objects marked.
+fn room_world(group: u8, live: bool, max: u32, count: u32, marked: u32) -> Writes {
+    let mut w = Writes::new();
+    put(&mut w, TAG_TABLE, TAGS);
+    put(&mut w, TAGS + ((TAG & 0xffff) << 4) + 8, RECORD);
+    put(&mut w, RECORD, u32::from(group) | 0x5a5a_5a00);
+    put(&mut w, COMPONENTS_LIVE, u32::from(live));
+    put(&mut w, pc::ARRAY, ARRAY_AT);
+    put(&mut w, ARRAY_AT + ARRAY_MAX, max);
+    put(&mut w, ARRAY_AT + ARRAY_COUNT, count);
+    put(&mut w, MARKED, COUNTER_AT);
+    put(&mut w, COUNTER_AT, marked);
+    w
+}
+
+fn room(cx: Cx) -> EntryFuture {
+    Box::pin(tag_ready_entry(cx, PhysicsLimits::RETAIL.components))
+}
+
+fn room_case(name: &str, w: &Writes) {
+    let case = Case {
+        point: points::OBJECT_NEW_TAG_READY.base,
+        writes: w,
+        regs: Regs { ecx: TAG, ..regs() },
+        stack: &[],
+        stubs: &[],
+        watch: &[],
+    };
+    check(name, &case, &room);
+}
+
+/// Retail's answers: a group outside the physics ones, the live array
+/// below and at its maximum, the marked count below and at `0x200`.
+#[test]
+fn the_room_check_matches_the_lifted_one() {
+    room_case("1c3930 not physics", &room_world(2, false, 0x200, 0, 0x200));
+    room_case("1c3930 live, room", &room_world(0, true, 0x200, 0x1ff, 0));
+    room_case("1c3930 live, full", &room_world(7, true, 0x200, 0x200, 0));
+    room_case("1c3930 marked, room", &room_world(11, false, 0x200, 0, 0x1ff));
+    room_case("1c3930 marked, full", &room_world(12, false, 0x200, 0, 0x200));
+    room_case("1c3930 marked, negative", &room_world(1, false, 0x200, 0, 0xffff_fff0));
+}
+
+/// A raised array: the marked count is compared with its maximum, so 768
+/// marked objects still have room in 1,024 components where retail's
+/// `0x200` refuses them; with no array yet, with the limit's count.
+#[test]
+fn a_raised_array_has_room_past_512() {
+    let ask = |w: Writes, components: u32| {
+        let mut g = FakeGuest::new();
+        for (at, bytes) in w {
+            g.put(at, &bytes);
+        }
+        tag_ready(&g, JUNK, TAG, components).unwrap() & 0xff
+    };
+    assert_eq!(ask(room_world(0, false, 0x400, 0, 0x300), 0x200), 1);
+    assert_eq!(ask(room_world(0, false, 0x400, 0, 0x400), 0x200), 0);
+    let mut none = room_world(0, false, 0x400, 0, 0x300);
+    put(&mut none, pc::ARRAY, 0);
+    assert_eq!(ask(none.clone(), 0x400), 1);
+    assert_eq!(ask(none, 0x200), 0);
+}

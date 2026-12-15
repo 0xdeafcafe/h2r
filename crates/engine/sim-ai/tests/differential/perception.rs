@@ -130,14 +130,14 @@ fn two_refs(f: &mut Fixture) {
 /// Three clusters, a fine audibility element (pairs 0-1, 0-2, 1-2: bits 0b101, bytes 0, 0xff, 7) and a coarse table.
 fn bsp_fine(f: &mut Fixture) {
     use sim_ai::tags_l2::{BspSound, FineAudibility, Lane2Tags};
-    let fine = FineAudibility { near: 2.0, far: 40.0, bits: vec![0b101], distance: vec![0, 0xff, 7] };
-    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new() });
+    let fine = FineAudibility { near: 2.0, far: 40.0, bits: vec![0b101], distance: vec![0, 0xff, 7], ..Default::default() };
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: Some(fine), coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new(), ..Default::default() });
 }
 
 /// As `bsp_fine`, with no audibility element.
 fn bsp_coarse(f: &mut Fixture) {
     use sim_ai::tags_l2::{BspSound, Lane2Tags};
-    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new() });
+    f.tags.l2 = Lane2Tags::default().with_bsp_sound(BspSound { clusters: 3, fine: None, coarse: Some(vec![0x00, 0x85, 0x03]), rows: Vec::new(), ..Default::default() });
 }
 
 /// The handle of the first object a fresh fixture allocates.

@@ -1926,6 +1926,34 @@ mod pinned_prune_tests {
         assert!(set.slots[8].tag.is_none());
     }
 
+    /// The wide render path's `wgeo` tag, which nothing names, is the
+    /// conversion's (past `first`): the prune keeps it with no root
+    /// naming it, and a base `wgeo` nothing reaches is dropped as any
+    /// other base tag.
+    #[test]
+    fn an_unnamed_wgeo_the_conversion_added_is_kept() {
+        let roots = [id(2), id(6)];
+        let mut tags = set();
+        let wgeo = tags
+            .add_tag(FourCC(*b"wgeo"), "s", TagPayload::Built(map::build::Block::zeroed(0x5c)))
+            .unwrap();
+        prune_pinned(&mut tags, N, &NOTHING, &roots);
+        assert!(tags.tag(wgeo).is_some());
+        // The same tag counted as the base's has no reach and goes.
+        let mut base = set();
+        let i = base.slots.len();
+        base.slots.push(Slot {
+            name: Some("s".into()),
+            tag: Some(TagEntry {
+                id: id(N),
+                group: FourCC(*b"wgeo"),
+                payload: TagPayload::Pinned { address: BASE + 0xf00, bytes: vec![0; 0x5c] },
+            }),
+        });
+        prune_pinned(&mut base, i + 1, &NOTHING, &roots);
+        assert!(base.slots[i].tag.is_none());
+    }
+
     /// Only a field the schema says is a block gives an address: a built
     /// tag's words (a rebuilt sound gestalt's raw offsets) and a walked
     /// tag's data words that fall inside another tag's bytes keep nothing.

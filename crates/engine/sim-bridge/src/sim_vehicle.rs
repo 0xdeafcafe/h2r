@@ -1,8 +1,7 @@
 //! The vehicle update `efde0`, its gate `f1320` and its contact reset
 //! `f06c0` as typed entries (docs/engine/sim-objects/object-update.md, "Typed guest
-//! callouts"; slice K4 of docs/engine/sim-world/sim-world-design.md), replacing the
-//! register-level bodies of `engine::sim_objects::vehicle`, the pose
-//! channels `f0760` and `f06e0` ([`pose`]), and the vehicle physics types
+//! callouts"; slice K4 of docs/engine/sim-world/sim-world-design.md), with the pose
+//! channels `f0760` and `f06e0` ([`pose`]) and the vehicle physics types
 //! `f1cd0` and `f1f80` with the contact solver `2056e0`
 //! (`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, which the
 //! update's kernels also call directly). The solver calls the contact
@@ -1598,7 +1597,7 @@ pub async fn solve_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0x14))
 }
 
-/// The points whose register-level bodies this replaces, and the vehicle
+/// The points this replaces, and the vehicle
 /// physics functions the update's kernels call directly.
 pub const REPLACED: [&points::Point; 8] = [
     &points::VEHICLE_UPDATE,

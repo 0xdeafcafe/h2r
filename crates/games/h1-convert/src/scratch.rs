@@ -13,8 +13,9 @@ use tags::repo::TagKey;
 use tags::schema::{Field, Struct};
 
 /// The groups a level conversion writes itself rather than reading them
-/// from a source: the scenario and its BSPs.
-pub const BUILT_HERE: [&[u8; 4]; 3] = [b"scnr", b"sbsp", b"ltmp"];
+/// from a source: the scenario, its BSPs and lightmaps, and a BSP's wide
+/// geometry (`wgeo`, at the BSP's path: `tags::repo::companion`).
+pub const BUILT_HERE: [&[u8; 4]; 4] = [b"scnr", b"sbsp", b"ltmp", b"wgeo"];
 
 /// The keys of `set` a conversion built or changed: built or aliased, or
 /// pinned with bytes unlike the same tag's in `base` (the retail map the

@@ -185,7 +185,7 @@ fn bloodgulch_boulder_doublewide_is_level_collision() {
     )
     .unwrap();
     let before = level_only(&h1);
-    let after = &p.collision;
+    let after = p.collision.retail().expect("a level in the u16 form");
     let scenery = p.scenery.as_ref().expect("scenery planned");
     eprintln!(
         "{} scenery placed, {} merged into the level; before: {}; after: {}",
@@ -368,7 +368,7 @@ fn every_multiplayer_map_merges_its_placed_scenery() {
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         let before = level_only(&h1);
-        let after = &p.collision;
+        let after = p.collision.retail().expect("a level in the u16 form");
         let scenery = p.scenery.as_ref().expect("scenery planned");
         let with = placed_collision(&mut objects, scenery).len();
         eprintln!(
@@ -480,7 +480,7 @@ fn boardingaction_grows_by_its_pieces_and_their_gates() {
                 + world.vertices.len() * vertex;
         }
     }
-    assert!(level == p.collision, "the replay is the conversion's merge");
+    assert!(p.collision.retail() == Some(&level), "the replay is the conversion's merge");
     assert_eq!(p.sound_leaves.len(), level.leaves.len());
 
     let (bytes_before, bytes_after) = (before.encode_blocks(0).len(), level.encode_blocks(0).len());

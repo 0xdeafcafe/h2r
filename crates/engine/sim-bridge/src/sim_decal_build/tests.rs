@@ -190,7 +190,9 @@ fn pool_writes(w: &mut Writes, blocks: &[(u32, u32, u32)]) {
 
 /// Two unit squares side by side on `z = 0`, sharing the edge `x = 1`.
 fn bsp_writes(w: &mut Writes) {
-    let mut header = vec![0u32; 16];
+    // The empty blocks point at the header: `wide_floor`'s image starts
+    // there, and a read at 0 faults in it even for no bytes.
+    let mut header: Vec<u32> = (0..16).map(|k| if k % 2 == 1 { BSP } else { 0 }).collect();
     header[2..4].copy_from_slice(&[1, PLANES]);
     header[10..12].copy_from_slice(&[2, SURFS]);
     header[12..14].copy_from_slice(&[7, EDGES]);
@@ -355,7 +357,7 @@ fn a_gathered_arena_scatters_back_unchanged() {
 fn a_missing_arena_is_no_store() {
     let mut g = FakeGuest::new();
     g.map(DECALS & !0xfff, 0x1000);
-    assert!(arena::gather(&g, false).unwrap().is_none());
+    assert!(logging::gap::carry_on(|| arena::gather(&g, false)).unwrap().is_none(), "a gap, carried on from");
 }
 
 /// A live record at slot `i` with the given chain word, its bit set.
@@ -457,7 +459,7 @@ fn the_pool_places_stamps_and_steps() {
         let mut pool = world::GuestPool { mem: &cell, made: Some((ALLOCATION, 0x40)), orphans: Vec::new() };
         use sim_effects::decals::Allocator;
         assert_eq!(pool.allocate(0x40), ALLOCATION);
-        assert_eq!(pool.allocate(0x40), NONE, "one allocation a step");
+        assert_eq!(logging::gap::carry_on(|| pool.allocate(0x40)), NONE, "one allocation a step: a gap");
         assert_eq!(pool.offset(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
         assert_eq!(pool.vertex_space(ALLOCATION), Some((ALLOCATION_START << SHIFT) as usize));
         assert_eq!(pool.allocations(), [POOL_SALT << 16, POOL_SALT << 16 | 1, b2, b3, POOL_SALT << 16 | 4, ALLOCATION]);
@@ -821,7 +823,8 @@ fn an_allocation_emit_cannot_take_goes_back_to_the_pool() {
     for (i, a) in stack_args(&s).iter().enumerate() {
         g.put_u32(STACK + 4 + 4 * i as u32, *a);
     }
-    let run = entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer);
+    // The pool not retail's shape is a gap: the gather carries on without the vertices.
+    let run = logging::gap::carry_on(|| entry::testing::run(&add_chain_entry, g, Regs { esp: STACK, ..regs() }, answer));
     let ret = run.result.expect("the call returns");
     assert_eq!((ret.eax & 0xff, ret.pop), (1, 0x1c), "the gather left polygons");
     assert!(run.calls.is_empty());
@@ -1227,7 +1230,8 @@ fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
 
     let _one = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
     wide_level::install(wide_floor());
-    let (before_missing, missing) = run(BSP_WIDE, NONE);
+    // No hit kept and nothing under the placement: a gap, carried on from.
+    let (before_missing, missing) = logging::gap::carry_on(|| run(BSP_WIDE, NONE));
     let hit = sim_collision::Hit {
         fraction: 0.5f32.to_bits(),
         plane_addr: 0,
@@ -1257,5 +1261,420 @@ fn a_decal_lands_on_a_wide_surface_as_on_the_guest_one() {
     assert_eq!((m.eax & 0xff, m.pop), (0, 0x1c), "no hit kept: no decal");
     for (at, len) in [(HEADER, 0x4c), (DATA, 0x10000), (GROUP_BLOCK, 0x3c2c), (ALLOCS, 6 * 24)] {
         assert_eq!(missing.guest.bytes(at, len).unwrap(), before_missing.bytes(at, len).unwrap(), "{at:#x}");
+    }
+}
+
+/// A copied placement (the effect part's record, the instance route's
+/// copy) has no wide hit at its address: its seed is the surface under its
+/// position along its plane, past 65,535 on `past_caps`'s wall.
+#[test]
+fn a_copied_placement_finds_its_wide_surface_by_position_and_plane() {
+    use sim_collision::bsp::wide::past_caps;
+    use sim_collision::synth::CONSTS;
+    use sim_effects::decal_build::{Placement, SurfaceId};
+    let block = sim_collision::bsp::encode_collision(&[past_caps::past_caps()]);
+    let mut level = sim_collision::wide_level::WideLevel::new();
+    level.add_block(&block, &past_caps::LIMITS, &CONSTS, &[BSP_WIDE]).expect("the block adds");
+    let wide = world::Wide { id: 0, bsp: level.bsp(0).unwrap().clone(), edges: level.edges(0).unwrap().clone() };
+    let at = |x: f32, y: f32, z: f32| Placement {
+        position: [x, y, z].map(f32::to_bits),
+        cluster: ClusterId::new(0),
+        plane: [1.0f32.to_bits(), 0, 0, 0],
+        surface: SurfaceId::new(NONE),
+    };
+    // No hit is kept at this record in this tick.
+    const COPY: u32 = 0x0077_1000;
+    assert_eq!(wide.seed(COPY, 9, &at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
+    assert_eq!(wide.seed(COPY, 9, &at(0.0, -2.0, 2.0)).map(|s| s.get()), Some(past_caps::LOW));
+    assert_eq!(wide.probe(&at(0.0, 2.0, 2.0)).map(|s| s.get()), Some(past_caps::HIGH));
+    let missed = logging::gap::carry_on(|| wide.seed(COPY, 9, &at(5.0, 2.0, 2.0)));
+    assert_eq!(missed, None, "nothing under it: no decal, a gap");
+}
+
+/// `0x17d350`'s clusters from entry A's Rust walk, over a runtime guest:
+/// each random BSP from guest memory, and its wide twin named by an
+/// unmapped header with the guest BSP's bytes absent, place every position
+/// in the same cluster, the leaf's word in the structure's leaf table.
+#[test]
+fn records_place_by_the_wide_bsp_as_by_the_guest_one() {
+    use runtime::Guest;
+    use runtime::guest::Permissions;
+    use sim_collision::bsp::encode_collision;
+    use sim_collision::bsp::wide::past_caps;
+    use sim_collision::synth::{self, CONSTS, Image, Rng as BspRng};
+    use sim_collision::wide_level::{self, WideLevel};
+    use sim_collision::{Bsp, CollisionWorld, layout};
+    static EPOCH: sim_core::Epoch = sim_core::Epoch::new();
+    const GUEST_BSP: u32 = 0x0070_0000;
+    const STRUCT: u32 = 0x0072_0000;
+    const TABLE: u32 = STRUCT + 0x100;
+    const POINTS: u32 = 0x0074_0000;
+    // Entry A's Rust over the runtime guest, as the game's `runtime_leaf`, on
+    // the case's own world.
+    fn runtime_walk(world: &CollisionWorld) -> impl FnMut(&mut dyn GuestMemory, u32, u32) -> Result<u32, &'static str> + '_ {
+        move |m: &mut dyn GuestMemory, bsp: u32, at: u32| {
+            let g = m.machine_mut().expect("a runtime guest");
+            sim_collision_bridge::bsp::leaf_at(g, world, bsp, at, ENV.mxcsr).map_err(sim_collision::Bail::name)
+        }
+    }
+    let _level = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    let guest = |bsp: u32, bytes: Option<&Image>, leaves: u32, list: &[([u32; 3], u32)]| -> Guest {
+        let mut g = Guest::new();
+        let pages = [
+            (layout::PROJECTION & !0xfff, 0x1000),
+            (layout::ZERO & !0xfff, 0x1000),
+            (BSP_INDEX & !0xfff, 0x1000),
+            (STRUCTURE_BSP & !0xfff, 0x1000),
+            (STRUCT, 0x2000),
+            (POINTS, 0x1000),
+            (GUEST_BSP, 0x1_0000),
+        ];
+        let mut physical = 0x10_0000;
+        for (va, len) in pages {
+            g.map(va, len, physical, Permissions::RW).unwrap();
+            physical += len;
+        }
+        let put = |g: &mut Guest, at: u32, v: &[u8]| GuestMemory::write(g, at, v).unwrap();
+        put(&mut g, layout::ZERO, &CONSTS.zero.to_le_bytes());
+        let projection: Vec<u8> = CONSTS.projection.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+        put(&mut g, layout::PROJECTION, &projection);
+        put(&mut g, BSP_INDEX, &0u16.to_le_bytes());
+        put(&mut g, STRUCTURE_BSP, &bsp.to_le_bytes());
+        put(&mut g, STRUCTURE, &STRUCT.to_le_bytes());
+        put(&mut g, STRUCT + layout::STRUCTURE_LEAF_COUNT, &leaves.to_le_bytes());
+        put(&mut g, STRUCT + layout::STRUCTURE_LEAVES, &TABLE.to_le_bytes());
+        for leaf in 0..leaves {
+            put(&mut g, TABLE + 8 * leaf, &(leaf as u16 * 3 + 1).to_le_bytes());
+        }
+        for &(p, at) in list {
+            put(&mut g, at, &p.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+        }
+        if let Some(img) = bytes {
+            put(&mut g, img.base, &img.bytes);
+        }
+        g
+    };
+    let mut ran = 0;
+    let mut placed = 0;
+    for case in 0..64u64 {
+        let mut rng = BspRng(0x9e37_79b9_7f4a_7c15 ^ case.wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        let b = synth::random(&mut rng, 4);
+        assert!(b.size() <= 0x1_0000, "case {case}: the BSP fits its mapping");
+        let mut img = Image::new(GUEST_BSP, b.size() as usize);
+        b.write(GUEST_BSP, |a, d| img.put(a, d));
+        let Ok(header) = Bsp::read_header(&img, GUEST_BSP) else { continue };
+        let Ok(decoded) = Bsp::decode(&img, GUEST_BSP, header, &CONSTS) else { continue };
+        let Ok(wide) = decoded.wide(&img) else { continue };
+        let mut level = WideLevel::new();
+        level.add_block(&encode_collision(&[wide]), &past_caps::LIMITS, &CONSTS, &[BSP_WIDE]).expect("the twin adds");
+        let leaves = b.leaves.len() as u32;
+        let list: Vec<([u32; 3], u32)> = (0..24u32)
+            .map(|i| ([rng.eighths(8), rng.eighths(8), rng.eighths(8)].map(f32::to_bits), POINTS + 12 * i))
+            .collect();
+
+        let world = CollisionWorld::new(&EPOCH);
+        let mut g = guest(GUEST_BSP, Some(&img), leaves, &list);
+        let on_guest = super::entry::place_clusters(&mut g, &list, &mut runtime_walk(&world)).unwrap();
+
+        wide_level::install(level);
+        let world = CollisionWorld::new(&EPOCH);
+        let mut g = guest(BSP_WIDE, None, leaves, &list);
+        let on_wide = super::entry::place_clusters(&mut g, &list, &mut runtime_walk(&world));
+        wide_level::install(WideLevel::new());
+
+        assert_eq!(on_wide.unwrap(), on_guest, "case {case}");
+        ran += 1;
+        placed += on_guest.len();
+    }
+    assert!(ran >= 16, "{ran} of 64 random BSPs had a wide twin");
+    assert!(placed > 0, "no position landed in a leaf");
+}
+
+/// The cluster flood on a wide map: the portal planes come from the wide
+/// BSP the structure's collision BSP pointer names, the guest's plane
+/// block unread (its pointer is cleared). Over random portal graphs it
+/// floods the clusters the guest planes flood, in the same order.
+#[test]
+fn the_flood_over_a_wide_bsp_floods_as_over_the_guest_planes() {
+    use sim_collision::bsp::wide::past_caps;
+    use sim_collision::clusters::flood::layout::BSP_PLANES;
+    use sim_collision::synth::{CONSTS, Image, Rng as BspRng, random_portals};
+    use sim_collision::wide_level::{self, WideLevel};
+    use sim_collision::{Bsp, FloodQuery, Topology, TopologyKey};
+    const BASE: u32 = 0x0078_0000;
+    const MARKS: u32 = BASE + 0x1_8000;
+    let _level = crate::lifted_diff::WIDE_LEVEL.lock().unwrap_or_else(|e| e.into_inner());
+    let mut compared = 0;
+    for n in 0..64u64 {
+        let mut rng = BspRng(0x2545_f491_4f6c_dd1d ^ n.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let clusters = 2 + rng.below(9);
+        let p = random_portals(&mut rng, clusters);
+        let mut img = Image::new(BASE, 0x2_0000);
+        let (end, bsp) = p.write(BASE, |a, d| img.put(a, d));
+        assert!(end < MARKS);
+        let key = TopologyKey { structure: BASE, bsp };
+        let cluster = rng.below(clusters) as u16;
+        let centre = [rng.eighths(8), rng.eighths(4), rng.eighths(4)].map(f32::to_bits);
+        let radius = [0.5f32, 1.0, 2.5, 6.0][rng.below(4) as usize].to_bits();
+        let q = FloodQuery { cluster, centre, radius, capacity: 16, control: 0x027f, marks: MARKS, epoch: 7 };
+        let guest = Topology::decode(&img, key, &CONSTS.projection).and_then(|t| t.cluster_flood(&img, &q));
+
+        // The twin: a wide BSP whose first planes are the guest's, named
+        // by the guest's BSP header.
+        let mut wide = past_caps::past_caps();
+        for (i, plane) in p.planes.iter().enumerate() {
+            wide.planes[i] = plane.map(f32::to_bits);
+            // Each plane's projection axis, as the guest picks it: z over
+            // y and x, then y over x.
+            let [x, y, z] = [plane[0].abs(), plane[1].abs(), plane[2].abs()];
+            wide.axis[i] = if z >= y && z >= x {
+                2
+            } else if y >= x {
+                1
+            } else {
+                0
+            };
+        }
+        let mut level = WideLevel::new();
+        level.add(Bsp::from_wide(&wide, &CONSTS, Some(bsp)).expect("the twin builds")).expect("the twin adds");
+        img.word(bsp + BSP_PLANES, 0);
+        wide_level::install(level);
+        let on_wide = Topology::decode(&img, key, &CONSTS.projection).and_then(|t| t.cluster_flood(&img, &q));
+        wide_level::install(WideLevel::new());
+
+        assert_eq!(on_wide, guest, "case {n}");
+        compared += usize::from(guest.is_ok());
+    }
+    assert!(compared >= 16, "{compared} of 64 floods ran");
+}
+
+/// `0x23aa70` in Rust: with the structure's `+0xf4` word set, the clusters
+/// whose `+0x7c` word is not `0xffff` and whose `+0x7e` count is above
+/// zero, in index order; none with `+0xf4` clear or no clusters.
+#[test]
+fn the_scenario_clusters_are_those_with_decals() {
+    const STRUCT: u32 = 0x0072_0000;
+    const CLUSTERS: u32 = STRUCT + 0x200;
+    let rows: [(u16, u16); 5] = [(0, 1), (0xffff, 3), (2, 0), (7, 2), (0xfffe, 0x8000)];
+    let writes = |flag: u32, count: u32| {
+        let mut w = Writes::new();
+        put(&mut w, STRUCTURE, STRUCT);
+        put(&mut w, STRUCT + 0xf4, flag);
+        put(&mut w, STRUCT + 0x9c, count);
+        put(&mut w, STRUCT + 0xa0, CLUSTERS);
+        for (i, (word, n)) in rows.iter().enumerate() {
+            let at = CLUSTERS + 0xb0 * i as u32;
+            w.push((at + 0x7c, [word.to_le_bytes(), n.to_le_bytes()].concat()));
+        }
+        w
+    };
+    let clusters = |flag: u32, count: u32| -> Vec<u32> {
+        let g = fake(&writes(flag, count));
+        super::entry::scenario_clusters(&g).unwrap().iter().map(|c| c.get()).collect()
+    };
+    assert_eq!(clusters(1, 5), [0, 3, 4]);
+    assert_eq!(clusters(1, 2), [0], "the count bounds the walk");
+    assert_eq!(clusters(0, 5), Vec::<u32>::new(), "+0xf4 clear");
+    assert_eq!(clusters(1, 0), Vec::<u32>::new());
+    assert_eq!(clusters(1, u32::MAX), Vec::<u32>::new(), "a negative count");
+}
+
+/// The differentials' collision BSP, structure, leaf table and cluster
+/// records, in the image's RAM clear of the store's blocks and the stack.
+const DIFF_BSP: u32 = 0x0074_0000;
+const DIFF_STRUCT: u32 = 0x0076_0000;
+const DIFF_TABLE: u32 = DIFF_STRUCT + 0x100;
+const DIFF_CLUSTERS: u32 = 0x0078_0000;
+
+/// The store's blocks both lifecycle differentials compare: the arena,
+/// the owners, the pool's record, blocks and bitmap.
+const STORE_WATCH: [(u32, u32); 9] = [
+    (HEADER, 0x4c),
+    (BITS, 0x80),
+    (DATA, 0x10000),
+    (GROUP_BLOCK, 0x3c2c),
+    (OWNERS, 0x1000),
+    (GEO, 0x70),
+    (GEO_ARRAY, 0x4c),
+    (ALLOCS, 8 * 24),
+    (POOL_BITS, 0x80),
+];
+
+/// Compares `ranges` word by word and panics at the first byte that
+/// differs, naming the case (its seed), the address, the range and both
+/// bytes.
+fn first_difference(name: &str, ram: &ir::interp::FlatMemory, g: &FakeGuest, ranges: &[(u32, u32)]) {
+    for &(at, len) in ranges {
+        let typed = g.bytes(at, len as usize).unwrap_or_else(|e| panic!("{name}: typed read {at:#x}: {e:?}"));
+        for (i, t) in typed.chunks(4).enumerate() {
+            let a = at + 4 * i as u32;
+            let lifted = ram.read_u32(a).unwrap_or_else(|| panic!("{name}: lifted read {a:#x}")).to_le_bytes();
+            if let Some(k) = (0..t.len()).find(|&k| t[k] != lifted[k]) {
+                let b = a + k as u32;
+                panic!(
+                    "{name}: first differing byte at {b:#x} (range {at:#x}+{len:#x}, offset {:#x}): lifted {:#04x}, typed {:#04x}",
+                    b - at,
+                    lifted[k],
+                    t[k]
+                );
+            }
+        }
+    }
+}
+
+/// Guest memory as the collision kernel's, so entry A's Rust
+/// (`sim_collision_bridge::bsp::leaf_at`) walks over the fake guest as it
+/// does over the runtime's. Every byte is its own physical byte.
+struct Collide<'a>(&'a mut dyn GuestMemory);
+
+impl sim_collision_bridge::glue::Memory for Collide<'_> {
+    fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), runtime::GuestFault> {
+        self.0.read(addr, dst).map_err(super::fault)
+    }
+
+    fn write_bytes(&mut self, addr: u32, src: &[u8], _: u32) -> Result<(), runtime::GuestFault> {
+        self.0.write(addr, src).map_err(super::fault)
+    }
+}
+
+impl sim_collision_bridge::preflight::CollisionMemory for Collide<'_> {
+    fn physical_range(&self, addr: u32, len: u32) -> Option<u32> {
+        self.0.bytes(addr, len.max(1) as usize).ok().map(|_| addr)
+    }
+
+    fn writable(&self, _: u32, _: u32) -> bool {
+        true
+    }
+}
+
+/// `runtime_leaf` over the fake guest: entry A's Rust on a fresh world
+/// each walk, so no decode is kept from an earlier case.
+fn fake_leaf(m: &mut dyn GuestMemory, bsp: u32, at: u32, mxcsr: u32) -> Result<u32, &'static str> {
+    static EPOCH: sim_core::Epoch = sim_core::Epoch::new();
+    let world = sim_collision::CollisionWorld::new(&EPOCH);
+    sim_collision_bridge::bsp::leaf_at(&mut Collide(m), &world, bsp, at, mxcsr).map_err(sim_collision::Bail::name)
+}
+
+fn place_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::entry::place_unclustered_with(cx, ENV, fake_leaf))
+}
+
+fn unplace_entry(cx: Cx) -> EntryFuture {
+    Box::pin(super::entry::unplace_all(cx))
+}
+
+/// The decode constants at their guest addresses, on both sides: the
+/// typed walk decodes the BSP with them; `0x14a280` reads neither.
+fn consts_writes(w: &mut Writes) {
+    use sim_collision::layout;
+    use sim_collision::synth::CONSTS;
+    put(w, layout::ZERO, CONSTS.zero);
+    w.push((layout::PROJECTION, CONSTS.projection.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()));
+}
+
+/// `0x17d350` against the lifted one, with the lifted `0x14a280` walking
+/// the same random BSP the typed side walks with entry A's Rust
+/// (`leaf_at` over the fake guest), and the lifted link `0x17ce00`: random
+/// stores whose records are mostly unclustered at random points, a random
+/// leaf table of clusters below `0x200` or none. The arena, owners and
+/// pool must match byte for byte.
+///
+/// A seed in five gives the structure fewer leaves than the BSP has. Past
+/// the count retail reads the bytes after the table as a cluster word
+/// (`0x17d3c6`, no bound) and the port leaves the record unclustered with a
+/// gap. The case writes `0xffff` there, the word retail skips a record
+/// for (`0x17d3ca`), so both sides leave those records unclustered and the
+/// comparison covers only what lies inside the bound. A seed in seven has
+/// no structure loaded (`[0x4686c4]` `0xffff`).
+#[test]
+fn the_cluster_placement_is_the_lifted_one() {
+    use sim_collision::synth::{self, Rng as BspRng};
+    for seed in 0..64u32 {
+        let mut r = Rng::new(seed);
+        let mut roots: Vec<Root> = (0..1 + r.next() % 7).map(|_| Root::seeded(&mut r)).collect();
+        for root in &mut roots {
+            if r.next() % 4 != 0 {
+                root.cluster = 0xffff;
+            }
+        }
+        let mut w = Writes::new();
+        store_writes(&mut w, &roots, POOL_STAMP);
+        let slots: u32 = roots.iter().map(|x| 1 + u32::from(x.pieces)).sum();
+        for s in 0..slots {
+            let p = [r.next() % 129, r.next() % 129, r.next() % 129].map(|v| (v as f32 / 8.0 - 8.0).to_bits());
+            w.push((DATA + s * RECORD_SIZE as u32 + 0xc, bytes_of(&p)));
+        }
+
+        let mut bsp_rng = BspRng(0x9e37_79b9_7f4a_7c15 ^ u64::from(seed).wrapping_mul(0x2545_f491_4f6c_dd1d) | 1);
+        let b = synth::random(&mut bsp_rng, 4);
+        assert!(b.size() <= 0x1_0000, "seed {seed}: the BSP fits below the structure");
+        b.write(DIFF_BSP, |a, d| w.push((a, d.to_vec())));
+        consts_writes(&mut w);
+
+        let leaves = b.leaves.len() as u32;
+        let count = if seed % 5 == 4 { leaves / 2 } else { leaves };
+        let mut table = vec![0u8; 8 * leaves as usize];
+        for leaf in 0..leaves {
+            let cluster: u16 = if leaf >= count {
+                0xffff
+            } else {
+                [0xffff, 0, 3, 0x1ff, (r.next() % 0x200) as u16][r.next() as usize % 5]
+            };
+            table[8 * leaf as usize..][..2].copy_from_slice(&cluster.to_le_bytes());
+        }
+        w.push((DIFF_TABLE, table));
+        put(&mut w, DIFF_STRUCT + sim_collision::layout::STRUCTURE_LEAF_COUNT, count);
+        put(&mut w, DIFF_STRUCT + sim_collision::layout::STRUCTURE_LEAVES, DIFF_TABLE);
+        put(&mut w, STRUCTURE, DIFF_STRUCT);
+        put(&mut w, STRUCTURE_BSP, DIFF_BSP);
+        let index: u16 = if seed % 7 == 6 { 0xffff } else { 0 };
+        w.push((BSP_INDEX, index.to_le_bytes().to_vec()));
+
+        let name = format!("place seed {seed} ({leaves} leaves, {count} in the table, {roots:?})");
+        let case = Case { point: PLACE_UNCLUSTERED.base, writes: &w, regs: Regs::default(), stack: &[], stubs: &[], watch: &[] };
+        let compare = |ram: &ir::interp::FlatMemory, g: &FakeGuest| first_difference(&name, ram, g, &STORE_WATCH);
+        let typed = Typed { prepare: &typed_prepare, compare: &compare };
+        if !crate::lifted_diff::check_typed(&name, &case, &place_entry, 0, &typed) {
+            return;
+        }
+    }
+}
+
+/// `0x17d440` against the lifted one, which calls the lifted `0x23aa70`
+/// and through it the lifted `0x17d710` with the pool's releases: random
+/// stores with permanent roots in clusters 0, 3 and `0x1ff`, random
+/// cluster tables of up to `0x200` clusters whose `+0x7c` word and `+0x7e`
+/// count pick the clusters released. A seed in six clears the structure's
+/// `+0xf4` word. The arena, owners and pool must match byte for byte.
+#[test]
+fn the_unplace_is_the_lifted_one() {
+    for seed in 0..64u32 {
+        let mut r = Rng::new(seed);
+        let roots: Vec<Root> = (0..1 + r.next() % 7).map(|_| Root::seeded(&mut r)).collect();
+        let mut w = Writes::new();
+        store_writes(&mut w, &roots, POOL_STAMP);
+        let count = [0, 1, 4, 0x1ff, 0x200, r.next() % 0x201][r.next() as usize % 6];
+        let mut rows = vec![0u8; 0xb0 * count as usize];
+        for c in 0..count as usize {
+            let word: u16 = if r.next() % 3 == 0 { 0xffff } else { r.next() as u16 };
+            let n: u16 = [0, 1, 0x8000, r.next() as u16][r.next() as usize % 4];
+            rows[0xb0 * c + 0x7c..][..2].copy_from_slice(&word.to_le_bytes());
+            rows[0xb0 * c + 0x7e..][..2].copy_from_slice(&n.to_le_bytes());
+        }
+        if !rows.is_empty() {
+            w.push((DIFF_CLUSTERS, rows));
+        }
+        put(&mut w, STRUCTURE, DIFF_STRUCT);
+        put(&mut w, DIFF_STRUCT + 0xf4, u32::from(seed % 6 != 5));
+        put(&mut w, DIFF_STRUCT + 0x9c, count);
+        put(&mut w, DIFF_STRUCT + 0xa0, DIFF_CLUSTERS);
+
+        let name = format!("unplace seed {seed} ({count} clusters, {roots:?})");
+        let case = Case { point: UNPLACE_ALL.base, writes: &w, regs: Regs::default(), stack: &[], stubs: &[], watch: &[] };
+        let compare = |ram: &ir::interp::FlatMemory, g: &FakeGuest| first_difference(&name, ram, g, &STORE_WATCH);
+        let typed = Typed { prepare: &typed_prepare, compare: &compare };
+        if !crate::lifted_diff::check_typed(&name, &case, &unplace_entry, 0, &typed) {
+            return;
+        }
     }
 }

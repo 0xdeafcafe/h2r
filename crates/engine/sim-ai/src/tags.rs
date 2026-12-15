@@ -8,9 +8,9 @@
 //!
 //! The filled views are read once by [`AiTags::load`] from a [`TagBytes`]
 //! source (the guest's tag index, or a `.map` reader), with the offsets of
-//! `crates/formats/tag-defs-data/defs/*.txt`. A read retail does without a bounds
-//! check (an index past a block) stops by name where retail reads whatever
-//! lies there.
+//! `crates/formats/tag-defs-data/defs/*.txt`. A read the views do not hold (an index past a
+//! block, a tag of another group, views read with no scenario, bsp or globals tag) is a gap that
+//! reads what retail reads there, from guest memory ([`retail`]).
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,7 @@ use sim_tags::generated::Vehi;
 use sim_tags::read::{block, bytes, f32_at, i16_at, i32_at, u32_at, u8_at};
 use sim_tags::{Decode, Fault, TagBytes};
 
+pub(crate) mod retail;
 mod write;
 
 /// Where the floats of [`AiTags::globals_float`] lie in the globals tag's first block element: the jump table
@@ -576,7 +577,16 @@ impl AiTags {
     pub fn hold(&self) -> Option<(f32, f32)> {
         match self.hold {
             Some(h) => h,
-            None => panic!("sim-ai: AiTags::hold (0x267550): no globals tag is loaded"),
+            // No globals tag in the views (an entry that reads no tag): retail reads `[0x4e034c]` as it is.
+            None => {
+                logging::gap!((), "sim-ai: AiTags::hold (0x267550): the views hold no globals tag; read as retail reads [0x4e034c]");
+                let g = retail::u32(retail::GLOBALS);
+                if retail::i32(g.wrapping_add(0xc8)) <= 0 {
+                    return None;
+                }
+                let first = retail::u32(g.wrapping_add(0xcc));
+                Some((retail::f32(first.wrapping_add(0x158)), retail::f32(first.wrapping_add(0x15c))))
+            }
         }
     }
 
@@ -616,7 +626,9 @@ impl AiTags {
             };
             out.push(tag);
             if out.len() > 0x1_0000 {
-                panic!("sim-ai: AiTags::{what} ({addr:#x}): the parent chain of {character:#010x} loops");
+                // Retail walks a looping chain for ever; the walk ends here with what it found.
+                logging::gap!((), "sim-ai: AiTags::character_chain: a character's parent chain loops; the walk ends");
+                break;
             }
             at = tag.parent;
         }
@@ -644,20 +656,24 @@ impl AiTags {
         self
     }
 
-    fn bsp(&self, what: &str, addr: u32) -> &BspTags {
-        match &self.bsp {
-            Some(b) => b,
-            None => panic!("sim-ai: AiTags::{what} ({addr:#x}): no structure bsp is loaded"),
+    /// The structure bsp's views; `None` when the views were read with none, where retail reads
+    /// `[0x4e0348]` as it is ([`retail`]).
+    fn bsp(&self) -> Option<&BspTags> {
+        if self.bsp.is_none() {
+            logging::gap!((), "sim-ai: AiTags (0x1e3b60): the views hold no structure bsp; read as retail reads [0x4e0348]");
         }
+        self.bsp.as_ref()
     }
 
-    fn vehicle(&self, definition: u32, what: &str) -> &VehicleTag {
-        match self.vehicles.get(&(definition as u16)) {
-            Some(v) => v,
-            // Retail reads the block at the same offsets from whatever tag it is handed: a biped
-            // holding a unit reads its own, unrelated field at `+0x1c8` (tag-store.md, "Not verified").
-            None => panic!("sim-ai: AiTags::{what} (0x1e3b60): tag {definition:#010x} is not a vehicle definition"),
+    /// The vehicle view of `definition`; `None` for a tag that is no vehicle, whose words retail reads
+    /// at the same offsets from whatever tag it is handed (a biped holding a unit reads its own,
+    /// unrelated fields; tag-store.md, "Not verified").
+    fn vehicle(&self, definition: u32) -> Option<&VehicleTag> {
+        let v = self.vehicles.get(&(definition as u16));
+        if v.is_none() {
+            logging::gap!((), "sim-ai: AiTags (0x1e3b60): a tag that is no vehicle definition; its words read as retail reads them");
         }
+        v
     }
 
     /// The first dword of the first element of `character`'s block at tag `+0x38` (count `+0x34`),
@@ -674,51 +690,98 @@ impl AiTags {
     /// above zero. `None` when no tag has one.
     pub fn character_block_68(&self, character: u32, index: i16) -> Option<CharBlock68> {
         let chain = self.character_chain(character, "character_block_68", 0x1e4b50);
-        let block = &chain.into_iter().find(|c| !c.swarm.is_empty())?.swarm;
+        let (depth, tag) = chain.into_iter().enumerate().find(|(_, c)| !c.swarm.is_empty())?;
         // Retail takes the first element for an index at or past the count, and reads before the
         // block for a negative one.
         match usize::try_from(index) {
-            Ok(i) => Some(*block.get(i).unwrap_or(&block[0])),
-            Err(_) => panic!("sim-ai: AiTags::character_block_68 (0x1e4b50): index {index} is before the block"),
+            Ok(i) => Some(*tag.swarm.get(i).unwrap_or(&tag.swarm[0])),
+            Err(_) => {
+                logging::gap!((), "sim-ai: AiTags::character_block_68 (0x1e4b50): an index before the block; read as retail reads it");
+                let mut at = character;
+                for _ in 0..depth {
+                    at = self.characters.get(&(at as u16)).map_or(u32::MAX, |c| c.parent);
+                }
+                Some(retail::element::<CharBlock68>(retail::definition(at).wrapping_add(0x68), i32::from(index)))
+            }
         }
     }
 
+    /// The style datum at `+0x20` of the character tag `character`; a tag that is no loaded
+    /// character reads `[tag + 0x20]` as retail does.
     pub(crate) fn character_style(&self, character: u32) -> u32 {
-        self.characters[&(character as u16)].style
+        match self.characters.get(&(character as u16)) {
+            Some(c) => c.style,
+            None => {
+                logging::gap!((), "sim-ai: AiTags::character_style: a tag that is no character; read as retail reads it");
+                retail::u32(retail::definition(character).wrapping_add(0x20))
+            }
+        }
     }
 
     /// The style tag in slot `tag & 0xffff` (`272a00`'s first path reads whatever tag a command
-    /// script names; a tag that is not a loaded style stops by name).
+    /// script names; a tag that is not a loaded style reads that tag's words as retail does).
     pub fn style(&self, tag: u32) -> StyleTag {
         match self.styles.get(&(tag as u16)) {
             Some(s) => *s,
-            None => panic!("sim-ai: AiTags::style (0x272a00): tag {tag:#010x} is not a loaded style"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::style (0x272a00): a tag that is no style; read as retail reads it");
+                Self::retail_style(tag)
+            }
         }
     }
 
+    /// The words `272a00` reads of the tag in slot `tag & 0xffff`, from guest memory ([`retail`]).
+    fn retail_style(tag: u32) -> StyleTag {
+        let d = retail::definition(tag);
+        StyleTag {
+            behaviours: std::array::from_fn(|i| retail::u32(d.wrapping_add(0x38 + 4 * i as u32))),
+            byte_31: retail::u8(d.wrapping_add(0x31)),
+            byte_32: retail::u8(d.wrapping_add(0x32)),
+            word_24: retail::i16(d.wrapping_add(0x24)) as u16,
+            word_20: retail::i16(d.wrapping_add(0x20)),
+            picks: std::array::from_fn(|i| retail::u8(d.wrapping_add(0x29 + i as u32))),
+        }
+    }
+
+    /// The guest address of the scenario's squad `squad`: `[[0x4e0350] + 0x244] + squad * 0x7c`,
+    /// unbounded as retail's.
+    fn retail_squad(squad: i16) -> u32 {
+        let s = retail::u32(retail::SCENARIO);
+        retail::u32(s.wrapping_add(0x244)).wrapping_add((i32::from(squad) as u32).wrapping_mul(0x7c))
+    }
+
     /// `2729b0` (`cx` the scenario squad's index): the style the squad's palette index (`+0x20`)
-    /// names, `None` when that is negative, past the palette, or a none reference.
+    /// names, `None` when that is negative, past the palette, or a none reference. A squad outside
+    /// the views' squad block, or views with no scenario, read the squad and palette as retail does.
     pub fn squad_style(&self, squad: i16) -> Option<StyleTag> {
-        let Some(palette) = &self.style_palette else {
-            panic!("sim-ai: AiTags::squad_style (0x2729b0): no scenario is loaded");
+        let view = self.style_palette.as_ref().zip(usize::try_from(squad).ok().and_then(|i| self.squad_styles.get(i)));
+        let datum = match view {
+            Some((palette, def)) => *palette.get(usize::try_from(*def).ok()?)?,
+            None => {
+                logging::gap!((), "sim-ai: AiTags::squad_style (0x2729b0): a squad outside the views' squad block; read as retail reads it");
+                let def = i32::from(retail::i16(Self::retail_squad(squad).wrapping_add(0x20)));
+                let s = retail::u32(retail::SCENARIO);
+                if def < 0 || def >= retail::i32(s.wrapping_add(0x150)) {
+                    return None;
+                }
+                retail::u32(retail::u32(s.wrapping_add(0x154)).wrapping_add(def as u32 * 8 + 4))
+            }
         };
-        let Some(def) = usize::try_from(squad).ok().and_then(|i| self.squad_styles.get(i)) else {
-            panic!("sim-ai: AiTags::squad_style (0x272a00): squad {squad} is outside the scenario's squad block");
-        };
-        let index = usize::try_from(*def).ok()?;
-        let datum = *palette.get(index)?;
         if datum == u32::MAX {
             return None;
         }
         Some(self.style(datum))
     }
 
-    /// `2662f0`: the word at `+0x28` of the scenario's squad `squad` (its level). A squad outside the block stops by
-    /// name (retail reads past it).
+    /// `2662f0`: the word at `+0x28` of the scenario's squad `squad` (its level). A squad outside the
+    /// views' block reads what retail reads past it.
     pub fn squad_level(&self, squad: i16) -> i16 {
         match usize::try_from(squad).ok().and_then(|i| self.squad_levels.get(i)) {
             Some(&l) => l,
-            None => panic!("sim-ai: AiTags::squad_level (0x2662f0): squad {squad} is outside the scenario's squad block"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::squad_level (0x2662f0): a squad outside the views' squad block; read as retail reads it");
+                retail::i16(Self::retail_squad(squad).wrapping_add(0x28))
+            }
         }
     }
 
@@ -745,7 +808,19 @@ impl AiTags {
     pub fn scenario_ai(&self) -> Option<ScenarioAi> {
         match self.ai_block {
             Some(b) => b,
-            None => panic!("sim-ai: AiTags::scenario_ai (0x2959c0): no globals tag is loaded"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::scenario_ai (0x2959c0): the views hold no globals tag; read as retail reads it");
+                let g = retail::u32(retail::GLOBALS);
+                if retail::i32(g.wrapping_add(0xc8)) <= 0 {
+                    return None;
+                }
+                let first = retail::u32(g.wrapping_add(0xcc));
+                if retail::i32(first.wrapping_add(0x120)) <= 0 {
+                    return None;
+                }
+                let w = retail::u32(first.wrapping_add(0x124));
+                Some(ScenarioAi { f0: retail::f32(w), f4: retail::f32(w.wrapping_add(4)), f8: retail::f32(w.wrapping_add(8)) })
+            }
         }
     }
 
@@ -763,7 +838,10 @@ impl AiTags {
     pub fn unit_definition_flags(&self, definition: u32) -> u32 {
         match self.flags_bc.get(&(definition as u16)) {
             Some(f) => *f,
-            None => panic!("sim-ai: AiTags::unit_definition_flags (0x1ca2d0): tag {definition:#010x} is not a unit, item or projectile definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::unit_definition_flags (0x1ca2d0): a tag that is no unit, item or projectile definition; read as retail reads it");
+                retail::u32(retail::definition(definition).wrapping_add(0xbc))
+            }
         }
     }
 
@@ -772,7 +850,10 @@ impl AiTags {
     pub fn unit_definition_f238(&self, definition: u32) -> f32 {
         match self.f238.get(&(definition as u16)) {
             Some(f) => *f,
-            None => panic!("sim-ai: AiTags::unit_definition_f238 (0x2675f0): tag {definition:#010x} is not a biped, vehicle or weapon definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::unit_definition_f238 (0x2675f0): a tag that is no biped, vehicle or weapon definition; read as retail reads it");
+                retail::f32(retail::definition(definition).wrapping_add(0x238))
+            }
         }
     }
 
@@ -781,7 +862,10 @@ impl AiTags {
     pub fn object_definition_fd0(&self, definition: u32) -> f32 {
         match self.f_d0.get(&(definition as u16)) {
             Some(f) => *f,
-            None => panic!("sim-ai: AiTags::object_definition_fd0 (0x265050): tag {definition:#010x} is not a unit, item or projectile definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::object_definition_fd0 (0x265050): a tag that is no unit, item or projectile definition; read as retail reads it");
+                retail::f32(retail::definition(definition).wrapping_add(0xd0))
+            }
         }
     }
 
@@ -789,7 +873,11 @@ impl AiTags {
     pub fn unit_definition_words(&self, definition: u32) -> UnitWords {
         match self.unit_words.get(&(definition as u16)) {
             Some(w) => *w,
-            None => panic!("sim-ai: AiTags::unit_definition_words (0x265290): tag {definition:#010x} is not a biped or vehicle definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::unit_definition_words (0x265290): a tag that is no biped or vehicle definition; read as retail reads it");
+                let d = retail::definition(definition);
+                UnitWords { f4: retail::f32(d.wrapping_add(0x4)), d1ec: retail::u32(d.wrapping_add(0x1ec)), w244: retail::i16(d.wrapping_add(0x244)), wc2: retail::i16(d.wrapping_add(0xc2)) }
+            }
         }
     }
 
@@ -798,7 +886,11 @@ impl AiTags {
     pub fn unit_definition_dynamic(&self, definition: u32) -> Option<u8> {
         match self.dynamic_flags.get(&(definition as u16)) {
             Some(w) => *w,
-            None => panic!("sim-ai: AiTags::unit_definition_dynamic (0x26d500): tag {definition:#010x} is not a biped or vehicle definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::unit_definition_dynamic (0x26d500): a tag that is no biped or vehicle definition; read as retail reads it");
+                let d = retail::definition(definition);
+                (retail::i32(d.wrapping_add(0x5c)) > 0).then(|| retail::u8(retail::u32(d.wrapping_add(0x60))))
+            }
         }
     }
 
@@ -835,7 +927,10 @@ impl AiTags {
     pub fn item_definition_limit(&self, definition: u32) -> i16 {
         match self.limit_e6.get(&(definition as u16)) {
             Some(l) => *l,
-            None => panic!("sim-ai: AiTags::item_definition_limit (0x1e2570): tag {definition:#010x} is not a projectile definition"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::item_definition_limit (0x1e2570): a tag that is no projectile definition; read as retail reads it");
+                retail::i16(retail::definition(definition).wrapping_add(0xe6))
+            }
         }
     }
 
@@ -851,55 +946,70 @@ impl AiTags {
     pub fn scenario_flock(&self, index: i16) -> Option<ScenarioFlock> {
         match &self.flocks {
             Some(f) => usize::try_from(index).ok().and_then(|i| f.get(i)).copied(),
-            None => panic!("sim-ai: AiTags::scenario_flock (0x293b30): no scenario is loaded"),
+            None => {
+                logging::gap!((), "sim-ai: AiTags::scenario_flock (0x293b30): the views hold no scenario; read as retail reads it");
+                let s = retail::u32(retail::SCENARIO);
+                let i = i32::from(index);
+                (i >= 0 && i < retail::i32(s.wrapping_add(0x350))).then(|| retail::element::<ScenarioFlock>(s.wrapping_add(0x354), i))
+            }
         }
     }
 
     /// A vehicle definition's flags (`+0x1ec`) and kind (`+0x1f0`), `1e3b60`. Bit 8 "the rider aims from
     /// the vehicle", 11 "the rider drives it", 12 and 13 "how".
     pub fn vehicle_definition(&self, definition: u32) -> VehicleDefinition {
-        self.vehicle(definition, "vehicle_definition").definition
+        match self.vehicle(definition) {
+            Some(v) => v.definition,
+            None => {
+                let def = retail::definition(definition);
+                VehicleDefinition { flags: retail::u32(def.wrapping_add(0x1ec)), kind: retail::i16(def.wrapping_add(0x1f0)) }
+            }
+        }
     }
 
     /// The flags dword of the seat `seat` of the vehicle definition (`+0x1cc`, stride `0xb0`), `1e3b60`.
+    /// Retail does not bound the seat by the block: a seat past it, or a tag that is no vehicle, reads
+    /// `[[definition + 0x1cc] + seat * 0xb0]` as it is.
     pub fn vehicle_seat_flags(&self, definition: u32, seat: i16) -> u32 {
-        let v = self.vehicle(definition, "vehicle_seat_flags");
-        match usize::try_from(seat).ok().and_then(|i| v.seat_flags.get(i)) {
-            Some(f) => *f,
-            // Retail does not bound the seat by the block.
-            None => panic!(
-                "sim-ai: AiTags::vehicle_seat_flags (0x1e3b60): seat {seat} is past the {} seats of {definition:#010x}",
-                v.seat_flags.len()
-            ),
+        if let Some(f) = self.vehicle(definition).and_then(|v| usize::try_from(seat).ok().and_then(|i| v.seat_flags.get(i))) {
+            return *f;
         }
+        if self.vehicles.contains_key(&(definition as u16)) {
+            logging::gap!((), "sim-ai: AiTags::vehicle_seat_flags (0x1e3b60): a seat past the vehicle's seat block; read as retail reads it");
+        }
+        let seats = retail::definition(definition).wrapping_add(0x1cc);
+        retail::u32(retail::u32(seats).wrapping_add((i32::from(seat) as u32).wrapping_mul(0xb0)))
     }
 
     /// The byte at `+0x70` of element `index` of the scenario's block at `[0x4e0348] + 0xa0` (stride
-    /// `0xb0`), `1e3b60`; `0xff` for none.
+    /// `0xb0`), `1e3b60`; `0xff` for none. An index past the block, or no bsp in the views, reads
+    /// what retail reads there.
     pub fn scenario_region_plane(&self, index: i16) -> u8 {
-        let b = self.bsp("scenario_region_plane", 0x1e3b60);
-        match usize::try_from(index).ok().and_then(|i| b.region_planes.get(i)) {
-            Some(byte) => *byte,
-            None => panic!(
-                "sim-ai: AiTags::scenario_region_plane (0x1e3b60): region {index} is past the {} clusters",
-                b.region_planes.len()
-            ),
+        if let Some(b) = self.bsp() {
+            if let Some(byte) = usize::try_from(index).ok().and_then(|i| b.region_planes.get(i)) {
+                return *byte;
+            }
+            logging::gap!((), "sim-ai: AiTags::scenario_region_plane (0x1e3b60): a region past the bsp's clusters; read as retail reads it");
         }
+        let at = retail::u32(retail::BSP).wrapping_add(0xa0);
+        retail::element::<BspCluster>(at, i32::from(index)).0
     }
 
     /// The plane `(nx, ny, nz, d)` of element `index & 0x7f` of the scenario's block at `[0x4e0348] + 0x68`
-    /// (stride 24: a word at `+2`, the plane at `+4`), `None` when its word at `+2` is -1 (`1e3b60`).
+    /// (stride 24: a word at `+2`, the plane at `+4`), `None` when its word at `+2` is -1 (`1e3b60`). A
+    /// plane past the block, or no bsp in the views, reads what retail reads there.
     pub fn scenario_plane(&self, index: u8) -> Option<[f32; 4]> {
-        let b = self.bsp("scenario_plane", 0x1e3b60);
-        match b.planes.get(usize::from(index & 0x7f)) {
-            Some(p) if p.word == -1 => None,
-            Some(p) => Some(p.plane),
-            None => panic!(
-                "sim-ai: AiTags::scenario_plane (0x1e3b60): plane {} is past the {} elements",
-                index & 0x7f,
-                b.planes.len()
-            ),
-        }
+        let p = match self.bsp() {
+            Some(b) => match b.planes.get(usize::from(index & 0x7f)) {
+                Some(p) => *p,
+                None => {
+                    logging::gap!((), "sim-ai: AiTags::scenario_plane (0x1e3b60): a plane past the bsp's plane block; read as retail reads it");
+                    retail::element::<BspPlane>(retail::u32(retail::BSP).wrapping_add(0x68), i32::from(index & 0x7f))
+                }
+            },
+            None => retail::element::<BspPlane>(retail::u32(retail::BSP).wrapping_add(0x68), i32::from(index & 0x7f)),
+        };
+        if p.word == -1 { None } else { Some(p.plane) }
     }
 }
 

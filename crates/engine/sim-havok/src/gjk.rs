@@ -156,6 +156,12 @@ pub(crate) fn combine(sse: &mut Sse, r: &[u128; 3], v: u128) -> u128 {
 /// translation, rotated the same way, taken from the fourth. Memory is
 /// read and written in the guest's order, so aliasing behaves as it does.
 pub fn relative(j: &mut Journal, out: u32, a: u32, b: u32, fpu: Fpu) -> Result<(), Fallback> {
+    relative_mxcsr(j, out, a, b, fpu).map(|_| ())
+}
+
+/// [`relative`], answering the MXCSR its SSE arithmetic leaves (the
+/// entry's with the exception flags it raised).
+pub fn relative_mxcsr(j: &mut Journal, out: u32, a: u32, b: u32, fpu: Fpu) -> Result<u32, Fallback> {
     let (mut sse, _) = units(fpu)?;
     let r = rows(j, a)?;
     for i in 0..4u32 {
@@ -173,7 +179,8 @@ pub fn relative(j: &mut Journal, out: u32, a: u32, b: u32, fpu: Fpu) -> Result<(
     let fourth = vec(j, out.wrapping_add(0x30))?;
     let t = sse.sub(fourth, moved);
     put(j, out.wrapping_add(0x30), t)?;
-    done(&sse)
+    done(&sse)?;
+    Ok(sse.e.mxcsr)
 }
 
 /// `0x002da6e0`, thiscall on `out`, `ret 8`: `c0 x + c1 y + c2 z` over

@@ -26,6 +26,11 @@
 //! with no wide hit drops it, and so does the owner's deletion
 //! ([`release_held`]).
 //!
+//! A level given its structure's `wgeo` lit block ([`WideLevel::set_lit`])
+//! answers the leaf runs of lightmap triangles under a wide hit
+//! ([`lit`]), which the lightmap sample's structure hit reads
+//! (`engine::sim_lightmap::object::ray`).
+//!
 //! A level installed with its structure's collidables
 //! ([`WideLevel::set_physics`], a [`StructureGeo`]) answers Havok's type 7
 //! keys through [`structure_geo`] (docs/engine/wide-geometry.md, "Physics
@@ -33,8 +38,9 @@
 use crate::bsp::{Bsp, Consts, WideEdge, WideVertex, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
+pub use level_geo::lit::Lit;
 use level_geo::{GeoLimits, Narrow};
-pub use level_geo::physics::{self, Collidable, StructureGeo};
+pub use level_geo::physics::{self, Collidable, Pane, StructureGeo};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -60,6 +66,11 @@ pub struct WideLevel {
     /// surfaces (the `wgeo` path refs block, `level_geo::paths`); none for
     /// a level given no block, whose structure hits find no sector.
     path_refs: Option<(u32, Arc<[u32]>)>,
+    /// The structure BSP's id and each of the structure's BSPs' leaf
+    /// runs of lightmap triangles (the `wgeo` lit block, `level_geo::lit`),
+    /// owner `i` the BSP with id `first + i`; none for a level given no
+    /// block, whose structure hits find no lightmap triangle.
+    lit: Option<(u32, Arc<Lit>)>,
 }
 
 /// A wide BSP's edges and vertices as the collision block holds them.
@@ -215,6 +226,32 @@ impl WideLevel {
         refs.get(surface as usize).copied()
     }
 
+    /// Sets the structure's leaf runs of lightmap triangles, owner `i` the
+    /// BSP with id `first + i`. Refused by name when the level has no BSP
+    /// `first` (`geo: lit: bsp <id>`) or not one for every owner
+    /// (`geo: lit: owners <n>`); nothing is set.
+    pub fn set_lit(&mut self, first: u32, lit: Lit) -> Result<(), Narrow> {
+        let refuse = |field, value: usize| Narrow {
+            record: "lit",
+            field,
+            value: value as u64,
+        };
+        if self.bsp(first).is_none() {
+            return Err(refuse("bsp", first as usize));
+        }
+        if first as usize + lit.owners.len() > self.bsps.len() {
+            return Err(refuse("owners", lit.owners.len()));
+        }
+        self.lit = Some((first, Arc::new(lit)));
+        Ok(())
+    }
+
+    /// The leaf runs and the id of the BSP that is owner 0, if the level
+    /// was given them.
+    pub fn lit(&self) -> Option<(u32, &Arc<Lit>)> {
+        self.lit.as_ref().map(|(first, lit)| (*first, lit))
+    }
+
     pub fn len(&self) -> usize {
         self.bsps.len()
     }
@@ -254,11 +291,142 @@ pub fn installed() -> bool {
     INSTALLED.load(Ordering::Acquire)
 }
 
+/// The installed level's leaf runs of lightmap triangles and the id of
+/// its owner 0 ([`WideLevel::lit`]). None with no level installed, or one
+/// installed without them.
+pub fn lit() -> Option<(u32, Arc<Lit>)> {
+    let level = level()?;
+    level.lit().map(|(first, lit)| (first, Arc::clone(lit)))
+}
+
 /// The installed level's collidables ([`WideLevel::physics`]): on a
 /// wide map the physics entries answer every level key from them. None
 /// with no level installed, or one installed without them.
 pub fn structure_geo() -> Option<Arc<StructureGeo>> {
     level()?.physics().cloned()
+}
+
+/// The guest's mask word of a pane (docs/engine/wide-geometry.md, "Glass"),
+/// as the pane test `0x00184000` finds it: from `[0x4ed280]`, for
+/// structure `[0x4686c4]` (`i16`), `+1 + 32 * structure` for the
+/// structure's own panes and `+0x201 + 0x400 * structure + instance` for
+/// an instance's, then the word `4 * (index >> 5)` past that. A set bit is
+/// a whole pane.
+pub const PANE_BITS: u32 = 0x004e_d280;
+
+/// Where the pane states a key filter reads come from.
+pub trait Panes {
+    /// Whether `pane` is whole, or the address of a mask word that does
+    /// not read.
+    fn whole(&self, pane: Pane) -> Result<bool, u32>;
+}
+
+/// Every pane whole: a level read with no guest behind it (the writer of
+/// the program, tests).
+pub struct Whole;
+
+impl Panes for Whole {
+    fn whole(&self, _: Pane) -> Result<bool, u32> {
+        Ok(true)
+    }
+}
+
+/// The guest's mask, read through `G` as `0x00184000` reads it
+/// ([`PANE_BITS`]).
+pub struct GuestPanes<'a, G: ?Sized>(pub &'a G);
+
+impl<G: crate::GuestRead + ?Sized> Panes for GuestPanes<'_, G> {
+    fn whole(&self, pane: Pane) -> Result<bool, u32> {
+        let g = self.0;
+        let structure = g.u16(crate::layout::BSP_INDEX).map_err(|f| f.addr)? as i16 as i32 as u32;
+        let table = g.u32(PANE_BITS).map_err(|f| f.addr)?;
+        let base = if pane.instance == u32::MAX {
+            (structure << 5).wrapping_add(table).wrapping_add(1)
+        } else {
+            (structure << 10).wrapping_add(table).wrapping_add(pane.instance).wrapping_add(0x201)
+        };
+        let index = u32::from(pane.breakable);
+        let at = base.wrapping_add(4 * (index >> 5));
+        let word = g.u32(at).map_err(|f| f.addr)?;
+        Ok(word & (1 << (index & 31)) != 0)
+    }
+}
+
+/// What a level key is on a wide map: the one answer Havok's level key
+/// pass, its ray callbacks and the native level agents all keep or drop a
+/// key by (docs/engine/wide-geometry.md, "Physics keys").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyAnswer {
+    /// Type 7, naming a collidable with a polygon (a whole pane, or no
+    /// pane).
+    Polygon,
+    /// Type 7, naming a pane whose bit in the guest's mask is clear: dropped
+    /// as retail's filter `0x001ef3e0` drops a broken pane's type 1 or 5
+    /// key.
+    Broken,
+    /// Type 7, naming a pane whose mask word at this address does not read.
+    MaskUnread(u32),
+    /// Type 6, a live face still published.
+    Live,
+    /// Type 6, a live face gone or edited.
+    Stale,
+    /// Type 7, naming no collidable with a polygon: the program and the
+    /// collidables disagree.
+    Unknown,
+    /// Any other type, which names guest geometry a wide map does not
+    /// have.
+    Foreign(u32),
+}
+
+impl KeyAnswer {
+    /// What `key` is on a wide map whose collidables are `geo`, its panes'
+    /// states read from `panes`.
+    pub fn of(geo: &StructureGeo, key: u32, panes: &dyn Panes) -> Self {
+        match physics::key_type(key) {
+            physics::KEY_TYPE if geo.polygon(key).is_some() => {
+                let pane = physics::unpack(key).and_then(|i| geo.pane(i));
+                match pane.map(|p| panes.whole(p)) {
+                    None | Some(Ok(true)) => Self::Polygon,
+                    Some(Ok(false)) => Self::Broken,
+                    Some(Err(at)) => Self::MaskUnread(at),
+                }
+            }
+            physics::KEY_TYPE => Self::Unknown,
+            crate::live_faces::KEY_TYPE => match crate::live_faces::face(key) {
+                crate::live_faces::Lookup::Live(_) => Self::Live,
+                crate::live_faces::Lookup::Stale => Self::Stale,
+            },
+            kind => Self::Foreign(kind),
+        }
+    }
+
+    /// Whether the level's filter keeps the key: a polygon or a published
+    /// live face. A broken pane and a stale live key are dropped as on any
+    /// map; the others are dropped as gaps, and [`KeyAnswer::gap`] says why.
+    pub fn kept(self) -> bool {
+        matches!(self, Self::Polygon | Self::Live)
+    }
+
+    /// Why a dropped key is a gap, for the caller's log (this crate logs
+    /// nothing); none for a key kept, a broken pane or a stale live key.
+    pub fn gap(self, geo: &StructureGeo, key: u32) -> Option<String> {
+        match self {
+            Self::Unknown => Some(format!("wide key {key:#010x} names no collidable with a polygon (the level has {}); dropped", geo.len())),
+            Self::Foreign(kind) => Some(format!("level key {key:#010x} of type {kind} on a wide map, whose guest collision is empty; dropped")),
+            Self::MaskUnread(at) => Some(format!("wide key {key:#010x} names a pane whose mask word at {at:#010x} does not read; dropped")),
+            Self::Polygon | Self::Broken | Self::Live | Self::Stale => None,
+        }
+    }
+}
+
+/// [`KeyAnswer::of`] reduced to keep or drop, with the gap's reason for a
+/// dropped key that is one: `Ok(kept)` or `Err(reason)`.
+pub fn keeps(geo: &StructureGeo, key: u32, panes: &dyn Panes) -> Result<bool, String> {
+    let answer = KeyAnswer::of(geo, key, panes);
+    match answer.gap(geo, key) {
+        Some(reason) => Err(reason),
+        None => Ok(answer.kept()),
+    }
 }
 
 /// The pathfinding ref of surface `surface` of the installed level's BSP
@@ -358,6 +526,11 @@ pub struct WideHit {
     /// (the guest's bit 15).
     pub plane: PlaneId,
     pub flip: bool,
+    /// The surface's flags and breakable index, as J writes them to a
+    /// retail hit's record (`+0x58`, `+0x59`): a pane has flag 8
+    /// (docs/engine/wide-geometry.md, "Glass").
+    pub flags: u8,
+    pub breakable: u8,
 }
 
 impl WideHit {
@@ -371,6 +544,8 @@ impl WideHit {
             surface: SurfaceId::new(hit.surface),
             plane: PlaneId::new(hit.surface_plane),
             flip: hit.flip,
+            flags: hit.flags,
+            breakable: hit.breakable,
         }
     }
 }
@@ -503,6 +678,16 @@ impl WideHits {
     /// The wide hit J wrote to `record` in `tick`.
     pub fn get(&self, record: u32, tick: u32) -> Option<&WideHit> {
         self.position(record, tick).map(|i| &self.hits[i])
+    }
+
+    /// The latest hit of `tick` on BSP `bsp` whose surface is pane
+    /// `breakable` (the breakable flag set): the surface the pane break
+    /// floods from when its caller passes no seed (docs/engine/wide-geometry.md, "Glass").
+    pub fn latest_pane(&self, bsp: u32, breakable: u8, tick: u32) -> Option<&WideHit> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|h| h.tick == tick && h.bsp == bsp && h.flags & crate::bsp::SURFACE_BREAKABLE != 0 && h.breakable == breakable)
     }
 
     /// The BSP id and surface of the hit at `record` in `tick`.

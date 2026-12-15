@@ -35,6 +35,12 @@ mopp = { path = "../../formats/mopp" }
 tags.workspace = true
 tags-material.workspace = true
 thiserror.workspace = true
+# The wide render path: a cluster past one section's u16 indices goes into the level's
+# `wgeo` render block through the neutral entry (`level_geo::entry`, structure_wide.rs).
+level-geo = { path = "../../engine/level-geo" }
+# A collision BSP past a u16 field goes into the `wgeo` collision block through the
+# neutral writer (`sim_collision_bridge::wide_twin::Writer`, collision_wide.rs).
+sim-collision-bridge = { path = "../../engine/sim-collision-bridge" }
 # Writing placements into the base scenario. Without its egui panel.
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 

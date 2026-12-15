@@ -43,13 +43,13 @@ pub struct IndexEntry {
     pub variant: Option<String>,
 }
 
-/// Groups a level conversion builds for itself: the scenario, its BSPs and
-/// their lightmaps (`h1_convert::scratch::BUILT_HERE`). A BSP's and a
+/// Groups a level conversion builds for itself: the scenario, its BSPs,
+/// their lightmaps and their wide geometry (`h1_convert::scratch::BUILT_HERE`). A BSP's and a
 /// lightmap's key is the base map's path, so every level built on one base
 /// (Blood Gulch, Sidewinder and the Halo PC levels on coagulation) puts the
 /// same key. Each is that level's own: it is never the disc's by key, and
 /// no source order applies; other inputs make a variant the level names.
-pub const LEVEL_OWN: [FourCC; 3] = [FourCC(*b"scnr"), FourCC(*b"sbsp"), FourCC(*b"ltmp")];
+pub const LEVEL_OWN: [FourCC; 4] = [FourCC(*b"scnr"), FourCC(*b"sbsp"), FourCC(*b"ltmp"), FourCC(*b"wgeo")];
 
 /// Whether `key` is of a [`LEVEL_OWN`] group.
 pub fn level_own(key: &TagKey) -> bool {

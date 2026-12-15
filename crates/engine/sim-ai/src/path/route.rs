@@ -854,7 +854,16 @@ mod tests {
         // The differentials' store is retail's; the game's is the raised one.
         assert_eq!(crate::Ai::new().limits, crate::Limits::RETAIL);
         assert_eq!(crate::Ai::default().limits, crate::Limits::GAME);
-        assert_eq!(crate::Limits::GAME, crate::Limits { path_nodes: 512, path_open: 512, ..crate::Limits::RETAIL });
+        assert_eq!(
+            crate::Limits::GAME,
+            crate::Limits {
+                player_slots: sim_players::PLAYER_CAPACITY,
+                perception_per_tick: u32::MAX,
+                path_nodes: 512,
+                path_open: 512,
+                ..crate::Limits::RETAIL
+            }
+        );
         let game = RouteLimits::of(&crate::Limits::GAME);
         assert_eq!((game.waypoints, game.discs), (4, 64));
         assert_eq!(game.chain, game.search.nodes);

@@ -80,6 +80,7 @@ jobs:
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
           -W clippy::correctness -W clippy::suspicious
+          -A clippy::needless_borrows_for_generic_args
       # The tests run as agents run them: `cargo xtask test` over nextest, a
       # process per test and named gaps panicking (H2_GAPS=panic). One
       # process per binary, as plain `cargo test` runs them, lets tests that

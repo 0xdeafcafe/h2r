@@ -314,3 +314,20 @@ fn comparison_scratch_reloads_every_byte_and_propagates_read_faults() {
         assert!(matches_guest(&ram, BASE - 1, &bytes).is_err());
     }
 }
+
+/// A free slot read by a handle (`stale_at`): a player freed since the scatter is the player as
+/// freed; any other free slot is the guest's element; no players array reads zero.
+#[test]
+fn a_free_slot_reads_as_retails_unchecked_read_finds_it() {
+    let mut ram = arena(&[0xec70, 0, 0xec72], 0xec73, 1);
+    w(&mut ram, DATA + PLAYER_SIZE + 2, &[0x5a; 4]);
+    let mut s = PlayersState::import(&ram).unwrap().unwrap();
+    assert_eq!(s.stale_at(&ram, 0xec71_0001).bytes[2..6], [0x5a; 4], "the guest's element");
+    let gone = s.players.handle_at(2).unwrap();
+    s.players.get_mut(gone).unwrap().bytes[10] = 0xee;
+    s.delete(gone).unwrap();
+    let freed = s.stale_at(&ram, gone.raw());
+    assert_eq!((freed.bytes[2], freed.bytes[10]), (3, 0xee), "the player as freed");
+    let empty = FlatRam::new(BASE, 0x1000);
+    assert_eq!(PlayersState::default().stale_at(&empty, 3), Player::from_retail(&[0; PLAYER_SIZE as usize]));
+}

@@ -336,7 +336,7 @@ async fn machine_sleep_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 10] = [
     &points::DEVICE_NEW,
     &points::DEVICE_DELETE,

@@ -186,7 +186,7 @@ impl Dispatch {
                         // `0x2e96a0` (an entry of its own), then each child's
                         // shape and agent in turn ([`Work::TreeChildren`]).
                         TREE => {
-                            crate::havok_level_agents::tree::marker(m)?;
+                            crate::havok_level_agents::tree::marker(m, crate::havok_level_agents::tree::TAG_ENTRY)?;
                             self.work.push(Work::TreeChildren { agent, a, b, top });
                             let update = crate::havok_level_agents::children::UPDATE;
                             let create = crate::havok_level_agents::children::CREATE;
@@ -219,7 +219,7 @@ impl Dispatch {
                     let (collidable, _) = tree_frame(top);
                     m.set_u32(collidable.wrapping_add(8), motion)?;
                     m.set_u32(collidable.wrapping_add(0xc), b)?;
-                    crate::havok_level_agents::tree::marker(m)?;
+                    crate::havok_level_agents::tree::marker(m, crate::havok_level_agents::tree::TAG_CHILDREN)?;
                     let container = m.u32(m.u32(b)?.wrapping_add(0xc))?;
                     self.work.push(Work::TreeEnd);
                     if data != end {
@@ -235,7 +235,9 @@ impl Dispatch {
                     call.below_block = self.block.wrapping_sub(buffer);
                     return Ok(Some(call));
                 }
-                Work::TreeEnd => crate::havok_level_agents::tree::marker(m)?,
+                Work::TreeEnd => {
+                    crate::havok_level_agents::tree::marker(m, crate::havok_level_agents::tree::TAG_EXIT)?;
+                }
                 Work::Reverse { first } => {
                     let array = m.u32(handle)?;
                     let end = m.i32(array.wrapping_add(4))?;

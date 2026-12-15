@@ -1,6 +1,6 @@
 //! `be1d0 (object: eax)`; `ret`: hands the node matrices to the slot `+74`
-//! dispatcher when the object's model has them, transcribed from the
-//! register-level body (`engine::sim_objects::post`).
+//! dispatcher when the object's model has them, transcribed from
+//! retail's function.
 //!
 //! `push ecx` makes the count local at `entry - 4` (it holds the entry's
 //! `ecx` until `b8c00` writes it), `push ebx` saves `ebx`. With a model

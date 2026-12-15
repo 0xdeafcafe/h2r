@@ -74,7 +74,7 @@ async fn reversed(cx: Cx, direct: u32) -> EntryResult {
     let e = cx.entry();
     let (a, b, input, collector) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
     let first = cx.read(|m| count(m, collector))?;
-    cx.call(GuestCall::new(direct).ecx(e.ecx).args([b, a, input, collector]).reserve(FRAME)).await?;
+    cx.call_as("the reversed agent's direct process call", GuestCall::new(direct).ecx(e.ecx).args([b, a, input, collector]).reserve(FRAME)).await?;
     let eax = cx.write(|m| flip(m, collector, first))?;
     Ok(Ret::new(eax, 0x10))
 }
