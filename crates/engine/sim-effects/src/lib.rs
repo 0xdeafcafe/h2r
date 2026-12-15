@@ -46,6 +46,13 @@
 //! - [`scene`]: decal, light and lens flare parts as events for the
 //!   renderer's scene. They live in Rust, never in guest memory, so the
 //!   arena hash does not see them.
+//! - [`decals`]: the decal store (records, buckets, the overlap history,
+//!   the kept counts, the vertices) and its life, from `0x17d190..0x17d860`
+//!   and the record functions emit calls (docs/engine/wide-geometry.md,
+//!   "Decals").
+//! - [`decal_build`]: the decal builder over Rust state: the level as
+//!   [`decal_build::DecalWorld`], the frame and work types, and setup
+//!   `0x17ef10`.
 //!
 //! A part Rust cannot answer panics with its cause; nothing runs the
 //! guest's arm.
@@ -59,6 +66,8 @@ pub mod coln;
 pub mod cone;
 pub mod damage;
 pub mod decal;
+pub mod decal_build;
+pub mod decals;
 pub mod dispatch;
 pub mod drops;
 pub mod event;

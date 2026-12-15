@@ -10092,7 +10092,9 @@ name = "sim-effects"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "level-geo",
  "logging",
+ "sim-core",
  "sim-objects",
  "sim-world",
  "simd",
