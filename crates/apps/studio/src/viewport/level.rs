@@ -183,6 +183,7 @@ impl ObjectsLayer {
                     placement: scenario_edit::native_view::placement_matrix(m),
                     light: None,
                     nodes: None,
+                    colours: None,
                 })
             })
             .collect();

@@ -200,7 +200,7 @@ fn game_picture(
     if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
         return None;
     }
-    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, drawn.size) {
+    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size) {
         Ok(drew) => drew,
         Err(why) => {
             st.notice = Notice::Preview(why);
@@ -218,7 +218,7 @@ fn game_picture(
     // The first finished picture of a load and a size is read back: one
     // that holds none of the character is not the game's quality.
     if !drew.warming
-        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, drawn.size)
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size)
     {
         st.notice = Notice::Preview(why);
         return None;

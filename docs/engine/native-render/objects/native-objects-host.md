@@ -45,26 +45,40 @@ collection's empty entry) draws nothing, as in the game, and is no gap
 ## Placement
 
 `HostObjects::place` pushes each placement into the open view as the
-game's frame step pushes its objects (`frame.rs`): an instance with its
-nodes, sphere, lighting and the inputs' defaults, then each layer-3 part of
-its drawn sections (`ModelCoverage::view_sections`) with the section's
-rows. At rest every row is the placement's: a node's matrix is the
-placement after its rest matrix, and its rows are that under its inverse
-bind (`0x001376c0`). A posed placement (`HostPlacement::nodes`, one
-model-space matrix per node, what an animation composes:
-`scenario_edit::native_view::posed_nodes`) takes its nodes in place of the
-rest matrices (`RestModel::posed`), so a node's rows are the placement
-after the posed node after its inverse bind, as the game's are after its
-animation; its casters take the same nodes. A pose that is not one matrix
-per node draws at rest, named. A part with no layer-3 program is left out
-and named (`Placed::left_out`); so are the sorted layer's parts, unless the
-stage draws them ([the sorted layer](#the-sorted-layer)).
+game's frame step pushes its objects (`frame.rs`). Each gets an instance
+with its nodes, sphere, lighting and the inputs' defaults. Then each
+layer-3 part of its drawn sections (`ModelCoverage::view_sections`) is
+pushed with the section's rows.
+
+At rest every row is the placement's: a node's matrix is the placement
+after its rest matrix, and its rows are that under its inverse bind
+(`0x001376c0`). A posed placement (`HostPlacement::nodes`) takes its nodes
+in place of the rest matrices (`RestModel::posed`). Those are one
+model-space matrix per node, what an animation composes
+(`scenario_edit::native_view::posed_nodes`). A node's rows are then the
+placement after the posed node after its inverse bind, as the game's are
+after its animation, and its casters take the same nodes.
+
+A pose that is not one matrix per node draws at rest, named. A part with
+no layer-3 program is left out and named
+(`Placed::left_out`). So are the sorted layer's parts, unless the stage
+draws them ([the sorted layer](#the-sorted-layer)).
 
 The game samples the lightmap under each object to light it; that sample
 runs on guest memory. A host gives a level's light (`HostPlacement::light`,
 the level-light seam's `ObjectLight`), which lands where the light build
 leaves its fields, or none: the object then draws with the game's default
 lighting, the inputs' defaults, as an object with no lighting record does.
+
+An object's change colours live in its lighting record too: colour slots 0
+to 3 at `+0x64`, their count at `+0x74`, packed as `0x0003dd10` packs the
+body's (`HostPlacement::colours`, `lighting_record`). With none the shaders
+read the default colour (white). `HostObjects::change_colours` gives a
+definition's: when it asks for them (`obje +0x1c` bit 0), each channel of
+its change colours block (`obje +0xac`) from its first initial
+permutation, halfway between its bounds. The game picks a permutation by
+weight and a point between the bounds at random; the host's pick is the
+same every time.
 
 ## Draw
 
@@ -92,15 +106,24 @@ as the game's Swap does
 
 `HostObjects::stage_sorted` is `stage` for a stage of its own (Studio's
 Pose page, `app::pose_stage`). It draws each placement as the game's frame
-draws an object: layer 1 before layer 3, and the layer-15 parts (a visor,
-glass, a shield's sheen) after them, as the game's sorted list draws an
-object's (`0x00040f60`) and the sky's walk its own (`sky::plan`).
+draws an object:
+
+| Layer | When | What | Ops |
+|---|---|---|---|
+| 1 | before layer 3 | the depth and the texture accumulation target | `ObjectsDraw.before` (Opaque) |
+| 3 | | the opaque parts | `ObjectsDraw.stage` (Opaque) |
+| 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's visor) | `ObjectsDraw.after` (AfterLights) |
+| 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them | `ObjectsDraw.sorted` (AfterLights) |
 
 Layer 1 writes the scene's depth and fills the texture accumulation target
 (`Game(1)`). Layer 3's passes test that depth `Equal`, write none, and read
-the target. A frame with no layer 1 draws none of layer 3. The game's frame
-issues it from `frame.rs`'s candidates (`plan.rs`, `layered`); the stage
-issues the same ops (`native_layers_glue::object_layer_ops`).
+the target. A frame with no layer 1 draws none of layer 3.
+
+The game's frame issues layers 1 and 2 from `frame.rs`'s candidates
+(`plan.rs`, `layered`). The stage issues the same ops
+(`native_layers_glue::object_layer_ops`): for layer 1 the accumulation
+target bound over the scene's depth, the layer's pass, then the scene's
+colour bound again; for layer 2 the pass alone.
 
 ```text
  place_parts --> layer-3 parts with a layer-1 pass (Items.first)
@@ -108,31 +131,38 @@ issues the same ops (`native_layers_glue::object_layer_ops`).
       |            --> ObjectsDraw.before: Bind { Game(1), SceneDepth },
       |                LayerViewPass, Bind { SceneColour, SceneDepth }   (Opaque)
       +--> (opaque) stage_placed --> ObjectsDraw.stage                    (Opaque)
+      +--> parts with a layer-2 pass (Items.overlay, ModelCoverage::part_shaders)
+      |            --> plan_items (2) --> ObjectsDraw.after: LayerViewPass (AfterLights)
       +--> sorted parts (Items.sorted), farthest placement first
              --> plan_items (15): push_layer + push_layer_item per part and pass
              --> plan_layer_item (opaque_states, the pass's own over them)
              --> ObjectsPass (ViewSlot::Late) --> ObjectsDraw.sorted (AfterLights)
 ```
 
-A scene layer hands the frame `before` and the stages in order through
+A scene layer hands the frame its ops in order through
 `SceneLayer::build_ops` (level-frame). Placements sort back to front by
-their distance from the eye; a placement's parts keep their order (section,
-then part). A part pass the planner refuses is named in `left_out`. A
-pipeline still compiling in layer 1 holds the object's layer 3 too, and one
-in layer 15 holds the sorted run (`warming`). The parts carry no lighting
-record (`lighting: None`). `Placed::sections` names each drawn section's
-parts by layer (3, 1, 15, neither), which shows where a part such as a
-visor lies. A part in neither is named with its material, shader,
-template, part kind and the layers its material has passes in, or why its
-material did not load (`ModelCoverage::unlayered`).
+their distance from the eye. A placement's parts keep their order
+(section, then part).
 
-With no guest there is no material bank: the layers' entry holds `c[18]`
-at zero on the device and in the bank, with no upload pending. Layer 1
+A part pass the planner refuses is named in `left_out`. A pipeline still
+compiling in layer 1 holds the object's layer 3 too. One in layer 2 holds
+layer 2's draws, and one in layer 15 the sorted run (`warming`). Each item
+carries its object's lighting record, as its layer-3 parts' instance does.
+
+`Placed::sections` names each drawn section's parts by layer (3, 1, 2, 15,
+neither), which shows where a part such as a visor lies. A part in
+neither is named with its material, shader, template, part kind and the
+layers its material has passes in, or why its material did not load
+(`ModelCoverage::unlayered`).
+
+With no guest there is no material bank: layer 1's entry holds `c[18]` at
+zero on the device and in the bank, with no upload pending. Layer 1
 refuses an item whose entry has an upload pending
-(`MaterialConstant18::apply`).
+(`MaterialConstant18::apply`). Layer 2 takes the row layer 1 leaves, as
+the game's plan carries it from layer to layer.
 
-The World viewport keeps `stage`: no layer 1, and the sorted parts named
-as left out, until its own before and after check.
+The World viewport keeps `stage`: no layers 1 or 2, and the sorted parts
+named as left out, until its own before and after check.
 
 ## Shadows
 

@@ -147,6 +147,10 @@ struct ModelCoverage {
     /// kind and the layers its material has passes in, or why its material
     /// did not load. What names a part no object stage draws.
     unlayered: HashMap<(u16, usize), String>,
+    /// Per section, each drawn part (by index) and the shader its items
+    /// name: its layer-3 part's, else its material's. What a host plans
+    /// the layers besides 3 and 15 from (`host::HostObjects::stage_sorted`).
+    part_shaders: HashMap<u16, Vec<(u8, u32)>>,
     /// Whether each drawn part (section, part) is a triangle list; a
     /// strip otherwise. one_frame's layer items take their topology from
     /// it (`native_objects_glue/frame.rs`).
@@ -3379,6 +3383,7 @@ fn load_model_tinted(
     }
     let mut view_sections = HashMap::new();
     let mut unlayered = HashMap::new();
+    let mut part_shaders = HashMap::new();
     for (i, s) in geo.sections.iter().enumerate() {
         let Ok(section) = u16::try_from(i) else { continue };
         let parts: Vec<ViewPart> = s.geometry.parts.iter().enumerate()
@@ -3392,6 +3397,17 @@ fn load_model_tinted(
                 }),
             })
             .collect();
+        let shaders: Vec<(u8, u32)> = parts
+            .iter()
+            .filter_map(|v| {
+                let part = u8::try_from(v.part).ok()?;
+                let material = s.geometry.parts.get(v.part).and_then(|p| materials.get(&p.material)).map(|m| m.material.shader.0);
+                Some((part, v.layer3.or(material)?))
+            })
+            .collect();
+        if !shaders.is_empty() {
+            part_shaders.insert(section, shaders);
+        }
         for v in parts.iter().filter(|v| v.layer3.is_none() && v.sorted.is_none()) {
             let Some(p) = s.geometry.parts.get(v.part) else { continue };
             unlayered.insert((section, v.part), unlayered_part(p.material, p.kind, materials.get(&p.material), &material_refused));
@@ -3409,7 +3425,7 @@ fn load_model_tinted(
     let section_parts = render_bridge::native_scene_lists::section_parts(&geo, &family);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
-        display_parts, view_sections, unlayered, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        display_parts, view_sections, unlayered, part_shaders, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
         prt: geo.prt.clone().map(|prt| prt.map(Arc::new)),
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1, h3 };

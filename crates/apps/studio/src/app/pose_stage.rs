@@ -13,9 +13,10 @@
 //!  the shown map + default.xbe's tables
 //!        |  HostObjects::load (off the UI thread)
 //!        v
-//!  CharacterLayer: HostPlacement { nodes: the pose } -> stage_sorted
+//!  CharacterLayer: HostPlacement { nodes: the pose, light: the key,
+//!        |                  colours: the definition's } -> stage_sorted
 //!        |   Opaque: layer 1 (depth, accumulation), layer 3
-//!        |   AfterLights: layer 15 (the visor)
+//!        |   AfterLights: layer 2 (the visor), layer 15
 //!        v
 //!  LevelFrame { scene: [character], look: noon over the backdrop }
 //!        |   Renderer::draw_hosted (the graph, its post)
@@ -26,7 +27,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_render::native_objects_glue::host::{HostObjects, HostPlacement, MapReader, NativeMap};
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, MapReader, NativeMap, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::TagId;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -35,7 +36,7 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
-use super::pose::{Backdrop, Character};
+use super::pose::{Backdrop, Character, Light};
 use crate::viewport::level::Loading;
 
 /// Which renderer drew the stage's picture: what `pose.render` answers as
@@ -118,6 +119,10 @@ pub(crate) struct CharacterLayer {
     /// layer (`Placed::sections`).
     first: usize,
     sections: Vec<String>,
+    /// The last frame's layer-2 parts (Chief's visor).
+    overlay: usize,
+    /// Toward the page's key light (`Light::key`), for [`stage_light`].
+    key: [f32; 3],
     /// The draws the last frame's opaque and sorted stages carried.
     issued: [usize; 2],
     /// Draw at rest, not in [`Self::nodes`]: the probe's second frame.
@@ -160,8 +165,9 @@ impl SceneLayer for CharacterLayer {
             key: CHARACTER,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: None,
+            light: Some(stage_light(self.key)),
             nodes: (!self.at_rest).then(|| self.nodes.clone()),
+            colours: self.objects.change_colours(self.definition),
         };
         let time = Some(self.started.elapsed().as_secs_f64());
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
@@ -173,12 +179,14 @@ impl SceneLayer for CharacterLayer {
                 self.parts = drawn.placed.parts;
                 self.sorted = drawn.placed.sorted;
                 self.first = drawn.placed.first;
+                self.overlay = drawn.placed.overlay;
                 self.sections = drawn.placed.sections;
                 self.issued = drawn.issued;
-                self.drew = drawn.stage.is_some() || drawn.sorted.is_some();
+                self.drew = drawn.stage.is_some() || !drawn.after.is_empty() || drawn.sorted.is_some();
                 let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
                 let mut ops: Vec<(Slot, FrameOp)> = drawn.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
                 ops.extend(drawn.stage.map(|s| stage(Slot::Opaque, s)));
+                ops.extend(drawn.after.into_iter().map(|op| (Slot::AfterLights, op)));
                 ops.extend(drawn.sorted.map(|s| stage(Slot::AfterLights, s)));
                 ops
             }
@@ -219,6 +227,10 @@ pub(crate) struct Drew {
     /// layer (`Placed::sections`): where a visor's part lies.
     pub first: usize,
     pub sections: Vec<String>,
+    /// The layer-2 parts (drawn after the lights: Chief's visor).
+    pub overlay: usize,
+    /// The change colours the character drew with; `None`: the default colour.
+    pub colours: Option<[[f32; 3]; 4]>,
 }
 
 /// The game's renderer for one stage: the loaded character and the
@@ -303,9 +315,14 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
+        light: Light,
         size: [u32; 2],
     ) -> Result<Drew, String> {
-        lock(layer).nodes = model.nodes.clone();
+        {
+            let mut l = lock(layer);
+            l.nodes = model.nodes.clone();
+            l.key = light.key(camera);
+        }
         let renderer = self
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
@@ -329,7 +346,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone() })
+        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition) })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -347,15 +364,16 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
+        light: Light,
         size: [u32; 2],
     ) -> Result<(Vec<u8>, u32, u32, Drew), String> {
-        let mut drew = self.draw(ctx, layer, model, camera, backdrop, size)?;
+        let mut drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
         for _ in 0..WARM_FRAMES {
             if drew.any && !drew.warming {
                 break;
             }
             std::thread::sleep(WARM_STEP);
-            drew = self.draw(ctx, layer, model, camera, backdrop, size)?;
+            drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
         }
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
@@ -365,7 +383,7 @@ impl GameStage {
         }
         let (rgba, w, h) = self.read(ctx)?;
         if covered(&rgba, backdrop) == 0 {
-            self.explain(ctx, layer, model, camera, backdrop, size)?;
+            self.explain(ctx, layer, model, camera, backdrop, light, size)?;
             // A later frame holds the character: that is the picture.
             let (rgba, w, h) = self.read(ctx)?;
             return Ok((rgba, w, h, drew));
@@ -385,6 +403,7 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
+        light: Light,
         size: [u32; 2],
     ) -> Result<(), String> {
         if self.checked == Some(size) {
@@ -392,7 +411,7 @@ impl GameStage {
         }
         let (rgba, _, _) = self.read(ctx).inspect_err(|why| self.failed = Some(why.clone()))?;
         if covered(&rgba, backdrop) == 0 {
-            if let Err(why) = self.explain(ctx, layer, model, camera, backdrop, size) {
+            if let Err(why) = self.explain(ctx, layer, model, camera, backdrop, light, size) {
                 self.failed = Some(why.clone());
                 return Err(why);
             }
@@ -429,12 +448,13 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
+        light: Light,
         size: [u32; 2],
     ) -> Result<(), String> {
         use native_render::object_tap;
         let before = object_tap::armed();
         object_tap::arm(CHARACTER);
-        let drawn = self.draw(ctx, layer, model, camera, backdrop, size);
+        let drawn = self.draw(ctx, layer, model, camera, backdrop, light, size);
         let taps = object_tap::snapshot();
         match before {
             Some(handle) => object_tap::arm(handle),
@@ -459,7 +479,7 @@ impl GameStage {
         };
         // The same frame at rest: does the pose move the mesh away?
         lock(layer).at_rest = true;
-        let at_rest = self.draw(ctx, layer, model, camera, backdrop, size).ok().and_then(|_| self.read(ctx).ok()).map(|(rgba, _, _)| covered(&rgba, backdrop));
+        let at_rest = self.draw(ctx, layer, model, camera, backdrop, light, size).ok().and_then(|_| self.read(ctx).ok()).map(|(rgba, _, _)| covered(&rgba, backdrop));
         lock(layer).at_rest = false;
         let encoded: Vec<_> = taps.iter().filter(|t| t.outcome == "encoded").collect();
         let dropped: Vec<_> = taps.iter().filter(|t| t.outcome == "dropped").collect();
@@ -498,7 +518,7 @@ impl GameStage {
         };
         let report = report.map_or("no frame".to_owned(), |(s, d, p)| format!("{s} stages, {d} draws, {p} passes"));
         Err(format!(
-            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts ({refused}), {} opaque and {} sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
+            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts ({refused}), {} opaque and {} layer-2 and sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
             issued[0],
             issued[1],
             encoded.len(),
@@ -515,10 +535,25 @@ fn covered(rgba: &[u8], backdrop: Backdrop) -> usize {
     scenario_edit::native_view::preview::covered(rgba, backdrop.colour())
 }
 
+/// The character's light: the lighting record an object takes from its level
+/// (`HostPlacement::light`), made from the page's key light (`key`, toward
+/// it) as the 3D sky's far models make theirs from the sun: the key at half
+/// range (0.5 draws the base map whole), travelling away from `key`; a
+/// fill a fifth as strong from the other side; a low ambient. The record
+/// also carries the change colours, which a record-less object cannot.
+fn stage_light(key: [f32; 3]) -> ObjectLight {
+    ObjectLight {
+        ambient: [0.2; 3],
+        primary: [0.5; 3],
+        primary_direction: key.map(|c| -c),
+        secondary: [0.1; 3],
+        secondary_direction: key,
+    }
+}
+
 /// The stage's look: the noon sun of the game's Dynamic lighting over the
-/// backdrop's colour, no fog and no clouds. The page's light choice is the
-/// preview's; the game's route lights the character by the game's default
-/// object lighting under that sun.
+/// backdrop's colour, no fog and no clouds. The character is lit by the
+/// page's light choice ([`stage_light`]).
 fn look(backdrop: Backdrop) -> Look {
     let [r, g, b] = backdrop.colour();
     Look { sky: [r as f32, g as f32, b as f32, 1.0], ..Look::noon() }
@@ -559,6 +594,8 @@ fn character_load(
             drew: false,
             first: 0,
             sections: Vec::new(),
+            overlay: 0,
+            key: [0.0, 0.0, 1.0],
             issued: [0, 0],
             at_rest: false,
         })

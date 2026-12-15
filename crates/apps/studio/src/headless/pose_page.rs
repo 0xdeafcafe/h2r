@@ -400,8 +400,8 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// The stage by the game's renderer (docs/apps/studio/pose-studio.md,
-/// "Renderer"): lockout's Master Chief with his visor (a layer-15 part)
-/// drawn and nothing of him left out; a turned arm moving the mesh in the
+/// "Renderer"): lockout's Master Chief with his visor (a layer-2 part) and his
+/// change colours drawn and nothing of him left out; a turned arm moving the mesh in the
 /// game's picture; 04b_floodlab's containment door drawn by the game (its
 /// frame no black slab); and Chief by the game beside the preview
 /// (`pose-chief-vs-preview.png`). Shots and renders in
@@ -426,7 +426,10 @@ fn disc_pose_stage_by_the_game_renderer() {
     let mut api = crate::api::Api::new();
     let rest = render(app, &mut api, "chief-game", "game");
     assert_eq!(rest["quality"], "game", "{rest}");
-    assert!(rest["parts"]["sorted"].as_u64().unwrap() > 0, "the visor (layer 15) draws: {rest}");
+    // Chief's visor is a layer-2 shader (drawn after the lights), not a
+    // sorted (layer-15) one.
+    assert!(rest["parts"]["overlay"].as_u64().unwrap() > 0, "the visor (layer 2) draws: {rest}");
+    assert!(!rest["parts"]["colours"].is_null(), "Chief draws with his change colours: {rest}");
     assert!(rest["gaps"].as_array().unwrap().is_empty(), "{rest}");
     let preview = render(app, &mut api, "chief-preview", "preview");
     assert_eq!(preview["quality"], "preview", "{preview}");

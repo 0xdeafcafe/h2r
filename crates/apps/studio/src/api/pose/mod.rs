@@ -101,7 +101,7 @@ const RENDER: MethodDef = def(
     m::POSE_RENDER,
     "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its sorted parts such as a visor, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
     r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"camera|top|rim","renderer?":"game|preview (default game)"}"#,
-    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,sorted,sections}|null (the game's layer-3, layer-1 and layer-15 parts drawn; sections: each drawn section's parts by layer)","notes":"[string]"}"#,
+    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
 
@@ -447,7 +447,7 @@ impl PoseApi {
         if want_game {
             use crate::app::pose_stage::Route;
             match self.game.route_now(app, &character, &gpu.ctx) {
-                Route::Game(layer) => match self.game.capture(&gpu.ctx, &layer, model, &camera, backdrop, size) {
+                Route::Game(layer) => match self.game.capture(&gpu.ctx, &layer, model, &camera, backdrop, light, size) {
                     Ok(drawn) => game = Some(drawn),
                     Err(why) => notes.push(format!("shown in preview quality: {why}")),
                 },
@@ -456,7 +456,7 @@ impl PoseApi {
             }
         }
         let (rgba, width, height, quality, gaps, parts) = match game {
-            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "sorted": drew.sorted, "sections": drew.sections})),
+            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours})),
             None => {
                 let (rgba, w, h) =
                     pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;

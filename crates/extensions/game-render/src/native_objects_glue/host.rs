@@ -16,6 +16,7 @@
 use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
 pub use crate::native_map::{MapReader, NativeMap};
+pub use engine::render::level_light::ObjectLight;
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
 /// share of the camera's position it follows (`+0x18`) and its turn about
@@ -354,6 +355,67 @@ pub struct HostPlacement {
     /// composes, `scenario_edit::native_view::posed_nodes`), drawn in place
     /// of the rest pose. `None` draws it at rest.
     pub nodes: Option<Vec<frame_scene::NodeMatrix>>,
+    /// Its change colours (primary, secondary, tertiary, quaternary, 0 to
+    /// 1), which its shaders read from its lighting's colour slots
+    /// ([`lighting_record`]); `None` reads the default colour, as an object
+    /// whose definition asks for none ([`HostObjects::change_colours`]).
+    pub colours: Option<[[f32; 3]; 4]>,
+}
+
+/// The lighting copy a placement draws with (`frame_scene::Lighting`):
+/// its light's words ([`level_lighting`]) and its change colours packed
+/// into colour slots 0 to 3 at `+0x64`, their count at `+0x74`, as
+/// `0x0003dd10` packs the body's (`engine::render::object_lighting::colours_at`,
+/// each channel times 255 to a byte, `0x00RRGGBB`). `None` with neither:
+/// the inputs' defaults.
+pub fn lighting_record(light: Option<&engine::render::level_light::ObjectLight>, colours: Option<&[[f32; 3]; 4]>) -> Option<frame_scene::Lighting> {
+    if light.is_none() && colours.is_none() {
+        return None;
+    }
+    let none = engine::render::level_light::ObjectLight {
+        ambient: [0.0; 3], primary: [0.0; 3], primary_direction: [0.0; 3], secondary: [0.0; 3], secondary_direction: [0.0; 3],
+    };
+    let mut record = level_lighting(light.unwrap_or(&none));
+    if let Some(colours) = colours {
+        let byte = |c: f32| if c.is_finite() { (c.clamp(0.0, 1.0) * 255.0).round() as u32 } else { 0 };
+        for (slot, [r, g, b]) in colours.iter().enumerate() {
+            record.words[0x64 / 4 + slot] = byte(*r) << 16 | byte(*g) << 8 | byte(*b);
+        }
+        record.words[0x74 / 4] = colours.len() as u32;
+    }
+    Some(record)
+}
+
+/// `definition`'s change colours as a new object of it takes them: when the
+/// definition asks for them (`obje +0x1c` bit 0, what `0x0003dd10` tests),
+/// each of the first four channels of its change colours block (`obje
+/// +0xac`, 16 bytes each) from its first initial permutation (`+0`, 32
+/// bytes each), halfway between its lower (`+4`) and upper (`+0x10`)
+/// bounds. The game picks a permutation by weight and a point between the
+/// bounds at random; the stage takes the first and the middle, so a
+/// picture is the same each time. A channel with no permutation is white.
+fn change_colours_of(o: &Opened, definition: TagId) -> Option<[[f32; 3]; 4]> {
+    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if tag_word(o, definition, 0x1c).ok()? & 1 == 0 {
+        return None;
+    }
+    let count = tag_word(o, definition, 0xac).ok()? as i32;
+    if count <= 0 {
+        return None;
+    }
+    let block = tag_word(o, definition, 0xb0).ok()?;
+    let mut out = [[1.0f32; 3]; 4];
+    for (k, colour) in out.iter_mut().enumerate().take(count.min(4) as usize) {
+        let channel = block.wrapping_add(k as u32 * 0x10);
+        if word(channel).is_none_or(|n| n as i32 <= 0) {
+            continue;
+        }
+        let Some(first) = word(channel + 4) else { continue };
+        let read = |at: u32| -> Option<[f32; 3]> { Some([f32::from_bits(word(at)?), f32::from_bits(word(at + 4)?), f32::from_bits(word(at + 8)?)]) };
+        let (Some(lower), Some(upper)) = (read(first.wrapping_add(4)), read(first.wrapping_add(0x10))) else { continue };
+        *colour = std::array::from_fn(|c| (lower[c] + upper[c]) * 0.5);
+    }
+    Some(out)
 }
 
 /// What [`HostObjects::place`] put in the scene.
@@ -374,9 +436,12 @@ pub struct Placed {
     /// draws over, [`HostObjects::stage_sorted`]); 0 for
     /// [`HostObjects::stage`].
     pub first: usize,
+    /// Layer 2's parts the stage drew (after the lights: a visor,
+    /// [`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
+    pub overlay: usize,
     /// Each drawn section's parts by layer, for a reader of what drew:
-    /// `model section: layer 3 [parts], layer 1 [parts], layer 15 [parts],
-    /// neither [parts]`.
+    /// `model section: layer 3 [parts], layer 1 [parts], layer 2 [parts],
+    /// layer 15 [parts], neither [parts]`.
     pub sections: Vec<String>,
 }
 
@@ -392,6 +457,8 @@ struct ItemPart {
     passes: u8,
     flags: PartFlags,
     rows: Vec<frame_scene::Row>,
+    /// Its object's lighting copy, as its layer-3 parts' instance has it.
+    lighting: Option<frame_scene::Lighting>,
 }
 
 /// The parts [`HostObjects::place_parts`] found for the layers besides 3.
@@ -399,6 +466,8 @@ struct ItemPart {
 struct Items {
     /// Layer 1's, in the placements' order.
     first: Vec<ItemPart>,
+    /// Layer 2's (drawn after the lights), in the placements' order.
+    overlay: Vec<ItemPart>,
     /// The sorted layer's, in the placements' order.
     sorted: Vec<ItemPart>,
 }
@@ -465,13 +534,14 @@ impl HostObjects {
                 }
             };
             let nodes = world_nodes(&posed, &at);
+            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref());
             let instance = match scene.push_instance(frame_scene::InstanceInput {
                 key: InstanceKey(p.key),
                 definition: p.definition.0,
                 model: mode.0,
                 nodes: &nodes,
                 sphere: rest.placed_sphere(&at),
-                lighting: p.light.as_ref().map(level_lighting),
+                lighting,
                 defaults,
             }) {
                 Ok(instance) => instance,
@@ -512,7 +582,7 @@ impl HostObjects {
                         let passes = lit.as_ref().and_then(|l| l.layer_pass_count(mode.0, 1, 0, section, part, shader));
                         if let Some(passes) = passes.and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0) {
                             first.push(part);
-                            items.first.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
+                            items.first.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
                         }
                     }
                 }
@@ -522,19 +592,34 @@ impl HostObjects {
                     } else {
                         PartFlags::STRIP
                     };
-                    items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone() });
+                    items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
+                }
+                // Layer 2 draws after the lights, over any part whose shader
+                // has a pass in it: a part with no layer 3 too (a visor).
+                let mut overlay = Vec::new();
+                for &(part, shader) in cover.part_shaders.get(&section).map(Vec::as_slice).unwrap_or(&[]) {
+                    let passes = lit.as_ref().and_then(|l| l.layer_pass_count(mode.0, OVERLAY, 0, section, part, shader));
+                    let Some(passes) = passes.and_then(|n| u8::try_from(n).ok()).filter(|&n| n > 0) else { continue };
+                    let flags = if cover.triangle_lists.get(&(section, part)).copied().unwrap_or(false) {
+                        PartFlags::NONE
+                    } else {
+                        PartFlags::STRIP
+                    };
+                    overlay.push(part);
+                    items.overlay.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
                 }
                 let sorted: Vec<u8> = view.sorted.iter().map(|s| s.0).collect();
                 let neither: Vec<String> = view
                     .neither
                     .iter()
+                    .filter(|&&part| u8::try_from(part).map_or(true, |part| !overlay.contains(&part)))
                     .map(|&part| match cover.unlayered.get(&(section, part)) {
                         Some(what) => format!("{part} ({what})"),
                         None => part.to_string(),
                     })
                     .collect();
                 placed.sections.push(format!(
-                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 15 {sorted:?}, neither [{}]",
+                    "model {:#010x} section {section}: layer 3 {drawn:?}, layer 1 {first:?}, layer 2 {overlay:?}, layer 15 {sorted:?}, neither [{}]",
                     mode.0,
                     neither.join(", ")
                 ));
@@ -615,7 +700,10 @@ impl HostObjects {
     ///   test equal against and fills the accumulation target they sample,
     ///   drawn into that target over the scene's depth
     ///   (`native_layers_glue::object_layer_ops`);
-    /// - after it and the lights, the sorted layer ([`ObjectsDraw::sorted`]):
+    /// - after it and the lights, layer 2 ([`ObjectsDraw::after`]): each
+    ///   part whose shader has a layer-2 pass, one with no layer 3 too (Chief's
+    ///   visor), `c[18]` carried on from layer 1;
+    /// - then the sorted layer ([`ObjectsDraw::sorted`]):
     ///   each placement's layer-15 parts (a visor, glass, a shield's sheen)
     ///   as the sorted list draws an object's, the farthest placement first.
     ///
@@ -637,15 +725,23 @@ impl HostObjects {
         items.sorted.sort_by(|a, b| far(b.key).total_cmp(&far(a.key)));
         let inputs = frame_scene::LayerInputs { time, defaults, ..Default::default() };
         let frame = scene.scene().map_or(0, |s| s.id.frame);
+        let token = crate::native_world_glue::view_token(frame, 0);
+        let layer_models = || -> Arc<dyn crate::native_layers_glue::LayerModels> { Arc::<Models>::clone(&self.models) };
+        // No guest's material bank: `c[18]` starts at zero on the device and
+        // in the bank, with no upload pending (layers 1 and 17 refuse a
+        // pending one: `MaterialConstant18::apply`); each item layer carries
+        // it on to the next, as the game's plan does (`plan.rs`, `layered`).
+        let mut c18 = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false));
         let first = if items.first.is_empty() {
             None
         } else {
-            Some(plan_items(&self.models, scene, ONE, &items.first, inputs, target.clone())?)
+            Some(plan_items(&self.models, scene, ONE, &items.first, inputs, target.clone(), c18)?)
         };
         let mut out = self.stage_placed(scene, placements, placed, time, target.clone(), false)?;
         if let Some(first) = first {
             out.placed.left_out.extend(first.refused);
             out.placed.first = first.parts;
+            c18 = first.c18;
             if first.warming {
                 // Layer 1 holds its object whole, as layer 3 does.
                 out.warming = true;
@@ -655,20 +751,34 @@ impl HostObjects {
             }
             if !first.draws.is_empty() {
                 let texaccum = frame_accumulation(&first.draws);
-                let models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&self.models);
-                let token = crate::native_world_glue::view_token(frame, 0);
-                out.before = crate::native_layers_glue::object_layer_ops(0, token, ONE, models, first.draws, texaccum);
+                out.before = crate::native_layers_glue::object_layer_ops(0, token, ONE, layer_models(), first.draws, texaccum);
+            }
+        }
+        if !items.overlay.is_empty() {
+            // Layer 2, after the lights: a pipeline still compiling holds
+            // only its own draws (`plan::issue`).
+            let overlay = plan_items(&self.models, scene, OVERLAY, &items.overlay, inputs, target.clone(), c18)?;
+            out.placed.left_out.extend(overlay.refused);
+            out.placed.overlay = overlay.parts;
+            out.warming |= overlay.warming;
+            if !overlay.warming && !overlay.draws.is_empty() {
+                out.issued[1] += overlay.draws.len();
+                let texaccum = frame_accumulation(&overlay.draws);
+                out.after = crate::native_layers_glue::object_layer_ops(0, token, OVERLAY, layer_models(), overlay.draws, texaccum);
             }
         }
         if items.sorted.is_empty() {
             return Ok(out);
         }
-        let sorted = plan_items(&self.models, scene, SORTED, &items.sorted, inputs, target)?;
+        // The sorted list binds no material row of its own: the sky's
+        // entry (`sky::plan`).
+        let none = native_render::object_program_gpu::MaterialConstant18::new([0.; 4], None, None);
+        let sorted = plan_items(&self.models, scene, SORTED, &items.sorted, inputs, target, none)?;
         out.placed.left_out.extend(sorted.refused);
         out.placed.sorted = sorted.parts;
         out.warming |= sorted.warming;
         if !sorted.warming && !sorted.draws.is_empty() {
-            out.issued[1] = sorted.draws.len();
+            out.issued[1] += sorted.draws.len();
             out.sorted = Some(Box::new(ObjectsPass {
                 slot: ViewSlot::Late, view: 0, models: Arc::clone(&self.models), draws: sorted.draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: None, spheres: Default::default(), bodies_after: 0, sky: false,
             }));
@@ -689,7 +799,7 @@ impl HostObjects {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
         }
-        let mut out = ObjectsDraw { before: Vec::new(), stage: None, sorted: None, warming: false, issued: [0, 0], placed };
+        let mut out = ObjectsDraw { before: Vec::new(), after: Vec::new(), stage: None, sorted: None, warming: false, issued: [0, 0], placed };
         if out.placed.parts == 0 {
             return Ok(out);
         }
@@ -733,6 +843,10 @@ pub struct ObjectsDraw {
     /// bound over the scene's depth, the layer's stage, the scene's colour
     /// bound again). Empty from [`HostObjects::stage`].
     pub before: Vec<native_render::stage::FrameOp>,
+    /// The ops after the lights, in the frame's `AfterLights` slot before
+    /// [`Self::sorted`]: layer 2's stage ([`HostObjects::stage_sorted`]).
+    /// Empty from [`HostObjects::stage`].
+    pub after: Vec<native_render::stage::FrameOp>,
     /// The game's objects stage for the opaque slot; `None` when no draw
     /// is ready.
     pub stage: Option<Box<dyn native_render::stage::Stage>>,
@@ -759,6 +873,8 @@ struct ItemsPlanned {
     refused: Vec<String>,
     /// A pipeline of the draws is still compiling: none is drawn.
     warming: bool,
+    /// The material bank's `c[18]` after the draws, for the next layer.
+    c18: native_render::object_program_gpu::MaterialConstant18,
 }
 
 /// `layer`'s items of `parts` in the open view of `scene`, planned as the
@@ -774,24 +890,26 @@ struct ItemsPlanned {
 /// set warming.
 fn plan_items(
     models: &Arc<Models>, scene: &mut frame_scene::SceneBuilder, layer: u8, parts: &[ItemPart], inputs: frame_scene::LayerInputs,
-    target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), c18: native_render::object_program_gpu::MaterialConstant18,
 ) -> Result<ItemsPlanned, String> {
     use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
-    use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
-    let one = layer == ONE;
+    use native_render::object_program_gpu::ObjectLayerEntry;
+    // An object's item layers (1, 2) are the game's (`frame.rs`); the
+    // sorted layer's are the sky's.
+    let game = layer != SORTED;
     let index = scene
-        .push_layer(LayerPass { layer, stencil_off: one, texaccum: one, items: 0..0, remainder: 0, inputs })
+        .push_layer(LayerPass { layer, stencil_off: game, texaccum: game, items: 0..0, remainder: 0, inputs })
         .map_err(|why| format!("objects: layer {layer}'s pass {why:?}"))?;
-    // Layer 1 draws the layer-3 implementation's class; the sorted layer
-    // the template's level 0 passes, as the sky's.
-    let implementation = if one { IMPLEMENTATION } else { 0 };
+    // An item layer draws the layer-3 implementation's class; the sorted
+    // layer the template's level 0 passes, as the sky's.
+    let implementation = if game { IMPLEMENTATION } else { 0 };
     let mut slot = 0;
     for p in parts {
         for pass in 0..p.passes {
             let item = LayerItem {
                 slot, owner: LayerOwner::Object(InstanceKey(p.key)),
                 key: ItemKey { record: 0, shader: p.shader, section: p.section, part: p.part, implementation },
-                level: 0, pass, model: p.model, rows: 0..0, lighting: None, flags: p.flags, subparts: None, refusal: None, prt: None,
+                level: 0, pass, model: p.model, rows: 0..0, lighting: p.lighting, flags: p.flags, subparts: None, refusal: None, prt: None,
             };
             scene.push_layer_item(item, &p.rows).map_err(|why| format!("objects: a layer {layer} item {why:?}"))?;
             slot += 1;
@@ -799,12 +917,11 @@ fn plan_items(
     }
     let (built, _) = scene.open().ok_or("objects: no scene is open")?;
     let pass = built.layer_passes.get(index as usize).ok_or("objects: the layer's pass is not in the scene")?;
-    // No guest's material bank: `c[18]` starts at zero on the device and
-    // in the bank, with no upload pending (layer 1 refuses a pending one:
-    // `MaterialConstant18::apply`), and a pass that writes it leaves its
-    // row to the items after it.
-    let mut entry = ObjectLayerEntry { states: opaque_states(), c18: MaterialConstant18::new([0.; 4], Some([0; 4]), Some(false)) };
-    let mut out = ItemsPlanned { draws: Vec::new(), parts: 0, refused: Vec::new(), warming: false };
+    // `c18`: the bank's row at the layer's entry; a pass that writes it
+    // leaves its row to the items after it, in this layer and the later
+    // ones.
+    let mut entry = ObjectLayerEntry { states: opaque_states(), c18 };
+    let mut out = ItemsPlanned { draws: Vec::new(), parts: 0, refused: Vec::new(), warming: false, c18 };
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let lit = lit.as_mut().ok_or("objects: the GPU geometry is not uploaded")?;
     for item in built.items_of(pass) {
@@ -820,6 +937,7 @@ fn plan_items(
             )),
         }
     }
+    out.c18 = entry.c18;
     if out.draws.is_empty() {
         return Ok(out);
     }
@@ -834,6 +952,9 @@ const ONE: u8 = 1;
 
 /// The sorted layer ([`frame`]'s `SORTED_LAYER`).
 const SORTED: u8 = 15;
+
+/// Layer 2: an object's parts drawn after the lights (`native_layers_glue::layer_slot`).
+const OVERLAY: u8 = native_render::layer_pass::OVERLAY_LAYER;
 
 /// The layer-3 implementation a placed object draws: the light class of
 /// a record with no lightmap placement under an active lightmap group
@@ -852,6 +973,9 @@ pub struct HostObjects {
     rest: HashMap<u32, (TagId, Arc<RestModel>)>,
     /// Per definition datum, what its tags give its object shadow.
     shadow: HashMap<u32, ShadowTags>,
+    /// Per definition datum, the change colours a new object of it takes
+    /// ([`change_colours_of`]); none for one that asks for none.
+    colours: HashMap<u32, [[f32; 3]; 4]>,
     /// The view's object-shadow history across frames.
     ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
     /// Per definition datum, the definitions with no render model to
@@ -880,11 +1004,15 @@ impl HostObjects {
         let mut seen = HashSet::new();
         let mut shadow = HashMap::new();
         let mut drawless = HashSet::new();
+        let mut colours = HashMap::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
             let resolved = super::resolve_definition(&o, definition);
             match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| None) {
                 Ok(Some((mode, _))) => {
                     index.insert(definition.0, mode);
+                    if let Some(c) = change_colours_of(&o, definition) {
+                        colours.insert(definition.0, c);
+                    }
                     match ShadowTags::read(&o, definition) {
                         Ok(tags) => {
                             shadow.insert(definition.0, tags);
@@ -914,7 +1042,14 @@ impl HostObjects {
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = o.decoder.used().clone();
         models.sun_models = Some(Arc::new(casters.finish()));
-        Ok(Self { models: Arc::new(models), rest, shadow, ranking: Mutex::default(), drawless, gaps })
+        Ok(Self { models: Arc::new(models), rest, shadow, colours, ranking: Mutex::default(), drawless, gaps })
+    }
+
+    /// The change colours a new object of `definition` takes, for
+    /// [`HostPlacement::colours`]: `None` for a definition that asks for
+    /// none or did not load.
+    pub fn change_colours(&self, definition: TagId) -> Option<[[f32; 3]; 4]> {
+        self.colours.get(&definition.0).copied()
     }
 
     /// How many definitions loaded, each with a rest model to place.
@@ -971,7 +1106,7 @@ impl HostObjects {
         };
         let key = frame_scene::ViewKey { kind: frame_scene::ViewKind::Game, player: 0, view: 0 };
         scene.open_view(key, camera).map_err(|why| format!("prewarm: {why:?}"))?;
-        let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None };
+        let placement = HostPlacement { key: 0, definition, placement: frame_scene::NodeMatrix::IDENTITY, light: None, nodes: None, colours: None };
         let drawn = self.stage_as(&mut scene, &[placement], Some(defaults), time, target, true)?;
         if drawn.stage.is_none() {
             return Err(if drawn.placed.left_out.is_empty() {
@@ -1092,7 +1227,7 @@ mod tests {
     fn a_placed_object_shadows_the_ground_below_it() {
         let rest = rest_model();
         let at = Matrix { position: [6.0, 0.0, 3.0], ..Matrix::IDENTITY };
-        let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None, nodes: None };
+        let placement = HostPlacement { key: 7, definition: TagId(0xe001_0002), placement: node_matrix(at), light: None, nodes: None, colours: None };
         let scenery = ShadowTags { object_type: 6, policy: 2, last_lod: f32::MAX };
         let camera = frame_scene::Camera {
             position: [0.0, 0.0, 2.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], fov: 1.2, projection_xy: None,

@@ -2,8 +2,8 @@
 
 Status: Partly built. No brow sliders, no thumbnails in the picker and no
 save of a pose as an animation; the game's renderer lights the character
-with the game's default object lighting under a noon sun, not the page's
-light choice.
+with a lighting record made from the page's light choice, not a level's
+light.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
@@ -160,8 +160,9 @@ with no game (`game-render` `native_objects_glue::host::HostObjects`,
 [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)),
 off the UI thread, once per map and object. It is placed at the origin in
 the page's pose (`HostPlacement::nodes`). Its layer-1 parts (the depth and
-accumulation pass that layer 3 tests `Equal`), its layer-3 parts and its
-sorted layer-15 parts (Chief's visor) go through the game's planners
+accumulation pass that layer 3 tests `Equal`), its layer-3 parts, its
+layer-2 parts (Chief's visor, drawn after the lights) and its sorted
+layer-15 parts go through the game's planners
 (`HostObjects::stage_sorted`). The frame is drawn by `native_render::Renderer`
 through the graph and its post chain, then copied into a texture of the
 stage's own.
@@ -207,10 +208,17 @@ then reads as a black slab behind the door (`model.parts` lists each
 part's shader and template). `pose.render {renderer: "preview"}` draws the
 preview alone, for a side-by-side.
 
-The game's route lights the character with the game's default object
-lighting (no lighting record, the inputs' defaults from `default.xbe`) under
-the noon sun of Dynamic lighting. The page's light choice applies to the
-preview only.
+The game's route gives the character a lighting record
+(`pose_stage::stage_light`), made from the page's light choice as the 3D
+sky's far models make theirs from the sun. The key is at half range (0.5
+draws the base map whole), with a fill a fifth as strong from the other
+side and a low ambient, under the noon sun of Dynamic lighting.
+
+The record carries the character's change colours, which a record-less
+object cannot: its definition's, from the first initial permutation of
+each channel (`HostObjects::change_colours`). A character draws in its own
+colours, not the default colour's white. `pose.render`'s `parts.colours` names the
+colours drawn with.
 
 ## Agent API
 
