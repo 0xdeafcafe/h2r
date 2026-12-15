@@ -35,9 +35,10 @@ vote for each combination of run, kind, index, tick and elapsed_ms.
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
 
-In native play the waypoint tracks the nearest surviving defender first.
+In native play the waypoint tracks the nearest surviving defender.
 Sweep requires clearing the defenders and reaching the upper deck.
-Recover picks up intel at the marked control and delivers it at the other.
+Recover also marks the intel when its control is unguarded. A player can
+take it during combat and deliver it at the other control after clearance.
 Losing the carrier resets the pickup.
 
 Extract accepts either marker after

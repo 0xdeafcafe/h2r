@@ -209,7 +209,9 @@ clearance on the same tick.
 
 **Native objectives** require the host to verify every defender's death.
 The HUD tracks the nearest living defender until the squad is clear.
-After clearance, a living player completes the following task without a timer.
+The relay also marks its pickup when no living defender occupies that
+control. A player can take the intel during combat. Delivery, extraction
+and sweep completion all require clearance and have no timer.
 
 | `sequence` | Native crew | Traversal or bot pilot |
 |---|---|---|
@@ -217,7 +219,7 @@ After clearance, a living player completes the following task without a timer.
 | `relay` | Pick up intel at `objective` and deliver it to the opposite control with the same living unit. | Hold `objective`, then the opposite control. |
 | `either` | Reach either marked extraction point. | Hold either control. |
 
-Intel pickup and delivery occur on entering the marked area. A lost or
+Intel pickup and delivery count when inside the eligible area. A lost or
 replaced carrier resets `secured` and returns the intel to its origin.
 Native `progress` is zero until completion and one after it. Use `secured`
 for the relay stage and `native.actors` for defender positions and deaths.
@@ -245,8 +247,8 @@ within 20 world units of a live defender or the bot patrol's target.
 Combat music continues out to 30 units. A drop in defender count with
 survivors also cues combat for 150 ticks, even at range. These are
 proximity and roster cues. They do not measure actual gunfire.
-Clearing the site silences combat. Recovering intel or securing the
-first relay control starts a quieter alternate segment. Losing the intel
+Clearing the site silences combat. Carrying intel after clearance or
+securing the first pilot relay control starts a quieter alternate segment. Losing the intel
 stops that segment. Objective completion plays the ending once.
 
 The game streams the `10retro` track from the local `05a_deltaapproach` map
@@ -455,7 +457,7 @@ listed, but the bots leave it out unless it is proven.
 
 ```sh
 # a bot standing at x, sent to y over a ledge, bouncing on the way
-h2 agent sim.state.set '{"player":2,"pos":[-12.0,3.0,-3.2]}'
+h2 agent sim.state.set '{"player":"player.2","pos":[-12.0,3.0,-3.2]}'
 h2 agent bots.bounce_to '{"bot":"Clanker","to":[-10.6,9.0,2.4],"mode":"fun"}'
 h2 agent bots.bounce_status '{"bot":"Clanker"}'
 h2 agent superbounce.spots '{"map":"ascension","kind":"crouch"}'
