@@ -3,18 +3,14 @@
 //! supply a missing floor. Local surface numbers never enter a live cast.
 
 use super::{Place, Point};
-use crate::director::{
-    site::Hull,
-    terrain::{CELLS, SIZE},
-};
-use pathfind::corridor;
+use crate::director::terrain::{CELLS, SIZE};
+use pathfind::{corridor, incursion};
 use scenario_edit::nav_view::LevelPathfinding;
 use serde_json::{Value, json};
 
 const RADIUS: f32 = 0.55;
 const HALF_WIDTH: f32 = 0.6;
 const LIFT: f32 = 0.12;
-const HEIGHT: f32 = 1.6;
 const EPS: f32 = 0.002;
 
 type Quad = [Point; 4];
@@ -26,31 +22,6 @@ fn strip([x, y, z]: Point, [end, _, top]: Point) -> Quad {
         [end, y + HALF_WIDTH, top],
         [x, y + HALF_WIDTH, z],
     ]
-}
-
-// Clip the whole centre segment against the hull expanded by an upright
-// cylinder. Conservative at corners, like the pilot's individual probes.
-fn blocked(h: &Hull, from: Point, to: Point) -> bool {
-    let (mut lo, mut hi) = (0f32, 1f32);
-    for &[a, b, c, d] in &h.planes {
-        let outside = |[x, y, z]: Point| {
-            a * x + b * y + c * (z + LIFT) + c.min(0.) * HEIGHT - d - RADIUS * a.hypot(b)
-        };
-        let (u, v) = (outside(from), outside(to));
-        if u > 0. && v > 0. {
-            return false;
-        }
-        if u > 0. {
-            lo = lo.max(u / (u - v));
-        }
-        if v > 0. {
-            hi = hi.min(u / (u - v));
-        }
-        if lo > hi {
-            return false;
-        }
-    }
-    true
 }
 
 // For a convex solid, four corners on one upward plane and inside every
@@ -170,11 +141,11 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
         support(place, &quads[4])?,
     ];
     for (from, to) in [(*turn, *toe), (*toe, *crest), (*crest, end), (below, below)] {
-        if let Some(item) = place
-            .instances
-            .iter()
-            .find(|i| i.hulls.iter().any(|h| blocked(h, from, to)))
-        {
+        if let Some(item) = place.instances.iter().find(|i| {
+            i.hulls
+                .iter()
+                .any(|h| incursion::blocks_walk(&h.planes, from, to))
+        }) {
             return Err(format!(
                 "{} blocks native corridor from {from:?} to {to:?}",
                 item.id
@@ -217,6 +188,16 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let launch = bind(0, start)?;
     let dispatch = bind(3, goal)?;
     let stores = bind(4, below)?;
+    let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
+    bind(2, crew)?;
+    bind(3, defender)?;
+    if let Some(item) = place.instances.iter().find(|i| {
+        i.hulls
+            .iter()
+            .any(|h| incursion::obscures_posts(&h.planes, [crew, defender]))
+    }) {
+        return Err(format!("{} obscures native posts", item.id));
+    }
     if islands[launch.index] != islands[dispatch.index]
         || islands[dispatch.index] == islands[stores.index]
     {
@@ -224,6 +205,7 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     }
     Ok(json!({
         "scope":"offline","walk":{"index":index,"y":y as i32}, "seam_x":seam[0], "start":start, "deck":goal, "below":below,
+        "crew":crew,"defender":defender,"eye_height":incursion::EYE_HEIGHT,
         "sectors":pf.sectors.len(),"links":pf.links.len(),"surfaces":sources,
         "outbound":out, "return":back, "below_sector":stores.sector
     }))

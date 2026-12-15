@@ -30,8 +30,11 @@ runs captures and rewards. Studio opens the earned gates.
 
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. At each destination the host checks
-one native AI ally on the approach and one defender on the dispatch deck
-against the walk binding, class and teams. Placement failure ends the run.
+one native AI ally three quarters up the front ramp and one defender
+two world units onto the upper landing against the walk binding, class
+and teams. The seam and control remain navigation checks. A segment
+between the posts at 0.6 world units above each floor must clear the
+solid hulls. This checks geometry only. Placement failure ends the run.
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
 The encounter's `native.actors` list identifies the pair and `mobile: false`
@@ -75,14 +78,82 @@ foot or a qualified return, just like a deck.
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Break ties by maximising the distance to the closest previous shaped design. Distance is the mean absolute difference across eight shape bytes divided by 255. With no comparable design the value is null. |
 
-Studio fits the local network once from synthetic examples of design
-preferences. It combines evidence with seeded variation and recent
-designs to propose terrain, architecture, a control and an objective
-sequence. Mirroring a place or changing its kind alone earns no variety
-credit. The solver checks the selected proposal and can reject it.
+Studio fits a local 31 → 32 → 22 network once from synthetic design
+examples. Its inputs combine six player signals, eleven seeded values
+and fourteen values summarising committed designs. Eight outputs shape
+the approach, three shape a tunnel and eleven score choices including
+the exit and objective sequence. The solver can reject a proposal.
+
+For nonterminal exits a [second network](../../../content/incursion/local-cover.json)
+estimates local overhead cover from opposing side clearances. Its
+[training samples](../../../scripts/incursion/space/README.md) come from
+Studio collision queries. The shared passage has 7.4 world units on
+each side at eye height, so every proposal gets the same estimate.
+This is a fixed influence on close decisions. Player signals and
+history enter through the layout network.
+
+The receipt keeps the raw exit score in `head_scores[14]`. Add
+`0.2 × (cover_prior − 0.5)` to obtain `effective_exit_logit`. A positive
+score selects a tunnel. Mapping a local ceiling to a whole passage
+and choosing this weight are design decisions. Neither the survey
+nor the [offline concept study](../../../scripts/incursion/concepts/README.md)
+measures player preference.
 
 The policy favours physical variety without guaranteeing unique layouts.
+Changing only the side, kind or tunnel section earns no variety credit.
 The [offline scorer](incursion-scorer.md) is a separate model.
+
+## How a tunnel responds
+
+For a tunnel exit in slots 1–3 the network proposes `design.section`
+separately from `design.shape`. Each entry is an integer from 0 to 255.
+The [tunnel builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner.rs)
+changes the five bays between the mouth and the sealed end.
+
+| Section entry | Geometry | Training preference |
+|---|---|---|
+| 1 | Shoulder projects up to one extra world unit inward | Exploration on foot favours a deeper overhang |
+| 2 | Skylights in bays 1 and 4, 2 and 4, or 2 and 5, with breaks at 85 and 170 | A return favours light farther along the bend |
+| 3 | Opening length along the road grows from 3.2 to 5.2 world units | Driving and lookout interest favour wider openings |
+
+These are tendencies. The network can also choose a pass. A section
+requires a shape and a nonterminal tunnel. A shaped tunnel without a
+section derives its dimensions from the fork's relief, cut and vault.
+The policy receipt reports `section` as null when unused.
+
+### Surface profiles
+
+A separate offline network learns material proportions from classified
+Halo 2 surface areas. Material names suggest open or covered settings.
+Ambiguous settings contribute half the area to each. Treat profiles
+without direct evidence for a setting as estimates.
+
+Studio embeds [the Halo 2 profiles](../../../content/incursion/halo2-surfaces.json).
+It checks the source game and availability before using the profile.
+Other games and concept notes stay outside this fit.
+For tunnels with a section, `report.experimental_roof_finishes` lists
+five predictions in travel order. The section and bay determine a
+repeatable sample from the open or covered Forerunner profile. Each
+prediction covers a full bay including both halves of a skylight.
+Only metal, masonry and panel qualify for a dormant structure.
+
+These are diagnostic predictions. The renderer keeps the authored
+materials. The profiles do not change collision, player observations,
+squad placement or the layout network. The [training recipe](../../../scripts/incursion/surfaces/README.md)
+describes the source split and how to reproduce the fit.
+
+### Offline studies
+
+The [concept study](../../../scripts/incursion/eras/README.md) keeps each
+game's evidence separate. Multiple views of a site share a vote. The
+builder of a structure and the occupants of a temporary camp have
+separate labels. Unknown game credits stay available for reference.
+
+The [connected route study](../../../scripts/incursion/space/composition/README.md)
+compares predictions of the next change in walkable floor area against
+simple frequency tables. Its inputs describe local floor geometry.
+They cannot establish ceiling height or identify a tunnel on their own.
+Neither study changes live selection.
 
 ## How the passage opens
 
@@ -132,7 +203,7 @@ removal. Rejected and superseded proposals consume no capacity.
 
 For exact replay on the same build, pass the row's `index` and complete
 `plan.design` as `design` to `geometry`. Compare its `report` with the
-row's report. Omitting `shape` preserves the fixed design.
+row's report. Omit both `shape` and `section` for the fixed design.
 
 | Position in `design.shape` (eight integers from 0 to 255) | Effect |
 |---|---|

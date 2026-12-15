@@ -386,3 +386,14 @@ fn a_package_s_image_is_its_picture() {
     );
     assert!(out.is_empty());
 }
+
+/// A menu or shared map goes by a name of its own, never its file stem;
+/// a level the lists name keeps theirs.
+#[test]
+fn menu_and_shared_maps_have_names_of_their_own() {
+    use super::map_cards::shared_map_name;
+    assert_eq!(shared_map_name("mainmenu"), Some("Main menu"));
+    assert_eq!(shared_map_name("MainMenu"), Some("Main menu"));
+    assert_eq!(shared_map_name("single_player_shared"), Some("Single-player shared"));
+    assert_eq!(shared_map_name("ascension"), None);
+}

@@ -336,8 +336,9 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: 
             ui.set_item_tooltip("Unsaved changes inside");
         }
     }
-    let unsaved = row::unsaved(doc, id);
-    if let Some(words) = row::unsaved_words(unsaved) {
+    // The Changes account's count, the write chip's number.
+    let unsaved = super::changes::unsaved(app, &mut st.changes, id);
+    if let Some(words) = row::unsaved_words(Some(unsaved)) {
         theme::section_gap(ui);
         ui.text_disabled(&words);
         ui.same_line();
@@ -392,15 +393,11 @@ fn follow(app: &mut App, st: &mut super::TagsUi, id: TagId, node: &Node, actions
     }
 }
 
-/// The seam the field search fills (lane E's results beside the form):
-/// while a search or Changed only is on, the outline column holds today's
-/// flat hit list. Whether it drew one.
+/// While a search or **Changed** is on, the outline column holds the field
+/// search's results beside the form (`super::search`). Whether it drew
+/// them.
 pub fn results(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) -> bool {
-    if st.panel.settings.search.is_empty() && !st.panel.settings.changed {
-        return false;
-    }
-    super::hit_list(ui, app, st, id, actions);
-    true
+    super::search::results(ui, app, st, id, actions)
 }
 
 #[cfg(test)]

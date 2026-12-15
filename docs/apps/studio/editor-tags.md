@@ -432,8 +432,7 @@ Reset is off with the reason.
 The fields' header (`tags::header_top`; `tag.view` returns its lines)
 is the kind and name (`Weapon  blaster`: the group's `title=`, else its
 code), the tag's path with the unsaved count (`objects\test\blaster ·
-1 unsaved change`, `fields::row::unsaved`: the changed fields, as the
-dots mark them), notes for a browsed map, a BSP and a shared map, how a
+1 unsaved change`: in the window the tag's Changes count, `tags::changes::unsaved`; `tag.view` counts the changed fields, `fields::row::unsaved`), notes for a browsed map, a BSP and a shared map, how a
 change reaches the game for a tag edited here (`tags::link_lines`: `Changes
 are saved with the map.`; viewing, `Changes wait in Pending until you
 turn Edit on.`; with Edit on, `Changes are sent as you make them.` and
