@@ -23,7 +23,7 @@ mod rewrite;
 pub mod save_meta;
 pub mod sim_store;
 mod slot_view;
-pub use slot_view::{SlotView, SlotViewError, ViewSource, open_source as open_view_source};
+pub use slot_view::{RaisedSlot, SlotView, SlotViewError, ViewSource, open_source as open_view_source};
 mod state;
 mod status;
 mod stream;
@@ -131,6 +131,10 @@ pub struct Config {
     /// ([`Vfs::format_cache_device`], docs/runtime/cache-slots-host-copy.md, "N: kept
     /// across launches"). Off formats N: as retail does.
     pub keep_cache_slots: bool,
+    /// Slot files whose row capacity is past what their host files hold
+    /// ([`RaisedSlot`], docs/runtime/cache-slots.md, "Rows past the host
+    /// files"). Empty raises none.
+    pub raised_slots: Vec<RaisedSlot>,
 }
 
 /// The environment variable `h2 sim batch` names its runs' N: seed
@@ -184,6 +188,7 @@ impl Config {
             store_levels: None,
             cache_seed: Vec::new(),
             keep_cache_slots: false,
+            raised_slots: Vec::new(),
         }
     }
     /// Host directory behind `T:`: `<data_root>/disk/Partition1/TDATA/<TITLE>`.
@@ -282,6 +287,8 @@ pub struct Vfs {
     /// Slot files served as views of their sources, by (mount, key)
     /// ([`Vfs::bind_slot_view`]).
     slot_views: BTreeMap<(usize, String), slot_view::BoundSlot>,
+    /// [`Config::raised_slots`], by lowercased file name.
+    raised_slots: BTreeMap<String, RaisedSlot>,
 }
 
 /// A slot view's refusal, as the guest is given it: named on stderr, then
@@ -365,6 +372,7 @@ impl Vfs {
         vfs.cache_seed = config.cache_seed.clone();
         vfs.slot_sources = Some(config.data_root.join("metadata").join(SLOT_SOURCES));
         vfs.keep_cache_slots = config.keep_cache_slots;
+        vfs.set_raised_slots(config.raised_slots.clone());
         for partition in 1..=5 {
             let name = format!("Partition{partition}");
             let mut backend = HostBackend::new(
@@ -885,13 +893,36 @@ impl Vfs {
         }
         self.slot_views.get(&(mount, path.to_ascii_lowercase())).map(|b| &b.view)
     }
-    /// `metadata` of `path` on `mount` as a bound slot's view answers it:
-    /// the capacity as its length.
-    fn view_metadata(&self, mount: usize, path: &str, metadata: &mut Metadata) {
-        if let Some(view) = self.view_at(mount, path) {
-            metadata.end_of_file = view.capacity();
-            metadata.allocation_size = view.capacity().div_ceil(FATX_CLUSTER_SIZE) * FATX_CLUSTER_SIZE;
+    /// Sets the slot files whose row capacity is past what their host files
+    /// hold ([`Config::raised_slots`], for a VFS built without
+    /// [`Vfs::with_storage`]). Replaces any given before.
+    pub fn set_raised_slots(&mut self, slots: Vec<RaisedSlot>) {
+        self.raised_slots = slots.into_iter().map(|s| (s.file.to_ascii_lowercase(), s)).collect();
+    }
+    /// The raised slot `path` on `mount` is, when it is one and not bound:
+    /// a root slot file of a writable volume ([`RaisedSlot`]).
+    fn raised_at(&self, mount: usize, path: &str) -> Option<&RaisedSlot> {
+        if self.raised_slots.is_empty() || path.contains('\\') || self.view_at(mount, path).is_some() {
+            return None;
         }
+        if self.mounts[mount].backend.read_only() {
+            return None;
+        }
+        self.raised_slots.get(&path.to_ascii_lowercase())
+    }
+    /// `metadata` of `path` on `mount` as a bound slot's view answers it
+    /// (the capacity as its length), or a raised slot's
+    /// ([`RaisedSlot::guest_len`]).
+    fn view_metadata(&self, mount: usize, path: &str, metadata: &mut Metadata) {
+        let len = match (self.view_at(mount, path), self.raised_at(mount, path)) {
+            (Some(view), _) => view.capacity(),
+            (None, Some(raised)) if !metadata.is_directory() && raised.guest_len(metadata.end_of_file) != metadata.end_of_file => {
+                raised.capacity
+            }
+            _ => return,
+        };
+        metadata.end_of_file = len;
+        metadata.allocation_size = len.div_ceil(FATX_CLUSTER_SIZE) * FATX_CLUSTER_SIZE;
     }
     /// The backend's metadata for `path` on `mount`, a bound slot's length
     /// its capacity.
@@ -900,10 +931,10 @@ impl Vfs {
         self.view_metadata(mount, path, &mut metadata);
         Ok(metadata)
     }
-    /// `entries` of the directory `dir` on `mount`, bound slots' lengths
-    /// their capacities.
+    /// `entries` of the directory `dir` on `mount`, bound and raised slots'
+    /// lengths as [`Vfs::view_metadata`] answers them.
     fn view_entries(&self, mount: usize, dir: &str, entries: &mut [DirectoryEntry]) {
-        if self.slot_views.is_empty() {
+        if self.slot_views.is_empty() && self.raised_slots.is_empty() {
             return;
         }
         for e in entries {
@@ -1168,6 +1199,11 @@ impl Vfs {
         mut options: OpenOptions,
         allocation: u64,
     ) -> Result<OpenResult> {
+        // A raised slot's host file reserves no more than it holds.
+        let allocation = match self.raised_at(mount, &path) {
+            Some(raised) => allocation.min(raised.held),
+            None => allocation,
+        };
         options.access = Access::from_nt(options.access.0)?;
         if options.share.0 & !7 != 0 || options.attributes & !(FATX_ATTRIBUTES | ATTR_NORMAL) != 0 {
             return Err(Error::InvalidParameter);
@@ -1566,6 +1602,15 @@ impl Vfs {
             Some(bound) => bound.view.read_at(at, buffer).map_err(view_refused)?,
             None => self.mounts[mount].backend.read_at(&path, at, buffer)?,
         };
+        // A raised slot reads zeros past its host file, up to its capacity.
+        if len < buffer.len()
+            && let Some(raised) = self.raised_at(mount, &path).cloned()
+        {
+            let host_len = self.mounts[mount].backend.stat(&path)?.end_of_file;
+            let n = raised.read_len(at, buffer.len(), len, host_len);
+            buffer[len..n].fill(0);
+            len = n;
+        }
         if let Some(map) = self.overlaid(mount, &path) {
             len = self.raw_overlay().apply(&map, at, buffer, len);
         }
@@ -1635,6 +1680,11 @@ impl Vfs {
         if let Some(bound) = self.slot_views.get_mut(&(mount, key.clone())) {
             return bound.view.set_len(size).map_err(view_refused);
         }
+        // A raised slot's capacity is its held length on the host.
+        let size = match self.raised_at(mount, &path).cloned() {
+            Some(raised) => raised.host_len(size, self.mounts[mount].backend.stat(&path)?.end_of_file),
+            None => size,
+        };
         self.journals.before(
             self.mounts[mount].backend.as_mut(),
             mount,
