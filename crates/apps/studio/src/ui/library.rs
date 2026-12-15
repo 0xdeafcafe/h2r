@@ -344,7 +344,7 @@ pub fn draw(
     repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
-    _actions: &mut Vec<Action>,
+    actions: &mut Vec<Action>,
 ) {
     st.follow(app);
     if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
@@ -600,7 +600,29 @@ pub fn draw(
             let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
             // From the top left, as the tree is, not a block in the middle.
             theme::section(ui, title);
-            ui.text_wrapped(hint);
+            // A build under way or one that failed says so (`api::nodes::index_of`).
+            if building || e.starts_with("the Index failed") {
+                ui.text_wrapped(hint);
+                return;
+            }
+            // No repository: set one up (Home's Set up Tags), or browse the
+            // open level's tags, which need none.
+            let level = id != "map-tags" && app.session.is_open();
+            ui.text_wrapped(if level {
+                "The tag repository is not set up. Browse this level's tags now, or set up the repository to browse every map's."
+            } else {
+                "The tag repository is not set up. Set it up to browse every map's tags."
+            });
+            if super::controls::action(ui, "Set up repository", "tags-setup-repository") {
+                app.frame.home_extract = true;
+                actions.push(Action::ShowHome);
+            }
+            if level {
+                super::controls::same_line_if_fits(ui, "Browse this level's tags");
+                if super::controls::action(ui, "Browse this level's tags", "tags-browse-level") {
+                    actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                }
+            }
             return;
         }
     };

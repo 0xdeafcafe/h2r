@@ -106,6 +106,9 @@ pub(super) fn first_start(
     pictures: &mut super::map_list::MapListUi,
     gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
+    if std::mem::take(&mut app.frame.home_extract) {
+        st.page = Page::Extract;
+    }
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();
