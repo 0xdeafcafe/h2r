@@ -3082,7 +3082,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tag_tests;
 #[cfg(test)]
-mod tag_data_tests;
+pub(crate) mod tag_data_tests;
 #[cfg(test)]
 mod audition_tests;
 #[cfg(test)]
