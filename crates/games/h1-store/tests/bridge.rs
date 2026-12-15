@@ -301,7 +301,7 @@ fn the_games_own_prefix_is_not_a_template() {
 /// A Halo 1 reimport under a new converter: the sweep removes the
 /// superseded variant, and the raw prune after it the pixels only that
 /// variant named. Every raw file left is named (docs/games/h1/asset-store.md,
-/// "Superseded versions").
+/// "Sweeping old variants").
 #[test]
 fn a_reimport_leaves_no_unnamed_raws() {
     use std::time::Duration;

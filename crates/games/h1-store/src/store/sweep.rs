@@ -259,7 +259,7 @@ impl Store {
     /// the maps and the level images, and the texture packs), each written
     /// at least `min_age` ago ([`RAW_GRACE`] after an import). Called after
     /// [`Store::sweep`], whose removed variants were the last to name
-    /// some (docs/games/h1/asset-store.md, "Superseded versions").
+    /// some (docs/games/h1/asset-store.md, "Sweeping old variants").
     pub fn prune_raws(&self, min_age: Duration) -> Result<PrunedRaws> {
         let root = self.repo.root();
         Ok(prune::prune_raws(root, &prune::beside(root), min_age, false)?)

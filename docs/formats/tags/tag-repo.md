@@ -346,7 +346,7 @@ removes each raw file under `<repo>/raw/` that nothing names:
 |---|---|---|
 | `extract::update` (`h2 tags extract`, `compile::prepare`, Studio's extraction) | last, after a reset; the result is `Updated::pruned` and `h2 tags extract` prints it | a file written in the last hour stays (`prune::GRACE`): a level image build stores raw files before the table naming them |
 | Studio's `workspace.prune` | on demand | none |
-| `h2 import halo1` and `h2 import halo3`, and the imports a start runs (`h1_store::Store::prune_raws`) | after the store's commit and `Store::sweep` ([asset-store.md](../../games/h1/asset-store.md), "Superseded versions"); the import prints `store: removed <n> raw file(s) nothing names` | the hour (`h1_store::RAW_GRACE`, `prune::GRACE`) |
+| `h2 import halo1` and `h2 import halo3`, and the imports a start runs (`h1_store::Store::prune_raws`) | after the store's commit and `Store::sweep` ([asset-store.md](../../games/h1/asset-store.md), "Sweeping old variants"); the import prints `store: removed <n> raw file(s) nothing names` | the hour (`h1_store::RAW_GRACE`, `prune::GRACE`) |
 
 A tag file that does not decode, or an extent table or texture pack index
 that does not parse, stops the prune with nothing removed. Tested by `tags`
