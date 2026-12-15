@@ -476,7 +476,8 @@ fn install_edits(
     let arena = hot_tags::arena::shared();
     let mut editor = hot_tags::Editor::new().with_arena(arena.clone());
     let maps = maps.map(Arc::new);
-    if let Some(locate) = sources {
+    let sources = sources.map(Arc::new);
+    if let Some(locate) = sources.clone() {
         editor = editor.with_names(Box::new(move |g| names(g, &locate)));
     }
     let vfs_for_meta = vfs.clone();
@@ -493,10 +494,10 @@ fn install_edits(
         }
     });
     let mut meta = MetaGlue {
-        maps: maps.clone(),
+        sources,
         vfs: vfs_for_meta,
         overlay: vfs::RawOverlay::global().clone(),
-        spaces: None,
+        spaces: SpacesCache::default(),
     };
     editor = editor.with_tag_writes(Box::new(move |g: &mut runtime::Guest, n: &hot_tags::TagWrite| {
         meta.put(g, n);
@@ -589,6 +590,68 @@ impl Spaces {
     }
 }
 
+/// The loaded map's [`Spaces`], read once per map source and scenario.
+/// The source is kept (a host file without its generation lease), so a
+/// rebuilt image or a new override copy is never taken for the one read.
+#[derive(Default)]
+pub struct SpacesCache {
+    held: Option<(vfs::FileSource, u32, Spaces)>,
+}
+
+impl SpacesCache {
+    /// The regions of the map `source` serves, for scenario `scenario`.
+    /// `None` is a map the VFS serves no bytes for: "the loaded map's file
+    /// is not found".
+    pub fn get(&mut self, source: Option<vfs::FileSource>, scenario: u32) -> Result<&Spaces, String> {
+        let source = unleased(source.ok_or("the loaded map's file is not found")?);
+        let fresh = self.held.as_ref().is_none_or(|(s, sc, _)| *sc != scenario || !same_bytes(s, &source));
+        if fresh {
+            let map = crate::map_override::open_source(source.clone())
+                .ok_or("the loaded map's bytes do not open as a map")?;
+            self.held = Some((source, scenario, Spaces::of(&map)));
+        }
+        Ok(&self.held.as_ref().expect("set above").2)
+    }
+}
+
+/// `source` without a host file's generation lease: the cache names the
+/// bytes, it does not keep a displaced private copy alive.
+fn unleased(source: vfs::FileSource) -> vfs::FileSource {
+    let strip = |f: vfs::HostFile| vfs::HostFile { generation: None, ..f };
+    match source {
+        vfs::FileSource::Host(f) => vfs::FileSource::Host(strip(f)),
+        vfs::FileSource::Spliced(vfs::SplicedFile { base: vfs::SpliceBase::Host(f), overlay }) => {
+            vfs::FileSource::Spliced(vfs::SplicedFile { base: vfs::SpliceBase::Host(strip(f)), overlay })
+        }
+        other => other,
+    }
+}
+
+/// Whether `a` and `b` serve the same bytes: a host region by its path and
+/// extent, shared bytes (an image's reader, a rewrite's buffer or overlay)
+/// by identity.
+fn same_bytes(a: &vfs::FileSource, b: &vfs::FileSource) -> bool {
+    use vfs::{FileSource as S, SpliceBase as B};
+    let host = |a: &vfs::HostFile, b: &vfs::HostFile| a.path == b.path && a.offset == b.offset && a.len == b.len;
+    let stream = |a: &vfs::StreamFile, b: &vfs::StreamFile| {
+        Arc::ptr_eq(&a.reader, &b.reader) && a.offset == b.offset && a.len == b.len
+    };
+    match (a, b) {
+        (S::Host(a), S::Host(b)) => host(a, b),
+        (S::Memory(a), S::Memory(b)) => Arc::ptr_eq(a, b),
+        (S::Stream(a), S::Stream(b)) => stream(a, b),
+        (S::Spliced(a), S::Spliced(b)) => {
+            Arc::ptr_eq(&a.overlay, &b.overlay)
+                && match (&a.base, &b.base) {
+                    (B::Host(a), B::Host(b)) => host(a, b),
+                    (B::Stream(a), B::Stream(b)) => stream(a, b),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
+}
+
 /// Puts each span of tag `tag` (its guest address and the bytes guest
 /// memory holds there now) into `overlay` at its file offset in `file`,
 /// as metadata. A span outside the tag's region is left out. How many
@@ -617,27 +680,27 @@ pub fn overlay_metadata(
 /// guest bytes, so they never refuse a snapshot
 /// (`vfs::RawOverlay::holds_raw`); a new map clears them with the rest
 /// of the overlay.
+///
+/// The map's regions are read from the bytes the VFS serves at the cache
+/// slot the game copied the level from (`map_override::active_map_bytes`,
+/// the same source its tag names come from): a host file, an editor
+/// override's file (Studio's per-launch `store-*` directory), or a store
+/// level's image (a converted `halo1_`/`halo3_` level), which streams and has
+/// no host file. Only a map the VFS serves no bytes for is unbacked
+/// (`native_edits::set_unbacked`).
 struct MetaGlue {
-    maps: Option<Arc<MapLocator>>,
+    sources: Option<Arc<MapSourceLocator>>,
     vfs: Option<Arc<Mutex<vfs::Vfs>>>,
     overlay: vfs::RawOverlay,
-    /// The loaded map's regions, keyed by its file and scenario.
-    spaces: Option<((std::path::PathBuf, u64, u64, u32), Spaces)>,
+    spaces: SpacesCache,
 }
 
 impl MetaGlue {
     fn spaces(&mut self, g: &runtime::Guest) -> Result<&Spaces, String> {
-        let locate = self.maps.as_ref().ok_or("the loaded map's file is not known")?;
-        let file = locate(g).ok_or("the loaded map's file is not found")?;
+        let locate = self.sources.as_ref().ok_or("the loaded map's file is not known")?;
+        let source = locate(g);
         let scenario = hot_tags::index::index(g)?.scenario;
-        let key = (file.path.clone(), file.offset, file.len, scenario);
-        if self.spaces.as_ref().is_none_or(|(k, _)| *k != key) {
-            let reader = std::fs::File::open(&file.path).map_err(|e| e.to_string())?;
-            let map = map::Map::from_region(std::io::BufReader::new(reader), file.offset, file.len)
-                .map_err(|e| e.to_string())?;
-            self.spaces = Some((key, Spaces::of(&map)));
-        }
-        Ok(&self.spaces.as_ref().expect("set above").1)
+        self.spaces.get(source, scenario)
     }
 
     fn put(&mut self, g: &runtime::Guest, n: &hot_tags::TagWrite) {
@@ -670,10 +733,15 @@ impl MetaGlue {
             Ok(spaces) => {
                 overlay_metadata(&overlay, &name, spaces, n.tag, &spans);
             }
-            Err(why) => logging::warn!(
-                target: "hot_edits", "tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
-                n.tag
-            ),
+            Err(why) => {
+                logging::warn!(
+                    target: "hot_edits", "tag {:#010x}: not in the metadata overlay ({why}); native copies read the file's bytes",
+                    n.tag
+                );
+                // The native refresh then applies nothing from the file
+                // (`native_world_glue::refresh_world`).
+                render_bridge::native_edits::set_unbacked(&why);
+            }
         }
     }
 }

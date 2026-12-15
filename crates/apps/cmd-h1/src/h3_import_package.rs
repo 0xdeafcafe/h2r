@@ -3,11 +3,14 @@
 //! as a [`workspace::Converter`], the same as `h2 import halo3` with no
 //! arguments: `halo3.iso` beside the Halo 2 disc, and every playable
 //! map of that disc and of the loose Halo 3 maps beside it (`h3x/`,
-//! [`disc_and_loose_maps`]). Each map is one unit, imported on its own and
-//! stamped as its import ends ([`convert_batches`]; a forced run imports
-//! them together), so a run stopped part way keeps the maps it finished.
-//! The store skips each map it recorded under the current converter, so a
-//! run after a finished one converts nothing.
+//! [`disc_and_loose_maps`]). Each map is one unit; the units to convert are
+//! one import, stamped as it ends ([`convert_batches`]), and a run stopped
+//! part way keeps the maps it finished in the store's own receipts.
+//! The stamp's version is every part's ([`converter_version`],
+//! `h3_import::h3_store_parts`), so any part's bump runs every unit; the
+//! store then skips each map whose parts are all current and runs only
+//! the changed step of a map whose HUD or strings part alone changed, so
+//! a run after a finished one converts nothing.
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
 //! for another reason), the import says so, that map and the ones after it
@@ -25,7 +28,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, converter_version, disc_and_loose_maps, import};
+use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
@@ -178,8 +181,12 @@ impl Converter for Halo3 {
             })
     }
 
+    /// The level entry, the store's sources and the map's texture pack: a
+    /// map whose `materials/` folder was removed converts again.
     fn output_exists(&self, output: &Path) -> bool {
-        output.is_file() && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+        output.is_file()
+            && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+            && output.file_stem().is_some_and(|stem| h3_import::h3_store_import::packs_present(&self.data, &stem.to_string_lossy()))
     }
 
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {
@@ -215,17 +222,20 @@ impl Converter for Halo3 {
         if todo.is_empty() {
             return;
         }
+        // One memory for the run: a map's import says only the errors the
+        // maps before it did not (docs/games/h3/import.md, "Console and log").
+        let console = h3_import::h3_store_console::Console::default();
         let mut one = |maps: &[String], say: &mut dyn FnMut(String)| {
-            catch_unwind(AssertUnwindSafe(|| self.run(&input.path, maps, &mut *say)))
+            catch_unwind(AssertUnwindSafe(|| self.run_with(&input.path, maps, console.clone(), &mut *say)))
                 .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))))
         };
-        // A forced run converts every map in one import: it starts the
-        // weapon glyphs afresh once, not once per map.
-        let batches: Vec<Vec<String>> = if self.force {
-            vec![todo.iter().map(|u| u.name.clone()).collect()]
-        } else {
-            todo.iter().map(|u| vec![u.name.clone()]).collect()
-        };
+        // Every map in one import: the run's own work (the store's sweep and
+        // commit, the raw prune, the image sweep, the pack upgrade, the
+        // glyphs) is done once, not after each map, where it cost about 50 s
+        // a map even for a cached one. A run stopped part way keeps each map
+        // it finished through the store's own receipts (`begin_import`): the
+        // next start finds those maps imported already and skips them.
+        let batches: Vec<Vec<String>> = vec![todo.iter().map(|u| u.name.clone()).collect()];
         convert_batches(&batches, &mut one, say, done);
     }
 }
@@ -272,11 +282,22 @@ impl Halo3 {
 
     /// Convert the selected maps without marking the whole disc as current.
     pub fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
+        self.run_with(h3, maps, Default::default(), say)
+    }
+
+    /// [`Halo3::run`] with the console memory of the run it belongs to.
+    pub fn run_with(
+        &self,
+        h3: &Path,
+        maps: &[String],
+        console: h3_import::h3_store_console::Console,
+        say: &mut dyn FnMut(String),
+    ) -> Result<Summary> {
         crate::safe_out::protect(h3);
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");
         let loose = self.loose_maps();
-        import(
+        import_with(
             &Request {
                 iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 loose: &loose,
@@ -287,6 +308,7 @@ impl Halo3 {
                 dry_run: false,
                 verbose: std::env::var_os("H2_IMPORT_VERBOSE").is_some_and(|v| v != "0"),
             },
+            console,
             &mut |s| say(format!("halo3: {s}")),
         )
     }

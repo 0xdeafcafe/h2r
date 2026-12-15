@@ -19,7 +19,8 @@
 //! stays the seat's own.
 
 use guest_layout::Datum;
-use sim_tags::formats::TagFormat;
+use crate::bridge::{self, Capability};
+use crate::movement::MovementModel;
 
 use super::{UnitHost, rec, rec_mut};
 use crate::detach_rules::{self, Ammo, DetachRule, DetachRules};
@@ -58,22 +59,27 @@ fn count<H: UnitHost>(h: &mut H, unit: Datum, pressed: bool) -> Option<u16> {
 }
 
 /// One tick of the trigger with the process's rule
-/// ([`detach_rules::registered`]) over the loaded map's tag formats
-/// ([`sim_tags::formats::of`]).
+/// ([`detach_rules::registered`]) over each definition's model word
+/// ([`data_of`]).
 pub async fn detach<H: UnitHost>(h: &mut H, unit: Datum) {
-    hold(h, unit, &detach_rules::registered(), |d| sim_tags::formats::of(d.raw())).await
+    hold(h, unit, &detach_rules::registered(), data_of).await
+}
+
+/// The model word a turret definition's data is in ([`bridge::model_of`]).
+fn data_of(def: Datum) -> MovementModel {
+    bridge::model_of(Capability::VehicleDetach, def.raw())
 }
 
 /// The rule that serves the turret `parent` the player's unit sits in, when
-/// that turret detaches: a rule claims its definition's format and names
+/// that turret detaches: the router gives its data's word a rule that names
 /// its path.
 fn detachable<'r>(
     rules: &'r DetachRules,
     def: Datum,
-    format: &impl Fn(Datum) -> TagFormat,
+    data: &impl Fn(Datum) -> MovementModel,
     path: &impl Fn(Datum) -> Option<String>,
 ) -> Option<&'r dyn DetachRule> {
-    let rule = rules.claiming(format(def))?;
+    let rule = rules.rule(data(def), def.raw())?;
     let path = path(def)?;
     rule.detach(&path, Ammo::default()).map(|_| rule)
 }
@@ -102,11 +108,11 @@ pub fn suppress_exit_with(
     t: &mut ObjectTable,
     unit: Datum,
     rules: &DetachRules,
-    format: impl Fn(Datum) -> TagFormat,
+    data: impl Fn(Datum) -> MovementModel,
     path: impl Fn(Datum) -> Option<String>,
 ) -> bool {
     let Some((_, def)) = seated(t, unit) else { return false };
-    if detachable(rules, def, &format, &path).is_none() {
+    if detachable(rules, def, &data, &path).is_none() {
         return false;
     }
     let Some((h, _)) = t.at_slot_of(unit.raw()) else { return false };
@@ -118,25 +124,25 @@ pub fn suppress_exit_with(
     true
 }
 
-/// [`suppress_exit_with`] over the process's rules, the loaded map's formats
+/// [`suppress_exit_with`] over the process's rules, the definitions' model words
 /// and paths.
 pub fn suppress_exit(t: &mut ObjectTable, unit: Datum) -> bool {
     suppress_exit_with(
         t,
         unit,
         &detach_rules::registered(),
-        |d| sim_tags::formats::of(d.raw()),
+        data_of,
         |d| detach_rules::path_of(d.raw()),
     )
 }
 
-/// One tick of the trigger with `rules` and the format of each definition.
+/// One tick of the trigger with `rules` and the model word of each definition.
 /// Does nothing for a unit that is not a player's seated in a parent, or
 /// whose parent is not a turret a rule detaches. While the action is held the
 /// ticks count; at the rule's ticks the host exits the seat, deletes the
 /// turret and gives the weapon. A release before that is a tap: the seat's
 /// exit, held back by [`suppress_exit`], runs now ([`UnitHost::exit_request`]).
-pub async fn hold<H: UnitHost>(h: &mut H, unit: Datum, rules: &DetachRules, format: impl Fn(Datum) -> TagFormat) {
+pub async fn hold<H: UnitHost>(h: &mut H, unit: Datum, rules: &DetachRules, data: impl Fn(Datum) -> MovementModel) {
     // The cheap exit first: nothing held and nothing counted.
     let (pressed, counted) = {
         let r = rec(h.table(), "detach", unit.raw());
@@ -150,7 +156,7 @@ pub async fn hold<H: UnitHost>(h: &mut H, unit: Datum, rules: &DetachRules, form
         return;
     };
     let path = h.tag_path(def);
-    let Some(rule) = detachable(rules, def, &format, &|_| path.clone()) else {
+    let Some(rule) = detachable(rules, def, &data, &|_| path.clone()) else {
         count(h, unit, false);
         return;
     };

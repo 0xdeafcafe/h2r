@@ -1,170 +1,78 @@
-//! Texture pack files that share their pixels (docs/games/h3/import.md,
-//! "Texture pack copies").
+//! The texture packs one import writes (docs/games/h3/import.md, "Texture
+//! packs share their pixels").
 //!
 //! A composed campaign writes one texture pack per collision slot of a
-//! zone, and one per source BSP. Packs of one zone, and often a source pack
-//! and a slot pack, hold the same maps: their files differ only in the
-//! structure checksum, bytes 8 to 12 of the header
-//! (`level_packs::texture_pack`). [`PackFiles::write`] remembers each pack
-//! it wrote by a digest of every other byte. A later pack with the same
-//! digest clones the earlier file to a temporary sibling (APFS
-//! `clonefile`, so the two share their blocks; a plain copy on a volume or
-//! system without clones), writes its own checksum into the clone and
-//! renames it into place. Each slot and source keeps a file of its own,
-//! since readers open packs by path.
+//! zone, and one per source BSP; neighbouring slots and a source pack and
+//! its slot pack hold mostly the same maps. A pack is an index, and each
+//! map's pixels are a raw file of the store named by their hash
+//! (`level_packs::texture_pack`), so a map is on disk once however many
+//! packs name it. [`PackFiles::write`] writes one pack through
+//! `Pack::write` and adds what it wrote to the import's totals: every
+//! map's bytes, and the bytes stored new.
 //!
-//! A write that fails names the pack's path and the OS error, and removes
-//! only its own temporary file.
+//! A write that fails names the pack's path and the error, and leaves no
+//! temporary file. [`upgrade_all`] rewrites a store's packs of the layout
+//! before the index (version 1) in place, with no map converted again.
 
-use std::collections::BTreeMap;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use level_packs::texture_pack::Pack;
-use sha2::{Digest, Sha256};
+use level_packs::texture_pack::{Pack, Wrote};
 
-/// The header bytes that hold a pack's structure checksum.
-const CHECKSUM: std::ops::Range<usize> = 8..12;
-
-/// The texture packs one import wrote, by the digest of their bytes
-/// without the checksum. Shared by the level step's slot packs and the
-/// deferred source packs ([`crate::h3_store_import`]).
+/// The texture packs one import wrote, totalled. Shared by the level
+/// step's slot packs and the deferred source packs
+/// ([`crate::h3_store_import`]).
 #[derive(Default)]
 pub struct PackFiles {
-    written: Mutex<BTreeMap<[u8; 32], PathBuf>>,
-}
-
-/// How [`PackFiles::write`] wrote a pack.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Written {
-    /// Every byte written.
-    Full,
-    /// Cloned from this earlier pack, its checksum replaced.
-    Cloned(PathBuf),
+    bytes: AtomicU64,
+    new: AtomicU64,
 }
 
 impl PackFiles {
-    /// Writes `pack` to `path`, making its directory: a clone of an earlier
-    /// pack with the same bytes apart from the checksum, else in full.
-    /// `Err` names `path` (and the clone's source) and the OS error.
-    pub fn write(&self, pack: &Pack, path: &Path) -> Result<Written, String> {
-        let bytes = pack.to_bytes().map_err(|e| format!("{}: {e}", path.display()))?;
-        let digest = body_digest(&bytes);
-        // The browser's file system has no clones: every pack is written.
-        let from = if cfg!(target_arch = "wasm32") {
-            None
-        } else {
-            self.lock().get(&digest).filter(|from| from.as_path() != path).cloned()
-        };
-        let how = match from {
-            Some(from) => {
-                clone_with_checksum(&from, path, &bytes)?;
-                Written::Cloned(from)
+    /// Writes `pack` to `path`: its new pixels to the store's raw files,
+    /// then its index, making its directory. `Err` names `path` and the
+    /// error.
+    pub fn write(&self, pack: &Pack, path: &Path) -> Result<Wrote, String> {
+        let wrote = pack.write(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.bytes.fetch_add(wrote.bytes, Ordering::Relaxed);
+        self.new.fetch_add(wrote.new, Ordering::Relaxed);
+        Ok(wrote)
+    }
+
+    /// The totals so far: every pack's map bytes, and the bytes stored new.
+    pub fn totals(&self) -> Wrote {
+        Wrote { bytes: self.bytes.load(Ordering::Relaxed), new: self.new.load(Ordering::Relaxed) }
+    }
+}
+
+/// Rewrites each pack under `<data>/materials` still of version 1, which
+/// held its maps' pixels itself, as an index (`texture_pack::upgrade`):
+/// the maps and checksum it has, the pixels moved to the store's raw files.
+/// A store imported before packs were indexes upgrades here with no map
+/// converted again. Returns how many upgraded and a line per pack that
+/// does not (its path and why); what the upgrades wrote adds to `files`'
+/// totals.
+pub fn upgrade_all(data: &Path, files: &PackFiles) -> (usize, Vec<String>) {
+    use level_packs::texture_pack::{DIRECTORY, FILE, upgrade};
+    let mut paths: Vec<_> = hostfs::read_dir(data.join(DIRECTORY))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|d| d.path().join(FILE))
+        .filter(|p| hostfs::PathExt::fs_is_file(p.as_path()))
+        .collect();
+    paths.sort();
+    let (mut upgraded, mut failed) = (0, Vec::new());
+    for path in paths {
+        match upgrade(&path) {
+            Ok(Some(wrote)) => {
+                upgraded += 1;
+                files.bytes.fetch_add(wrote.bytes, Ordering::Relaxed);
+                files.new.fetch_add(wrote.new, Ordering::Relaxed);
             }
-            None => {
-                write_full(path, &bytes)?;
-                Written::Full
-            }
-        };
-        let mut written = self.lock();
-        // The file at `path` is this pack now, whatever it was before.
-        written.retain(|_, p| p.as_path() != path);
-        written.insert(digest, path.to_owned());
-        Ok(how)
-    }
-
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<[u8; 32], PathBuf>> {
-        self.written.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-/// The digest of every byte of a pack but its checksum.
-fn body_digest(bytes: &[u8]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(&bytes[..CHECKSUM.start.min(bytes.len())]);
-    h.update(bytes.get(CHECKSUM.end..).unwrap_or_default());
-    h.update((bytes.len() as u64).to_le_bytes());
-    h.finalize().into()
-}
-
-/// The temporary sibling a pack is written to before it is renamed in.
-fn temporary(path: &Path) -> PathBuf {
-    path.with_extension("h2tp.tmp")
-}
-
-fn write_full(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = temporary(path);
-    let written = (|| -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            hostfs::create_dir_all(dir)?;
+            Ok(None) => {}
+            Err(e) => failed.push(format!("{}: {e}", path.display())),
         }
-        hostfs::write(&tmp, bytes)?;
-        hostfs::rename(&tmp, path)
-    })();
-    written.map_err(|e| {
-        let _ = hostfs::remove_file(&tmp);
-        format!("{}: {e}", path.display())
-    })
-}
-
-/// `from` cloned to a temporary sibling of `path`, `bytes`' checksum
-/// written over its own, renamed to `path`.
-fn clone_with_checksum(from: &Path, path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::{Seek, SeekFrom, Write};
-    let tmp = temporary(path);
-    let written = (|| -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // A clone's target must not exist; a stale one is an earlier
-        // failed write's.
-        match std::fs::remove_file(&tmp) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        clone_file(from, &tmp)?;
-        let mut f = std::fs::OpenOptions::new().write(true).open(&tmp)?;
-        let len = f.metadata()?.len();
-        if len != bytes.len() as u64 {
-            return Err(io::Error::other(format!(
-                "{} holds {len} bytes, the pack {}",
-                from.display(),
-                bytes.len()
-            )));
-        }
-        f.seek(SeekFrom::Start(CHECKSUM.start as u64))?;
-        f.write_all(&bytes[CHECKSUM])?;
-        drop(f);
-        std::fs::rename(&tmp, path)
-    })();
-    written.map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: cloning {}: {e}", path.display(), from.display())
-    })
-}
-
-/// Clones `from` to the new file `to`: the two share their blocks until
-/// one is written. A volume without clones copies.
-#[cfg(target_vendor = "apple")]
-#[allow(unsafe_code)]
-fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    let src = CString::new(from.as_os_str().as_bytes())?;
-    let dst = CString::new(to.as_os_str().as_bytes())?;
-    // SAFETY: both are NUL-terminated paths that outlive the call.
-    if unsafe { libc::clonefile(src.as_ptr(), dst.as_ptr(), 0) } == 0 {
-        return Ok(());
     }
-    let e = io::Error::last_os_error();
-    match e.raw_os_error() {
-        Some(libc::ENOTSUP | libc::EXDEV) => std::fs::copy(from, to).map(drop),
-        _ => Err(e),
-    }
-}
-
-#[cfg(not(target_vendor = "apple"))]
-fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
-    std::fs::copy(from, to).map(drop)
+    (upgraded, failed)
 }

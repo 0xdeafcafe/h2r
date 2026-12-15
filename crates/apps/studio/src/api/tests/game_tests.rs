@@ -421,11 +421,11 @@ fn pogo_preview_requires_the_game_that_studio_launched() {
     app.pairing.resolver.begin(Origin::Connected, other.clone(), Some(7)).unwrap();
     app.pairing.published = Some(json!({"state":"connected", "socket":other.to_string()}));
     let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();
-    assert!(e.message.contains("Studio started"), "{e:?}");
+    assert!(e.message.contains("ick started"), "{e:?}");
     app.pairing.resolver.end();
     app.pairing.resolver.begin(Origin::Launched, agent_proto::Endpoint::Unix(t.path("own.sock")), None).unwrap();
     let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();
-    assert!(e.message.contains("Studio started"), "{e:?}");
+    assert!(e.message.contains("ick started"), "{e:?}");
     let own = app.pairing.resolver.current().unwrap().endpoint.to_string();
     app.pairing.published = Some(json!({"state":"connected", "socket":own, "paused":true}));
     let e = api.call(&mut app, m::GAME_POGO, json!({"trick":"flair"})).unwrap_err();

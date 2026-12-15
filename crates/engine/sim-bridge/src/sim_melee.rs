@@ -163,15 +163,14 @@ impl WeaponStepHost for View {
 /// step runs it.
 fn ask(m: &dyn GuestMemory, held: &Held, strike: &MeleeIn) -> Option<Hook> {
     let steps = weapon_steps::registered();
-    let format = crate::tag_store::format_of(held.definition);
-    if !steps.claims_any(format) {
-        return None;
-    }
+    let data = sim_objects::bridge::model_of(sim_objects::bridge::Capability::WeaponFire, held.definition);
+    let model = sim_objects::movement::resolve();
+    weapon_steps::step_for(&steps, model, data, held.definition)?;
     let weap = crate::tag_store::record_in::<Weap>(m, Datum(held.definition))?;
     Some(melee_hook::decide(
         &steps,
-        sim_objects::movement::resolve(),
-        format,
+        model,
+        data,
         held.weapon,
         held.definition,
         strike,
@@ -216,12 +215,11 @@ pub(crate) fn dash_at(
 /// it or the step does not dash.
 fn ask_lunge(m: &dyn GuestMemory, held: &Held, strike: &LungeIn) -> Option<[f32; 3]> {
     let steps = weapon_steps::registered();
-    let format = crate::tag_store::format_of(held.definition);
-    if !steps.claims_any(format) {
-        return None;
-    }
+    let data = sim_objects::bridge::model_of(sim_objects::bridge::Capability::WeaponFire, held.definition);
+    let model = sim_objects::movement::resolve();
+    weapon_steps::step_for(&steps, model, data, held.definition)?;
     let weap = crate::tag_store::record_in::<Weap>(m, Datum(held.definition))?;
-    melee_hook::lunge(&steps, sim_objects::movement::resolve(), format, held.weapon, held.definition, strike, &mut View(weap))
+    melee_hook::lunge(&steps, model, data, held.weapon, held.definition, strike, &mut View(weap))
 }
 
 /// One remembered hit or clang: `from` struck `to` at `tick`.

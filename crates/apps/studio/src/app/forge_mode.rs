@@ -127,6 +127,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         Action::OpenSource(_)
         | Action::SelectMap(_)
         | Action::SelectHalo1Map(_)
+        | Action::SelectEvolvedMap { .. }
         | Action::OpenMapPack(_)
         | Action::OpenContent { .. }
         | Action::OpenStoreLevel { .. }
@@ -769,7 +770,7 @@ impl App {
             }
             _ => {
                 let title = variant_doc::title("Forge", map);
-                let doc = variant_doc::compose(map, sha, &title, "Made in Studio's Forge mode.", &Default::default())?;
+                let doc = variant_doc::compose(map, sha, &title, "Made in ick's Forge mode.", &Default::default())?;
                 let file = super::edit_target::slug_of(&title);
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }

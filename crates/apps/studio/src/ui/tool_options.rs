@@ -44,13 +44,6 @@ fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
     }
 }
 
-/// The same live settings as Options on the World toolbar.
-pub(super) fn placement_group(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
-    if theme::fold(ui, "Placement tool", false) {
-        controls(ui, app, viewport);
-    }
-}
-
 /// A switch of the Options list.
 #[derive(Clone, Copy)]
 enum Flip {

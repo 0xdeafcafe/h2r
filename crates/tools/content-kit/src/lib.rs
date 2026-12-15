@@ -41,6 +41,7 @@ tag_defs_data::install_for_tests!();
 pub mod atlas;
 pub mod blockout;
 pub mod flood_pod;
+pub mod generate;
 pub mod inject;
 pub mod kit;
 pub mod mesh;

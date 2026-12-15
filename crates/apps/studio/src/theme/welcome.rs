@@ -19,17 +19,26 @@ use super::{
 /// [`HOME_MAX_W`], centred.
 pub const HOME_MAX_W: f32 = 1400.0;
 pub const HOME_MARGIN: f32 = 24.0;
-/// The room between Home's blocks: the notices, the hero and each section.
+/// The room between Home's blocks: the notices, the hero and each section;
+/// [`HOME_GAP_TALL`] on a tall page ([`tallness`]).
 pub const HOME_GAP: f32 = 28.0;
+pub const HOME_GAP_TALL: f32 = 52.0;
+/// The page heights over which Home goes from its least room to its most
+/// ([`tallness`]): the gaps and the hero grow, so a tall window is not
+/// left half empty.
+pub const HOME_TALL: [f32; 2] = [720.0, 1000.0];
 
 /// The hero's inset; [`HERO_PAD_NARROW`] under [`HERO_NARROW`] wide.
 pub const HERO_PAD: f32 = 28.0;
 pub const HERO_PAD_NARROW: f32 = 20.0;
 pub const HERO_NARROW: f32 = 640.0;
 /// The hero's least height: [`HERO_MIN_SHARE`] of its width, between
-/// these. Its words can make it taller.
+/// these; on a tall page up to [`HERO_MIN_SHARE_TALL`] and
+/// [`HERO_MIN_H_TALL`]. Its words can make it taller.
 pub const HERO_MIN_H: [f32; 2] = [196.0, 260.0];
 pub const HERO_MIN_SHARE: f32 = 0.22;
+pub const HERO_MIN_H_TALL: f32 = 340.0;
+pub const HERO_MIN_SHARE_TALL: f32 = 0.26;
 /// The hero's title: SemiBold at this size, at most two lines.
 pub const HERO_TITLE_SIZE: f32 = 34.0;
 /// The most the hero's words span, so a line stays readable.
@@ -43,7 +52,12 @@ pub const HERO_FRAME_W: [f32; 2] = [220.0, 400.0];
 pub const HERO_RAIL: f32 = 3.0;
 /// The scrim over the hero's picture: black at each corner (top left, top
 /// right, bottom right, bottom left), dark where the words are.
-pub const HERO_SCRIM: [f32; 4] = [0.90, 0.40, 0.58, 0.94];
+pub const HERO_SCRIM: [f32; 4] = [0.92, 0.50, 0.66, 0.95];
+/// The hero's backdrop picture: a step darker than as it is, and softened
+/// across this many points ([`backdrop`]), so a small picture stretched
+/// full bleed shows no pixels.
+pub const HERO_BACKDROP: [f32; 4] = [0.66, 0.66, 0.66, 1.0];
+pub const HERO_BLUR: f32 = 16.0;
 
 /// A recent level card: its least width, the most to a row, the gap
 /// between cards and the inset of its words. Its picture is 16:9.
@@ -92,6 +106,26 @@ pub const POSTER_H3_MULTIPLAYER: Poster =
     Poster { lit: rgb(116, 58, 78), deep: rgb(34, 17, 24), ink: rgb(236, 170, 188) };
 pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23, 28), ink: DIM };
 
+/// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
+/// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,
+/// a package or any other game. Every surface that shows a level with no
+/// picture draws [`poster`] in this tone: Get Started's hero and cards and
+/// the Open level picker's cards (`theme::map_card`).
+#[cfg(feature = "native")]
+pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {
+    use level_sources::Mode;
+    match (game, mode) {
+        (_, Mode::Shared) => POSTER_OTHER,
+        ("halo2", Mode::Campaign) => POSTER_H2_CAMPAIGN,
+        ("halo2", Mode::Multiplayer) => POSTER_H2_MULTIPLAYER,
+        ("halo1", Mode::Campaign) => POSTER_H1_CAMPAIGN,
+        ("halo1", Mode::Multiplayer) => POSTER_H1_MULTIPLAYER,
+        ("halo3", Mode::Campaign) => POSTER_H3_CAMPAIGN,
+        ("halo3", Mode::Multiplayer) => POSTER_H3_MULTIPLAYER,
+        _ => POSTER_OTHER,
+    }
+}
+
 /// The UVs that crop a picture of `size` pixels to fill a box of `room`
 /// points: centred, cut on its long side, never stretched.
 pub fn cover(size: [u32; 2], room: [f32; 2]) -> ([f32; 2], [f32; 2]) {
@@ -134,6 +168,64 @@ pub fn whole_rows(n: usize, cols: usize, max_rows: usize) -> usize {
 pub fn column_w(width: f32, cols: usize, gap: f32) -> f32 {
     let cols = cols.max(1);
     ((width - gap * (cols - 1) as f32) / cols as f32).floor().max(1.0)
+}
+
+/// How tall Home's page of `height` points is, from 0 (at most
+/// [`HOME_TALL`]'s first) to 1 (at least its second).
+pub fn tallness(height: f32) -> f32 {
+    ((height - HOME_TALL[0]) / (HOME_TALL[1] - HOME_TALL[0])).clamp(0.0, 1.0)
+}
+
+/// The room between Home's blocks on a page of [`tallness`] `tall`.
+pub fn home_gap(tall: f32) -> f32 {
+    lerp(HOME_GAP, HOME_GAP_TALL, tall).round()
+}
+
+fn lerp(from: f32, to: f32, t: f32) -> f32 {
+    from + (to - from) * t.clamp(0.0, 1.0)
+}
+
+/// The backdrop's taps on the unit disc, the centre first: six on a ring
+/// at half the radius, ten on its edge.
+fn blur_taps() -> impl Iterator<Item = [f32; 2]> {
+    let ring = |n: usize, r: f32, turn: f32| {
+        (0..n).map(move |k| {
+            let a = (k as f32 + turn) * 2.0 * PI / n as f32;
+            [a.cos() * r, a.sin() * r]
+        })
+    };
+    std::iter::once([0.0, 0.0]).chain(ring(6, 0.5, 0.0)).chain(ring(10, 1.0, 0.5))
+}
+
+/// The hero's backdrop over `a`..`b`: the picture of `size` pixels cropped
+/// to cover it ([`cover`]), in [`HERO_BACKDROP`]'s tone and softened
+/// across [`HERO_BLUR`] points: drawn once per tap ([`blur_taps`]), each
+/// over the last at the share that leaves their average. The crop is
+/// drawn in from the picture's edges by the blur and a texel, so no tap
+/// reaches an edge texel a sampler would wrap or that a thumbnail pads.
+fn backdrop(ui: &Ui, a: [f32; 2], b: [f32; 2], texture: TextureId, size: [u32; 2]) {
+    let (w, h) = ((b[0] - a[0]).max(1.0), (b[1] - a[1]).max(1.0));
+    let (pw, ph) = (size[0].max(1) as f32, size[1].max(1) as f32);
+    let (uv0, uv1) = cover(size, [w, h]);
+    // The crop in texels, and the blur's radius in them.
+    let (cw, ch) = (((uv1[0] - uv0[0]) * pw).max(1.0), ((uv1[1] - uv0[1]) * ph).max(1.0));
+    let r = (HERO_BLUR * cw / w).max(1.0);
+    let keep = (1.0 - 2.0 * (r + 1.0) / cw).min(1.0 - 2.0 * (r + 1.0) / ch).clamp(0.5, 1.0);
+    let mid = [(uv0[0] + uv1[0]) * 0.5, (uv0[1] + uv1[1]) * 0.5];
+    let half = [(uv1[0] - uv0[0]) * 0.5 * keep, (uv1[1] - uv0[1]) * 0.5 * keep];
+    for (i, [dx, dy]) in blur_taps().enumerate() {
+        let (ox, oy) = (mid[0] + dx * r / pw, mid[1] + dy * r / ph);
+        let mut tone = HERO_BACKDROP;
+        tone[3] = 1.0 / (i + 1) as f32;
+        ui.get_window_draw_list().add_image(
+            texture,
+            a,
+            b,
+            [ox - half[0], oy - half[1]],
+            [ox + half[0], oy + half[1]],
+            ink(tone),
+        );
+    }
 }
 
 /// `lines` kept to `max`: the last kept line takes the rest, cut to
@@ -205,11 +297,13 @@ pub fn heading(ui: &Ui, text: &str, link: Option<&str>) -> bool {
     clicked
 }
 
-/// A designed poster over `a`..`b`: its tone's wash from lit at the top to
-/// deep at the foot, a sheen at the top left, a ring's arc on the horizon
-/// and `glyph` faint at the top right. `round_top` rounds its top corners
-/// (a card's picture); the hero's is square.
-fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
+/// A designed poster over `a`..`b`, the one placeholder for a level with no
+/// picture wherever a level is shown ([`poster_of`] gives its tone): its
+/// tone's wash from lit at the top to deep at the foot, a sheen at the top
+/// left, a ring's arc on the horizon and `glyph` faint at the top right.
+/// `round_top` rounds its top corners (a card's picture); the hero's is
+/// square.
+pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if round_top > 0.0 {
         dl.add_rect(a, [b[0], a[1] + round_top * 2.0], ink(p.lit)).rounding(round_top).filled(true).build();
@@ -280,6 +374,8 @@ pub struct HeroLook<'a> {
     /// At most two lines under the title (the level's own description).
     pub about: &'a str,
     pub lines: &'a [HeroLine<'a>],
+    /// The page's [`tallness`]: a taller page, a taller hero.
+    pub tall: f32,
 }
 
 /// Where the hero was drawn, and where its row of actions goes.
@@ -297,7 +393,8 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let pad = if w < HERO_NARROW { HERO_PAD_NARROW } else { HERO_PAD };
-    let least = (w * HERO_MIN_SHARE).clamp(HERO_MIN_H[0], HERO_MIN_H[1]);
+    let share = lerp(HERO_MIN_SHARE, HERO_MIN_SHARE_TALL, look.tall);
+    let least = (w * share).clamp(HERO_MIN_H[0], lerp(HERO_MIN_H[1], HERO_MIN_H_TALL, look.tall)).round();
     let frame = look.picture.filter(|_| w >= HERO_FRAME_FROM).map(|(texture, size)| {
         let fw = (w * 0.34).clamp(HERO_FRAME_W[0], HERO_FRAME_W[1]).min((least - 2.0 * pad) * 1.6).round();
         (texture, size, fw, (fw * 10.0 / 16.0).round())
@@ -329,8 +426,7 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
         let _clip = dl.clip(a, b);
         match look.picture {
             Some((texture, size)) => {
-                let (uv0, uv1) = cover(size, [w, h]);
-                ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
+                backdrop(ui, a, b, texture, size);
                 dl.add_gradient(a, b, HERO_SCRIM.map(|alpha| ink(black(alpha))));
             }
             None => poster(ui, &dl, a, b, look.poster, look.glyph, 0.0),
@@ -531,7 +627,12 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
         let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
         let line = ui.text_line_height();
         let mut ty = by + TILE_BADGE + 10.0;
-        for l in wrap_lines(ui, tile.about, (w - 2.0 * TILE_PAD).max(1.0)) {
+        // A tile is sized to its words ([`tile_h`], rounded to a point);
+        // one given less room ends its last line with an ellipsis rather
+        // than spill past its foot.
+        let room = (w - 2.0 * TILE_PAD).max(1.0);
+        let fits = (((y + h - TILE_PAD - ty) / line + 0.1).floor().max(1.0)) as usize;
+        for l in at_most(ui, wrap_lines(ui, tile.about, room), fits, room) {
             dl.add_text([bx, ty], ink(DIM), &l);
             ty += line;
         }
@@ -579,6 +680,19 @@ mod tests {
         assert_eq!(whole_rows(2, 5, CARD_MAX_ROWS), 2);
         assert_eq!(whole_rows(0, 5, CARD_MAX_ROWS), 0);
         assert_eq!(whole_rows(3, 0, CARD_MAX_ROWS), 2);
+    }
+
+    #[test]
+    fn a_tall_page_spreads_out() {
+        assert_eq!(tallness(640.0), 0.0);
+        assert_eq!(tallness(HOME_TALL[0]), 0.0);
+        assert_eq!(tallness(1200.0), 1.0);
+        assert_eq!(home_gap(0.0), HOME_GAP);
+        assert_eq!(home_gap(1.0), HOME_GAP_TALL);
+        // The backdrop's taps: its centre first, all within the radius.
+        let taps: Vec<_> = blur_taps().collect();
+        assert_eq!((taps.len(), taps[0]), (17, [0.0, 0.0]));
+        assert!(taps.iter().all(|[x, y]| x * x + y * y <= 1.0 + 1e-5));
     }
 
     #[test]

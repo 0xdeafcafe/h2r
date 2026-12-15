@@ -255,7 +255,8 @@ fn a_crosshair_is_centred_and_flashes_are_left_out() {
     let mut flashes = collection("warning_flashes_spartan", "weapon_stats", None, vec![widget("w", "simple", "zero", None, &[])]);
     flashes.widgets[0].layer = "flashes".into();
     let plan = plan_weapon(&Chud { collections: vec![cross, flashes] });
-    assert_eq!(plan.pieces.len(), 1);
+    // The whole sprite and the halves it splits into while dual wielding.
+    assert_eq!(plan.pieces.iter().map(|p| p.half).collect::<Vec<_>>(), [None, Some(Half::Right), Some(Half::Left)]);
     assert_eq!(plan.pieces[0].anchor, Anchor::Centre);
     assert_eq!(plan.pieces[0].scale, [1.18 * SCALE, 1.18 * SCALE]);
     assert_eq!(plan.losses.len(), 1);
@@ -278,7 +279,8 @@ fn the_normal_crosshair_keeps_its_hand_and_zoom_gates_without_tracking_overlays(
     ]);
     cross.states.insert("unit_zoom_state.unzoomed".into());
     let plan = plan_weapon(&Chud { collections: vec![cross] });
-    let [p] = &plan.pieces[..] else { panic!("{plan:?}") };
+    let whole: Vec<_> = plan.pieces.iter().filter(|p| p.half.is_none()).collect();
+    let [p] = &whole[..] else { panic!("{plan:?}") };
     assert_eq!(p.name, "ordinary");
     assert!(weapon_visible(p, 0x40, 1) && weapon_visible(p, 0x40, 2));
     assert!(!weapon_visible(p, 0x40, 4) && !weapon_visible(p, 0x80, 1) && !weapon_visible(p, 0x100, 2));
@@ -316,7 +318,7 @@ fn a_mirror_flag_draws_the_sprite_again_flipped_across_its_point() {
     assert_eq!(got, [([1.01, 1.0], 0, (272, 411)), ([1.0 - 1.01, 1.0], 1, (272, 411))], "a bar each side of the centre");
     let scope = collection("scope_mask", "crosshair", None, vec![mask]);
     let plan = plan_weapon(&Chud { collections: vec![scope] });
-    let flags: Vec<_> = plan.pieces.iter().map(|p| (p.registration, p.flags)).collect();
+    let flags: Vec<_> = plan.pieces.iter().filter(|p| p.half.is_none()).map(|p| (p.registration, p.flags)).collect();
     assert_eq!(flags, [([0.0, 0.0], 0), ([1.0, 0.0], 1), ([0.0, 1.0], 2), ([1.0, 1.0], 3)], "four quadrants");
 }
 
@@ -583,11 +585,11 @@ fn disc_guardians_player_hud_is_laid_out_as_halo_3s() {
     assert_eq!(meter.registration, [0.5, 0.0]);
     let schematics = named("schematic");
     assert_eq!(schematics.len(), 4, "frag, plasma, spike and firebomb: {schematics:?}");
-    assert!(schematics.iter().all(|p| p.anchor == Anchor::TopLeft && p.state == h1hud::STATE));
+    assert!(schematics.iter().all(|p| p.anchor == Anchor::TopLeft && unwielded(p.state) == h1hud::STATE));
     assert!(schematics[1].offset.0 > schematics[0].offset.0 + 20, "plasma right of frag: {schematics:?}");
     let hilights = named("hilight");
     let states: Vec<_> = h1hud::GRENADE_STATES.iter().chain(HIGH_GRENADE_STATES.iter()).copied().collect();
-    assert_eq!(hilights.iter().map(|p| p.state).collect::<Vec<_>>(), states);
+    assert_eq!(hilights.iter().map(|p| unwielded(p.state)).collect::<Vec<_>>(), states);
     let tracker = named("motion_tracker");
     let [tracker] = &tracker[..] else { panic!("{tracker:?}") };
     assert_eq!((tracker.anchor, tracker.registration), (Anchor::BottomLeft, [0.0, 1.0]));
@@ -651,6 +653,10 @@ fn disc_guardians_normal_plasma_reticle_is_written_for_both_hands() {
     let id = m.find_tag(path, h3_map::FourCc::new("chdt").unwrap()).unwrap();
     let mut plan = plan_weapon(&read(&mut m, id).unwrap());
     plan.pieces.retain(|p| p.anchor == Anchor::Centre);
+    // Its halves need baked bitmaps (none here): `nhdt` leaves them out.
+    let halves: Vec<_> = plan.pieces.iter().filter_map(|p| p.half).collect();
+    assert_eq!(halves, [Half::Right, Half::Left]);
+    plan.pieces.retain(|p| p.half.is_none());
     let [p] = &plan.pieces[..] else { panic!("{:?}", plan.losses) };
     assert_eq!(p.name, "pistol_crosshair_normal");
     assert_eq!((p.offset, p.sequence, p.scale), ((0, -2), 10, [1.18 * SCALE; 2]));
@@ -1179,4 +1185,142 @@ fn a_glow_in_another_colour_is_drawn_in_the_spartans_and_named() {
     let c = collection("shield_meter", "shield", Some(place("top_center", [0.0, -1.0], [0.0, 0.0], [1.0, 1.0])), vec![w]);
     let plan = plan_unit(&Chud { collections: vec![c] });
     assert!(plan.pieces.is_empty() && plan.losses[0].contains("drawn only by a flash"), "{:?}", plan.losses);
+}
+
+/// `state` without the wield bits of its hide word A ([`wield`]).
+fn unwielded(mut s: [u8; 20]) -> [u8; 20] {
+    s[8] &= !((ONE_HAND | TWO_HANDS) as u8);
+    s
+}
+
+// As `weapon_visible`, with `hands` the unit's word A bit for the weapons
+// it holds ([`ONE_HAND`], [`TWO_HANDS`]).
+fn held_visible(p: &Piece, hands: u16, zoom: u16, slot: u16) -> bool {
+    let word = |i: usize| u16::from_le_bytes([p.state[i], p.state[i + 1]]);
+    let a = hands | zoom;
+    (word(0) & a != 0 || word(4) & slot != 0) && word(8) & a == 0 && word(12) & slot == 0
+}
+
+#[test]
+fn a_single_wield_widget_hides_while_dual_wielding_and_a_dual_one_is_kept() {
+    let mut single = collection("ammo_area", "weapon_stats", Some(place("top_right", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        widget("meter", "meter", "weapon_ammo_loaded", None, &[]),
+    ]);
+    single.states = ["unit_armed_state.unarmed", "unit_armed_state.single_wielding", "weapon_armed_state.right_hand"].map(String::from).into();
+    let mut dual = collection("ammo_area_dual", "weapon_stats", Some(place("top_left", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        widget("meter", "meter", "weapon_ammo_loaded", None, &["weapon_armed_state.left_hand"]),
+    ]);
+    dual.states = ["unit_armed_state.dual_wielding"].map(String::from).into();
+    let plan = plan_weapon(&Chud { collections: vec![single, dual] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    let [one, two] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
+    assert!(held_visible(one, ONE_HAND, 0x40, 1) && !held_visible(one, TWO_HANDS, 0x40, 1));
+    assert!(held_visible(two, TWO_HANDS, 0x40, 2));
+    assert!(!held_visible(two, ONE_HAND, 0x40, 2) && !held_visible(two, TWO_HANDS, 0x40, 1));
+}
+
+#[test]
+fn a_unit_widget_keeps_its_wield_gate_and_a_support_weapon_alone_is_a_loss() {
+    let sprite = |name, states: &[&str]| widget(name, "simple", "zero", Some(place("parent", [0.0; 2], [0.0; 2], [1.0; 2])), states);
+    let frag = collection("frag", "grenades", Some(place("grenade_human", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        sprite("armed", &["unit_armed_state.single_wielding", "unit_armed_state.dual_wielding"]),
+        sprite("one", &["unit_armed_state.unarmed", "unit_armed_state.single_wielding"]),
+        sprite("support", &["unit_armed_state.support_weapon"]),
+    ]);
+    let plan = plan_unit(&Chud { collections: vec![frag] });
+    let state = |n: &str| plan.pieces.iter().find(|p| p.name == n).map(|p| p.state);
+    assert_eq!(state("armed"), Some(h1hud::STATE));
+    assert_eq!(state("one"), Some(hide_a(h1hud::STATE, TWO_HANDS)));
+    assert_eq!(state("support"), None);
+    assert!(plan.losses.iter().any(|l| l.contains("support_weapon") && l.contains("one hand")), "{:?}", plan.losses);
+}
+
+#[test]
+fn a_single_crosshair_splits_at_the_aim_while_dual_wielding() {
+    let hands = ["weapon_armed_state.right_hand", "weapon_armed_state.left_hand"];
+    let cross = collection("crosshair", "crosshair", None, vec![
+        widget("smg_crosshair", "crosshair", "autoaim", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), &hands),
+    ]);
+    let plan = plan_weapon(&Chud { collections: vec![cross] });
+    let [whole, right, left] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
+    assert_eq!((whole.half, right.half, left.half), (None, Some(Half::Right), Some(Half::Left)));
+    // One weapon held: the whole sprite. Two: each walk draws its hand's half.
+    assert!(held_visible(whole, ONE_HAND, 0x40, 1) && held_visible(whole, ONE_HAND, 0x40, 2));
+    assert!(!held_visible(whole, TWO_HANDS, 0x40, 1) && !held_visible(whole, TWO_HANDS, 0x40, 2));
+    assert!(held_visible(right, TWO_HANDS, 0x40, 1) && !held_visible(right, TWO_HANDS, 0x40, 2));
+    assert!(held_visible(left, TWO_HANDS, 0x40, 2) && !held_visible(left, TWO_HANDS, 0x40, 1));
+    assert!(!held_visible(right, ONE_HAND, 0x40, 1) && !held_visible(left, ONE_HAND, 0x40, 2));
+    // The halves meet at the aim: a centred sprite 8 texels wide keeps 4 each.
+    let texels = [255u8; 8 * 4];
+    let alpha = |p: &Piece| half_texels(&texels, 8, p).chunks(4).map(|t| t[3] != 0).collect::<Vec<_>>();
+    assert_eq!(alpha(right), [false, false, false, false, true, true, true, true]);
+    assert_eq!(alpha(left), [true, true, true, true, false, false, false, false]);
+    assert_eq!(alpha(whole), [true; 8]);
+    assert_ne!(half_name(right, 8), half_name(left, 8));
+    assert_eq!(half_name(whole, 8), None);
+    // A bracket left of the aim and its mirrored copy right of it: each
+    // hand keeps the one on its side whole and none of the other.
+    let mut bracket = widget("bracket", "crosshair", "autoaim", Some(place("crosshair", [1.0, 0.0], [0.0; 2], [1.0; 2])), &hands);
+    bracket.mirror = [true, false];
+    let plan = plan_weapon(&Chud { collections: vec![collection("crosshair", "crosshair", None, vec![bracket])] });
+    let kept = |half, flags| {
+        plan.pieces.iter().find(|p| p.half == Some(half) && p.flags == flags).map(|p| alpha(p).into_iter().filter(|a| *a).count())
+    };
+    assert_eq!([kept(Half::Left, 0), kept(Half::Left, 1)], [Some(8), Some(0)]);
+    assert_eq!([kept(Half::Right, 0), kept(Half::Right, 1)], [Some(0), Some(8)]);
+}
+
+#[test]
+fn a_weapon_with_its_own_dual_crosshair_keeps_it_unsplit() {
+    let point = |name, states: &[&str]| widget(name, "crosshair", "autoaim", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), states);
+    let cross = collection("crosshair", "crosshair", None, vec![
+        point("single", &["unit_armed_state.single_wielding", "weapon_armed_state.right_hand"]),
+        point("dual_right", &["unit_armed_state.dual_wielding", "weapon_armed_state.right_hand"]),
+        point("dual_left", &["unit_armed_state.dual_wielding", "weapon_armed_state.left_hand"]),
+    ]);
+    let plan = plan_weapon(&Chud { collections: vec![cross] });
+    assert!(plan.pieces.iter().all(|p| p.half.is_none()), "{:?}", plan.pieces);
+    let [single, right, left] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
+    assert!(held_visible(single, ONE_HAND, 0x40, 1) && !held_visible(single, TWO_HANDS, 0x40, 1));
+    assert!(held_visible(right, TWO_HANDS, 0x40, 1) && !held_visible(right, ONE_HAND, 0x40, 1) && !held_visible(right, TWO_HANDS, 0x40, 2));
+    assert!(held_visible(left, TWO_HANDS, 0x40, 2) && !held_visible(left, TWO_HANDS, 0x40, 1));
+}
+
+/// The `halo3` HUD layout's sensor centre, which the HUD swap places
+/// Halo 2's sensor at under the `halo3` HUD (`game_core::hud_swap`), is
+/// the converted HUD's own.
+#[test]
+fn the_halo3_layouts_sensor_is_the_converted_huds() {
+    let p = hud_kit_core::layout::Profile::named("halo3").expect("a halo3 HUD layout");
+    assert_eq!(p.sensor, sensor_centre());
+    assert_eq!(p.split_sensor, sensor_centre());
+}
+
+/// Every Guardian weapon HUD keeps its wield gates: none is a loss for its
+/// `unit_armed_state` but a support weapon's, and each crosshair either
+/// has its own dual sprites or splits.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_weapon_huds_keep_their_wield_gates_and_split_their_crosshairs() {
+    let Some(mut m) = guardian() else { return };
+    let (mut split, mut own) = (0, 0);
+    for id in m.tags_of_group(h3_map::FourCc::new("chdt").unwrap()) {
+        let name = m.tag_name(id).unwrap().to_owned();
+        let chud = read(&mut m, id).unwrap_or_else(|e| panic!("{name}: {e}"));
+        if !chud.is_weapon() {
+            continue;
+        }
+        let plan = plan_weapon(&chud);
+        let armed: Vec<_> = plan.losses.iter().filter(|l| l.contains("unit_armed_state") && !l.contains("support_weapon")).collect();
+        assert!(armed.is_empty(), "{name}: {armed:?}");
+        let centre: Vec<_> = plan.pieces.iter().filter(|p| p.anchor == Anchor::Centre && p.role == Role::Static).collect();
+        if centre.iter().any(|p| p.half.is_some()) {
+            split += 1;
+        } else if centre.iter().any(|p| held_visible(p, TWO_HANDS, 0x40, 1) || held_visible(p, TWO_HANDS, 0x40, 2)) {
+            own += 1;
+        }
+        eprintln!("{name}: {} halves, {} centred", centre.iter().filter(|p| p.half.is_some()).count(), centre.len());
+    }
+    eprintln!("{split} weapon HUDs split their crosshair, {own} draw their own dual one");
+    assert!(split + own > 0);
 }

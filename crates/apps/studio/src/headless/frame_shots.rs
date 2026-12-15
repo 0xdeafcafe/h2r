@@ -195,6 +195,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "bench-scenario",
             LevelTab::Tags => "level-map-tags",
             LevelTab::Environment => "level-light",
+            LevelTab::Lighting => "level-lighting",
             LevelTab::Geometry => "level-geometry",
             LevelTab::Encounters => "level-encounters",
             LevelTab::Firefight => "level-firefight",
@@ -421,13 +422,16 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // A tag parks the World by default. Asking for it beside the form
-    // brings it back at the form's 50 / 50 share.
+    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
+    // edit is seen in the game as it is made. World beside off parks it.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
-    app.frame.world_beside = Some(true);
+    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
+    app.frame.world_beside = Some(false);
+    h.frames(&mut app, 3).unwrap();
+    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
+    app.frame.world_beside = None;
     h.frames(&mut app, 3).unwrap();
     // The Bench holds the tag's page alone: no Scenario tags column.
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
@@ -861,7 +865,8 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 
 /// The Map home's Map tags tool (frame.md, "Map tags"): the map's tags by
 /// type with the scenario's among them, the chips and the path filter, a
-/// selected placement's tag, Find uses and a click that opens the tag.
+/// selected placement's tag, Find uses and a click that edits the tag
+/// beside the World.
 #[test]
 fn the_map_home_lists_the_maps_tags_by_type() {
     use crate::app::level_tab::LevelTab;
@@ -938,29 +943,38 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
 
-    // A click opens the tag on the chain.
+    // A click edits the tag under the list, beside the World: no tab
+    // opens and the page in front stays.
     app.frame.map_tags.text = "blaster".into();
     h.frames(&mut app, 2).unwrap();
+    let before = app.front_doc();
     h.step(&mut app, &click(&row)).unwrap();
-    let link = app.frame.chain.current().expect("the tag's link");
-    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-
-    // The click previews the tag in a tab, its fields editable at once,
-    // no list beside it (Back and the Scenario tags tool replace it) and
-    // the write chip in the head,
-    // its edits for this map only.
-    app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
+    assert_eq!(app.front_doc(), before, "a click changes no page");
+    assert!(!app.tabs().iter().any(|t| t.doc == weap), "a click opens no tab");
+    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
+    assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
+    assert!(h.scene.find("##sidebar-tag-edit-close").is_ok(), "the tag's editor is under the list");
+    assert!(h.scene.find("win:##map-tags-form").is_ok(), "its fields scroll on their own");
+    shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
+
+    // Open in a tab gives the tag its whole editor in a kept tab, the
+    // write chip in its head, its edits for this map only.
+    app.frame.map_tags.text.clear();
+    h.step(&mut app, &click("##sidebar-tag-edit-tab")).unwrap();
+    h.frames(&mut app, 3).unwrap();
     assert_eq!(app.front_doc(), Some(weap));
-    assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
+    assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
+    let link = app.frame.chain.current().expect("the tag's link");
+    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
     assert!(words.ends_with(" only"), "edits reach this map only: {words}");
-    shot(&mut h, &mut app, &dir, "0i-level-tag-page");
+    shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
-    // Another tag picked in the Scenario tags tool (Cmd+L) takes the
-    // preview tab (the words open its group).
+    // Back at the level, another tag picked takes the editor's place, and
+    // still no tab opens for it (the words open its group).
     app.frame.chain.restore(app.scenario_link());
     app.choose_level_tab(LevelTab::Tags);
     app.frame.map_tags.text = "kit".into();
@@ -968,9 +982,9 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let kit = crate::app::shell_tests::kit_id();
     h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-    assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
-    shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
+    assert_eq!(app.tags.selected, Some(kit));
+    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit)), "the kit is edited beside the World");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked

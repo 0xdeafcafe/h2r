@@ -63,12 +63,7 @@ workspace_library(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )
 
 workspace_test(
@@ -88,6 +83,7 @@ workspace_test(
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:toml",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/hostfs:hostfs",
         "//crates/formats/level-packs:level-packs",
@@ -110,10 +106,5 @@ workspace_test(
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/runtime/timeline:timeline",
         "//crates/tools/workspace:workspace",
-    ] + select({
-        "config//os:macos": [
-            "//build/third-party/rust:libc",
-        ],
-        "DEFAULT": [],
-    }),
+    ],
 )

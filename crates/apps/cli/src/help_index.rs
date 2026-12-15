@@ -65,6 +65,7 @@ pub(crate) static INDEX: Index = Index {
             rows: &[
                 ("build [DISC]", "lift, emit and compile the whole game image"),
                 ("run [DISC]", "build if needed, then boot it natively"),
+                ("update", "rebuild the game and Studio; only what changed"),
             ],
         },
         Group {
@@ -104,6 +105,7 @@ pub(crate) static INDEX: Index = Index {
                 ("siege layout MAP", "scaffold a Siege layout"),
                 ("hud preview|sheet", "draw HUD kits over the retail HUD"),
                 ("sandbox explain", "the role ladder's facet fills for a sandbox"),
+                ("games list|explain", "the games this build hosts and their capability answers"),
                 ("map testbuild", "builder load-test maps"),
                 ("h1 info|tags|bitmap", "read Halo 1 maps"),
                 ("render-census MAP|all", "the content the native renderer refuses"),
@@ -413,13 +415,13 @@ mod tests {
     fn every_dispatched_command_is_listed() {
         let listed = INDEX.commands();
         for word in [
-            "build", "run", "play", "vr", "serve", "agent", "studio", "lab", "settings", "sim", "theater", "film",
+            "build", "run", "update", "play", "vr", "serve", "agent", "studio", "lab", "settings", "sim", "theater", "film",
             "mem", "host", "live", "coop", "coop-probe", "bots", "server-map", "lockstep", "parity", "import",
             "import-mappack", "maps", "tags", "tag", "ui", "bitmap", "sound", "font", "anim", "lighting", "movies",
             "extract", "extract-xbe", "info", "ls", "lift", "emit", "analyze", "fpstats", "symbols", "disasm",
             "graph", "port", "ghidra", "pogo", "flood-pod", "firefight", "forge", "package", "testmap", "rules",
             "variants", "collision", "object", "strings", "effect", "lights", "shader", "hs", "extract-shaders",
-            "superbounce", "siege", "hud", "sandbox", "map", "cache", "h1", "render-census", "profile", "bench", "complete",
+            "superbounce", "siege", "hud", "sandbox", "games", "map", "cache", "h1", "render-census", "profile", "bench", "complete",
         ] {
             assert!(listed.contains(word), "`{word}` is not in the h2 command list");
         }

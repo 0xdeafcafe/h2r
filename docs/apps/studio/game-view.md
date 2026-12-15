@@ -41,6 +41,19 @@ the host.
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+### Local games
+
+Open the game link menu at the right of the bar. **Local games** lists
+games that answered on this computer, with their map and process ID
+or socket name. Start `h2` if the list is empty. The finder checks every
+second in the background. **Rescan** requests another check.
+
+Click **Connect** beside a game to open it in View mode. **Send edits
+to game** is off. **Disconnect game** leaves the game running. The
+picker stays hidden while a session is active, starting or reconnecting.
+The menu uses `play::pair::Finder` and queues `Request::Pair` only on a
+click (`ui::play::lab`).
+
 ### Pair over lab
 
 **Pair over lab** pairs the one session with a game on a paired lab Mac, for
@@ -252,9 +265,11 @@ window.
   live, so the World moves at the display rate with the simulation
   unmounted and while it plays. The game's tick (30 Hz) and vblank are
   untouched. The camera reaches the render thread as `render.view.live`
-  (answered on the connection, never waiting for a guest frame); the
-  first pose of a game and a pose after a refusal go by `render.view`
-  (`play::camera::Sync::step`). The frame-scene design is
+  (answered on the connection, never waiting for a guest frame), on a
+  connection of its own; the first pose of a game and a pose after a
+  refusal go by `render.view` on the pairing's link
+  (`play::camera::Sync::step`,
+  [Live camera and latency](#live-camera-and-latency)). The frame-scene design is
   [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
   "The live camera".
 - **Local on a Mac: shared GPU surfaces.** Studio asks first for
@@ -343,7 +358,7 @@ sealed scene at a tick, not whatever was last presented.
 |---|---|
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
-| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2-editor` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
+| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2studio` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
 | Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
@@ -673,7 +688,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
 | The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart game** |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count |
-| The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2-editor-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
+| The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
 
 ### The World's loading and recovery screen
@@ -705,14 +720,15 @@ otherwise                       ─> none (the picture, or the idle card)
 |---|---|
 | starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>` |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
-| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s, `auto::Backoff`) |
+| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
+| waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
 | crashed | `The game crashed` (a signal) or `The game stopped` (a code), the reason with the exit's own words taken off (`crash_reason`), then `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101` and the restarts spent on one dim line |
 | failed | `Live World couldn't start` and why |
 | load_failed | `The level didn't load`, why, and that the game is still running on its menu |
 | retrying | `Starting the live view again…` and `Last attempt: <the last reason>` until a game is spawned (`Play::retrying`, cleared by the spawn or a new failure); after 8 s with nothing started, `Nothing has started after <t>` and **Try again** |
-| any, the reason an `h2` older than Studio ([below](#an-h2-older-than-studio)) | `Live World couldn't start`, the one sentence (`This h2 is older than Studio: it doesn't know the setting game.sandbox.`) and how to rebuild it (`h2_settings::REBUILD`) |
+| any, the reason an `h2` older than Studio ([below](#an-h2-older-than-studio)) | `Live World couldn't start`, the one sentence (`This h2 is older than ick: it doesn't know the setting game.sandbox.`) and how to rebuild it (`h2_settings::REBUILD`) |
 
 The screen is one card, drawn once, centred in the World (`recovery::body`, `card`): a 1 pt border, 6 pt corners and a dialog body's 16 × 14 pt inset (8 × 6 in a short pane), a little above the middle (`card_top`), as wide as the column (`column`, at most 620 pt).
 
@@ -768,10 +784,10 @@ A retry keeps the last attempt's reason: `Play::retry_rest` moves `start_failure
 A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_rest` starts nothing while it holds, and the screen reads `stopped` whatever an earlier exit or failure said. **Start live view**, a new start (`game.start`, Play) or another map ends it. The screen replaces the picture until the level's own frame shows (`world_cut`, which also starts over when the link drops), so no frame of an earlier map or game is drawn behind it.
 
 `game.status`' `recovery` is the same state:
-`{state: none|starting|retrying|restarting|reconnecting|lost|crashed|failed|load_failed|stopped, ...}`
+`{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
 with `starting {level, step, steps, elapsed_ms, slow, load}`, `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
-due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `lost`,
+due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
 max_restarts, gave_up, log, tail, report}`. Tests:
 `studio::play::recovery::tests`, `studio::play::crash_report::tests`,
@@ -797,8 +813,8 @@ exit  ─> older_reason(the log's last line) ─> the one sentence, not the list
 
 | Where | What happens |
 |---|---|
-| Before the start (`Launch::spawn_inner`) | waits at most 1.5 s (`PROBE_WAIT`) for the probe. A `--set` the `h2` doesn't know is left out when the start can go without it: the play log's first line and the Log say `This h2 is older than Studio: it doesn't know the setting game.sandbox. It starts without game.sandbox=native; rebuild h2 to have it.` One it needs is refused with the sentence. A probe that has not answered, or an `h2` with no `settings list`, leaves the arguments as they are |
-| After an exit (`exit::Exited::new`) | the refusal as the log's last line becomes the reason `This h2 is older than Studio: it doesn't know the setting game.sandbox.`; the raw line stays in the tail, under **Technical details** and in Copy details |
+| Before the start (`Launch::spawn_inner`) | waits at most 1.5 s (`PROBE_WAIT`) for the probe. A `--set` the `h2` doesn't know is left out when the start can go without it: the play log's first line and the Log say `This h2 is older than ick: it doesn't know the setting game.sandbox. It starts without game.sandbox=native; rebuild h2 to have it.` One it needs is refused with the sentence. A probe that has not answered, or an `h2` with no `settings list`, leaves the arguments as they are |
+| After an exit (`exit::Exited::new`) | the refusal as the log's last line becomes the reason `This h2 is older than ick: it doesn't know the setting game.sandbox.`; the raw line stays in the tail, under **Technical details** and in Copy details |
 | On the World | `Live World couldn't start`, the sentence, that it can be rebuilt or reinstalled (`h2_settings::REBUILD`) and **Locate h2…** as the one action (`names_older_h2`); More copies the build and install commands. The idle card with a start failure offers the same |
 
 The game at rest restarts once after an exit (`exit::after`); by then the probe has answered, so an `h2` that only lacks an optional setting starts on the second attempt. Tests: `studio::play::h2_settings::tests`, `studio::ui::play::recovery::tests::an_old_h2_reads_as_one_sentence_with_locate_h2`.
@@ -817,7 +833,7 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 | `stalled` | a retry was asked and after 8 s no process has started for it; Try again is on |
 | `waiting_for_map` | connected; the level's first frame has not come |
 | `live` | connected and the level's own frame shows |
-| `reconnecting` | the link dropped; the game may still run; Studio retries for 30 s |
+| `reconnecting` | the link dropped; the game may still run; Studio retries while the game answers, and for 30 s after its last answer (a waiting link is this phase too) |
 | `lost` | the link was given up |
 | `exited` | the process ended, or the start failed with no game left |
 | `load_failed` | the start failed while the game runs on: the level fell back to its menu |
@@ -968,6 +984,61 @@ If load updates stop for two seconds the pane can warn again. The transport
 age in `game.status` always measures the actual frame age
 (`ui::game_view::FrameWait`).
 
+### Live camera and latency
+
+The editor camera feels local: Studio moves the view at once, the game's
+picture catches up, and a slow game makes frames late but never piles up
+input.
+
+```
+ Studio (UI thread)                        game
+ fly input â> session camera ââ¬â Sync::step â latest slot â> camera thread
+                              â                (newest wins)   render.view.live
+                              â                                (connection read,
+                              â                                 answered at once)
+                              ââ World draw: newest frame, warped from the
+                                 frame's camera to the camera now
+                                 (play::predict)  <ââ surface/ring <ââ present
+```
+
+| Piece | Rule | Code |
+|---|---|---|
+| Camera moves | `render.view.live` goes on a connection of its own, one move in flight; a move not yet sent is replaced by the newer, never queued (`play::latest::Latest`). The placement (`render.view`) stays on the pairing's link, and the moves wait on the link until the game has answered it (`LiveCamera::placed`), so a move never reaches a game before its view. A refused move (no placed view: a map change released it) places the view again. A broken connection is opened again after 1 s. | `play/camera_link.rs` |
+| Pad | `input.pad` by `Link::call_latest`: one waiting, the newest | `play/input.rs` |
+| Frames | the newest published frame, always (`take_newest`); frames skipped are counted, never queued | `play/picture.rs` |
+| Prediction | until the game's frame of the new pose comes, the newest frame is redrawn as seen from the camera now: a 12 Ã 12 grid over the pane, each point sampled along the new camera's ray at an assumed depth of 16 wu in the frame that was drawn (`PictureCamera` in every frame). A turn is exact; a move is right at that depth. Not guessed: Spartan, captured input, a frame with no camera, a move over 8 wu or a turn over 1.2 rad. The lens stays the frame's (a lens change waits for the game's frame). The overlays and the tools draw and pick with the camera now. | `play/predict.rs`, `ui/game_view.rs` `draw_picture` |
+
+`game.status` reads the timing:
+
+| Field | Says |
+|---|---|
+| `picture.input_to_frame_ms` | the newest camera or input send to the first frame taken that the game drew after it |
+| `picture.hitches`, `picture.hitch_max_ms` | gaps of 250 ms or more between frames taken while the camera or input was being sent (`picture::HITCH`), since the pane came back on screen, and the longest |
+| `picture.gap_ms` | the gap before the newest frame taken |
+| `live.camera` | `connection` (`own`, `placing` until the placement is answered, `reopening`, `link` with no own game), `sent`, `superseded` (moves replaced before they went), `refused`, `timeouts` (no answer in 2 s), `rtt_ms`, `rtt_max_ms`, `failed`, `predicted_draws` (World frames drawn warped) |
+| `live.link` | `waiting`, `answer_age_ms` (since the link last answered), `reconnects`, `waits`, `given_up`, `picture_reopens` |
+
+`view.stats`' `render_view` has the same `hitches`, `hitch_max_ms` and
+`gap_ms`. Tests: `studio::play::latest::tests`,
+`studio::play::camera_link::tests`, `studio::play::predict::tests`.
+
+### A slow game is waited for
+
+A world reload or a level load can hold the game for many seconds. The
+link survives it (`play/link_watch.rs`):
+
+| Event | The link |
+|---|---|
+| one call with no answer in 10 s | that call fails alone; the connection stays (`link::CALL_TIMEOUT`) |
+| a map reload with no answer | the link reconnects to check the map's identity |
+| reconnecting, the new link answers (its status, a refusal while it loads) | `waiting`: `Waiting for the gameâ¦`, never given up while it answers; paired again by itself once the load ends and `edit.map` answers |
+| reconnecting, no answer for 30 s | given up: `lost` (`link_watch::gives_up`, from the later of the drop and the last answer) |
+| the picture's open unanswered (10 s), refused while loading, or the picture closed | opened again 1 s after it died while the link is up and the game is out of its load, surface first (`Play::drive_picture`); a timeout is not a refusal of the surface |
+
+The link's `state` is `waiting` (`LinkState::Waiting`) and the World's
+`recovery` is `waiting {why, elapsed_ms, load}`. Tests:
+`studio::play::link_watch::tests`.
+
 ### Input
 
 Input goes to a launched game only, and only while the panel holds it.
@@ -991,7 +1062,8 @@ Input goes to a launched game only, and only while the panel holds it.
   are digital) adds to the keyboard: the buttons together, the larger
   stick and pull. A changed state is sent as `input.pad` (one step, held
   until the next) at most once per game tick (30 Hz); an unchanged one is
-  not sent ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
+  not sent, and one not yet sent is replaced by the newer
+  (`Link::call_latest`: a busy game never gets a backlog of held keys) ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
   The click that captures is not a shot: mouse buttons count once all
   have been up.
 - Release sends one neutral pad, so no key is left held in the game.
@@ -1264,7 +1336,7 @@ window to return the picture to World. The agent equivalents are
 | Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
 | F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
 | Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
-| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
+| Headless | `h2studio --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
 
 ### Render passes
 
@@ -1388,7 +1460,7 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 
 ## Rules and limits
 
-- One session per Studio. A headless Studio (`h2-editor --serve`) has
+- One session per Studio. A headless Studio (`h2studio --serve`) has
   one too, with no panel: `stage.*` and `game.snapshot` use it.
 - Studio's tools and agents load maps only into a launched game. The
   shared `h2 serve` a user started is never taken over, stopped or given

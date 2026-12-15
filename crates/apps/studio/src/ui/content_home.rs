@@ -7,19 +7,24 @@ use cmd_import::{Game, Kind, Source};
 use dear_imgui_rs::{StyleColor, Ui};
 
 use super::{controls, states};
+use super::map_list::MapListUi;
 use crate::app::content_sources::{opens, source_id};
 use crate::app::panel_state::Loading;
 use crate::app::{Action, App};
 use crate::play::LinkTone;
 use crate::theme::{self, icon};
+use crate::viewport::Gpu;
 
 /// A map card's size in points.
 const CARD: [f32; 2] = [150.0, 30.0];
+/// The width of its picture, at its left: the map's picture, else the
+/// poster every surface draws for a level with none.
+const THUMB_W: f32 = 40.0;
 const CARD_GAP: f32 = 6.0;
 
 /// Draw the sections; whether a card was picked (Home then leaves for the
 /// editor). `filter`: lower-case words each card's name must hold.
-pub(super) fn draw(ui: &Ui, app: &App, filter: &str, actions: &mut Vec<Action>) -> bool {
+pub(super) fn draw(ui: &Ui, app: &App, filter: &str, actions: &mut Vec<Action>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> bool {
     let Some(found) = app.content() else {
         match app.content_folder() {
             Some(folder) => ui.text_disabled(format!("Looking in {}...", folder.display())),
@@ -41,7 +46,7 @@ pub(super) fn draw(ui: &Ui, app: &App, filter: &str, actions: &mut Vec<Action>) 
         theme::section(ui, game.label());
         for (at, s) in sources {
             header(ui, app, s, actions);
-            picked |= cards(ui, app, at, s, filter, actions);
+            picked |= cards(ui, app, at, s, filter, actions, pictures, gpu);
         }
     }
     if !found.scan.unknown.is_empty() {
@@ -150,8 +155,19 @@ fn card_label(app: &App, s: &Source, map: &str) -> String {
     named.unwrap_or_else(|| map.to_owned())
 }
 
-/// The source's maps as a wrapping grid of cards; whether one was picked.
-fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut Vec<Action>) -> bool {
+/// The source's maps as a wrapping grid of cards, each with its picture
+/// (`App::level_picture`) or the poster; whether one was picked.
+#[allow(clippy::too_many_arguments)]
+fn cards(
+    ui: &Ui,
+    app: &App,
+    at: usize,
+    s: &Source,
+    filter: &str,
+    actions: &mut Vec<Action>,
+    pictures: &mut MapListUi,
+    gpu: &mut Gpu<'_>,
+) -> bool {
     let off = opens(s.kind).is_err();
     let avail = ui.content_region_avail()[0];
     let per_row = (((avail + CARD_GAP) / (CARD[0] + CARD_GAP)).floor() as usize).max(1);
@@ -169,7 +185,7 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
         }
         shown += 1;
         let inset = controls::row_inset();
-        let text = controls::fit_text(ui, &label, CARD[0] - 2.0 * inset);
+        let text = controls::fit_text(ui, &label, CARD[0] - 2.0 * inset - THUMB_W - 3.0);
         // The card's well, under the selectable's hover and press.
         let [x, y] = ui.cursor_screen_pos();
         ui.get_window_draw_list()
@@ -185,7 +201,8 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
             ui.selectable_config(format!("{text}###content-{at}-{map}")).size(CARD).build()
         };
         let top = y + ((CARD[1] - ui.text_line_height()) * 0.5).round();
-        ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &text);
+        ui.get_window_draw_list().add_text([x + 3.0 + THUMB_W + inset, top], theme::faded(ink, ui.clone_style().alpha()), &text);
+        thumb(ui, app, s, map, [x + 3.0, y + 3.0], [x + 3.0 + THUMB_W, y + CARD[1] - 3.0], pictures, gpu);
         if open {
             actions.push(Action::OpenContent {
                 kind: s.kind,
@@ -202,4 +219,26 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
         ui.text_disabled("No scenarios match your search.");
     }
     picked
+}
+
+/// Map `map` of source `s`'s picture over `a`..`b`, cropped to cover it,
+/// else its level's poster (`theme::welcome::poster_of`, by its game and
+/// mode).
+#[allow(clippy::too_many_arguments)]
+fn thumb(ui: &Ui, app: &App, s: &Source, map: &str, a: [f32; 2], b: [f32; 2], pictures: &mut MapListUi, gpu: &mut Gpu<'_>) {
+    let room = [b[0] - a[0], b[1] - a[1]];
+    let drawn = app.level_picture(&s.path, map).and_then(|pic| {
+        let texture = pictures.picture(gpu, &format!("maps-page-{}-{map}", s.path.display()), pic)?;
+        let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], room);
+        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, 1.0]);
+        Some(())
+    });
+    if drawn.is_none() {
+        let mode = app
+            .content()
+            .and_then(|f| f.levels.iter().find(|l| l.path == s.path)?.levels.iter().find(|l| l.stem.eq_ignore_ascii_case(map)).map(|l| l.mode))
+            .unwrap_or(level_sources::Mode::Multiplayer);
+        let poster = theme::welcome::poster_of(s.kind.game().key(), mode);
+        theme::welcome::poster(ui, &theme::paint(), a, b, poster, "", 0.0);
+    }
 }

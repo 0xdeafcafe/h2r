@@ -1,6 +1,6 @@
 # vehicle: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group vehi 0x44c vehicle
   0x0 enum16 object_type 0=biped 1=vehicle 2=weapon 3=equipment 4=terminal 5=projectile 6=scenery 7=machine 8=control 9=sound_scenery 10=crate 11=creature 12=giant 13=effect_scenery
   0x2 flags16 flags 0=does_not_cast_shadow 1=search_cardinal_direction_lightmaps_on_failure 2=preserves_initial_damage_owner 3=not_a_pathfinding_obstacle 4=extension_of_parent 5=does_not_cause_collision_damage 6=early_mover 7=early_mover_localized_physics 8=use_static_massive_lightmap_sample 9=object_scales_attachments 10=inherits_player_s_appearance 11=non_physical_in_map_editor 12=attach_to_clusters_by_dynamic_sphere 13=effects_created_by_this_object_do_not_spawn_objects_in_multiplayer 14=does_not_collide_with_camera 15=damage_not_blocked_by_obstructions

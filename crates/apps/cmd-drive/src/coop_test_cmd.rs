@@ -1474,7 +1474,7 @@ pub const OWN: &[&str] = &[
     "settings.toml",
     "jobs",
     "studio",
-    "h2-editor.ini",
+    "h2studio.ini",
 ];
 
 /// Links `data`'s shared entries to `shared`'s (see [`OWN`]). The shared

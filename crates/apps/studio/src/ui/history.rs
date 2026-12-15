@@ -99,7 +99,7 @@ fn switch_block(status: &Status, to: &Branch, drafts: &[String]) -> Option<Strin
     }
     if !drafts.is_empty() {
         return Some(format!(
-            "Unsaved Studio drafts ({}): save or close them first",
+            "Unsaved ick drafts ({}): save or close them first",
             drafts.join(", ")
         ));
     }
@@ -154,7 +154,7 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
         ui.text_colored(
             theme::WARN,
             format!(
-                "Unsaved in Studio, not files yet: {}. Save them to see them here.",
+                "Unsaved in ick, not files yet: {}. Save them to see them here.",
                 drafts.join(", ")
             ),
         );
@@ -173,7 +173,7 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
 
 fn start(ui: &Ui, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     ui.text_wrapped(
-        "Keep a project's history in Git: a folder of its own (never the data root). Studio writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
+        "Keep a project's history in Git: a folder of its own (never the data root). ick writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
     );
     ui.input_text("Folder", &mut st.folder)
         .hint("/path/to/project")
@@ -415,14 +415,14 @@ fn restore_dialog(ui: &Ui, status: &Status, drafts: &[String], st: &mut HistoryU
     let HistoryUi { restore, restore_state, restore_up, .. } = st;
     controls::dialog(ui, RESTORE, restore_up, [360.0, 0.0], [560.0, 400.0], || {
         ui.text_wrapped(format!(
-            "Put {} back as the last commit has it? The working and staged changes are discarded; Studio cannot undo this. A file added since the last commit is only unstaged.",
+            "Put {} back as the last commit has it? The working and staged changes are discarded; ick cannot undo this. A file added since the last commit is only unstaged.",
             restore.join(", ")
         ));
         let stale = *restore_state != status.state;
         if stale {
             ui.text_wrapped("The files changed. Cancel and review the changes again.");
         } else if !drafts.is_empty() {
-            ui.text_wrapped("Save or close unsaved Studio drafts first.");
+            ui.text_wrapped("Save or close unsaved ick drafts first.");
         }
         let mut close = false;
         if controls::ghost(ui, "Cancel", "history-restore-cancel") {

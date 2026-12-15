@@ -1,3 +1,5 @@
+| a Halo 3 level's import lightmap bundles (`<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`) its last complete import did not write, and the pack folders and import bundles of a map with no level entry | after each Halo 3 import (same section) | `h3_import::h3_store_bsp_dirs` |
+| a level image (`<data>/store/images/<id>.{img,extents,entry}`) built by another builder version, from a store revision no longer current, or older than another image of its level, sandbox and revisions | after each Halo 1 and Halo 3 import and `h2 tags extract` ([asset-store.md](../../games/h1/asset-store.md), "Build on load") | `workspace::level_sandbox::sweep_data` |
 # Xbox storage boundary
 
 Status: Built.
@@ -63,7 +65,7 @@ A UWP host has none of these: it passes its package's LocalFolder to
 The game, Studio and the lab host keep what they leave in these
 directories to a bound (`host_dirs::tidy`,
 `crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
-and `complete`) and `h2-editor` call `tidy::run_due` at start; the lab host
+and `complete`) and `h2studio` call `tidy::run_due` at start; the lab host
 calls it before each job, with its `--data` root. It sweeps on a
 background thread, at most every six hours (the stamp `.tidy-stamp` in the
 cache dir), and skips anything it cannot remove. **Code**
@@ -95,7 +97,7 @@ Other waste goes where it is made, not in the sweep:
 | the `.tmp` of a texture pack, water pack or lightmap bundle whose write or rename failed | at once | `level_packs::write_whole` |
 | a Halo 3 level's `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders its last complete import did not write | after that import ([import.md](../../games/h3/import.md), "Stale BSP folders") | `h3_import::h3_store_bsp_dirs` |
 | the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` | after a Halo 1 store import, for each campaign level the store holds ([asset-store.md](../../games/h1/asset-store.md), "Import CLI") | `cmd_h1::h1_store_import::drop_converted_maps` |
-| a Halo 1 or Halo 3 tag variant (`<key>~<hash>`) no level entry and no current index line names, and a `<name>.tmp<n>` a stopped store write left under `<data>/tags/tags/<game>/` or `<data>/tags/<game>/` | after each import's last commit, once an hour old ([asset-store.md](../../games/h1/asset-store.md), "Stale variants") | `h1_store::Store::sweep` |
+| a Halo 1 or Halo 3 tag variant (`<key>~<hash>`) no level entry and no current index line names, and a `<name>.tmp<n>` a stopped store write left under `<data>/tags/tags/<game>/` or `<data>/tags/<game>/` | after each import's last commit, once an hour old ([asset-store.md](../../games/h1/asset-store.md), "Sweeping old variants") | `h1_store::Store::sweep` |
 
 #### The packages cache
 
@@ -296,9 +298,14 @@ lost under them.
 `LevelMapBackend` (`crates/runtime/vfs/src/level_map.rs`) serves a store
 level as `maps\<stem>.map` over the disc's `maps\` and, through
 `LevelPaths`, at the data partition content paths `new_maps` registers. It
-builds the image for (level, sandbox in force) when the file opens and
-reports a level whose key moved through `Backend::map_changed`
-([asset-store.md](../../games/h1/asset-store.md), "Build on load").
+serves the image for (level, sandbox in force), built and opened off the
+caller's thread (ahead for the table's levels and for those a background
+reader asks for, `Backend::prepare`), never waits on a background reader
+(`level_map::background_reader`), and reports a level whose key moved
+through `Backend::map_changed`
+
+([asset-store.md](../../games/h1/asset-store.md), "Build on load",
+"Resolved ahead").
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For

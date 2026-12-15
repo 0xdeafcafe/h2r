@@ -234,7 +234,7 @@ impl Panel {
         if mixed {
             crate::ui::states::empty(ui, "The selection spans several materials: select faces of one");
         } else if matches!(&self.binding, Some((_, None))) {
-            crate::ui::states::empty(ui, "This material has no texture Studio can read");
+            crate::ui::states::empty(ui, "This material has no texture ick can read");
         }
     }
 }

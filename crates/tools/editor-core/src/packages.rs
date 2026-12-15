@@ -345,7 +345,7 @@ mod tests {
         assert_eq!(o[1].file.as_deref(), Some("h2/h1_bloodgulch.map"));
         assert_eq!(o[1].source_sha256, Some(src.to_string()));
 
-        let maps = std::env::temp_dir().join(format!("h2-editor-pkgser-{}", std::process::id()));
+        let maps = std::env::temp_dir().join(format!("h2studio-pkgser-{}", std::process::id()));
         let dir = maps.join("h1_bloodgulch");
         let _ = std::fs::remove_dir_all(&maps);
         std::fs::create_dir_all(dir.join("h2")).unwrap();

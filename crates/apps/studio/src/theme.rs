@@ -118,9 +118,20 @@ pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
+    excludes_outside(TERMINAL_SYMBOLS)
+}
+
+/// The arrows (U+2190 to U+21FF) the text fonts take from JetBrains Mono:
+/// the bundled Inter has none, and Dear ImGui would draw "?" for the `→`
+/// in a value change (`8.0 → 10.0`).
+pub const TEXT_ARROWS: &[(u32, u32)] = &[(0x2190, 0x21FF)];
+
+/// The 16-bit codepoints outside `keep` (sorted, disjoint), as inclusive
+/// ranges: what a merged font is told to leave out.
+fn excludes_outside(keep: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut next = 1u32;
-    for &(lo, hi) in TERMINAL_SYMBOLS {
+    for &(lo, hi) in keep {
         if lo > next {
             out.push((next, lo - 1));
         }
@@ -161,6 +172,11 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
     let text = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
     [source(LUCIDE, size), text]
+}
+
+/// JetBrains Mono merged into a text font for [`TEXT_ARROWS`] alone.
+fn arrows(size: f32) -> FontSource<'static> {
+    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_ARROWS)))
 }
 
 fn icons(size: f32) -> FontSource<'static> {
@@ -204,9 +220,11 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     use ab_glyph::{Font, FontRef};
     let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
     let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
+    let mono = FontRef::try_from_slice(MONO).expect("bundled JetBrains Mono");
+    let arrow = |c: char| TEXT_ARROWS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
     let mut out: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0)
+        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
         .collect();
     out.dedup();
     out
@@ -216,18 +234,18 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 /// [`load_fonts`] also sets this thread's bold and caption fonts, which
 /// must stay the main context's.
 pub fn load_body_font(ctx: &mut Context) -> FontId {
-    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)])
+    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)])
 }
 
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
-    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)]);
-    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE)]);
-    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE)]);
-    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE)]);
-    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
-    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
+    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE), arrows(CAPTION_SIZE)]);
+    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE), arrows(TITLE_SIZE)]);
+    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE), arrows(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
@@ -365,6 +383,8 @@ pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
 pub const HOVER: [f32; 4] = grey(45);
 /// A pressed row or ghost button: a step darker than its hover.
 pub const PRESS: [f32; 4] = grey(39);
+/// The words a filter matched, behind a row's title (the Outliner).
+pub const FILTER_MARK: [f32; 4] = rgba(150, 188, 242, 0.26);
 /// The scenario and model viewports' clear (sRGB).
 pub const VIEWPORT_BG: [f32; 4] = grey(30);
 /// The plate under text on the viewport.
@@ -1873,7 +1893,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
+        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
@@ -3398,10 +3418,14 @@ pub(crate) fn map_card_h(ui: &Ui) -> f32 {
 }
 
 /// What a level card shows: its picture (a texture and the UVs that crop
-/// it to the thumbnail) or a tinted glyph, its name, the small line and
-/// whether it is the level open.
+/// it to the thumbnail), else a level's poster (`poster`, the one
+/// placeholder of a level with no picture, `welcome::poster`), else a
+/// tinted glyph; its name, the small line and whether it is the level open.
 pub(crate) struct MapCardLook<'a> {
     pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
+    /// The placeholder's tone when the card is a level's (`welcome::poster_of`);
+    /// `None` draws the glyph on a plain well (a tag, a source to import).
+    pub poster: Option<welcome::Poster>,
     pub glyph: (&'a str, [f32; 4]),
     pub title: &'a str,
     pub line: &'a str,
@@ -3417,11 +3441,12 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let dl = paint();
     paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
     let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
-    match card.picture {
-        Some((texture, uv0, uv1)) => {
+    match (card.picture, card.poster) {
+        (Some((texture, uv0, uv1)), _) => {
             ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
         }
-        None => {
+        (None, Some(p)) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, 0.0),
+        (None, None) => {
             dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
             let _icon = icon_size(ui, 28.0);
             let size = ui.calc_text_size(card.glyph.0);
@@ -3482,6 +3507,12 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
+/// The product's name as ick draws it (src/brand.rs), in the title font.
+pub fn wordmark(ui: &Ui, fonts: &Fonts) {
+    let _font = ui.push_font(fonts.title);
+    ui.text(crate::brand::PRODUCT);
+}
+
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
@@ -3505,6 +3536,12 @@ pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
 /// header's title. `None`, and the current font, before [`load_fonts`].
 pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// [`push_title`]'s SemiBold at `size`: the About photo's caption strip
+/// (`ui::about`), which scales with the frame.
+pub(crate) fn push_title_at(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
+    ui.push_font_with_size(TITLE_FONT.with(Cell::get), size)
 }
 
 /// Push the Medium font while the token lives: an active tab's label, as
@@ -4273,7 +4310,7 @@ mod icon_glyph_tests {
             "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
             "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
-            "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
+            "Find it\u{2026}", "Welcome to ick", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
@@ -4748,6 +4785,8 @@ pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
 pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
 pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
 pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+/// The cinematic timeline's markers.
+pub const TIMELINE_MARKER: [f32; 4] = [0.96, 0.64, 0.30, 1.0];
 
 /// The bytes view's tone bands behind the bytes, and their legend swatches.
 pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];

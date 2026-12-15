@@ -4,7 +4,7 @@
 //! fake that answers `near` with what the test says is in reach.
 
 use sim_objects::equipment_steps::{
-    Action, Body, Deploy, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, NoHost, Near, Refused, Route, Surface, Use,
+    Action, Body, Deploy, EquipmentStep, EquipmentStepHost, EquipmentSteps, Item, NoHost, Near, Refused, Surface, Use,
 };
 use sim_objects::movement::MovementModel;
 use sim_tags::formats::TagFormat;
@@ -370,9 +370,12 @@ fn the_step_gaps_without_a_store_and_ignores_another_games_definition() {
 fn the_registered_step_claims_halo_3_and_runs_under_its_model_only() {
     let mut steps = EquipmentSteps::default();
     crate::seam::register_equipment_in(&mut steps);
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-    assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
+    // The shared router (`sim_objects::bridge`): Halo 3's data under Halo
+    // 3's model runs the step; any other pair is a gap here (no Halo 2 entry).
+    let route = |want, data| format!("{:?}", steps.route(want, data));
+    assert_eq!(route(MovementModel::Halo3, MovementModel::Halo3), "Step(halo3)");
+    assert!(route(MovementModel::Halo2, MovementModel::Halo3).starts_with("Gap"));
+    assert!(route(MovementModel::Halo3, MovementModel::Halo2).starts_with("Gap"));
 }
 
 fn world_of(items: impl IntoIterator<Item = ItemState>) -> sim_world::World {

@@ -35,10 +35,14 @@ pub fn project_chip(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
 
 /// Which bars are open and the element each shows, by tag and the list's
 /// `tag.set` path (`parts`, `parts[0].bones`). A list not in it is folded
-/// and shows its first element. Not saved with the layout.
+/// and shows its first element. Not saved with the layout: a list this view
+/// has not decided yet takes the state its kind was last left in
+/// ([`Shown::decide`], [`super::Settings::open_lists`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     open: BTreeMap<u32, BTreeSet<String>>,
+    /// The lists whose open state this view has set, by tag.
+    decided: BTreeMap<u32, BTreeSet<String>>,
     element: BTreeMap<u32, BTreeMap<String, u32>>,
     /// The index typed into a list's **Move to** box, until it is used.
     move_to: BTreeMap<(u32, String), String>,
@@ -54,12 +58,24 @@ impl Shown {
 
     /// Open or fold the list at `path`. Whether that changed anything.
     pub fn set_open(&mut self, tag: TagId, path: &str, open: bool) -> bool {
+        self.decided.entry(tag.0).or_default().insert(path.to_owned());
         if open {
             return self.open.entry(tag.0).or_default().insert(path.to_owned());
         }
         let changed = self.open.get_mut(&tag.0).is_some_and(|s| s.remove(path));
         self.open.retain(|_, s| !s.is_empty());
         changed
+    }
+
+    /// Settle the open state of a list this view has not set yet: open
+    /// when `remembered` (its kind was last left open). Whether that
+    /// changed anything; a list already set keeps its state.
+    pub fn decide(&mut self, tag: TagId, path: &str, remembered: bool) -> bool {
+        if self.decided.get(&tag.0).is_some_and(|s| s.contains(path)) {
+            return false;
+        }
+        self.set_open(tag, path, remembered);
+        true
     }
 
     /// The element the list at `path` shows: the first unless another was
@@ -451,7 +467,15 @@ mod tests {
         assert_eq!(shown.element(tag(), "parts"), 3);
         assert!(shown.set_element(tag(), "parts", 0));
         assert!(shown.set_open(tag(), "parts", false));
-        assert_eq!(shown, Shown::default(), "nothing is kept for a list as it starts");
+        assert!(!shown.is_open(tag(), "parts"), "folded again");
+        assert_eq!(shown.element(tag(), "parts"), 0);
+        // Set once, a list keeps its state over what its kind was left as.
+        assert!(!shown.decide(tag(), "parts", true), "already set");
+        assert!(!shown.is_open(tag(), "parts"));
+        assert!(shown.decide(tag(), "sounds", true), "a list not set yet");
+        assert!(shown.is_open(tag(), "sounds"));
+        assert!(!shown.decide(tag(), "sounds", false));
+        assert!(shown.is_open(tag(), "sounds"));
     }
 
     #[test]
@@ -466,7 +490,7 @@ mod tests {
         assert!(!shown.is_open(tag(), "parts[1].bones"));
         assert!(!shown.is_open(tag(), "parts[1].bones[0].keys"));
         shown.fold_under(tag(), "");
-        assert_eq!(shown, Shown::default());
+        assert!(!shown.is_open(tag(), "parts") && !shown.is_open(tag(), "sounds"));
     }
 
     #[test]
@@ -497,7 +521,7 @@ mod tests {
     /// for its own reason.
     #[test]
     fn a_bar_says_which_of_its_commands_are_on() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-bars-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-bars-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -565,7 +589,7 @@ mod tests {
 
     #[test]
     fn a_move_is_one_undo_step() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-move-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-move-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

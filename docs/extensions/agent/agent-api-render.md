@@ -369,6 +369,20 @@ graph's own pass observer.
   it (`entry`), primitive, vertex and index counts, whether it blends or
   writes depth, `vs` (the packet's shader id) and `depth_func`. A stage
   that encodes its own commands reports only a count.
+- **The clouds.** With Graphics > Clouds On and a layer in force
+  (`render.clouds`' `in_force`), each game view's cloud layer is a pass
+  of its own on `SceneColour` with no depth, after the view's last
+  stage before its sorted transparents: `slots` holds that stage's
+  slot, `stages` is `["clouds"]`, and it has one draw for each of the
+  layer's passes, named in `vs` (`Clouds march`, `Clouds resolve`,
+  `Clouds shaft source`, `Clouds shafts`, `Clouds composite`) with the
+  texture each draws in `target`; the layer's first frame on a target
+  set lists the five `Clouds noise` compute passes first. Each draw
+  `samples` `SceneDepth`. A `snap` of that pass reads the scene's
+  colour with the layer composited
+  ([clouds.md](../../engine/native-render/post/clouds.md#the-passes)).
+  A whole-frame `render.capture` of a headless `h2 serve`
+  (`H2_BOOT_GFX`) draws the same walk and holds the layer.
 - **Sampled targets.** `samples` on a listed draw names the frame-graph
   targets its stage samples in place (`Stage::samples`), in the stage's
   order: `["Game(1)", "Game(22)"]`. These are what the draw's
@@ -668,9 +682,9 @@ h2 agent render.stats | jq .uploads
 `water` counts the water since the start: `found` (the loaded BSP's
 `edge_materials`, `edge_parts`, `pool_shaders`, `oceans`), `drawn`
 (`edge_views`, `ocean_stages`, `oceans` one per frame the ocean's pass
-records, beside it the program that frame drew with: `oceans_fresnel`
-under Reflections Full, `oceans_retail`, `oceans_fresnel_no_mirror` for
-Full on a pass with no mirror stage; `oceans_block_cold`) and `refused` (each draw not
+records, beside it the program that frame drew with: `oceans_mirror`
+under Reflections Planar or Full, `oceans_retail`, `oceans_mirror_no_stage` for
+Planar or Full on a pass with no mirror stage; `oceans_block_cold`) and `refused` (each draw not
 made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
 `ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent

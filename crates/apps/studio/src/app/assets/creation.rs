@@ -291,6 +291,7 @@ pub(crate) enum SourceView {
     Sound { clip: Clip, peaks: Vec<[i16; 2]> },
     Model(content_kit::mesh::Mesh),
     VrGrip(Box<super::vr_grip::GripSource>),
+    CampaignEvolved { scan: u64, container: String, name: String, metadata: serde_json::Value },
 }
 
 pub(crate) struct SourceAsset {
@@ -308,6 +309,7 @@ impl SourceAsset {
     pub fn title(&self) -> &str {
         match &self.view {
             SourceView::VrGrip(grip) => grip.source_name(),
+            SourceView::CampaignEvolved { name, .. } => name.rsplit('/').next().unwrap_or(name),
             _ => self.key.as_ref().map_or("", |key| key.path.as_str()),
         }
     }

@@ -571,6 +571,35 @@ impl App {
         self.tabs.front()
     }
 
+    /// Every tab's name as the document strip shows it, in its order: the
+    /// title (a HUD's after `HUD ·`), told apart from a twin by its key
+    /// ([`told_apart`]), with `* ` while it has unsaved edits
+    /// (docs/apps/studio/studio-redesign.md, "The document strip").
+    pub fn tab_names(&self) -> Vec<(Doc, String)> {
+        let docs = self.tabs.list();
+        let titles: Vec<_> = docs
+            .iter()
+            .map(|tab| {
+                let title = self.doc_title(tab.doc);
+                if tab.doc == Doc::Hud && title != "HUD" { format!("HUD · {title}") } else { title }
+            })
+            .collect();
+        let keys: Vec<_> = docs.iter().map(|tab| self.doc_key(tab.doc)).collect();
+        told_apart(&titles, &keys)
+            .into_iter()
+            .zip(docs)
+            .map(|(title, tab)| (tab.doc, if self.doc_dirty(tab.doc) { format!("* {title}") } else { title }))
+            .collect()
+    }
+
+    /// The front document's tab name, as the strip shows it: the window
+    /// title's (`brand::title`). The open level's when no other tab is in
+    /// front; none with nothing open.
+    pub fn front_tab_name(&self) -> Option<String> {
+        let front = self.front_doc().or_else(|| self.tabs.has(Doc::Map).then_some(Doc::Map))?;
+        self.tab_names().into_iter().find(|(doc, _)| *doc == front).map(|(_, name)| name)
+    }
+
     /// The editor a tab's document opens in: a tool's for a tool document,
     /// the kind registry's for a tag.
     pub fn doc_tool(&self, doc: Doc) -> ToolKind {
@@ -1626,6 +1655,7 @@ impl App {
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",
+                super::assets::SourceView::CampaignEvolved { .. } => "campaign_evolved_source",
             });
         }
         if let Some(item) = &tab.item {
@@ -1672,4 +1702,37 @@ mod front_tests {
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
     }
+}
+
+/// Tab names told apart: a name two tabs share gains the nearest part of
+/// its key that differs from the others' (`kit · test` beside
+/// `kit · other`), so two tags of one name, or one tag of two groups,
+/// read apart. A name no other tab shares stays as it is.
+pub fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
+    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
+            if twins.is_empty() {
+                return name.clone();
+            }
+            let mine = &parts[i];
+            // The part nearest the end, counted from the end, where every
+            // twin's key differs from this one, else where one of them does.
+            let differ = |j: usize, back: usize| {
+                let theirs = &parts[j];
+                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
+            };
+            let differs = (1..=mine.len())
+                .find(|&back| twins.iter().all(|&j| differ(j, back)))
+                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
+            match differs.map(|back| &mine[mine.len() - back]) {
+                Some(part) if part != name => format!("{name} \u{b7} {part}"),
+                _ => name.clone(),
+            }
+        })
+        .collect()
 }

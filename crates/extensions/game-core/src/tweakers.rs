@@ -1,5 +1,5 @@
 //! Our game type rows at the bottom of the custom game's game type list,
-//! under Territories: Party Games, Firefight and Siege ([`community::Row`];
+//! under Territories: Party Games, Firefight, Siege and Incursion ([`community::Row`];
 //! docs/formats/variants/community-gametypes.md "Tweakers").
 //!
 //! **The list** (read from the XBE, 2026-11-21, static). Change Rules on
@@ -91,6 +91,7 @@ pub const SLAYER_WORD: i16 = 0;
 pub const PARTY_WORD: i16 = 9;
 pub const FIREFIGHT_WORD: i16 = 10;
 pub const SIEGE_WORD: i16 = 11;
+pub const INCURSION_WORD: i16 = 12;
 /// Slayer's pane (index 0), the one our rows show with their texts.
 pub const SLAYER_PANE: i16 = 0;
 /// The pane's text blocks: the description (block 0) and the title
@@ -158,6 +159,7 @@ pub fn word_of_row(row: Row) -> i16 {
         Row::PartyGames => PARTY_WORD,
         Row::Firefight => FIREFIGHT_WORD,
         Row::Siege => SIEGE_WORD,
+        Row::Incursion => INCURSION_WORD,
     }
 }
 
@@ -545,7 +547,7 @@ pub async fn pane(
     }
     let picture = match ours {
         Row::PartyGames => "picture-party-games",
-        Row::Firefight => "picture-firefight",
+        Row::Firefight | Row::Incursion => "picture-firefight",
         Row::Siege => "picture-siege",
     };
     if let Some(image) = crate::ui_art::MP_GAMES.image(picture) {
@@ -723,6 +725,11 @@ const REOPEN_LABELS: [[&str; 3]; Row::ALL.len()] = [
         "tweakers: reopen a Siege list (settings)",
         "tweakers: reopen a Siege list (lobby)",
         "tweakers: reopen a Siege list (pick)",
+    ],
+    [
+        "tweakers: reopen an Incursion list (settings)",
+        "tweakers: reopen an Incursion list (lobby)",
+        "tweakers: reopen an Incursion list (pick)",
     ],
 ];
 

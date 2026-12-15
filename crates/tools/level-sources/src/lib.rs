@@ -153,9 +153,11 @@ pub trait Finder: Send + Sync {
     }
     /// The picture of level `stem` of `source`, as the encoded PNG or JPEG
     /// bytes the game's own files give it, read at run time from the
-    /// user's disc, folder or store (`data` is the data root). `None` when
-    /// the game has none; nothing stands in. Only called for a source of
-    /// this game, off the UI thread.
+    /// user's disc, folder or store (`data` is the data root), or for a map
+    /// whose files carry none, an official picture the game's crate keeps
+    /// in the checkout.
+    /// `None` when there is none; the caller draws its placeholder. Only
+    /// called for a source of this game, off the UI thread.
     fn picture(&self, _source: &Found, _stem: &str, _data: &Path) -> Option<Vec<u8>> {
         None
     }

@@ -84,8 +84,16 @@ func (q cohort) group(level string) string {
 			return "a50+d20"
 		case "halo1/b40", "halo1/c40":
 			return "b40+c40"
-		case "halo3/040_voi", "halo3/050_floodvoi":
-			return "040_voi+050_floodvoi"
+		case "halo2/03a_oldmombasa", "halo2/03b_newmombasa":
+			return "03a_oldmombasa+03b_newmombasa"
+		case "halo2/04a_gasgiant", "halo2/04b_floodlab":
+			return "04a_gasgiant+04b_floodlab"
+		case "halo2/00a_introduction", "halo2/07a_highcharity", "halo2/07b_forerunnership":
+			return "00a_introduction+07a_highcharity+07b_forerunnership"
+		case "halo2/08a_deltacliffs", "halo2/08b_deltacontrol":
+			return "08a_deltacliffs+08b_deltacontrol"
+		case "halo3/040_voi", "halo3/050_floodvoi", "halo3/110_hc":
+			return "040_voi+050_floodvoi+110_hc"
 		}
 	}
 	if q.game != "halo2" || q.mode == "mp" {

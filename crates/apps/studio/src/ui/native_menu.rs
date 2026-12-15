@@ -28,6 +28,7 @@ mod appkit {
     //! Other hosts draw the menus in the window.
     use super::{Menu, State};
 
+    pub(super) fn name_process() {}
     pub(super) fn install(_menus: &[Menu]) -> bool {
         false
     }
@@ -323,6 +324,13 @@ pub(super) fn flat(menus: &[Menu]) -> Vec<Entry> {
 }
 
 impl Studio {
+    /// Give the process the product's name (`brand::PRODUCT`),
+    /// which the macOS app menu and the Dock show. Call it before the
+    /// event loop exists; other hosts do nothing.
+    pub fn name_process() {
+        appkit::name_process();
+    }
+
     /// Put the menus in the system menu bar and stop drawing them in the
     /// window. Hosts with no system menu bar draw them in the window.
     pub fn install_native_menu(&mut self, app: &App) {
@@ -578,10 +586,15 @@ mod tests {
         let app = App::new();
         let menus = menus(&app);
         let titles: Vec<_> = menus.iter().map(|m| m.title).collect();
-        assert_eq!(titles, ["Studio", "File", "Edit", "View", "Go", "Game", "Window", "Help"]);
+        assert_eq!(titles, [crate::brand::PRODUCT, "File", "Edit", "View", "Go", "Game", "Window", "Help"]);
         let all = items(&menus);
         let menu_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).map(|(m, _)| *m);
-        assert_eq!(menu_of("quit"), Some("Studio"));
+        assert_eq!(menu_of("quit"), Some(crate::brand::PRODUCT));
+        // About opens ick's own window (`ui::about`) on every host, not
+        // AppKit's panel.
+        assert_eq!(menu_of("about"), Some(crate::brand::PRODUCT));
+        let about = all.iter().find(|(_, i)| i.entry.id() == Some("about")).unwrap();
+        assert!(matches!(about.1.entry.run(), Some(Run::Window(WindowItem::About))));
         // File owns open, save, export and Close scenario.
         for id in ["open-source", "save", "export-map", "close-scenario"] {
             assert_eq!(menu_of(id), Some("File"), "{id}");

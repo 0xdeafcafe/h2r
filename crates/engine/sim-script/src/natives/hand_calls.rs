@@ -1,4 +1,4 @@
-//! The builtins `scripts/hs-gen.py` refuses to emit as a guest call because
+//! The builtins `cargo xtask gen hs-gen` refuses to emit as a guest call because
 //! the evaluator does more than load cells and call a leaf: it branches on
 //! its arguments, tests an object's bits, answers a real from the leaf, hands
 //! the leaf a pointer to a local, or chains a second call. Each body is

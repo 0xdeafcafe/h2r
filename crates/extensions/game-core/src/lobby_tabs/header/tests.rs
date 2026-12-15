@@ -97,7 +97,8 @@ fn the_place_is_the_squad_sessions_network_class_not_its_stage() {
     assert_eq!(place_now(&lobby_at(true, 2)), Some(Place::XboxLive));
     assert_eq!(place_now(&lobby_at(true, 1)), Some(Place::SystemLink));
     assert_eq!(place_now(&lobby_at(false, 0)), Some(Place::SplitScreen));
-    assert_eq!(place_now(&lobby_at(true, 0)), None, "an offline class while networked");
+    assert_eq!(place_now(&lobby_at(true, 0)), Some(Place::SplitScreen));
+    assert_eq!(place(true, Some(3)), None);
     // And so CO-OP on a Live party is on, not refused for System Link.
     let facts = Facts {
         live_co_op: true,

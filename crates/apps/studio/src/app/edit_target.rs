@@ -165,6 +165,10 @@ pub struct EditState {
     /// A write into shared data waiting for the tab's **Edit both**
     /// (`app/tag_shared.rs`).
     pub(super) shared_ask: Option<super::tag_shared::SharedAsk>,
+    /// The last tag edit refused for another reason, by the tag it named
+    /// (`App::tag_refusal`): the side panel's inspector says it under the
+    /// tag's fields, so a refusal never needs another page.
+    pub(super) refused: Option<(map::TagId, String)>,
 }
 
 enum HeldSave {

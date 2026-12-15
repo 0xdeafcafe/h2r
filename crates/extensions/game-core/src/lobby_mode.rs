@@ -992,6 +992,13 @@ fn load_state(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// At the Split Screen row's test only, take the direct path to the
+/// players screen (0x230a42). The other arm opens dialog 0x78 whose
+/// confirmation calls 0x6cb60 and signs every controller out of Live.
+fn skip_split_screen_sign_out(cpu: &mut runtime::CpuAbi) {
+    cpu.eax &= !0xff;
+}
+
 impl hooks::Feature for LobbyMode {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -1008,6 +1015,16 @@ impl hooks::Feature for LobbyMode {
         use guest_layout::points::{
             SQUAD_SETTINGS_LIST_CTOR as CTOR, SQUAD_SETTINGS_ROW_CHOSEN, SQUAD_SETTINGS_ROW_TEXT,
         };
+        b.raw()
+            .before(
+                &guest_layout::points::lobby_sites::SPLIT_SCREEN_SIGN_OUT,
+                "stay signed in to Live for Split Screen",
+                |c| {
+                    skip_split_screen_sign_out(c.cpu);
+                    Ok(Flow::Continue)
+                },
+            )
+            .context_only();
         // The texts: a slot each, served to TEXT_SET by our locale source.
         let len = IDS.len * crate::ui_kit::screen::SLOT_LEN;
         let base = b.guest_alloc(len.next_multiple_of(0x1000), Permissions::RW)?;

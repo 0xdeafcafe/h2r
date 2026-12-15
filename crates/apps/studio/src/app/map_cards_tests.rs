@@ -25,7 +25,7 @@ pub(crate) struct Temp(pub PathBuf);
 impl Temp {
     pub(crate) fn new(tag: &str) -> Self {
         let dir =
-            std::env::temp_dir().join(format!("h2-editor-cards-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("h2studio-cards-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
@@ -378,6 +378,7 @@ fn a_package_s_image_is_its_picture() {
     let maps = content::store::maps_dir(&data);
     let out = read_packages(
         &maps,
+        &[],
         &[
             ("yard-edit".into(), "../yard-edit/preview.png".into()),
             ("yard-edit".into(), "/etc/hosts".into()),
@@ -396,4 +397,47 @@ fn menu_and_shared_maps_have_names_of_their_own() {
     assert_eq!(shared_map_name("MainMenu"), Some("Main menu"));
     assert_eq!(shared_map_name("single_player_shared"), Some("Single-player shared"));
     assert_eq!(shared_map_name("ascension"), None);
+}
+
+/// A converted Halo 1 map's picture is its game's own menu picture, the
+/// one the import keeps in the store; a package with none there keeps its
+/// `[package] image`.
+#[test]
+fn a_converted_halo_1_package_shows_its_menu_picture_over_its_image() {
+    let t = Temp::new("package-menu");
+    let data = t.0.join("data");
+    let image = package_with_picture(&data);
+    let menu = pixels(3, 2, 0x42);
+    let mut png = Vec::new();
+    assets::png::write_rgba(&mut png, 3, 2, &menu).unwrap();
+    let store = content::store::tags_root(&data).join("halo1");
+    let level = h1_store::level_dir(&store, "yard");
+    std::fs::create_dir_all(&level).unwrap();
+    std::fs::write(level.join(h1_store::MENU_PICTURE), png).unwrap();
+    let maps = content::store::maps_dir(&data);
+    let images = [("yard-edit".to_owned(), "preview.png".to_owned())];
+    let menus = [("yard-edit".to_owned(), level.join(h1_store::MENU_PICTURE))];
+    let out = read_packages(&maps, &menus, &images);
+    let p = out.get("yard-edit").and_then(|c| c.picture.clone()).expect("a picture");
+    assert_eq!((p.width, p.height, &p.rgba), (3, 2, &menu));
+    let none = [("yard-edit".to_owned(), level.join("missing.png"))];
+    let out = read_packages(&maps, &none, &images);
+    let p = out.get("yard-edit").and_then(|c| c.picture.clone()).expect("a picture");
+    assert_eq!((p.width, p.height, &p.rgba), (2, 2, &image), "no menu picture: the package's image");
+}
+
+/// A Halo 1 `ui.map` without the menu's map pictures (an invented one)
+/// pictures no map, and a disc whose `ui.map` has none gives none: the
+/// card falls back to the rendered one, then the placeholder.
+#[test]
+fn a_halo_1_menu_with_no_map_pictures_gives_none() {
+    use h1_map::testing;
+    let ui = h1_map::H1Map::from_reader(std::io::Cursor::new(testing::tiny_map())).unwrap();
+    assert!(map_cards::halo1_menu_picture(&ui, "bloodgulch").is_none());
+    assert!(map_cards::halo1_menu_picture(&ui, "a10").is_none());
+    let t = Temp::new("h1-menu-disc");
+    let disc = t.0.join("halo1.iso");
+    std::fs::write(&disc, testing::campaign_disc()).unwrap();
+    assert!(map_cards::halo1_menu_pictures(&disc, &["a10", "bloodgulch"]).is_empty());
+    assert!(map_cards::halo1_menu_pictures(&t.0.join("missing.iso"), &["a10"]).is_empty());
 }

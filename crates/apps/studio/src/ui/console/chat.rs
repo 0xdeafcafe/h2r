@@ -301,8 +301,7 @@ impl Chat {
                 ui.text(format!("Signing in to {} in Rush.", h.label()));
                 ui.same_line();
                 let done = crate::ui::controls::ghost(ui, "Done", "console-chat-signed-in");
-                let _font = ui.push_font(fonts.terminal);
-                terminal.draw(ui, app);
+                terminal.draw(ui, app, fonts);
                 // The sign-in ended, or the user is done: check again.
                 if done || terminal.exited() {
                     next = Some(Phase::Idle);
@@ -311,8 +310,7 @@ impl Chat {
             Phase::Running(terminal, plan) => {
                 switch = self.native.draw(ui, app, plan, &self.run, self.sending.is_some());
                 if self.native.hosted {
-                    let _font = ui.push_font(fonts.terminal);
-                    terminal.draw(ui, app);
+                    terminal.draw(ui, app, fonts);
                 } else {
                     terminal.blur();
                 }

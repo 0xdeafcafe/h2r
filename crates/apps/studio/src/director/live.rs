@@ -77,6 +77,12 @@ pub(crate) fn geometry(
 
 type Shared = Arc<Mutex<State>>;
 
+// Calls are serviced at game boundaries. A cold frame can be much longer
+// than the ordinary Studio client's ten-second read timeout.
+const GAME_REPLY_TIMEOUT: Duration = Duration::from_secs(45);
+// Leave time for the companion's seven-second drain and final status.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
 struct State {
     phase: &'static str,
     info: Value,
@@ -85,6 +91,8 @@ struct State {
     session_open: bool,
     trace: File,
     started: Instant,
+    stop_timer: Option<mpsc::Sender<()>>,
+    action_sink: Option<fn(&Value)>,
     // A one-element mailbox. If session start or send is slow, replace the
     // unsent sample with the latest, never queue a backlog of stale pushes.
     push: Option<Value>,
@@ -113,6 +121,8 @@ impl State {
             session_open: false,
             trace,
             started: Instant::now(),
+            stop_timer: None,
+            action_sink: None,
             push: None,
         };
         state.record(json!({"kind":"run","version":1,"config":state.info}));
@@ -148,6 +158,11 @@ impl State {
             && let Err(error) = writeln!(self.trace, "{row}")
         {
             self.info["trace_error"] = json!(error.to_string());
+        }
+        if let Some(send) = self.action_sink
+            && let Some(action) = visible_action(&self.info, &row)
+        {
+            send(&action);
         }
     }
 
@@ -193,6 +208,62 @@ impl State {
     }
 }
 
+// Keep the socket open for an outstanding commit and native retirement.
+// On completion dropping the sender disarms the timer, even during grace.
+// Shutdown only breaks local I/O. It cannot revoke a submitted host edit.
+fn watch_stop(rx: mpsc::Receiver<()>, socket: agent_proto::ConnectionShutdown, grace: Duration) {
+    if rx.recv().is_ok() && matches!(rx.recv_timeout(grace), Err(mpsc::RecvTimeoutError::Timeout)) {
+        let _ = socket.shutdown();
+    }
+}
+
+fn with_game(
+    endpoint: &Endpoint,
+    task: &Shared,
+    run: impl FnOnce(ClientLink) -> Result<(), String>,
+) -> Result<(), String> {
+    let (mut link, socket) = ClientLink::incursion(endpoint, GAME_REPLY_TIMEOUT)?;
+    let (tx, rx) = mpsc::channel();
+    {
+        let mut state = task.lock().unwrap();
+        if !state.active() {
+            return Ok(());
+        }
+        state.stop_timer = Some(tx);
+    }
+    let timer = thread::Builder::new()
+        .name("incursion-stop".into())
+        .spawn(move || watch_stop(rx, socket, STOP_GRACE))
+        .map_err(|e| e.to_string())?;
+    let result = link.discover().and_then(|()| {
+        if task.lock().unwrap().active() {
+            run(link)
+        } else {
+            Ok(())
+        }
+    });
+    task.lock().unwrap().stop_timer.take();
+    let _ = timer.join();
+    result
+}
+
+// Only acknowledged actions the player can judge. Never expose a proposal
+// or pending destination. The trace supplies the full plan via run and tick.
+fn visible_action(info: &Value, row: &Value) -> Option<Value> {
+    let (kind, index) = match row["kind"].as_str()? {
+        "canyon" => ("canyon", 0),
+        "reveal" => ("reveal", row["index"].as_u64()?),
+        "apply" if row["result"]["action"] == "redirect" && row["error"].is_null() => {
+            ("redirect", info["index"].as_u64()?)
+        }
+        _ => return None,
+    };
+    Some(json!({
+        "run":info["run"], "kind":kind, "index":index, "tick":row["tick"],
+        "elapsed_ms":row["elapsed_ms"], "decision":row["decision"], "seed":info["seed"]
+    }))
+}
+
 #[derive(Default)]
 pub struct Handle {
     state: Option<Shared>,
@@ -213,6 +284,16 @@ impl Handle {
     }
 
     pub fn start(&mut self, endpoint: Endpoint, config: Config) -> Result<Value, String> {
+        self.start_with_actions(endpoint, config, None)
+    }
+
+    /// Direct play supplies a local sink for the action the player can rate.
+    pub fn start_with_actions(
+        &mut self,
+        endpoint: Endpoint,
+        config: Config,
+        action_sink: Option<fn(&Value)>,
+    ) -> Result<Value, String> {
         if config.native
             && (config.neural_seed.is_none()
                 || !config.traversal
@@ -224,12 +305,14 @@ impl Handle {
         if self.running() {
             return Err("An Incursion run is still active".into());
         }
-        let state = Arc::new(Mutex::new(State::new(&config)?));
+        let mut initial = State::new(&config)?;
+        initial.action_sink = action_sink;
+        let state = Arc::new(Mutex::new(initial));
         let task = state.clone();
         let worker = thread::Builder::new()
             .name("incursion".into())
             .spawn(move || {
-                let result = ClientLink::connect(&endpoint).and_then(|mut game| {
+                let result = with_game(&endpoint, &task, |mut game| {
                     let (tx, rx) = mpsc::sync_channel(1);
                     // Neural proposals run on the game worker with its current sample.
                     // Never start a conversation or a listener for this source.
@@ -261,6 +344,9 @@ impl Handle {
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             if state.active() {
                 state.phase = "stopping";
+                if let Some(timer) = &state.stop_timer {
+                    let _ = timer.send(());
+                }
                 state.close_session(None);
             }
         }

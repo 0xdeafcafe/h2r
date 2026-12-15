@@ -27,8 +27,20 @@ pub fn import(
         for path in drop_converted_maps(r.data) {
             say_out(format!("removed {}: the store holds its level", path.display()));
         }
+        // The images the import left nothing building (same-revision
+        // duplicates, a replaced revision).
+        let images = sweep_images(r.data);
+        if images != 0 {
+            say_out(format!("removed {images} level image(s) nothing builds any more"));
+        }
     }
     Ok(sum)
+}
+
+/// [`workspace::level_sandbox::sweep_data`]: the level images nothing builds
+/// any more after an import changed the store; their number.
+pub fn sweep_images(data: &Path) -> usize {
+    workspace::level_sandbox::sweep_data(data).len()
 }
 
 /// Removes `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map`, the

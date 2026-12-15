@@ -43,6 +43,12 @@ impl Search {
         self.exhausted
     }
 
+    /// Every polygon the last search reached: after exhaustion, the whole
+    /// reachable set ([`Self::reached`]).
+    pub(super) fn reached_list(&self) -> &[u32] {
+        &self.touched
+    }
+
     pub(super) fn corridor(
         &mut self,
         mesh: &NavMesh,

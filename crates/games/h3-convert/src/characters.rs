@@ -485,7 +485,7 @@ pub fn coop_seat_role(player_type: u16) -> Option<&'static str> {
 }
 
 /// The multiplayer Elite (V: every multiplayer map on the disc holds
-/// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
+/// these, cargo xtask probe h3-sandbox-inventory): `mp_elite`, its hands and body
 /// models, the first-person graphs under the Arbiter's (`dervish`) folder,
 /// the `elite` HUD; written over Halo 2's `elite_mp`.
 pub const ELITE: Player = Player {

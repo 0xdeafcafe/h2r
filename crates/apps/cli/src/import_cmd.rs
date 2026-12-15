@@ -8,7 +8,7 @@
 //! | [`Part::MapPack`] | the Map Pack converter | its converter version or disc changed |
 //! | [`Part::Halo2Vista`] | the Halo 2 Vista converter (`ark_install::vista`) | its converter version, a Vista map or a shared cache changed |
 //! | [`Part::Halo1`] | the Halo 1 tag store import | `h1_store_import::converter_version()` or a source changed |
-//! | [`Part::Halo3`] | the Halo 3 tag store import | `h3_store_import::CONVERTER` or the disc changed |
+//! | [`Part::Halo3`] | the Halo 3 tag store import | a part of `h3_store_parts::converter_version()` or the disc changed |
 //!
 //! Staleness of the converters is read from their own stamps
 //! (`workspace::pending`: a unit's key covers the converter's version), so

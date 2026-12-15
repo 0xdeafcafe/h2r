@@ -426,6 +426,9 @@ pub struct GameWorld {
     /// The alpha tests the debug views' fixed pass keeps the holes of
     /// (`crate::cutouts::world_layer3_cutouts`), as the game's view does.
     pub layer3_cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    /// The tag name of each drawn material's shader, which names a
+    /// material in `refused` (a Dynamic gap names its shader).
+    pub shader_names: HashMap<u16, String>,
 }
 
 impl std::fmt::Debug for GameWorld {
@@ -557,7 +560,20 @@ impl GameWorld {
         let (lights, interiors) = (set.lights(), set.interiors(gi_volume::INTERIOR_OPENNESS));
         let to_sun = sky_sun.as_ref().map_or(crate::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
         let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, interiors, lights, to_sun, true).map(Arc::new);
-        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts }
+        // The lit surfaces Dynamic cannot reach, each named: a per-vertex lit
+        // placement's pass reads its baked vertex colour, with no arm
+        // (dynamic-cluster-light.md, "Gaps").
+        let mut shader_names = HashMap::new();
+        for &m in programs.keys() {
+            if let Some(name) = layer3.shaders.get(usize::from(m)).and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone())) {
+                shader_names.insert(m, name);
+            }
+        }
+        for m in vertex_lit_materials(&layer3.implementations, programs.keys().copied()) {
+            let name = shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+            refused.insert(format!("Dynamic gap: {name} (a per-vertex lit placement reads its baked vertex colour; no Dynamic arm)"), 1);
+        }
+        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts, shader_names }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -621,8 +637,12 @@ impl GameWorld {
             }
             match light.sky {
                 None | Some(Ok(0)) => {}
-                Some(Ok(missing)) => {
-                    refused.insert("lightmap batches that cannot draw the live sky term (no arm or animated frames)".into(), missing);
+                Some(Ok(_)) => {
+                    // Each lit surface off Dynamic, by its shader's name.
+                    for (m, why) in set.sky_gaps() {
+                        let name = self.shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+                        refused.insert(format!("Dynamic gap: {name} ({why}); retail's page draws"), 1);
+                    }
                 }
                 Some(Err(why)) => {
                     refused.insert(format!("Dynamic: {why}"), 1);
@@ -686,6 +706,18 @@ impl LightInstalled {
         }
         .unwrap_or([0.0; 3])
     }
+}
+
+/// The drawn materials (`drawn`) whose layer-3 pass is the per-vertex lit
+/// implementation (`layers_load::Layer3Materials`, implementation 1): they
+/// read the placement's baked vertex colour, not a lightmap stage, so
+/// Dynamic's arm has nothing to replace and they are its gaps
+/// (dynamic-cluster-light.md, "Gaps"). Ascending.
+pub fn vertex_lit_materials(implementations: &[usize], drawn: impl IntoIterator<Item = u16>) -> Vec<u16> {
+    let mut out: Vec<u16> = drawn.into_iter().filter(|&m| implementations.get(usize::from(m)) == Some(&1)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// Binds a world's light as the game's world load does, for every host:

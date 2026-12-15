@@ -61,6 +61,7 @@ workspace_library(
         "//crates/games/h1-contract:h1-contract",
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-store:h1-store",
+        "//crates/platform/assets:assets",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/scenario-edit:scenario-edit",

@@ -38,7 +38,7 @@ workspace_library(
     name = "studio",
     crate = "studio",
     crate_root = "crates/apps/studio/src/lib.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
+    description = "h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -112,6 +112,10 @@ workspace_library(
         "//crates/formats/vr-grip:vr-grip",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/games/campaign-evolved-import:campaign-evolved-import",
+        "//crates/games/campaign-evolved-map:campaign-evolved-map",
+        "//crates/games/campaign-evolved-tags:campaign-evolved-tags",
+        "//crates/games/campaign-evolved-view:campaign-evolved-view",
         "//crates/games/h1-convert:h1-convert",
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
@@ -175,7 +179,7 @@ workspace_test(
     name = "unit-tests",
     crate = "studio",
     crate_root = "crates/apps/studio/src/lib.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
+    description = "h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -252,6 +256,10 @@ workspace_test(
         "//crates/formats/vr-grip:vr-grip",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/games/campaign-evolved-import:campaign-evolved-import",
+        "//crates/games/campaign-evolved-map:campaign-evolved-map",
+        "//crates/games/campaign-evolved-tags:campaign-evolved-tags",
+        "//crates/games/campaign-evolved-view:campaign-evolved-view",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-convert:h1-convert",
         "//crates/games/h1-map:h1-map",
@@ -313,10 +321,10 @@ workspace_test(
 )
 
 workspace_binary(
-    name = "h2-editor",
-    crate = "h2_editor",
+    name = "h2studio",
+    crate = "h2studio",
     crate_root = "crates/apps/studio/src/main.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
+    description = "h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -390,6 +398,10 @@ workspace_binary(
         "//crates/formats/vr-grip:vr-grip",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/games/campaign-evolved-import:campaign-evolved-import",
+        "//crates/games/campaign-evolved-map:campaign-evolved-map",
+        "//crates/games/campaign-evolved-tags:campaign-evolved-tags",
+        "//crates/games/campaign-evolved-view:campaign-evolved-view",
         "//crates/games/h1-convert:h1-convert",
         "//crates/games/h1-map:h1-map",
         "//crates/games/h1-objects:h1-objects",
@@ -451,10 +463,10 @@ workspace_binary(
 )
 
 workspace_test(
-    name = "h2-editor-unit-tests",
-    crate = "h2_editor",
+    name = "h2studio-unit-tests",
+    crate = "h2studio",
     crate_root = "crates/apps/studio/src/main.rs",
-    description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
+    description = "h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists",
     features = [
         "decline",
         "default",
@@ -531,6 +543,10 @@ workspace_test(
         "//crates/formats/vr-grip:vr-grip",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
+        "//crates/games/campaign-evolved-import:campaign-evolved-import",
+        "//crates/games/campaign-evolved-map:campaign-evolved-map",
+        "//crates/games/campaign-evolved-tags:campaign-evolved-tags",
+        "//crates/games/campaign-evolved-view:campaign-evolved-view",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-convert:h1-convert",
         "//crates/games/h1-map:h1-map",

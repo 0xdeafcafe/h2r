@@ -348,16 +348,20 @@ removes each raw file under `<repo>/raw/` that nothing names:
 | a manifest's low-detail region | `<repo>/maps/<map>.txt` |
 | an extent table | every `*.extents` under the repository (`maps/`, the re-extract stash) |
 | a level image's extent table | `<data>/store/images/*.extents`, beside a repository at `<data>/tags` (`prune::beside`) |
+| a Halo 3 texture pack's index | `<data>/materials/*/textures.h2tp` beside a repository at `<data>/tags`: each entry's pixel hash ([materials.md](../../games/h3/materials.md), "The texture pack"); a pack of version 1 held its own pixels and names none |
 
 | Caller | When | Grace |
 |---|---|---|
 | `extract::update` (`h2 tags extract`, `compile::prepare`, Studio's extraction) | last, after a reset; the result is `Updated::pruned` and `h2 tags extract` prints it | a file written in the last hour stays (`prune::GRACE`): a level image build stores raw files before the table naming them |
 | Studio's `workspace.prune` | on demand | none |
+| `h2 import halo1` and `h2 import halo3`, and the imports a start runs (`h1_store::Store::prune_raws`) | after the store's commit and `Store::sweep` ([asset-store.md](../../games/h1/asset-store.md), "Sweeping old variants"); the import prints `store: removed <n> raw file(s) nothing names` | the hour (`h1_store::RAW_GRACE`, `prune::GRACE`) |
 
-A tag file that does not decode, or an extent table that does not parse,
-stops the prune with nothing removed. Tested by `tags`
-`repo::prune::tests` and `tag_repo_build`
-`a_reset_extraction_prunes_raws_nothing_names`.
+A tag file that does not decode, or an extent table or texture pack index
+that does not parse, stops the prune with nothing removed. Tested by `tags`
+`repo::prune::tests`, `tag_repo_build`
+`a_reset_extraction_prunes_raws_nothing_names`, `h1_store`
+`a_reimport_leaves_no_unnamed_raws` and `h3_import`
+`texture_packs_of_the_same_maps_store_their_pixels_once`.
 
 ### The Map Pack
 

@@ -16,26 +16,43 @@ mode is read back from that state on every machine.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 
+## Split Screen while signed in
+
+The main menu opens local player selection without signing controllers out
+of Xbox Live. In `crates/extensions/game-core/src/lobby_mode.rs`, the hook
+at `SPLIT_SCREEN_SIGN_OUT` clears AL before the test at `0x230a22`. This
+skips dialog `0x78` and takes the local loader path with mode 1.
+The shared sign-in query and System Link keep their retail behaviour.
+
 ## Incursion from Custom Games
 
-On macOS or Linux, start a solo Split Screen or System Link custom lobby.
-Open **Game Setup → Change Rules → Party Games → Incursion**.
+On macOS or Linux, start a solo Split Screen, System Link or Xbox Live custom lobby.
+Open **Game Setup → Change Rules → Incursion**.
 **Quick Options** sets Objectives, Exits, Respawn Time, Starting Weapon,
 Shields and the day-night cycle. Choose **Director** to let the local
 model pick objectives or exits as you play.
 
-**Start Game** restarts the application into a private expedition.
+Entering Split Screen keeps your Xbox Live sign-in. **Start Game** leaves
+the lobby and restarts the application into a private offline expedition.
 The generated level takes the place of the lobby map. If the lobby is
-still checking for a matching `h2-editor`, press Start again when ready.
+still checking for a matching build of Ick, the Halo 2 Editing Studio
+(`h2studio`), press Start again when ready.
+
+The private System Link lobby starts automatically. Wait for the map to
+load. The neural Director runs in the background without manual pairing.
+
+The game clears its own starter map override on a fresh expedition.
+Externally supplied map overrides, lab jobs and Ick playtests retain control
+of their own sessions.
 
 The private host signs in player one from the first local profile slot
 (`editor_bots/profile.rs`). Keyboard and controller input use the same
-menu actions. Other profiles, remote players, Clankers, Xbox Live and
+menu actions. Other profiles, remote players, Clankers and
 Forge are unsupported. The lobby status explains a refusal.
 
 `crates/extensions/game-core/src/incursion_menu.rs` checks the effective
 script prefix, including the block Quick Options edited. The desktop
-launcher checks Studio on selection. Incursion is absent from the pause
+launcher checks Ick on selection. Incursion is absent from the pause
 menu's next-round picker.
 
 A on row zero (`LOBBY_ROW_PRESS`)
@@ -498,7 +515,7 @@ in another owner's files, named in its row.
   the squad session's mode (`+0x49a4` equal to 2 in states 3 to 8, as
   `0x64160` reads it), and the co-op lobby from the session's campaign
   difficulty (`lobby_tabs::header::retail_mode`).
-- That our rows (Party Games, Firefight, Siege) show on SELECT
+- That our rows (Party Games, Firefight, Siege, Incursion) show on SELECT
   GAME (screen 207): their hooks are on and the list has room, but a
   play of the single-row version found no row. The next check is
   the log line "tweakers: rows added to screen 207" and `ui.audit` on

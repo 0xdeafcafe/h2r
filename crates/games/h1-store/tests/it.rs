@@ -1169,7 +1169,7 @@ fn a_stored_tag_carries_its_games_format_marker() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
     let a = TagKey::new(g(b"bipd"), "halo1\\a");
-    // eqip: a group with no Halo 3 extension, so an empty root lays out.
+    // eqip carries a Halo 3 engine extension: its root is written with the definition.
     let b = TagKey::new(g(b"eqip"), "halo3\\b");
     let mut s1 = Store::open(d.path()).unwrap();
     assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
@@ -1180,16 +1180,23 @@ fn a_stored_tag_carries_its_games_format_marker() {
     assert_eq!(s1.repo().group_label(&a), "bipd\u{b7}h1");
     s1.commit().unwrap();
     let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
-    let marked = tag(&b, 1, &[]);
+    let eqip = tags::defs::Defs::builtin().group(g(b"eqip")).unwrap();
+    let marked = tags::defs::encode_as(
+        eqip,
+        b.clone(),
+        &tags::defs::default_record(eqip),
+        tags::repo::Region::Metadata,
+        TagFormat::Halo3,
+    )
+    .unwrap();
     assert_eq!(marked.format(), TagFormat::Halo3);
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
     assert_eq!(s3.repo().group_label(&b), "eqip\u{b7}h3");
+    // A whole record, so the format is what refuses it.
     let c = TagKey::new(g(b"eqip"), "halo3\\c");
-    let mut wrong = unmarked(&c, 1, &[]);
-    if let Body::Tree(t) = &mut wrong.body {
-        t.format = TagFormat::Halo1;
-    }
+    let wrong = tags::defs::encode_as(eqip, c.clone(), &tags::defs::default_record(eqip), tags::repo::Region::Metadata, TagFormat::Halo1).unwrap();
+    assert_eq!(wrong.format(), TagFormat::Halo1);
     let e = s3.put(&src(SourceKind::Disc, "guardian"), 1, &wrong, h(3)).unwrap_err();
     assert!(matches!(e, Error::Format { format: TagFormat::Halo1, game: Game::Halo3, .. }), "{e}");
     assert_eq!(s3.repo().format_of(&c).unwrap(), None, "nothing was written");
@@ -1297,7 +1304,7 @@ fn a_new_converter_is_recorded_as_the_sources_are_forgotten() {
 /// the main file, the newest line's variant and a variant a level entry
 /// still names stay. A variant no line names (a run stopped before its
 /// commit) and a stopped write's temporary file go. A file younger than the
-/// grace stays (docs/games/h1/asset-store.md, "Stale variants").
+/// grace stays (docs/games/h1/asset-store.md, "Sweeping old variants").
 #[test]
 fn the_sweep_removes_what_a_reconversion_superseded() {
     use std::time::Duration;

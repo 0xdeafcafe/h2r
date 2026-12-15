@@ -3,6 +3,8 @@
 //! Studio brief 723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f
 //! supplied article guidance only (no approved cards).
 
+#[cfg(test)]
+mod audit;
 mod fit;
 
 use super::super::{
@@ -215,6 +217,57 @@ pub(super) fn propose_with_menu(
     attempt: u32,
     menu: MenuOptions,
 ) -> (Plan, Value) {
+    select(
+        seed,
+        slot,
+        signals,
+        history,
+        attempt,
+        menu,
+        Strategy::Responsive,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Strategy {
+    #[cfg(test)]
+    Novel,
+    #[cfg(test)]
+    Single,
+    Responsive,
+    #[cfg(test)]
+    Light,
+    #[cfg(test)]
+    Formula,
+}
+
+// Tie-break on physical choices after enforcing the same repetition limit.
+// No evidence adds exactly zero. Visits are independent of required walking.
+fn affinity(plan: &Plan, [high, drive, walk, yard, deck, back]: [f32; 6]) -> f32 {
+    let d = &plan.design;
+    let Some(s) = d.shape else { return 0. };
+    let axis = |value: u8| f32::from(value) / 127.5 - 1.;
+    let side = |yes| if yes { 1. } else { -1. };
+    let rim = side(d.approach == Approach::Switchback);
+    let spread = side(d.scale == Scale::Wide);
+    let link = side(s[6] >= 128);
+    let goal = side(plan.objective == Zone::Deck);
+    let road = (2. * high - 1.) * (rim + axis(s[3]) + axis(s[4]));
+    let vehicle = (2. * drive - 1.) * (axis(s[0]) + spread);
+    let explore = walk * (axis(s[1]) + link) + back * (link + axis(s[7]));
+    let stay = (deck - yard) * (goal + rim + axis(s[4]));
+    0.15 * (road + vehicle + explore + stay)
+}
+
+fn select(
+    seed: u32,
+    slot: u32,
+    signals: [f32; 6],
+    history: &[Design],
+    attempt: u32,
+    menu: MenuOptions,
+    strategy: Strategy,
+) -> (Plan, Value) {
     static FIT: OnceLock<fit::Policy> = OnceLock::new();
     let policy = FIT.get_or_init(fit::train);
     // At 0.6 wu over the centre line the common lower banks in
@@ -224,26 +277,49 @@ pub(super) fn propose_with_menu(
     let mut x = context(signals, history);
     let mut rng = Stream((u64::from(seed) << 32) | (u64::from(slot) << 8) | u64::from(attempt));
     // Fresh latent draws for solver retries. No slot number enters a head.
-    // Keep the most distinct whole proposal, never splice together heads
+    // Keep one responsive whole proposal, never splice together heads
     // from different draws or force a cadence of open and covered spaces.
-    let draws = if history.is_empty() { 1 } else { 24 };
+    let draws = match strategy {
+        #[cfg(test)]
+        Strategy::Single => 1,
+        _ if history.is_empty() => 1,
+        _ => 24,
+    };
     let mut draw = |_| {
         vary(&mut x, &mut rng);
-        let y = policy.predict(&x);
+        let y = match strategy {
+            #[cfg(test)]
+            Strategy::Formula => fit::supervise(&x),
+            _ => policy.predict(&x),
+        };
         let mut plan = decode(&y, slot, prior);
         // Rank what the player will see. A forced tunnel uses this same
         // draw's section even when its unconstrained exit was a pass.
         menu.apply(slot, &mut plan, Some(section(&y)));
         let rank = novelty(&plan.design, history, slot);
-        (plan, y, rank)
+        let preference = match strategy {
+            Strategy::Responsive => affinity(&plan, signals),
+            #[cfg(test)]
+            Strategy::Light => 0.3 * affinity(&plan, signals),
+            #[cfg(test)]
+            Strategy::Novel | Strategy::Single | Strategy::Formula => 0.,
+        };
+        (
+            plan,
+            y,
+            rank,
+            (rank.0, rank.1.map(|d| d + preference)),
+            preference,
+        )
     };
-    let (plan, scores, (repeats, distance)) = (0..draws)
+    let (plan, scores, (repeats, distance), _, preference) = (0..draws)
         .map(&mut draw)
-        .max_by(|a, b| prefer(&a.2, &b.2))
+        .max_by(|a, b| prefer(&a.3, &b.3))
         .unwrap();
     let receipt = json!({
         "schema":"incursion-proposal-v1", "seed":seed, "slot":slot, "attempt":attempt,
         "signals":signals, "history_len":history.len(), "draws":draws,
+        "ranking":format!("{strategy:?}"), "affinity":distance.map(|_| preference),
         "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,
         "cover_prior":prior, "effective_exit_logit":exit_logit(scores[14],prior),

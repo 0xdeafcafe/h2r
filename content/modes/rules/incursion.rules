@@ -1,7 +1,7 @@
 // The private launch reads these options before it builds the expedition.
 // A host without that launcher cannot generate the route on a regular map.
 rules "Incursion" 1
-type party
+type incursion
 requires hud.message
 about "Start a private expedition. The Director builds the next stretch as you travel. Choose objectives and exits or let the Director decide."
 quick objectives, exits, respawn_time, starting_weapon, shields

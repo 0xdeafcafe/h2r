@@ -61,17 +61,39 @@ pub enum ToolGlyph {
     Planar,
     BoxMap,
     Cylinder,
+    /// The transport (docs/apps/studio/cinematics.md, "The document"):
+    /// to the start, to the previous key, pause, to the next key, to the
+    /// end, loop, snap.
+    ToStart,
+    PrevKey,
+    Pause,
+    NextKey,
+    ToEnd,
+    Loop,
+    Snap,
+    /// A track's switches: muted, locked, soloed.
+    Mute,
+    Lock,
+    /// Spoken lines (the Dialogue track).
+    Speech,
+    Solo,
+    /// The Cinematics stage steps out of the shot camera to a free one
+    /// over the camera setups.
+    StepOut,
+    /// A marker on the timeline's ruler.
+    Marker,
 }
 
 impl ToolGlyph {
-    pub const ALL: [ToolGlyph; 45] = [
+    pub const ALL: [ToolGlyph; 58] = [
         Self::Vertex, Self::Edge, Self::Face, Self::SelectAll, Self::SelectNone, Self::Invert, Self::Linked,
         Self::Grow, Self::Shrink, Self::Extrude, Self::Inset, Self::Bevel, Self::LoopCut, Self::Subdivide,
         Self::Merge, Self::Weld, Self::Dissolve, Self::Fill, Self::ToQuads, Self::Triangulate, Self::Flip,
         Self::Normals, Self::Retopo, Self::Simplify, Self::Unwrap, Self::Lods, Self::Wire, Self::Solid,
         Self::Each, Self::Sun, Self::Moon, Self::Cloud, Self::Fog, Self::Bounce, Self::Sky, Self::Sweep,
         Self::Overlay, Self::Coplanar, Self::CollisionBox, Self::InStep, Self::Pin, Self::Unpin, Self::Planar,
-        Self::BoxMap, Self::Cylinder,
+        Self::BoxMap, Self::Cylinder, Self::ToStart, Self::PrevKey, Self::Pause, Self::NextKey, Self::ToEnd,
+        Self::Loop, Self::Snap, Self::Mute, Self::Lock, Self::Speech, Self::Solo, Self::StepOut, Self::Marker,
     ];
 }
 
@@ -320,6 +342,56 @@ pub(crate) fn strokes(g: ToolGlyph) -> Vec<Stroke> {
             Stroke::Arc { at: [0.0, -3.0], radius: 4.5, from: PI, to: PI * 2.0 },
             Stroke::Arc { at: [0.0, 3.0], radius: 4.5, from: 0.0, to: PI },
         ],
+        ToStart => vec![bold(&[[-5.5, -5.0], [-5.5, 5.0]]), Stroke::Area { points: vec![[5.0, -5.0], [5.0, 5.0], [-3.0, 0.0]], soft: false }],
+        ToEnd => vec![bold(&[[5.5, -5.0], [5.5, 5.0]]), Stroke::Area { points: vec![[-5.0, -5.0], [-5.0, 5.0], [3.0, 0.0]], soft: false }],
+        // An arrow toward a key's diamond.
+        PrevKey => vec![
+            Stroke::Area { points: vec![[-3.5, -3.0], [-0.5, 0.0], [-3.5, 3.0], [-6.5, 0.0]], soft: false },
+            Stroke::Area { points: vec![[6.0, -4.5], [6.0, 4.5], [1.5, 0.0]], soft: false },
+        ],
+        NextKey => vec![
+            Stroke::Area { points: vec![[3.5, -3.0], [6.5, 0.0], [3.5, 3.0], [0.5, 0.0]], soft: false },
+            Stroke::Area { points: vec![[-6.0, -4.5], [-6.0, 4.5], [-1.5, 0.0]], soft: false },
+        ],
+        Pause => vec![area(-4.5, -5.5, -1.5, 5.5, false), area(1.5, -5.5, 4.5, 5.5, false)],
+        // Two arcs chasing each other round.
+        Loop => vec![
+            Stroke::Arc { at: [0.0, 0.0], radius: 5.5, from: PI * 1.1, to: PI * 1.9 },
+            head([5.2, -1.7], [0.0, 1.0]),
+            Stroke::Arc { at: [0.0, 0.0], radius: 5.5, from: PI * 0.1, to: PI * 0.9 },
+            head([-5.2, 1.7], [0.0, -1.0]),
+        ],
+        // A horseshoe magnet.
+        Snap => vec![
+            Stroke::Arc { at: [0.0, 0.5], radius: 4.5, from: 0.0, to: PI },
+            line(&[[-4.5, 0.5], [-4.5, -6.0]]),
+            line(&[[4.5, 0.5], [4.5, -6.0]]),
+            bold(&[[-6.5, -4.5], [-2.5, -4.5]]),
+            bold(&[[2.5, -4.5], [6.5, -4.5]]),
+        ],
+        // A speaker, crossed.
+        Mute => vec![
+            line(&[[-6.5, -2.0], [-3.5, -2.0], [0.0, -5.5], [0.0, 5.5], [-3.5, 2.0], [-6.5, 2.0], [-6.5, -2.0]]),
+            line(&[[2.5, -2.5], [6.5, 2.5]]),
+            line(&[[2.5, 2.5], [6.5, -2.5]]),
+        ],
+        // A padlock.
+        Lock => vec![
+            line(&frame(-5.0, -1.0, 5.0, 6.0)),
+            Stroke::Arc { at: [0.0, -1.0], radius: 3.5, from: PI, to: PI * 2.0 },
+            dot(0.0, 2.5, 1.0),
+        ],
+        // A speech bubble.
+        Speech => vec![line(&[[-6.0, -5.0], [6.0, -5.0], [6.0, 3.0], [0.0, 3.0], [-3.0, 6.0], [-3.0, 3.0], [-6.0, 3.0], [-6.0, -5.0]])],
+        // A ring round a dot: only this one.
+        Solo => vec![ring(0.0, 0.0, 5.5), dot(0.0, 0.0, 2.0)],
+        // A camera's frustum seen from outside it.
+        StepOut => vec![
+            line(&frame(-6.5, -3.0, -1.5, 3.0)),
+            line(&[[-1.5, 0.0], [6.5, -5.0], [6.5, 5.0], [-1.5, 0.0]]),
+        ],
+        // A pennant on its pole.
+        Marker => vec![line(&[[-4.0, 6.5], [-4.0, -6.0]]), Stroke::Area { points: vec![[-4.0, -6.0], [5.0, -3.5], [-4.0, -1.0]], soft: false }],
     }
 }
 

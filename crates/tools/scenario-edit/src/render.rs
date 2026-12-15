@@ -5,7 +5,7 @@
 //! Rendering offscreen (instead of inside the UI's render pass) keeps the
 //! viewport independent of the shell's surface: the UI pass may have no
 //! depth buffer and any MSAA count, and a pipeline must match both. No UI
-//! toolkit is used here; `h2-editor` registers [`Viewport::ui_view`]
+//! toolkit is used here; `h2studio` registers [`Viewport::ui_view`]
 //! with `dear-imgui-wgpu`.
 use crate::geometry::{Camera, Marker, Tri, Vec3, block_color, marker_triangles_styled};
 use crate::layers::{LayerId, Layers};

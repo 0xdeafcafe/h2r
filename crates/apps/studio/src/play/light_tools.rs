@@ -9,6 +9,7 @@
 use std::time::{Duration, Instant};
 
 use agent_proto::method::SIM_LIGHTS;
+use agent_proto::hot::method::RENDER_TOGGLE;
 use agent_proto_render::method::{RENDER_CLUSTER_INFO, RENDER_PICK, RENDER_SUN_COVERAGE};
 use serde_json::{Value, json};
 
@@ -40,6 +41,7 @@ impl Play {
             }
         }
         self.clusters_pump(app, now);
+        self.lighting_pump(app, now);
         let t = &mut app.pairing.light_tools.inspect;
         if !self.is_paired() {
             t.forget();
@@ -131,6 +133,33 @@ impl Play {
 }
 
 impl Play {
+    /// The Lighting tool's solo and mute (docs/apps/studio/lighting-editor.md,
+    /// "Solo and mute"): a waiting switch asks its pick, and the
+    /// `light.skip<N>` switches it made go out as `render.toggle`. A game
+    /// gone takes its switches with it.
+    fn lighting_pump(&mut self, app: &mut App, now: Instant) {
+        let t = &mut app.lighting_tool;
+        if !self.is_paired() {
+            t.toggles.clear();
+            t.solo = None;
+            t.muted.clear();
+            t.waiting = None;
+            return;
+        }
+        crate::app::lighting::tick(app, now);
+        let toggles = std::mem::take(&mut app.lighting_tool.toggles);
+        if toggles.is_empty() {
+            return;
+        }
+        if !self.has_method(RENDER_TOGGLE) {
+            app.lighting_tool.said = Some(format!("The game does not offer {RENDER_TOGGLE}"));
+            return;
+        }
+        for (n, on) in toggles {
+            self.call(RENDER_TOGGLE, json!({"name": format!("light.skip{n}"), "on": on}), Purpose::LightTools);
+        }
+    }
+
     /// Cluster light's one call this frame, if any
     /// (`app::environment::clusters`): writes to the game Studio started,
     /// reads while the section or `env.get` looks.

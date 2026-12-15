@@ -772,6 +772,13 @@ mod enabled {
         if let Some(vfs) = k.vfs() {
             game::hot_glue::install_lightmap_files(vfs);
         }
+        // The games and their health and HUD models, which the served
+        // level's words resolve through, as boot registers them
+        // (docs/dev/game-capabilities.md, "Health and HUD models").
+        h2_game::register();
+        h1_game::register();
+        h3_game::register();
+        campaign_evolved_game::register();
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {

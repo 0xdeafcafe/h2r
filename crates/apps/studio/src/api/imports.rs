@@ -20,15 +20,15 @@ impl Provider for ImportsApi {
         vec![
             def(
                 m::IMPORTS_LIST,
-                "The Imports tab (docs/apps/studio/imports.md): per game (`halo1`, `halo3`) the maps of the disc folder's sources and of the tag store, each with its `title` (the game's name), `group` (campaign, multiplayer or other), `state` (`converted`, `converting`: its source's install runs, `failed`: errors and no level entry, `stale`: converted but its source is out of date, `not_converted`), the source that holds it, its `gaps` (named errors, losses and refused closures; `errors` and `losses` list the first 8, or all with `all`) and `gap_groups` (`{kind, severity: error|left_out, count}` by tag kind), then the game's `converter` version, when the last import ended (`last_import_ms`, Unix ms), its log file, `counts` (states, `with_gaps` and `gaps: {errors, refused, left_out}` summed over the maps) and one source per kind with its true `state` (`converted`, `partial`, `stale`, `converting`, `not_converted`: from what the store holds of its `maps`, `converted` of them), the installer's own `install` state and the running install's job and progress. Read from the store's files (`errors.txt`, `losses.txt`, `levels/`, `converter`, `import.log`), so a conversion `h2 import` ran shows too. `game` one game; `state` one of converted, converting, failed, stale, not_converted or `problem` (anything not converted, or with errors or refused tags: not a map that only left things out); `query` words in the map's stem; `refresh` reads the files again at once",
-                r#"{"game?":"halo1|halo3","state?":"string","query?":"string","all?":"boolean","refresh?":"boolean"}"#,
+                "The Imports tab (docs/apps/studio/imports.md): per game (`halo1`, `halo3`, `evolved`) the maps of the disc folder's sources and of the tag store, each with its `title` (the game's name), `group` (campaign, multiplayer or other), `state` (`converted`, `converting`: its source's install runs, `failed`: errors and no level entry, `stale`: converted but its source is out of date, `not_converted`), the source that holds it, its `gaps` (named errors, losses and refused closures; `errors` and `losses` list the first 8, or all with `all`) and `gap_groups` (`{kind, severity: error|left_out, count}` by tag kind), then the game's `converter` version, when the last import ended (`last_import_ms`, Unix ms), its log file, `counts` (states, `with_gaps` and `gaps: {errors, refused, left_out}` summed over the maps) and one source per kind with its true `state` (`converted`, `partial`, `stale`, `converting`, `not_converted`: from what the store holds of its `maps`, `converted` of them), the installer's own `install` state and the running install's job and progress. Read from the store's files (`errors.txt`, `losses.txt`, `levels/`, `converter`, `import.log`), so a conversion `h2 import` ran shows too. `game` one game; `state` one of converted, converting, failed, stale, not_converted or `problem` (anything not converted, or with errors or refused tags: not a map that only left things out); `query` words in the map's stem; `refresh` reads the files again at once",
+                r#"{"game?":"halo1|halo3|evolved","state?":"string","query?":"string","all?":"boolean","refresh?":"boolean"}"#,
                 r#"{"open":"boolean","folder":"string|null","scanning":"boolean","converting":"{source,job,done,total,line}|null","last_install":"{source,ok,error}|null","games":"[{game,label,converter,last_import_ms,log,counts,sources:[{id,kind,label,state,install,maps,converted,job,progress}],maps:[{game,map,title,group,state,source,kind,gaps,errors,error_count,losses,loss_count,refused,error,gap_groups}]}]"}"#,
                 r#"{"state":"problem"}"#,
             ),
             def(
                 m::IMPORTS_LOG,
                 "A game's last import log (`<data>/tags/<game>/import.log`): the last `lines` (default 200) of it, or with `map` the lines under that map's `== <stem> ==`. Answers `exists` false and no lines when no conversion has run under the data root",
-                r#"{"game":"halo1|halo3","map?":"string","lines?":"integer"}"#,
+                r#"{"game":"halo1|halo3|evolved","map?":"string","lines?":"integer"}"#,
                 r#"{"game":"string","path":"string","exists":"boolean","map":"string|null","lines":"[string]","total":"integer"}"#,
                 r#"{"game":"halo3","lines":50}"#,
             ),
@@ -42,14 +42,14 @@ impl Provider for ImportsApi {
             def(
                 m::IMPORTS_OPEN,
                 "Open a converted map of `game` from the imported tag store over the Halo 2 shared maps. REFUSED for a map that is not converted, failed or unknown",
-                r#"{"game":"halo1|halo3","map":"string"}"#,
+                r#"{"game":"halo1|halo3|evolved","map":"string"}"#,
                 r#"{"opened":"string","game":"string"}"#,
                 r#"{"game":"halo1","map":"a10"}"#,
             ),
             def(
                 m::IMPORTS_VIEW,
                 "The Imports tab of the bottom drawer (Content > Imports): `open` brings it to the front or puts the drawer away, `game` picks its tab, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log in the detail pane. Answers the tab's state",
-                r#"{"open?":"boolean","game?":"halo1|halo3","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
+                r#"{"open?":"boolean","game?":"halo1|halo3|evolved","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
                 r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null"}"#,
                 r#"{"open":true,"game":"halo3"}"#,
             ),
@@ -71,7 +71,7 @@ impl Provider for ImportsApi {
 
 fn game(p: &P) -> Result<h1_store::key::Game, agent_proto::RpcError> {
     let id = p.str("game")?;
-    imports::game_named(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("game: halo1 or halo3, not {id:?}")))
+    imports::game_named(id).ok_or_else(|| err(code::INVALID_PARAMS, format!("game: unknown registered game {id:?}")))
 }
 
 fn opt_game(p: &P) -> Result<Option<h1_store::key::Game>, agent_proto::RpcError> {
@@ -79,7 +79,7 @@ fn opt_game(p: &P) -> Result<Option<h1_store::key::Game>, agent_proto::RpcError>
         None => Ok(None),
         Some(id) => imports::game_named(id)
             .map(Some)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("game: halo1 or halo3, not {id:?}"))),
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("game: unknown registered game {id:?}"))),
     }
 }
 
@@ -129,12 +129,19 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 fn view(app: &mut App, p: &P) -> Reply {
     if let Some(g) = opt_game(p)? {
-        let tab = h1_store::key::Game::ALL.iter().position(|x| *x == g).unwrap_or(0);
+        let tab = h1_store::key::Game::all().iter().position(|x| *x == g).unwrap_or(0);
         if tab != app.imports.tab {
             app.imports.tab = tab;
             app.imports.picked = None;
             app.imports.log = None;
         }
+    }
+    // Campaign Evolved has no conversion log: an import's progress is
+    // `campaign-evolved.import.progress`.
+    if p.bool("log")?
+        && h1_store::key::Game::all().get(app.imports.tab).is_some_and(|g| *g == campaign_evolved_import::game())
+    {
+        return Err(err(code::REFUSED, "Campaign Evolved has no conversion log; an import's progress is campaign-evolved.import.progress"));
     }
     if p.has("open") {
         let open = p.bool("open")?;
@@ -152,11 +159,11 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     if p.bool("log")? {
         app.imports_show(true, None);
-        app.show_import_log(h1_store::key::Game::ALL[app.imports.tab]);
+        app.show_import_log(h1_store::key::Game::all()[app.imports.tab]);
     } else if p.has("log") {
         app.imports.log = None;
     }
-    let game = h1_store::key::Game::ALL.get(app.imports.tab).map_or("halo1", |g| g.dir());
+    let game = h1_store::key::Game::all().get(app.imports.tab).map_or("halo1", |g| g.dir());
     Ok(json!({
         "open": app.imports_visible(), "game": game, "problems": app.imports.only_problems,
         "query": app.imports.query, "map": app.imports.picked,

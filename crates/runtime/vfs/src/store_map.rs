@@ -496,6 +496,11 @@ impl<B: Backend> Backend for StoreMapBackend<B> {
     fn resolves_on_use(&mut self, path: &str) -> bool {
         is_map_path(path).is_none() && self.inner.resolves_on_use(path)
     }
+    fn prepare(&mut self, path: &str) -> bool {
+        is_map_path(path).is_none() && self.inner.prepare(path)
+    }
+
+
     /// A map whose extent table changed since it was loaded. With no handle
     /// open it is loaded again at once, so the next open serves the new
     /// table.

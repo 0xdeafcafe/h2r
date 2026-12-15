@@ -949,7 +949,7 @@ fn step_row(ui: &Ui, width: f32) {
 /// The Add placement button: its list arms placing a new entry of a block (a
 /// spawn point, a netgame flag, an object from its palette) at the next
 /// click on the level. Its tooltip names the armed placement.
-fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tip = PLACEABLE
         .iter()
@@ -985,7 +985,7 @@ pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
 
 /// The placeable blocks as icon tiles, each its type glyph in its colour;
 /// a pick arms it for the next click on the level.
-fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
+fn place_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tiles: Vec<MenuItem<scenario_edit::BlockKind>> = PLACEABLE
         .iter()
@@ -1001,6 +1001,9 @@ fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
     if let Some(kind) = controls::rich_tiles(ui, &tiles, 3) {
         viewport.arm_place(kind, None);
     }
+    // Scatter and Launcher place many, or aim one: the Place tool's own
+    // sections (docs/apps/studio/editor-scenario.md, "Scatter").
+    super::place_tools::section(ui, app);
 }
 
 /// Whether Play runs in Studio's own game: the simulation mounted, the

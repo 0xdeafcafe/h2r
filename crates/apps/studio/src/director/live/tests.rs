@@ -1304,3 +1304,144 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
         assert_eq!(history.len(), 2);
     }
 }
+
+#[test]
+fn incursion_waits_through_a_cold_frame_on_the_same_request() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+
+    // No 17-second sleep: the real deadline covers the observed 16.985 s
+    // stall, and the fixture deliberately splits the first map reply.
+    assert!(GAME_REPLY_TIMEOUT > Duration::from_millis(16_985));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = Endpoint::Tcp(listener.local_addr().unwrap().to_string());
+    let host = thread::spawn(move || {
+        let (socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut game = BufReader::new(socket);
+        for (id, method) in [(1, "session.methods"), (2, "edit.map")] {
+            let mut line = String::new();
+            game.read_line(&mut line).unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["id"], id);
+            assert_eq!(request["method"], method);
+            if id == 1 {
+                game.get_mut()
+                    .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[\"edit.map\"]}\n")
+                    .unwrap();
+            } else {
+                game.get_mut()
+                    .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,")
+                    .unwrap();
+                thread::sleep(Duration::from_millis(50));
+                game.get_mut()
+                    .write_all(b"\"result\":{\"epoch\":17}}\n")
+                    .unwrap();
+            }
+        }
+        let mut line = String::new();
+        assert_eq!(game.read_line(&mut line).unwrap(), 0);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let task = Arc::new(Mutex::new(
+        State::new(&Config {
+            dir: dir.path().to_owned(),
+            ..Default::default()
+        })
+        .unwrap(),
+    ));
+    with_game(&endpoint, &task, |mut link| {
+        assert!(link.has("edit.map"));
+        assert_eq!(link.call("edit.map", json!({}))?["epoch"], 17);
+        Ok(())
+    })
+    .unwrap();
+    assert!(task.lock().unwrap().stop_timer.is_none());
+    host.join().unwrap();
+}
+
+#[test]
+fn incursion_timeout_refuses_further_writes() {
+    use std::io::{BufRead, BufReader};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = Endpoint::Tcp(listener.local_addr().unwrap().to_string());
+    let (mut link, shutdown) = ClientLink::incursion(&endpoint, Duration::from_millis(50)).unwrap();
+    let (socket, _) = listener.accept().unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut game = BufReader::new(socket);
+    let error = link.call("edit.map", json!({})).unwrap_err();
+    assert!(
+        error.contains("edit.map: Incursion socket timed out"),
+        "{error}"
+    );
+    let error = link.call("world.region.set", json!({})).unwrap_err();
+    assert!(error.contains("connection expired"), "{error}");
+    drop(link);
+    drop(shutdown);
+    let mut line = String::new();
+    game.read_line(&mut line).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&line).unwrap()["method"],
+        "edit.map"
+    );
+    assert_eq!(game.read_line(&mut line).unwrap(), 0);
+}
+
+#[test]
+fn incursion_stop_interrupts_stalled_discovery_and_disarms_on_completion() {
+    use std::net::TcpListener;
+    assert!(STOP_GRACE < Duration::from_secs(7));
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = Endpoint::Tcp(listener.local_addr().unwrap().to_string());
+    let (mut link, shutdown) = ClientLink::incursion(&endpoint, Duration::from_secs(3)).unwrap();
+    let (_socket, _) = listener.accept().unwrap();
+    let (tx, rx) = mpsc::channel();
+    tx.send(()).unwrap();
+    let worker = thread::spawn(move || watch_stop(rx, shutdown, Duration::from_millis(50)));
+    let error = link.discover().unwrap_err();
+    assert!(error.starts_with("session.methods:"), "{error}");
+    assert!(!error.contains("timed out"), "{error}");
+    worker.join().unwrap();
+    drop(tx);
+
+    let (mut link, shutdown) = ClientLink::incursion(&endpoint, Duration::from_secs(3)).unwrap();
+    let (mut socket, _) = listener.accept().unwrap();
+    let (tx, rx) = mpsc::channel();
+    tx.send(()).unwrap();
+    drop(tx);
+    watch_stop(rx, shutdown, STOP_GRACE);
+    socket
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[]}\n")
+        .unwrap();
+    link.discover().unwrap();
+}
+
+#[test]
+fn feedback_targets_only_acknowledged_visible_actions() {
+    let info = json!({"run":"play-12-34","index":1,"seed":42});
+    let action = |kind, result: Value| {
+        visible_action(
+            &info,
+            &json!({"kind":kind,"tick":100,"elapsed_ms":125,
+            "index":2,"decision":8,"result":result}),
+        )
+    };
+    assert!(action("proposal", Value::Null).is_none());
+    assert!(action("apply", json!({"action":"plan"})).is_none());
+    assert!(action("apply", Value::Null).is_none());
+    assert!(action("portal", Value::Null).is_none());
+    assert_eq!(action("canyon", Value::Null).unwrap()["index"], 0);
+    let shown = action("reveal", Value::Null).unwrap();
+    assert_eq!(shown["index"], 2);
+    assert_eq!(shown["run"], "play-12-34");
+    assert_eq!(shown["elapsed_ms"], 125);
+    let alert = action("apply", json!({"action":"redirect"})).unwrap();
+    assert_eq!(alert["kind"], "redirect");
+    assert_eq!(alert["index"], 1);
+}

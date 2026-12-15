@@ -335,10 +335,10 @@ impl super::PlayUi {
             if preview {
                 let mut fps = self.play.editor.stream.fps;
                 let bar = ValueBar { label: "", lo: STREAM_FPS.0, hi: STREAM_FPS.1, decimals: 0, unit: "a second" };
-                if controls::value_row(ui, "vr-set-preview", "Studio preview", &mut fps, bar, LABEL_W) {
+                if controls::value_row(ui, "vr-set-preview", "ick preview", &mut fps, bar, LABEL_W) {
                     self.play.request(R::VrEditor(EditorOp::Stream { on: None, fps: Some(fps) }));
                 }
-                ui.set_item_tooltip("How often Studio shows the headset's eyes; the headset itself is not slowed");
+                ui.set_item_tooltip("How often ick shows the headset's eyes; the headset itself is not slowed");
             }
         }
         if rows.is_empty() {

@@ -55,10 +55,10 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         (7..=64).contains(&sha.len())
             && sha.bytes().all(|c| c.is_ascii_hexdigit())
             && sha.bytes().any(|c| c != b'0'),
-        "Incursion requires a known h2-editor build revision"
+        "Incursion requires a known h2studio build revision"
     );
     let hello = format!(
-        "incursion-native-v3 {} {} {} {} {sha}\n",
+        "incursion-native-v4 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,
@@ -221,12 +221,12 @@ pub(super) fn run() -> Result<()> {
     let seed = RandomState::new().hash_one(&run_id) as u32;
     let dir = data.join("director").join("incursion").join(&run_id);
     eprintln!(
-        "play: neural Incursion with native crews, seed {seed}, trace {}",
+        "play: neural Incursion with native crews, responsive ranking, seed {seed}, trace {}",
         dir.display()
     );
     let mut director = Handle::default();
     director
-        .start(
+        .start_with_actions(
             endpoint,
             Config {
                 run_id,
@@ -237,6 +237,9 @@ pub(super) fn run() -> Result<()> {
                 native: true,
                 ..Config::default()
             },
+            Some(|action| {
+                let _ = writeln!(std::io::stdout().lock(), "incursion-action {action}");
+            }),
         )
         .map_err(anyhow::Error::msg)?;
     while director.running() {

@@ -835,7 +835,7 @@ const BOUNCE_PAIRS: &[(u32, i32)] = &[
 ];
 
 fn expected() -> Vec<Expected> {
-    use rules::types::Type::{Juggernaut, Koth, Oddball, Party, Siege, Slayer};
+    use rules::types::Type::{Incursion, Juggernaut, Koth, Oddball, Party, Siege, Slayer};
     let e = |name, engine, ty, uses, pairs| Expected { name, engine, ty, uses, pairs };
     vec![
         e("Zombies", 2, Party, Some(Slayer), &[
@@ -884,7 +884,7 @@ fn expected() -> Vec<Expected> {
         e("Race", 2, Party, None, &[(2, 0)]),
         e("VIP", 2, Party, None, &[(91, 1), (2, 25)]),
         e("Headhunter", 2, Party, None, &[(2, 25)]),
-        e("Incursion", 2, Party, None, &[(91, 1), (24, 0), (16, 0), (2, 0), (10, 0), (89, 3)]),
+        e("Incursion", 2, Incursion, None, &[(91, 1), (24, 0), (16, 0), (2, 0), (10, 0), (89, 3)]),
     ]
 }
 
@@ -910,12 +910,25 @@ fn every_listed_script_compiles_and_verifies() {
 
 #[test]
 fn incursion_options_fit_the_private_launch_word() {
-    use rules::ir::OptionValue;
+    use rules::ir::{OptionValue, Quick};
+    use rules::types::Type;
 
-    let ir = compile(builtin::INCURSION).unwrap();
+    let (ir, _) = rules::load(&compile(builtin::INCURSION).unwrap().encode()).unwrap();
+    assert_eq!(ir.header.game_type, Type::Incursion);
+    assert_eq!(ir.header.game_type.code(), 10);
     assert_eq!(ir.pack_options(&[]).unwrap(), 0);
     assert_eq!(ir.options.len(), 2);
-    assert_eq!(ir.quick.len(), 5);
+    let setting = |name| Quick::Setting(rules::settings::named(name).unwrap().0);
+    assert_eq!(
+        ir.quick,
+        [
+            Quick::Option(0),
+            Quick::Option(1),
+            setting("respawn_time"),
+            setting("starting_weapon"),
+            setting("shields"),
+        ]
+    );
     for (i, objective) in ["Director", "Single", "Relay", "Either"].iter().enumerate() {
         for (j, exit) in ["Director", "Tunnels", "Passes"].iter().enumerate() {
             let bits = ir.pack_options(&[

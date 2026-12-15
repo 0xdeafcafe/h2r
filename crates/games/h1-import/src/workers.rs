@@ -2,9 +2,9 @@
 //! reads input and updates the store in source order, so hashes, variant
 //! choices and diagnostics are independent of worker completion order.
 //!
-//! In the browser (`wasm32`) there are no threads: [`ordered`] and
-//! [`ordered_init`] run each item in order on the caller's thread and
-//! [`alongside`] runs its batch before its writer.
+//! In the browser (`wasm32`) there are no threads: [`ordered`],
+//! [`ordered_ahead`] and [`ordered_init`] run each item in order on the
+//! caller's thread and [`alongside`] runs its batch before its writer.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
@@ -45,11 +45,38 @@ pub fn ordered<T: Send, U: Send, E>(
     ordered_init(items, limit, || (), |_, item| work(item), emit)
 }
 
+/// [`ordered`] with up to `ahead` items in flight rather than one per
+/// worker, so an item that takes long at the head of the queue leaves the
+/// other workers busy with the ones after it. Each in-flight item's input
+/// and result stay in memory until it is emitted.
+pub fn ordered_ahead<T: Send, U: Send, E>(
+    items: impl IntoIterator<Item = T>,
+    limit: usize,
+    ahead: usize,
+    work: impl Fn(T) -> U + Sync,
+    emit: impl FnMut(U) -> Result<(), E>,
+) -> Result<(), E> {
+    run(items, limit, ahead, || (), |_, item| work(item), emit)
+}
+
 /// Each worker owns one reader and its decompressed pages for the run.
 /// Only the bounded input and output queues cross thread boundaries.
 pub fn ordered_init<T: Send, U: Send, S, E>(
     items: impl IntoIterator<Item = T>,
     limit: usize,
+    init: impl Fn() -> S + Sync,
+    work: impl Fn(&mut S, T) -> U + Sync,
+    emit: impl FnMut(U) -> Result<(), E>,
+) -> Result<(), E> {
+    run(items, limit, 0, init, work, emit)
+}
+
+/// Up to `limit` workers, no more than one per core, and up to `ahead`
+/// items in flight, or one per worker if that is more.
+fn run<T: Send, U: Send, S, E>(
+    items: impl IntoIterator<Item = T>,
+    limit: usize,
+    ahead: usize,
     init: impl Fn() -> S + Sync,
     work: impl Fn(&mut S, T) -> U + Sync,
     mut emit: impl FnMut(U) -> Result<(), E>,
@@ -74,6 +101,7 @@ pub fn ordered_init<T: Send, U: Send, S, E>(
         }
         return Ok(());
     }
+    let window = width.max(ahead);
     let (tx, rx) = mpsc::channel::<(T, mpsc::SyncSender<U>)>();
     let jobs = Mutex::new(rx);
     thread::scope(|scope| {
@@ -94,12 +122,12 @@ pub fn ordered_init<T: Send, U: Send, S, E>(
                 })
                 .expect("spawning an import worker");
         }
-        let mut pending = VecDeque::with_capacity(width);
+        let mut pending = VecDeque::with_capacity(window);
         for item in items {
             let (reply, result) = mpsc::sync_channel(1);
             tx.send((item, reply)).expect("import queue closed");
             pending.push_back(result);
-            if pending.len() == width {
+            if pending.len() == window {
                 let first = pending.pop_front().unwrap();
                 emit(first.recv().expect("import worker panicked"))?;
             }
@@ -182,6 +210,28 @@ mod tests {
             )
             .unwrap();
             assert_eq!(output, (0..25).map(|n| n * n).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn items_ahead_stay_bounded_and_the_writer_sees_input_order() {
+        for (limit, ahead) in [(1, 8), (2, 8), (4, 1), (4, 16)] {
+            let reads = Cell::new(0);
+            let src = (0..50).inspect(|_| reads.set(reads.get() + 1));
+            let mut output = Vec::new();
+            ordered_ahead(
+                src,
+                limit,
+                ahead,
+                |n| n * n,
+                |value| {
+                    assert!(reads.get() - output.len() <= ahead.max(limit));
+                    output.push(value);
+                    Ok::<_, ()>(())
+                },
+            )
+            .unwrap();
+            assert_eq!(output, (0..50).map(|n| n * n).collect::<Vec<_>>());
         }
     }
 

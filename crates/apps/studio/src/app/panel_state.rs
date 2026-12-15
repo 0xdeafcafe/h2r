@@ -635,6 +635,9 @@ impl App {
                     Some(crate::play::LinkState::Reconnecting { .. }) => {
                         State::Loading(Loading::step("The game stopped answering: connecting again"))
                     }
+                    Some(crate::play::LinkState::Waiting { .. }) => {
+                        State::Loading(Loading::step("The game is busy: waiting for it"))
+                    }
                     // A game still starting is one quiet line, not a failure.
                     Some(crate::play::LinkState::Blocked { why }) if is_waiting(why) => {
                         State::Loading(Loading::step(sentence(why)))
@@ -663,7 +666,7 @@ impl App {
             }
             P::Log => {
                 if self.log().is_empty() {
-                    State::empty("Nothing logged yet: what Studio does is listed here")
+                    State::empty("Nothing logged yet: what ick does is listed here")
                 } else {
                     State::Ready
                 }
@@ -931,7 +934,7 @@ mod tests {
     /// with content of its own, or says what goes there in one line.
     #[test]
     fn with_nothing_open_every_panel_of_every_scope_has_a_state() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-states-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-states-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new();
         app.set_data_root(dir.join("data"));

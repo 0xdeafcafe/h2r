@@ -5,7 +5,7 @@ The tools domain is offline work on game data: the UI-free cores of the editor's
 | Crate | What it is |
 |---|---|
 | [forge-build](forge-build/) | Local Forge document materialisation and kit allocation |
-| [editor-core](editor-core/README.md) | The UI-free parts of `h2-editor` shared by its tools. |
+| [editor-core](editor-core/README.md) | The UI-free parts of `h2studio` shared by its tools. |
 | [scenario-edit](scenario-edit/README.md) | The scenario placement editor: typed blocks, undo, patched `.map` output. |
 | [geometry-edit](geometry-edit/README.md) | The Modeling tool's targets, undo and in-place geometry writes. |
 | [hopper-edit](hopper-edit/README.md) | The playlist editor's UI-free logic. |

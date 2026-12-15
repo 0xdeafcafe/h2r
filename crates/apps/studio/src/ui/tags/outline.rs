@@ -308,16 +308,23 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: 
     };
     let list = nodes(doc, id, &ask);
     if list.is_empty() {
-        ui.text_disabled("Studio has no field names for this tag.");
+        ui.text_disabled("ick has no field names for this tag.");
         return;
     }
+    // The node the selected field is in, marked as the form's place.
+    let here = st
+        .panel
+        .selected
+        .as_ref()
+        .filter(|s| s.tag == id)
+        .and_then(|s| holding(doc, id, &s.path, &list));
     let mut clicked = None;
     for (i, node) in list.iter().enumerate() {
         let count = node.count.map(|n| n.to_string());
         let row = theme::TreeRow {
             depth: node.depth,
             open: node.open,
-            selected: false,
+            selected: here == Some(i),
             icon: None,
             label: &node.label,
             note: None,
@@ -363,7 +370,35 @@ fn menu_row(ui: &Ui, app: &mut App) {
     }
 }
 
-/// A click on `node`: open or fold it, and take the form there.
+/// The node of `list` the field at `path` is in: the deepest list or
+/// element holding it, else its section.
+pub fn holding(doc: &TagDoc, tag: TagId, path: &str, list: &[Node]) -> Option<usize> {
+    let inside = |p: &str| {
+        path.strip_prefix(p)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.') || rest.starts_with('['))
+    };
+    let deepest = list
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| match (&n.kind, &n.target) {
+            (NodeKind::Block, Target::Field(p)) => inside(p),
+            (NodeKind::Element, Target::Element { list, index }) => inside(&format!("{list}[{index}]")),
+            _ => false,
+        })
+        .max_by_key(|(_, n)| n.depth)
+        .map(|(i, _)| i);
+    if deepest.is_some() {
+        return deepest;
+    }
+    let layout = doc.layout(tag)?;
+    let root = path.split(['.', '[']).next()?;
+    let f = layout.fields.iter().find(|f| tag_api::step_name(layout, f) == root)?;
+    let key = format!("s:{}", f.section);
+    list.iter().position(|n| n.key == key)
+}
+
+/// A click on `node`: open or fold it, and take the form there. A list's
+/// node opens or folds the form's list with it.
 fn follow(app: &mut App, st: &mut super::TagsUi, id: TagId, node: &Node, actions: &mut Vec<Action>) {
     if node.open.is_some() {
         let flipped = &mut app.tag_views.live.outline_open;
@@ -373,7 +408,14 @@ fn follow(app: &mut App, st: &mut super::TagsUi, id: TagId, node: &Node, actions
     }
     let mut settings = st.panel.settings.clone();
     let path = match &node.target {
-        Target::Field(path) => Some(path.clone()),
+        Target::Field(path) => {
+            if node.kind == NodeKind::Block
+                && let Some(open) = node.open
+            {
+                settings.form.set_open(id, path, !open);
+            }
+            Some(path.clone())
+        }
         Target::Element { list, index } => {
             settings.form.set_open(id, list, true);
             settings.form.set_element(id, list, *index);
@@ -460,6 +502,14 @@ mod tests {
         assert_eq!(list[at + 1].kind, NodeKind::Element);
         assert_eq!(list[at + 1].target, Target::Element { list: "parts".into(), index: 0 });
         assert!(list.iter().all(|n| !n.marked), "an unchanged tag marks nothing");
+        // The selected field's place: the element holding it, the list
+        // when its element is not the one listed, else its section.
+        assert_eq!(holding(&app.tags, weap, "parts[0].item", &list), Some(at + 1));
+        assert_eq!(holding(&app.tags, weap, "parts[1].item", &list), Some(at));
+        assert_eq!(holding(&app.tags, weap, "parts", &list), Some(at));
+        let speed = holding(&app.tags, weap, "speed", &list).expect("a root field's section");
+        assert_eq!(list[speed].kind, NodeKind::Section);
+        assert_eq!(holding(&app.tags, weap, "partsx", &list).map(|i| list[i].kind), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

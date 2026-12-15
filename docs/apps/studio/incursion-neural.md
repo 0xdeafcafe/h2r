@@ -8,9 +8,29 @@ Switch: none.
 ## Choose how to start
 
 **Direct play** uses `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
-uses the local Open kit and packed navigation. A matching `h2-editor`
+uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
+
+### Rate a Director action
+
+During desktop gameplay press **↑** to like the latest action or **↓** to
+dislike it. A two-second notice names the target. An opposite vote changes
+the rating.
+
+Holding a key or voting the same way twice adds no extra vote.
+The arrows retain their normal function in menus and text entry.
+
+The private companion reports the starting canyon, a committed destination
+or a confirmed patrol warning. Hidden plans and individual gate cuts leave
+the target unchanged. A vote rates the latest reported action even after
+backtracking. Feedback stays local and does not change play or train a model.
+
+The game saves `feedback.jsonl` beside `incursion.jsonl` in the printed trace
+directory. Each line contains `action`, `vote` and `voted_at_ms`. Use the last
+vote for each combination of run, kind, index, tick and elapsed_ms.
+
+### Launch options
 
 **Menu play** passes the selected Incursion variant's options to the
 companion at launch. Both settings default to Director.
@@ -47,7 +67,9 @@ Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. At each destination the host checks
 one native AI ally three quarters up the front ramp and one defender
 two world units onto the upper landing against the walk binding, class
-and teams. The seam and control remain navigation checks. A segment
+and teams.
+
+The seam and control remain navigation checks. A segment
 between the posts at 0.6 world units above each floor must clear the
 solid hulls. This checks geometry only. Placement failure ends the run.
 
@@ -91,7 +113,8 @@ foot or a qualified return, just like a deck.
 |---|---|
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
-| `nearest_separation` | Break ties by maximising the distance to the closest previous shaped design. Distance is the mean absolute difference across eight shape bytes divided by 255. With no comparable design the value is null. |
+| `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on the sum of distance and affinity. Affinity rewards road choice, driving, exploration, visits and returns. Neutral evidence adds zero. Both scores are null without a previous shaped design. |
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values
@@ -104,12 +127,15 @@ estimates local overhead cover from opposing side clearances. Its
 [training samples](../../../scripts/incursion/space/README.md) come from
 Studio collision queries. The shared passage has 7.4 world units on
 each side at eye height, so every proposal gets the same estimate.
+
 This is a fixed influence on close decisions. Player signals and
 history enter through the layout network.
 
 The receipt keeps the raw exit score in `head_scores[14]`. Add
 `0.2 × (cover_prior − 0.5)` to obtain `effective_exit_logit`. A positive
-score selects a tunnel. Mapping a local ceiling to a whole passage
+score selects a tunnel before menu overrides.
+
+Mapping a local ceiling to a whole passage
 and choosing this weight are design decisions. Neither the survey
 nor the [offline concept study](../../../scripts/incursion/concepts/README.md)
 measures player preference.
@@ -131,7 +157,7 @@ changes the five bays between the mouth and the sealed end.
 | 2 | Skylights in bays 1 and 4, 2 and 4, or 2 and 5, with breaks at 85 and 170 | A return favours light farther along the bend |
 | 3 | Opening length along the road grows from 3.2 to 5.2 world units | Driving and lookout interest favour wider openings |
 
-These are tendencies. The network can also choose a pass. A section
+The network can also choose a pass. A section
 requires a shape and a nonterminal tunnel. A shaped tunnel without a
 section derives its dimensions from the fork's relief, cut and vault.
 The policy receipt reports `section` as null when unused.
@@ -146,6 +172,7 @@ without direct evidence for a setting as estimates.
 Studio embeds [the Halo 2 profiles](../../../content/incursion/halo2-surfaces.json).
 It checks the source game and availability before using the profile.
 Other games and concept notes stay outside this fit.
+
 For tunnels with a section, `report.experimental_roof_finishes` lists
 five predictions in travel order. The section and bay determine a
 repeatable sample from the open or covered Forerunner profile. Each
@@ -186,6 +213,9 @@ and the open drive on the permanent ground.
 | Reach an eligible exit | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
 | Mark the opening | When the renderer detects the new destination, dust falls briefly on the separating webs and upper jambs. It fades within 0.6 seconds and leaves the road and collision unchanged. Slow frames can skip intermediate cuts. |
 | Clear the passage | After the gameplay check, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
+| Paint the destination in | When the renderer sees the first web gone, the destination forms from the join outward in 2.5 to 4.5 seconds. Wire outlines lead, a band of hard-light panels fills them, and the panels cool into the material. Ground rises into place behind the fill. The order follows the structure, from the floor up the walls to the roof. Until the first cut, the destination draws whole behind the webs. |
+
+The paint-in changes drawing only. Every piece and its collision arrive with the staged upload, and each cut removes its web and collision together. The fill starts at the join while two webs still stand, so it leads the player into the destination. The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
 
 `report.webs` lists the release order. The `reveal` trace records the
 destination once, before the frame wait. Each acknowledged removal adds a

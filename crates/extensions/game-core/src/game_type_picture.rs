@@ -11,7 +11,8 @@
 //!
 //! Script records take the picture of their filed type
 //! (`community_variants::filed_type`). Siege, Firefight and Party Games
-//! have their own icons (`ui_kit::dialog::icon::for_mode`).
+//! have their own icons (`ui_kit::dialog::icon::for_mode`). Incursion
+//! shares the Firefight artwork.
 //! `list_class::set_image` retains the widget's image if the bitmap tag
 //! lacks the requested index.
 
@@ -45,7 +46,7 @@ pub fn retail_image(engine: i32) -> u16 {
 pub fn mode_key(ty: Type) -> Option<&'static str> {
     match ty {
         Type::Siege => Some("siege"),
-        Type::Firefight => Some("firefight"),
+        Type::Firefight | Type::Incursion => Some("firefight"),
         Type::Party => Some("party"),
         _ => None,
     }
@@ -153,7 +154,7 @@ mod tests {
     #[test]
     fn our_types_have_keys_and_icons() {
         assert_eq!(mode_key(Type::Slayer), None);
-        for ty in [Type::Siege, Type::Firefight, Type::Party] {
+        for ty in [Type::Siege, Type::Firefight, Type::Incursion, Type::Party] {
             let key = mode_key(ty).unwrap();
             assert!(icon::for_mode(key).is_some(), "{key}");
         }

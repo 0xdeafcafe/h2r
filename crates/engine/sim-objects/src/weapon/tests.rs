@@ -422,7 +422,7 @@ fn an_idle_trigger_pressed_starts_its_barrel_and_marks_it() {
 fn a_registered_automatic_release_cancels_only_the_buffered_repeat() {
     use sim_tags::formats::TagFormat;
     let mut steps = crate::weapon_steps::WeaponSteps::default();
-    steps.cancel_repeat_on_release(TagFormat::Halo1);
+    steps.cancel_repeat_on_release(crate::movement::MovementModel::Halo1);
     let t = triggers::Trigger { first: 0, second: 0xffff, ..Default::default() };
     for (format, burst, down, expected) in [
         (TagFormat::Halo1, 1, false, 0),

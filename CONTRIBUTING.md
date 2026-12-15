@@ -40,7 +40,7 @@ and `--dest` to preview the results outside the checkout.
 
 ```sh
 scripts/readme-screenshots.sh --out-image "$IMAGE_DIR" --only coagulation,zanzibar,midship --settle 1
-scripts/readme-screenshots.sh --only studio --editor target/release/h2-editor
+scripts/readme-screenshots.sh --only studio --editor target/release/h2studio
 ```
 
 `scripts/readme-video.sh` captures a six-second clip per level from an

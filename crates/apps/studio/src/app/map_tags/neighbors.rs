@@ -225,7 +225,7 @@ mod tests {
 
     #[test]
     fn related_tags_are_one_reference_away_each_way() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-neighbors-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-neighbors-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (app, ..) = crate::app::tag_tests::app(&dir);
         let weap = crate::app::tag_tests::weap_id();

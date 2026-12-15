@@ -1,4 +1,4 @@
-//! The UI-free core of `h2-editor` (`crates/apps/studio`), shared by its
+//! The UI-free core of `h2studio` (`crates/apps/studio`), shared by its
 //! tools:
 //!
 //! - [`source`]: where maps come from (a disc image or loose `.map`s).

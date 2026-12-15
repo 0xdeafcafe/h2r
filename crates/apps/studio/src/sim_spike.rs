@@ -1,4 +1,4 @@
-//! `h2-editor --sim-spike <match.toml>`: phase 0 of "the sim runs in
+//! `h2studio --sim-spike <match.toml>`: phase 0 of "the sim runs in
 //! Studio's process" (docs/apps/studio/notes/2026-12-07-play-same-picture.md).
 //!
 //! A Studio-internal entry, not a feature. It boots Studio's process as the
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
-const USAGE: &str = "usage: h2-editor --sim-spike <match.toml> [--disc ISO] [--out DIR] [--data DIR] \
+const USAGE: &str = "usage: h2studio --sim-spike <match.toml> [--disc ISO] [--out DIR] [--data DIR] \
 [--report FILE] [--ref REPORT.json] [--ticks N]
   --disc  the XISO (else H2_DISC)       --out   the image dir `h2 build` filled (default $TMPDIR/h2boot)
   --data  h2's data root (default)      --report where the run writes its report
@@ -223,6 +223,14 @@ fn sim_env(config: &sim_bench::config::MatchConfig) {
         {
             std::env::set_var(bots::think::PIPELINE_ENV, if on { "1" } else { "0" });
         }
+        // A headless sim thinks serially unless asked; live play batches
+        // (bots::think::headless_threads).
+        if let Some(v) = bots::think::headless_threads(
+            std::env::var(bots::think::THREADS_ENV).ok().as_deref(),
+            std::env::var(bots::think::PIPELINE_ENV).ok().as_deref(),
+        ) {
+            std::env::set_var(bots::think::THREADS_ENV, v);
+        }
         std::env::remove_var("H2_LEVEL");
         std::env::remove_var(agent_proto::ENV);
     }
@@ -241,7 +249,7 @@ fn digest_of(report: &Path) -> Result<(String, u64)> {
 /// Run the spike; the process exits with its verdict.
 pub fn run() -> Result<()> {
     let args = args()?;
-    // The state of a Studio start (h2-editor's main), before anything else.
+    // The state of a Studio start (h2studio's main), before anything else.
     boot::install_tag_definitions();
     boot::registration::register_screens();
     mem_watch::start(&args.data, option_env!("H2_BUILD_SHA"));

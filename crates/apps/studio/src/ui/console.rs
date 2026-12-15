@@ -10,7 +10,7 @@ mod director;
 mod form;
 mod jobs;
 mod log;
-pub(super) use log::{app_row, copy_text, picked_text, short_paths, Pick};
+pub(super) use log::{app_row, copy_label, copy_text, picked_text, short_paths, Pick};
 mod terminal;
 
 pub(crate) use crate::app::agent_edit::AskScope as AskSubject;
@@ -95,6 +95,9 @@ pub(super) struct ConsoleUi {
     shell_focused: bool,
     selected: Option<u64>,
     reveal: Option<u64>,
+    /// A Studio task picked (`app::activity::Task::key`): shown beside
+    /// the list in place of a job's log.
+    task: Option<String>,
     focus: u8,
     log: log::Stream,
     form: form::Form,
@@ -103,6 +106,11 @@ pub(super) struct ConsoleUi {
 }
 
 impl ConsoleUi {
+    pub fn open_director(&mut self) {
+        self.view = View::Director;
+        self.focus = 3;
+    }
+
     pub fn keyboard_active(&self) -> bool {
         self.shell_focused || self.form.active()
     }
@@ -133,6 +141,7 @@ impl ConsoleUi {
     pub(super) fn select_job(&mut self, id: u64, line: Option<u64>) {
         self.selected = Some(id);
         self.reveal = line;
+        self.task = None;
     }
 
     pub fn shortcut(&mut self, ui: &Ui, app: &mut App) -> bool {
@@ -180,6 +189,14 @@ impl ConsoleUi {
             self.select_job(id, Some(seq));
             self.focus = 3;
         }
+        // The footer's activity element was clicked: its task, or its job.
+        if let Some(key) = app.jobs.focus.take() {
+            match key.strip_prefix("job:").and_then(|n| n.parse().ok()) {
+                Some(id) => self.select_job(id, None),
+                None => self.task = Some(key),
+            }
+            self.focus = 3;
+        }
         self.shell_focused = false;
         super::frame::pane(ui.window("Jobs###studio-jobs"), WindowFlags::empty())
             .focused(self.focus > 0).build(|| {
@@ -195,17 +212,26 @@ impl ConsoleUi {
 
     fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         let views = [View::Terminal, View::Agent, View::Director];
-        let labels = ["Terminal", "Agent", "Director"];
-        if let Some(i) = controls::segmented(ui, &labels, "console-view", self.view as usize) {
+        // The pane's head, the Log's shape and height beside it: the
+        // view's glyph, then the views as its title, the current one
+        // Medium and underlined.
+        let glyph = match self.view {
+            View::Terminal => icon::TERMINAL,
+            View::Agent => icon::SPARKLES,
+            View::Director => icon::CROSSHAIR,
+        };
+        let names = ["Terminal", "Agent", "Director"];
+        let (head, picked) = controls::drawer::head_tabs(ui, glyph, "console-view", &names, self.view as usize);
+        if let Some(i) = picked {
             self.view = views[i];
             if self.view == View::Agent {
                 self.chat.open();
             }
         }
+        head.end();
         match self.view {
             View::Terminal => {
-                let _font = ui.push_font(fonts.terminal);
-                self.terminal.draw(ui, app);
+                self.terminal.draw(ui, app, fonts);
                 self.shell_focused = self.terminal.focused();
             }
             View::Agent => {
@@ -226,40 +252,83 @@ impl ConsoleUi {
         }
     }
 
+    /// The Jobs drawer: its head (the mark, what runs and failed, **Run
+    /// job…**), the jobs as rows and the picked job's output beside them,
+    /// or under a job picker where the drawer is narrow.
     fn output(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        if controls::primary_action_off(ui, "Run job…", "console-run-job", None) {
-            self.form.open();
-        }
-        ui.set_item_tooltip("Choose a Studio job to run (Cmd/Ctrl+R)");
-
+        use controls::drawer;
+        let mark = drawer::mark(app, Drawer::Jobs);
         let jobs = app.jobs.list();
         let rows = jobs.as_array().map(Vec::as_slice).unwrap_or_default();
-        if !rows.is_empty() {
-            let running = app.jobs.running_count();
-            let failed = rows.iter().filter(|job| job["state"] == "failed").count();
-            let summary = format!("{running} running · {failed} failed · {} total", rows.len());
-            controls::same_line_with_room(ui, ui.calc_text_size(&summary)[0]);
-            ui.align_text_to_frame_padding();
-            ui.text_disabled(summary);
+        // Everything running (`App::activity`): the Jobs entries take
+        // their share from it, the rest are listed under Running in Studio.
+        let tasks = app.activity();
+        let studio: Vec<_> = tasks.iter().filter(|t| t.job.is_none()).collect();
+        let task_of = |job: &serde_json::Value| tasks.iter().find(|t| t.job.is_some() && t.job == job["id"].as_u64());
+        if self.task.as_ref().is_some_and(|k| !studio.iter().any(|t| &t.key == k)) {
+            self.task = None;
         }
-        ui.separator();
+        let mut head = drawer::head(ui, "Jobs", Some(&mark));
+        if !rows.is_empty() || !tasks.is_empty() {
+            let failed = rows.iter().filter(|job| job["state"] == "failed").count();
+            let mut parts = vec![(format!("{} total", rows.len()), theme::FAINT)];
+            if failed > 0 {
+                parts.insert(0, (format!("{failed} failed"), theme::ERROR));
+            }
+            if !tasks.is_empty() {
+                parts.insert(0, (format!("{} running", tasks.len()), theme::ACCENT));
+            }
+            head.summary(&parts);
+        }
+        let run = [drawer::Act::button("Run job\u{2026}", "console-run-job", theme::ButtonKind::Primary)
+            .tip("Choose an ick job to run (Cmd/Ctrl+R)")];
+        if head.actions(&run).is_some() {
+            self.form.open();
+        }
+        head.end();
         if self.selected.is_none_or(|id| !rows.iter().any(|job| job["id"] == id)) {
             self.selected = rows.last().and_then(|job| job["id"].as_u64());
             self.reveal = None;
         }
-        if rows.is_empty() {
-            theme::empty_state(ui, icon::LOG, "No jobs yet", "Run a task here or start an import or lighting bake. Progress and logs appear here.");
+        if rows.is_empty() && studio.is_empty() {
+            drawer::empty(
+                ui,
+                icon::LOG,
+                "No jobs yet",
+                "Run job\u{2026} starts an ick task; imports, lighting bakes, a level opening and the disc read show here too, each with its progress.",
+                None,
+            );
             return;
         }
+        if rows.is_empty() && self.task.is_none() {
+            self.task = studio.first().map(|t| t.key.clone());
+        }
+        let studio_rows = |console: &mut Self, ui: &Ui| {
+            if studio.is_empty() {
+                return;
+            }
+            drawer::section(ui, "Running in ick", Some(studio.len()));
+            for task in &studio {
+                if jobs::task_row(ui, task, console.task.as_ref() == Some(&task.key)) {
+                    console.task = Some(task.key.clone());
+                }
+            }
+            if !rows.is_empty() {
+                drawer::section(ui, "Jobs", Some(rows.len()));
+            }
+        };
         let room = ui.content_region_avail()[0];
         if room < 560.0 {
+            studio_rows(self, ui);
             let title = jobs::summary;
             let preview = rows.iter().find(|job| job["id"].as_u64() == self.selected)
                 .map(title).unwrap_or_default();
-            if let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0)) {
+            if !rows.is_empty()
+                && let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0))
+            {
                 for job in rows.iter().rev() {
                     let Some(id) = job["id"].as_u64() else { continue };
-                    if controls::option_row(ui, title(job), self.selected == Some(id)) {
+                    if controls::option_row(ui, title(job), self.selected == Some(id) && self.task.is_none()) {
                         self.select_job(id, None);
                     }
                 }
@@ -267,9 +336,10 @@ impl ConsoleUi {
         } else {
             let list = (room * 0.32).clamp(215.0, 310.0);
             theme::panel_pane(ui, "##console-jobs", list, WindowFlags::empty(), || {
+                studio_rows(self, ui);
                 for job in rows.iter().rev() {
                     let id = job["id"].as_u64().expect("job id");
-                    if jobs::job_row(ui, job, self.selected == Some(id)) {
+                    if jobs::job_row(ui, job, self.selected == Some(id) && self.task.is_none(), task_of(job)) {
                         self.select_job(id, None);
                     }
                     if let Some(_menu) = ui.begin_popup_context_item()
@@ -284,10 +354,12 @@ impl ConsoleUi {
                     }
                 }
             });
-            ui.same_line();
+            drawer::beside(ui);
         }
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
-            if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
+            if let Some(task) = studio.iter().find(|t| self.task.as_ref() == Some(&t.key)) {
+                jobs::task_view(ui, app, task);
+            } else if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
             }
         });
@@ -318,7 +390,7 @@ mod tests {
     #[test]
     fn the_director_view_is_the_third_tab_and_takes_no_keyboard() {
         let mut console = ConsoleUi::default();
-        console.view = View::Director;
+        console.open_director();
         assert_eq!(console.view as usize, 2);
         assert!(!console.keyboard_active());
         assert!(!console.chat_open());

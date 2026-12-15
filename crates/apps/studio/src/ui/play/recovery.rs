@@ -144,7 +144,7 @@ pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
         (Act::Reconnect, Phase::Reconnecting | Phase::Lost) => None,
         (Act::Reconnect, _) => Some("There is no link to reconnect"),
         (Act::Reload, Phase::LoadFailed | Phase::Reconnecting | Phase::Lost) => None,
-        (Act::Reload, _) => Some("No game of Studio's is up to reload"),
+        (Act::Reload, _) => Some("No game of ick's is up to reload"),
         (Act::Stop, Phase::Starting | Phase::Stalled | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
         (Act::LocateH2, _) => None,
@@ -419,18 +419,24 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::Reconnecting { why: w, elapsed, gives_up_in } => {
             title(ui, theme::WARN, "The link to the game dropped");
             why(ui, w, compact, width);
-            let game = if s.own_game { "Studio's game is still running" } else { "The game may still be running" };
+            let game = if s.own_game { "ick's game is still running" } else { "The game may still be running" };
             ui.text_disabled(format!(
-                "{game}. Reconnecting for {}; Studio gives up in {}.",
+                "{game}. Reconnecting for {}; ick gives up in {}.",
                 rec::seconds(*elapsed),
                 rec::seconds(*gives_up_in),
             ));
+        }
+        Recovery::Waiting { why: w, elapsed, load } => {
+            title(ui, theme::TEXT, "Waiting for the game…");
+            why(ui, w, compact, width);
+            let busy = load.as_deref().map_or_else(|| "The game answers but is busy".to_owned(), |l| format!("The game is loading its level: {l}"));
+            ui.text_disabled(format!("{busy}. Waiting {}; the live view resumes by itself.", rec::seconds(*elapsed)));
         }
         Recovery::Lost { why: w } => {
             title(ui, theme::ERROR, "The live view was lost");
             why(ui, w, compact, width);
             ui.text_disabled(if s.own_game {
-                "Studio's game is still running; its link was given up."
+                "ick's game is still running; its link was given up."
             } else {
                 "The link was given up; the game may still be running."
             });
@@ -526,7 +532,7 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
     };
     let mut rows: Vec<MenuRow<More>> = alternatives(s.phase, s.own_game)
         .into_iter()
-        .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End Studio's game and start the level again").off(offer_off(s, o)).row())
+        .map(|o| MenuItem::new(More::Act(o.act), o.id, icon::PLAY, o.label, "End ick's game and start the level again").off(offer_off(s, o)).row())
         .collect();
     rows.push(MenuItem::new(More::Copy, "world-recovery-copy-details", icon::COPY, "Copy details", "The phase, the reason, the run, the first failure and the log's last lines").row());
     // No h2, or one older than Studio: the reason is one sentence; the
@@ -1080,7 +1086,7 @@ mod tests {
     #[test]
     fn an_old_h2_reads_as_one_sentence_with_locate_h2() {
         let (crashed, _) = old_h2();
-        let sentence = "This h2 is older than Studio: it doesn't know the setting game.sandbox.";
+        let sentence = "This h2 is older than ick: it doesn't know the setting game.sandbox.";
         assert!(names_older_h2(&crashed));
         assert_eq!(primary(&crashed, Phase::Exited), Some(offer(Act::LocateH2, "Locate h2\u{2026}", "world-locate-h2")));
         let reason = crashed.reason().unwrap();

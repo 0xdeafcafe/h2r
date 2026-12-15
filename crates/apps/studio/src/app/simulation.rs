@@ -464,7 +464,7 @@ pub fn mode_params() -> Value {
 pub fn plain_failure(said: &str) -> String {
     let said = said.trim();
     if said.contains("connecting to the game") || said.contains("the game is not paired") {
-        "Studio lost the game. Start the game again, then press Run.".into()
+        "ick lost the game. Start the game again, then press Run.".into()
     } else if said.is_empty() {
         "The run stopped. Press Run to try again.".into()
     } else {
@@ -978,7 +978,7 @@ impl App {
     /// keeps its stamp but clears the map until the first fresh status.
     fn sim_link(&self, game: Stamp) -> Result<Option<SimLink>, &'static str> {
         let Some(session) = self.pairing.resolver.current() else {
-            return Err("Studio lost the game. Press Run to try again.");
+            return Err("ick lost the game. Press Run to try again.");
         };
         if session.origin != Origin::Launched
             || !self.pairing.resolver.admits(game)
@@ -998,7 +998,7 @@ impl App {
         match status["state"].as_str() {
             Some("reconnecting" | "connecting") => return Ok(None),
             Some("connected") => {}
-            _ => return Err("Studio lost the game. Press Run to try again."),
+            _ => return Err("ick lost the game. Press Run to try again."),
         }
         let (endpoint, paused) = crate::api::preview::paired(self).map_err(|_| CHANGED)?;
         if endpoint != session.endpoint {
@@ -1163,7 +1163,7 @@ impl App {
             }
             (What::Mode, Ok(_)) => self.sim.status = SCANNING.into(),
             (What::Mode, Err(e)) => self.sim.fail(plain_failure(&format!(
-                "Studio could not turn Superbounce on in the game ({e})"
+                "ick could not turn Superbounce on in the game ({e})"
             ))),
             (What::Status | What::Cancel | What::Save, Ok(v)) => {
                 match serde_json::from_value::<VerifyReport>(v) {
@@ -1569,7 +1569,7 @@ mod tests {
     fn a_failure_says_what_to_press() {
         assert_eq!(
             plain_failure("the game is not paired"),
-            "Studio lost the game. Start the game again, then press Run."
+            "ick lost the game. Start the game again, then press Run."
         );
         assert_eq!(plain_failure("No map."), "No map. Press Run to try again.");
         assert_eq!(plain_failure("bad"), "bad. Press Run to try again.");

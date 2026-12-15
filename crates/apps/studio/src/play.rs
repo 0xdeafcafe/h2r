@@ -16,6 +16,10 @@
 pub mod auto;
 mod blockout_live;
 pub mod camera;
+pub mod camera_link;
+pub mod latest;
+pub mod link_watch;
+pub mod predict;
 pub(crate) mod display;
 pub mod crash_report;
 pub mod exit;
@@ -72,6 +76,7 @@ pub mod look;
 pub mod sun;
 pub mod inspect;
 pub mod light_tools;
+mod world_pick;
 pub mod stage;
 pub mod stage_act;
 mod subject;
@@ -80,6 +85,7 @@ pub mod step;
 pub mod mode_switch;
 mod light_reload;
 mod water;
+mod rendered_bsp;
 mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
@@ -192,6 +198,10 @@ pub enum LinkState {
     },
     Connecting,
     Reconnecting { since: Instant },
+    /// The link broke and the new one answers, but the game is busy (a
+    /// level load, a world reload): waited for, never given up while it
+    /// answers (`play::link_watch`).
+    Waiting { since: Instant },
     Viewing {
         map: Option<String>,
         phase: Option<Phase>,
@@ -222,6 +232,7 @@ impl LinkState {
             Self::Found { .. } => "found",
             Self::Connecting => "connecting",
             Self::Reconnecting { .. } => "reconnecting",
+            Self::Waiting { .. } => "waiting",
             Self::Viewing { .. } => "viewing",
             Self::Editing { .. } => "editing",
             Self::Blocked { .. } => "blocked",
@@ -378,6 +389,8 @@ pub struct Play {
     /// When the game last refused a `render.view`: the view is sent again
     /// after [`camera::RETRY`], not every frame.
     camera_refused: Option<Instant>,
+    /// When a dead picture is opened again (`Play::drive_picture`).
+    picture_retry: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
     /// The open document's name the own game was started for (a document
@@ -525,6 +538,7 @@ impl Play {
             child_endpoint: None,
             launched_h2: None,
             camera_refused: None,
+            picture_retry: None,
             own_game: None,
             own_document: None,
             own_announced: false,
@@ -690,6 +704,12 @@ impl Play {
                 Tone::Idle,
                 "Connecting…".into(),
                 None,
+            ),
+            Conn::Reconnecting { backoff, .. } if link_watch::waiting(backoff.since, app.pairing.live_link.answered) => (
+                State::Waiting { since: backoff.since },
+                Tone::Idle,
+                "Waiting for the game…".into(),
+                Some("The game answers but is busy (a level load or a world reload); the live view resumes by itself.".into()),
             ),
             Conn::Reconnecting { backoff, why } => (
                 State::Reconnecting { since: backoff.since },
@@ -1654,6 +1674,29 @@ impl Play {
         }
     }
 
+    /// A picture that died while the link is up (a busy game left its open
+    /// unanswered, or closed it in a world reload) is opened again by itself,
+    /// [`picture::REOPEN`] after it died, once the game is out of any load.
+    /// The World waits on it rather than showing the failure for good.
+    fn drive_picture(&mut self, app: &mut App, now: Instant) {
+        let local = matches!(self.endpoint(), Some(Endpoint::Unix(_)));
+        if !self.is_paired() || !local || !self.has_method(agent_proto::picture::OPEN) || self.game_load().is_some() {
+            return;
+        }
+        let Some(shown) = app.pairing.picture.as_ref() else { return };
+        if !shown.dead() {
+            self.picture_retry = None;
+            return;
+        }
+        let due = *self.picture_retry.get_or_insert(now + picture::REOPEN);
+        if now < due {
+            return;
+        }
+        self.picture_retry = None;
+        app.pairing.picture = self.endpoint().cloned().map(picture::Picture::open);
+        app.pairing.live_link.picture_reopens += 1;
+    }
+
     /// `game.debug.drop_link`: the link ends as if the socket broke while
     /// the game runs on; Studio reconnects (`Event::Lost`).
     fn drop_link(&mut self, app: &mut App) {
@@ -1947,6 +1990,7 @@ impl Play {
         for e in events {
             self.on_event(app, e);
         }
+        self.drive_picture(app, now);
         self.follow_open_map(app);
         self.forge_pool_tick(app, now);
         self.film_tick(app, now);
@@ -1984,6 +2028,7 @@ impl Play {
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
+        self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -2006,6 +2051,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
@@ -2288,7 +2334,10 @@ impl Play {
             return;
         }
         let Conn::Reconnecting { backoff, why } = &mut self.conn else { return };
-        if backoff.expired(now) {
+        // A game that answers is waited for however long it is busy; one
+        // that answers nothing is given up (`play::link_watch`).
+        if link_watch::gives_up(backoff.since, app.pairing.live_link.answered, now) {
+            app.pairing.live_link.given_up += 1;
             self.link = None;
             app.error(format!("game link: {why}"));
             app.pairing.resolver.end();
@@ -2314,6 +2363,10 @@ impl Play {
             Conn::Off => recovery::LinkPhase::Off,
             Conn::Connecting => recovery::LinkPhase::Connecting,
             Conn::Connected => recovery::LinkPhase::Connected,
+            Conn::Reconnecting { backoff, why } if link_watch::waiting(backoff.since, app.pairing.live_link.answered) => recovery::LinkPhase::Waiting {
+                why: why.clone(),
+                elapsed: now.saturating_duration_since(backoff.since),
+            },
             Conn::Reconnecting { backoff, why } => recovery::LinkPhase::Reconnecting {
                 why: why.clone(),
                 elapsed: now.saturating_duration_since(backoff.since),
@@ -2444,6 +2497,16 @@ impl Play {
 
     fn on_event(&mut self, app: &mut App, e: Event) {
         let reconnecting = matches!(self.conn, Conn::Reconnecting { .. });
+        // Anything but a loss is the game answering: a reconnect that
+        // hears from it waits for it (`play::link_watch`).
+        if !matches!(e, Event::Lost(_)) {
+            if let Conn::Reconnecting { backoff, .. } = &self.conn
+                && !link_watch::waiting(backoff.since, app.pairing.live_link.answered)
+            {
+                app.pairing.live_link.waits += 1;
+            }
+            app.pairing.live_link.answered = Some(Instant::now());
+        }
         match e {
             Event::ObjectSkipped(ticket) => self.objects.skipped(ticket, self.live_edits),
             Event::Connected if reconnecting && !self.same_process(app) => {
@@ -2509,9 +2572,15 @@ impl Play {
                 }
                 self.next_push = None;
                 self.edits.transport_lost();
-                if let Conn::Reconnecting { why: last, .. } = &mut self.conn {
+                if let Conn::Reconnecting { why: last, backoff } = &mut self.conn {
+                    // The new link answered, then broke too: a fresh drop,
+                    // retried from now.
+                    if link_watch::waiting(backoff.since, app.pairing.live_link.answered) {
+                        *backoff = auto::Backoff::new(Instant::now());
+                    }
                     *last = why;
                 } else if self.reconnectable() {
+                    app.pairing.live_link.reconnects += 1;
                     app.log_only(format!("The live view stopped answering: {why}"));
                     self.conn = Conn::Reconnecting {
                         backoff: auto::Backoff::new(Instant::now()),
@@ -2618,7 +2687,7 @@ impl Play {
             (Purpose::Control(what @ (step::SENT | step::READ | step::DROP)), result) => {
                 self.step_answer(app, what, result);
             }
-            (Purpose::Control(what), Ok(_)) => {
+            (Purpose::Control(what), Ok(reply)) => {
                 match what {
                     "pause" => self.paused = true,
                     "resume" => self.paused = false,
@@ -2627,6 +2696,11 @@ impl Play {
                     // Once a frame while the viewport moves: not a line each.
                     "camera" => {
                         self.camera_refused = None;
+                        // The view is placed: its moves go on the camera's own
+                        // connection from now on (`play::camera_link`).
+                        if method == agent_proto_render::method::RENDER_VIEW && reply.get("reset").is_none() {
+                            app.pairing.live_camera.placed.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
                         return;
                     }
                     _ if quiet_control(what) => return,
@@ -2639,6 +2713,7 @@ impl Play {
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),
             (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
@@ -2661,6 +2736,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
@@ -2702,10 +2778,10 @@ impl Play {
         now: Instant,
     ) -> Result<(), String> {
         if self.child_endpoint.is_none() {
-            let carrier = carrier.ok_or("Studio's game stopped before the preview. Try In game again.")?;
+            let carrier = carrier.ok_or("ick's game stopped before the preview. Try In game again.")?;
             self.start_own_variant(app, Some(carrier))?;
         }
-        let endpoint = self.child_endpoint.clone().ok_or("Studio's game has no socket")?;
+        let endpoint = self.child_endpoint.clone().ok_or("ick's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
             endpoint,
             params,
@@ -2723,15 +2799,15 @@ impl Play {
         let failure = if self.child_endpoint.as_ref() != Some(&preview.endpoint)
             || self.endpoint() != Some(&preview.endpoint)
         {
-            Some("Studio's game stopped or the pairing changed")
+            Some("ick's game stopped or the pairing changed")
         } else if matches!(self.conn, Conn::Lost(_)) {
-            Some("the link to Studio's game closed before the script reload")
+            Some("the link to ick's game closed before the script reload")
         } else if now >= preview.deadline {
-            Some("Studio's game did not become ready for a script reload")
+            Some("ick's game did not become ready for a script reload")
         } else if !self.is_paired() || self.methods.is_none() {
             return;
         } else if !self.has_method(agent_proto::rules::method::RELOAD) {
-            Some("Studio's game has no rules.reload")
+            Some("ick's game has no rules.reload")
         } else if let Some(status) = &self.status
             && status.at.phase == Phase::Gameplay
         {

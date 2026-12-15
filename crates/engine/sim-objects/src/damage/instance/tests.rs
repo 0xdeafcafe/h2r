@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use sim_tags::formats::TagFormat;
+
 use super::*;
 use crate::damage_steps::DamageSteps;
 use crate::damage_steps::fake::Fake as FakeStep;
@@ -142,8 +144,8 @@ impl InstanceHost for Fake {
     fn strike_model(&mut self) -> MovementModel {
         self.model
     }
-    fn strike_format(&self, _: u32) -> TagFormat {
-        self.format
+    fn strike_data(&self, _: u32) -> MovementModel {
+        MovementModel::of_format(self.format)
     }
     fn strike_aftermath(&mut self, victim: Datum, _: u32, _: u32, step: &dyn crate::damage_steps::DamageStep) {
         self.calls.push(format!("aftermath {:#x} {}", victim.raw(), step.model()));
@@ -333,6 +335,9 @@ fn routed(f: &mut Fake) {
     f.model = MovementModel::Halo3;
     f.format = TagFormat::Halo3;
     f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3 }));
+    // Halo 1 and Halo 2 have nothing after the hit.
+    f.steps.insert(MovementModel::Halo1, crate::bridge::Entry::Off);
+    f.steps.insert(MovementModel::Halo2, crate::bridge::Entry::Off);
     f.write_u8(body_of(A) + body::KIND, 0);
 }
 

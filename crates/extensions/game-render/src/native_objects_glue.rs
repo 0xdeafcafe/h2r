@@ -159,6 +159,10 @@ struct ModelCoverage {
     /// (`cinematic_pass::is_model_reflection`): the cinematic's tint
     /// draws it from a variant ([`Tinted`]).
     reflective: bool,
+    /// The model's PRT stream, which layer 5's draws of a shader without
+    /// flag bit 0 add (`frame.rs`, `plan.rs`): `None` for a model without a
+    /// PRT block, the cause when its raw block did not read.
+    prt: Option<Result<Arc<tags::model::PrtGeometry>, String>>,
 }
 
 /// The Halo 1 cinematic's model reflection tint on the resident models.
@@ -806,6 +810,7 @@ fn refresh_models(
             }
         }
     }
+    render_bridge::native_edits::applied("objects", "model(s) loaded again", render_bridge::native_edits::Applied::Refresh, modes.len());
     for mode in modes {
         if !current() {
             return;
@@ -2001,6 +2006,8 @@ struct PreparedObjects {
     ctx: tags::object::Context,
     formats: Option<StreamFormats>,
     live_cubes: bool,
+    /// The palettes bound at stages 0..2 when the preparation started.
+    scene: [Option<Vec<u32>>; 3],
     used: StagePalettes,
     definitions: Vec<TagId>,
     results: Vec<BuiltDefinition>,
@@ -2016,6 +2023,9 @@ impl PreparedObjects {
             && self.definitions == definitions
             && self.ctx.meta.base == opened.ctx.meta.base
             && self.ctx.meta.bytes == opened.ctx.meta.bytes
+            // A stage the preparation had no palette for refused its
+            // palettized bitmaps, which `used` does not record.
+            && self.scene[..] == opened.decoder.palettes()[..3]
             && palettes_hold(&self.used, &|stage| opened.decoder.palettes()[stage].clone())
     }
 }
@@ -2060,6 +2070,7 @@ pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
     let palettes = scene_load_palettes(mem);
     let live_cubes = crate::live_cubes::claimed(mem).is_some();
     let (device, queue) = crate::native_world_glue::upload_device();
+    let scene: [Option<Vec<u32>>; 3] = std::array::from_fn(|s| palettes[s].clone());
     let (send, receive) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     *OPENING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Opening {
@@ -2095,7 +2106,7 @@ pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
         }
         let _ = send.send(PreparedObjects {
             checksum: opened.map.header().checksum, ctx: opened.ctx, formats: opened.formats,
-            live_cubes, used, definitions, results, loaded,
+            live_cubes, scene, used, definitions, results, loaded,
         });
     });
 }
@@ -2423,6 +2434,11 @@ impl Opened {
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
     let (map, files) = native_map::open(name)?;
+    if map.header().cache_type == map::CacheType::MainMenu {
+        // Resolved while the menus run, so the first multiplayer load
+        // reads it without waiting (`hologram_material::Source::read`).
+        native_map::ask(hologram_material::MAP);
+    }
     opened(map, files, palettes, formats, live_cubes)
 }
 
@@ -3153,6 +3169,7 @@ fn load_model_tinted(
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
         display_parts, view_sections, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
+        prt: geo.prt.clone().map(|prt| prt.map(Arc::new)),
     };
     let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1, h3 };
     Ok((cpu, cover, geo))

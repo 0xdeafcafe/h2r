@@ -9,6 +9,18 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+#[cfg(test)]
+mod test_games;
+
+/// The games whose health and HUD models a sandbox word names
+/// (`game_registry`), as boot registers them: stand-ins with the same
+/// models ([`test_games`]). Idempotent; every test that resolves a model
+/// word calls it first.
+#[cfg(test)]
+pub(crate) fn register_games() {
+    test_games::register();
+}
+
 // Build and load: `crate::fallback`, `crate::tier`, `stamp_path` and the
 // rest are `recomp`'s.
 pub use recomp::*;

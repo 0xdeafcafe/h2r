@@ -148,14 +148,37 @@ solo 010_jungle human concrete/concrete_spillway concrete/concrete_spillway_brok
 solo 010_jungle human concrete/concrete_spillway_side concrete_spillway_side
 solo 010_jungle human metal/metal_floodgate metal/metal_tank_storage
 solo 020_base human hb_metal_arch_unwrap_a hb_metal_hvac2
+solo 020_base human hb_drain_metal_2 hb_metal_armory
+solo 020_base human hb_metal_grate_01 grate_a
+solo 020_base human hb_metal_grate_trim_01 hb_metal_grate_trim_02
 solo 030_outskirts human concrete_bridge panel_wall
 solo 030_outskirts human hb_concrete_floor_smooth_out hb_metal_painted_yellow
 solo 030_outskirts human out_metal_floorplate_cavern out_metal_floor_panel_03
 solo 030_outskirts human out_tether_dark_girder_metal out_tether_dark_girder
 solo 040_voi human factory_metal_roof panel_wall
+solo 040_voi human metals/voi_industrial_grating voi_industrial_grating
+solo 040_voi human metals/metal_factory_outerpanel_a metals/metal_factory_outerpanel_h
+solo 040_voi human metals/metal_factory_outerpanel_e_crudcorner metals/metal_factory_outerpanel_a_crudcorner
+solo 040_voi human metals/metal_factory_outerpanel_g_crudcorner metals/metal_factory_outerpanel_g_nostripe
+solo 040_voi human metals/metal_factory_outerpanel_i_nostripe metals/metal_factory_outerpanel_i_extra
 solo 050_floodvoi human factory_metal_roof flood_panel_wall
+solo 050_floodvoi covenant fs_panel_f_purple_burned fs_panel_f_purple
+solo 050_floodvoi covenant fs_panel_g_purple_burnt fs_panel_g_purple_burned
+solo 050_floodvoi covenant fs_panel_h_blue_burned metals/fs_panel_h_blue_burned
 solo 100_citadel forerunner panel_hall_floor panel_floor
+solo 100_citadel forerunner panel_column_activation panel_glass_activation
+solo 100_citadel forerunner panel_floor_activation panel_ext_tile
+solo 100_citadel forerunner panel_wall_activation panel_tapestry_wall_back
+solo 100_citadel forerunner panel_wall_control_floor_2 panel_wall_control_floor_3
+solo 100_citadel forerunner panel_elevator panel_elevator_generator
+solo 100_citadel forerunner panel_floor_ele panel_mast_side_blue
+solo 100_citadel forerunner panel_floor_ele_corner panel_floor_ele_corner_extra
 solo 110_hc covenant fs_cov_metal_strips_narrow panel_wall
+solo 110_hc covenant metals/fs_panel_f_blue metals/fs_panel_f_light_purple
+solo 110_hc covenant metals/fs_panel_f_purple fs_panel_f_purple
+solo 110_hc covenant metals/fs_panel_g_blue metals/fs_panel_g_light_purple
+solo 110_hc covenant metals/fs_panel_g_purple metals/fs_panel_g_purple_burnt
+solo 110_hc covenant metals/fs_panel_h_blue metals/fs_panel_h_purple
 solo 120_halo forerunner control_room_metal_wall metal_wall
 solo 120_halo forerunner ziggaraut_base_metal_ext ziggaraut_snowtrim
 solo 120_halo forerunner ziggaraut_base_metal ziggaraut_glass1
@@ -171,6 +194,9 @@ solo 120_halo forerunner 120_panel_deco_trim 120_panel_deco_trim_extra
 LOCATIONS
 
 # These are mission-specific even when the borrowed path itself matches.
+jq '.map="halo3_050_floodvoi"' "$work/halo3/halo3_040_voi.json" "$work/halo3/halo3_110_hc.json" > "$work/halo3/other.json"
+jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
+  jq -se 'length==10 and all(.[]; .faction=="unknown")' >/dev/null
 jq '.map="halo3_030_outskirts"' "$work/halo3/halo3_020_base.json" "$work/halo3/halo3_010_jungle.json" > "$work/halo3/other.json"
 jq -c --arg mode sp -f "$filter" "$work/halo3/other.json" |
   jq -se 'length==10 and all(.[]; .faction=="unknown")' >/dev/null

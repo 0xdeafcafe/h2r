@@ -24,14 +24,14 @@ impl Provider for History {
         vec![
             def(
                 m::HISTORY_NEW,
-                "Make a project folder at `root` (a package.toml for package `id`, the existing package model) and, with `git`, start its history there: `git init`, a .gitignore that leaves derived maps and packages out and a .gitattributes that puts PNG, WAV and other binary art through Git LFS when the user has set LFS up (Studio runs no LFS host). The history is then open. REFUSED when root exists, is inside another checkout, or holds or lies inside the data root or tag tree",
+                "Make a project folder at `root` (a package.toml for package `id`, the existing package model) and, with `git`, start its history there: `git init`, a .gitignore that leaves derived maps and packages out and a .gitattributes that puts PNG, WAV and other binary art through Git LFS when the user has set LFS up (ick runs no LFS host). The history is then open. REFUSED when root exists, is inside another checkout, or holds or lies inside the data root or tag tree",
                 r#"{"root":"string (a new folder)","id":"string (package id)","name":"string","git?":"boolean (start the history, default false)"}"#,
                 r#"{"root":"string","package":"string","git":"boolean"}"#,
                 r#"{"root":"$OUT/mine","id":"mine","name":"Mine","git":true}"#,
             ),
             def(
                 m::HISTORY_START,
-                "Start a history in the folder `root` (made when missing): git init, the ignore and attribute rules, no commit. REFUSED when it already is a repository, is inside one (Studio never nests repositories: open that one), or holds or lies inside the data root or tag tree. The history is then open",
+                "Start a history in the folder `root` (made when missing): git init, the ignore and attribute rules, no commit. REFUSED when it already is a repository, is inside one (ick never nests repositories: open that one), or holds or lies inside the data root or tag tree. The history is then open",
                 r#"{"root":"string"}"#,
                 r#"{"root":"string","branch":"string|null"}"#,
                 r#"{"root":"$OUT/started"}"#,
@@ -45,7 +45,7 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_STATUS,
-                "The open history: its root, branch, HEAD's commit, whether any commit exists and every changed path, each with `staged` (index against HEAD) and `unstaged` (working copy against the index, or untracked) as added, modified, deleted, renamed, untracked or conflicted. `state` fingerprints all of it (and each changed file's size and time): pass it as `expect` to an edit so a view gone stale is refused. `drafts` are the documents with unsaved Studio edits, not files yet, so outside the history until saved. `open` is false with none open",
+                "The open history: its root, branch, HEAD's commit, whether any commit exists and every changed path, each with `staged` (index against HEAD) and `unstaged` (working copy against the index, or untracked) as added, modified, deleted, renamed, untracked or conflicted. `state` fingerprints all of it (and each changed file's size and time): pass it as `expect` to an edit so a view gone stale is refused. `drafts` are the documents with unsaved ick edits, not files yet, so outside the history until saved. `open` is false with none open",
                 "{}",
                 r#"{"open":"boolean","root?":"string","branch?":"string|null","head?":"string|null","has_commits?":"boolean","entries?":"[{path,from?,staged?,unstaged?}]","state?":"string","drafts":"[string]"}"#,
                 "{}",
@@ -73,7 +73,7 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_COMMIT,
-                "Commit what is staged with `message`. Unsaved Studio drafts are not in it (`drafts` names them: save them, then commit again). REFUSED with an empty message, nothing staged, a conflicted path, no Git author identity (the message says how to set it), or when `expect` is no longer the status's state",
+                "Commit what is staged with `message`. Unsaved ick drafts are not in it (`drafts` names them: save them, then commit again). REFUSED with an empty message, nothing staged, a conflicted path, no Git author identity (the message says how to set it), or when `expect` is no longer the status's state",
                 r#"{"message":"string","expect?":"string (history.status state)"}"#,
                 r#"{"commit":"string (the full id)","short":"string","drafts":"[string]"}"#,
                 r#"{"message":"First notes"}"#,
@@ -94,7 +94,7 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_BRANCHES,
-                "The local branches, the current one first, then newest first: name, commit (`head`, `short`), `current`, and the commit's subject and date. Studio lists no remote branches",
+                "The local branches, the current one first, then newest first: name, commit (`head`, `short`), `current`, and the commit's subject and date. ick lists no remote branches",
                 "{}",
                 r#"{"branch":"string|null","branches":"[{name,head,short,current,subject,date}]"}"#,
                 "{}",
@@ -108,7 +108,7 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_SWITCH,
-                "Switch to the local branch `name` without losing anything. A branch at HEAD's commit always switches (pending changes stay). Another is REFUSED with a tracked file changed or staged, a conflict, a merge or rebase under way, commits on a detached HEAD that no branch holds, unsaved Studio drafts (save or close them first), when Git would overwrite an untracked file, or when `expect` is no longer the status's state. Never forces, never fetches",
+                "Switch to the local branch `name` without losing anything. A branch at HEAD's commit always switches (pending changes stay). Another is REFUSED with a tracked file changed or staged, a conflict, a merge or rebase under way, commits on a detached HEAD that no branch holds, unsaved ick drafts (save or close them first), when Git would overwrite an untracked file, or when `expect` is no longer the status's state. Never forces, never fetches",
                 r#"{"name":"string","expect?":"string (history.status state)"}"#,
                 r#"{"branch":"string","moved":"boolean (files changed)"}"#,
                 r#"{"name":"side"}"#,
@@ -145,7 +145,7 @@ fn said(method: &str, v: &Value) -> String {
                 format!("Committed {}", s("short"))
             } else {
                 format!(
-                    "Committed {}. {drafts} unsaved Studio draft{} not in it: save, then commit again",
+                    "Committed {}. {drafts} unsaved ick draft{} not in it: save, then commit again",
                     s("short"),
                     if drafts == 1 { " is" } else { "s are" }
                 )
@@ -240,7 +240,7 @@ fn drafts_block(app: &App) -> Result<(), agent_proto::RpcError> {
     Err(err(
         code::REFUSED,
         format!(
-            "Studio has unsaved drafts ({}): they are not files yet, and a switch would change the files under them. Save or close them first, or fork a branch here (that keeps everything)",
+            "ick has unsaved drafts ({}): they are not files yet, and a switch would change the files under them. Save or close them first, or fork a branch here (that keeps everything)",
             drafts.join(", ")
         ),
     ))
@@ -371,7 +371,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let list = paths(p, "paths")?;
             guard(&r, p)?;
             if !app.history_drafts().is_empty() {
-                return Err(err(code::REFUSED, "Save or close unsaved Studio drafts before restoring files"));
+                return Err(err(code::REFUSED, "Save or close unsaved ick drafts before restoring files"));
             }
             r.restore(&list).map_err(failed)?;
             refresh(app, &r)?;

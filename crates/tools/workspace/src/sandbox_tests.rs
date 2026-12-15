@@ -1054,9 +1054,20 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                         if p.key.group != FourCC(*b"weap") || d.key.group != FourCC(*b"weap") {
                             continue;
                         }
+                        // A row naming its HUD panel (`hud_role`: a local port's alias, Halo 2's
+                        // `weapon.smg`) takes that role's weapon where the HUD sandbox has one,
+                        // for the row's own weapon (`facets::climb`); a precision variant takes the role's.
+                        let exact = p
+                            .hud_role
+                            .as_deref()
+                            .and_then(|a| match h.role_row(a) {
+                                Some(crate::sandbox::Row::Tag(e)) if e.key.group == FourCC(*b"weap") => Some(e.key.clone()),
+                                _ => None,
+                            });
                         for x in std::iter::once(&p.key).chain(&p.precision) {
-                            if *x != d.key && crate::facets::owner(&r, x, &h).id != h.id {
-                                weapons_map.entry(x.clone()).or_insert_with(|| d.key.clone());
+                            let donor = if *x == p.key { exact.as_ref().unwrap_or(&d.key) } else { &d.key };
+                            if x != donor && crate::facets::owner(&r, x, &h).id != h.id {
+                                weapons_map.entry(x.clone()).or_insert_with(|| donor.clone());
                             }
                         }
                     }
@@ -1255,7 +1266,10 @@ fn sandbox_mix_of_halo3_weapons_on_halo2_gameplay_reads_halo3_tags() {
     let weapons = r.compose(&mix("halo2", "halo3", "halo2", "halo2")).unwrap();
     assert_eq!(weapons.materials, None, "the materials row follows the gameplay axis");
     assert!(r.takes_halo3_tags(&weapons));
-    assert!(!r.takes_halo3_tags(&r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap()));
+    // Halo 1's weapons port Halo 3's spiker and gravity hammer (`weapon_ports`), so they read Halo 3 tags too.
+    assert!(r.takes_halo3_tags(&r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap()));
+    assert!(!r.takes_halo3_tags(&r.compose(&mix("halo2", "halo2", "halo1", "halo1")).unwrap()));
+    assert!(!r.takes_halo3_tags(r.get("halo1").unwrap()));
     assert!(r.takes_halo3_tags(r.get("halo3").unwrap()));
     assert!(!r.takes_halo3_tags(r.get("halo2").unwrap()));
 }

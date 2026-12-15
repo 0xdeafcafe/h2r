@@ -70,6 +70,22 @@ fn class(name: &CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
 }
 
+/// Name the process with the product's name, for the app menu's title
+/// and the Dock: the unbundled editor is otherwise `h2studio`.
+/// Called before the event loop makes the application.
+pub(super) fn name_process() {
+    let Some(info) = class(c"NSProcessInfo") else {
+        return;
+    };
+    let name = NSString::from_str(crate::brand::PRODUCT);
+    // SAFETY: processInfo answers the shared NSProcessInfo; setProcessName:
+    // takes an NSString, which it copies.
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![info, processInfo];
+        let _: () = msg_send![&*info, setProcessName: &*name];
+    }
+}
+
 fn new_menu(title: &str) -> Option<Retained<AnyObject>> {
     let title = NSString::from_str(title);
     // SAFETY: NSMenu's designated initialiser takes the title; the setter
@@ -106,7 +122,6 @@ fn add(menu: &AnyObject, item: &AnyObject) {
 /// The responder-chain action of a system item.
 fn system_action(item: Std) -> Sel {
     match item {
-        Std::About => sel!(orderFrontStandardAboutPanel:),
         Std::Hide => sel!(hide:),
         Std::HideOthers => sel!(hideOtherApplications:),
         Std::ShowAll => sel!(unhideAllApplications:),

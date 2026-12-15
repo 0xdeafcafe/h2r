@@ -119,6 +119,19 @@ impl Choice {
     }
 }
 
+#[cfg(unix)]
+pub(super) fn blocked(editor: bool, lab: bool, external_map: bool) -> Option<&'static str> {
+    if editor {
+        Some("This is an Ick playtest. Open the game with h2 play for Incursion.")
+    } else if lab {
+        Some("Lab controls this session. Open the game locally with h2 play for Incursion.")
+    } else if external_map {
+        Some("A map override is active. Run h2 play with H2_MAP_DIR unset.")
+    } else {
+        None
+    }
+}
+
 // Selection queues one check. Only another explicit Start can retry a
 // failed check. The guest thread never waits for a process or an RPC.
 #[cfg(unix)]
@@ -131,7 +144,7 @@ enum Preflight {
 #[cfg(unix)]
 impl Preflight {
     fn check(&mut self, probe: impl FnOnce() -> Result<()> + Send + 'static) -> Result<(), String> {
-        const PENDING: &str = "Checking h2-editor. Press Start again.";
+        const PENDING: &str = "Checking Ick. Press Start again.";
         let message = match self {
             Self::Ready => return Ok(()),
             Self::Idle => PENDING.to_owned(),
@@ -153,11 +166,11 @@ impl Preflight {
             .spawn(move || {
                 let result = probe().map_err(|error| {
                     eprintln!("play: Incursion preflight: {error:#}");
-                    "Check the local agent and matching h2-editor. Press Start to retry.".to_owned()
+                    "Check the local agent and Ick build. Press Start to retry.".to_owned()
                 });
                 let _ = tx.send(result);
             })
-            .map_err(|e| format!("Cannot check h2-editor: {e}"))?;
+            .map_err(|e| format!("Cannot check Ick: {e}"))?;
         *self = Self::Waiting(rx);
         Err(message)
     }
@@ -226,7 +239,7 @@ impl Replay {
         boot::incursion_menu::install_launch(move |record| {
             let choice = Choice::selected(&record).map_err(|error| error.to_string())?;
             check()?;
-            let restart = super::restart_in_place_with(self.args(choice))
+            let restart = super::restart_in_place_with(self.args(choice), true)
                 .ok_or("Cannot find h2 for the Incursion restart.")?;
             target
                 .set(restart)
@@ -242,6 +255,14 @@ impl Replay {
 mod tests {
     use super::*;
     use std::ffi::OsStr;
+
+    #[test]
+    fn desktop_play_can_relaunch_unless_an_external_owner_controls_it() {
+        assert_eq!(blocked(false, false, false), None);
+        assert!(blocked(true, false, false).unwrap().contains("Ick"));
+        assert!(blocked(false, true, false).unwrap().contains("Lab"));
+        assert!(blocked(false, false, true).unwrap().contains("H2_MAP_DIR"));
+    }
 
     fn menu_record() -> GameVariant {
         let ir = rules::compile(rules::builtin::INCURSION).unwrap();

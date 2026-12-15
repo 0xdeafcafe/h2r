@@ -283,7 +283,7 @@ tag-defs-data::FILES ──install──► tags::defs (set once) ──► Defs
 
 | Who | Installs with |
 |---|---|
-| `h2`, `h2-editor`, a game run (`boot`'s run path) | `boot::install_tag_definitions()` |
+| `h2`, `h2studio`, a game run (`boot`'s run path) | `boot::install_tag_definitions()` |
 | `h2-tools`, `h2-lab`, `studio-web`, `tags_gen`, `web-runtime` (`h2rt_init`), `h2-web` (`registry()`) | `tags::defs::install(tag_defs_data::FILES)` |
 | a test binary | `tag_defs_data::install_for_tests!();` once: in the crate root under `#[cfg(test)]`, or in `tests/it.rs`; `tag-defs-data` (and `tags`) as dev-dependencies |
 | `tags`' own unit tests | `Defs::builtin` installs the files under `cfg(test)` |

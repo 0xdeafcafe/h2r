@@ -80,6 +80,8 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    /// The rendered BSP's `sim.bsp.switch` to this index (`play::rendered_bsp`).
+    RenderBsp(u16),
     WaterPick(u64, u64, Option<f32>),
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
@@ -106,6 +108,8 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
+    WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
     /// The film player's `theater.*` calls (`play::film`); the method's
@@ -231,7 +235,7 @@ impl Link {
         let latest = Latest::default();
         let slots = Arc::clone(&latest);
         let _ = thread::Builder::new()
-            .name("h2-editor-agent".into())
+            .name("h2studio-agent".into())
             .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots));
         Link {
             endpoint,

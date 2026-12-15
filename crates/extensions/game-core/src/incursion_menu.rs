@@ -1,8 +1,9 @@
-//! Incursion uses the ordinary Party Games list and script Quick Options.
-//! The lobby's Start action hands the selected record to the desktop host.
-//! A countdown on the lobby's map could never start a Director.
+//! Incursion is a standalone Custom Games game type with script Quick Options.
+//! Start hands the selected record to the desktop host for a private expedition.
+//! Even from Xbox Live, the Director runs offline on its own map.
 
 use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bots::{lobby, phantom::session::at};
 use guest_layout::GuestMemory;
@@ -10,7 +11,7 @@ use hooks::{Call, Flow};
 use runtime::GuestFault;
 use variants::record::{GameVariant, RECORD_SIZE};
 
-use crate::lobby_tabs::{Place, RetailMode, header};
+use crate::lobby_tabs::{RetailMode, header};
 use crate::ui_kit::input::Input;
 #[cfg(feature = "rules")]
 use crate::variant_quick;
@@ -21,6 +22,17 @@ pub type Options = [u8; RECORD_SIZE];
 type Launch = dyn Fn(Options) -> Result<(), String> + Send + Sync;
 type Attempt = Option<(Options, Result<(), String>)>;
 static LAUNCH: OnceLock<Box<Launch>> = OnceLock::new();
+static BLOCKED: OnceLock<&'static str> = OnceLock::new();
+static PRIVATE_LOADED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn private_loaded() {
+    PRIVATE_LOADED.store(true, Ordering::Relaxed);
+}
+
+/// Explain why an externally managed game cannot restart itself.
+pub fn unavailable(reason: &'static str) {
+    let _ = BLOCKED.set(reason);
+}
 static PREFLIGHT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 static CHECK: std::sync::Once = std::sync::Once::new();
 static LAST: Mutex<Attempt> = Mutex::new(None);
@@ -78,14 +90,20 @@ pub(crate) fn custom(m: &dyn GuestMemory) -> bool {
         && header::retail_now(m) == Some(RetailMode::Custom)
 }
 
-const SOLO: &str = "Incursion needs player one alone in Split Screen or System Link.";
+const PROFILE: &str = "Sign in on controller one to start Incursion.";
+const LOCAL: &str = "Sign out other local players to start Incursion.";
+const SOLO: &str = "Start Incursion in a lobby with no other players or consoles.";
+const HOST: &str = "You must host and lead the party to start Incursion.";
+const COUNTDOWN: &str = "Cancel the countdown before starting Incursion.";
+const SESSION: &str = "Waiting for the Custom Games lobby to be ready.";
 const CUSTOM: &str = "Choose Custom Games for Incursion.";
-const UNAVAILABLE: &str = "Start Incursion from desktop play with Studio installed.";
-const READY: &str = "Start Game relaunches Incursion on a private map. Edit Quick Options first.";
+const UNAVAILABLE: &str = "This session cannot launch Incursion. Open the game with h2 play.";
+const READY: &str =
+    "Start Game launches a solo offline expedition. The Director starts automatically.";
 const STARTING: &str = "Launching Incursion...";
 
-/// The private starter seats controller zero only. Do not lose other profiles,
-/// discard remote peers, or turn a Live session into a private match.
+/// The private starter seats controller zero only. A network lobby must
+/// belong to this player and have no other players or peers to leave behind.
 fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static str> {
     if mode != lobby_start::Mode::Multiplayer || header::retail_now(m) != Some(RetailMode::Custom) {
         return Err(CUSTOM);
@@ -93,36 +111,62 @@ fn eligible(m: &dyn GuestMemory, mode: lobby_start::Mode) -> Result<(), &'static
     for i in 0..skulls::LOCAL_PLAYERS {
         let flags = m
             .u32(skulls::SLOTS + i * skulls::SLOT_STRIDE)
-            .map_err(|_| SOLO)?;
+            .map_err(|_| PROFILE)?;
         if (flags & skulls::SLOT_SIGNED_IN != 0) != (i == 0) {
-            return Err(SOLO);
+            return Err(if i == 0 { PROFILE } else { LOCAL });
         }
     }
-    match header::place_now(m) {
-        Some(Place::SplitScreen) => Ok(()),
-        Some(Place::SystemLink) => {
-            let facts = lobby::facts(m).map_err(|_| SOLO)?;
-            let s = m.u32(lobby::SESSION).map_err(|_| SOLO)?;
-            if lobby::pregame(&facts)
-                && facts.leader
-                && facts.countdown.is_none()
-                && m.u32(s + at::PLAYER_COUNT).ok() == Some(1)
-                && m.u32(s + at::PEER_COUNT).ok() == Some(1)
-                && m.u32(s + at::HOST_PEER).map_err(|_| SOLO)?
-                    == m.u32(s + at::LOCAL_PEER).map_err(|_| SOLO)?
-            {
-                Ok(())
-            } else {
-                Err(SOLO)
-            }
-        }
-        _ => Err(SOLO),
+    if m.u8(lobby::NETWORKING).map_err(|_| SESSION)? == 0 {
+        return Ok(());
     }
+    // Split Screen also creates a local squad (0x199df9). Networking can
+    // be initialized even though class 0 has no remote peer membership.
+    let s = m.u32(lobby::SESSION).map_err(|_| SESSION)?;
+    if s == 0 {
+        return Err(SESSION);
+    }
+    let read = |offset| {
+        m.u32(s.checked_add(offset).ok_or(SESSION)?)
+            .map_err(|_| SESSION)
+    };
+    let class = read(crate::variant_ext::SESSION_NETWORK_CLASS)?;
+    if class > 2 {
+        return Err(SESSION);
+    }
+    let players = read(at::PLAYER_COUNT)?;
+    let peers = read(at::PEER_COUNT)?;
+    if players > 1 || peers > 1 {
+        return Err(SOLO);
+    }
+    let facts = lobby::facts(m).map_err(|_| SESSION)?;
+    if !lobby::pregame(&facts) {
+        return Err(SESSION);
+    }
+    if facts.countdown.is_some() {
+        return Err(COUNTDOWN);
+    }
+    if class == 0 && peers == 0 {
+        return Ok(());
+    }
+    if players != 1 || peers != 1 {
+        return Err(SESSION);
+    }
+    if !facts.leader || read(at::HOST_PEER)? != read(at::LOCAL_PEER)? {
+        return Err(HOST);
+    }
+    Ok(())
 }
 
 fn ready(m: &dyn GuestMemory) -> Result<(), &'static str> {
+    // The automatic host briefly shows the same lobby with the same rule.
+    // A second Start there would restart the game while it is loading.
+    if crate::editor_bots::requested().is_some_and(|r| r.count == 0)
+        && !PRIVATE_LOADED.load(Ordering::Relaxed)
+    {
+        return Err("Loading Incursion. The Director starts automatically.");
+    }
     if LAUNCH.get().is_none() {
-        return Err(UNAVAILABLE);
+        return Err(BLOCKED.get().copied().unwrap_or(UNAVAILABLE));
     }
     if !bots::phantom::global().is_empty() {
         return Err("Remove Clankers before starting Incursion.");
@@ -257,37 +301,59 @@ mod tests {
     }
 
     #[test]
-    fn only_a_private_solo_host_can_leave_for_incursion() {
+    fn split_screen_requires_player_one_alone_in_custom_games() {
         let mut m = solo();
         assert_eq!(eligible(&m, Mode::Multiplayer), Ok(()));
         assert_eq!(eligible(&m, Mode::Forge), Err(CUSTOM));
         m.put_u32(skulls::SLOTS + skulls::SLOT_STRIDE, skulls::SLOT_SIGNED_IN);
-        assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
+        assert_eq!(eligible(&m, Mode::Multiplayer), Err(LOCAL));
+        m.put_u32(skulls::SLOTS, 0);
+        assert_eq!(eligible(&m, Mode::Multiplayer), Err(PROFILE));
+    }
 
-        let mut m = solo();
+    #[test]
+    fn local_system_link_and_live_squads_require_a_solo_host_before_countdown() {
         let s = 0x300000;
-        m.map(s, 0x8000)
-            .put_u8(lobby::NETWORKING, 1)
-            .put_u8(lobby::LOBBY_ON, 1)
-            .put_u32(lobby::MAP_FAILED_HERE, 0)
-            .put_u32(lobby::SESSION, s)
-            .put_u32(s + at::STATE, 5)
-            .put_u32(s + at::PLAYER_COUNT, 1)
-            .put_u32(s + at::PEER_COUNT, 1)
-            .put_u32(s + crate::variant_ext::SESSION_NETWORK_CLASS, 1)
-            .put_u16(
-                s + crate::coop_probe::layout::DIFFICULTY,
-                crate::coop_probe::NO_DIFFICULTY,
+        for (class, session_type) in [(0, 1), (1, 1), (2, 1), (2, 2)] {
+            let mut m = solo();
+            m.map(s, 0x8000)
+                .put_u8(lobby::NETWORKING, 1)
+                .put_u32(lobby::SESSION_TYPE, session_type)
+                .put_u8(lobby::LOBBY_ON, 1)
+                .put_u32(lobby::MAP_FAILED_HERE, 0)
+                .put_u32(lobby::SESSION, s)
+                .put_u32(s + at::STATE, 5)
+                .put_u32(s + at::PLAYER_COUNT, 1)
+                .put_u32(s + at::PEER_COUNT, 1)
+                .put_u32(s + crate::variant_ext::SESSION_NETWORK_CLASS, class)
+                .put_u16(
+                    s + crate::coop_probe::layout::DIFFICULTY,
+                    crate::coop_probe::NO_DIFFICULTY,
+                );
+            assert_eq!(eligible(&m, Mode::Multiplayer), Ok(()));
+            m.put_u32(s + at::PEER_COUNT, 2);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
+            m.put_u32(s + at::PEER_COUNT, 1)
+                .put_u32(s + at::PLAYER_COUNT, 2);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
+            m.put_u32(s + at::PLAYER_COUNT, 1)
+                .put_u32(s + at::HOST_PEER, 1);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(HOST));
+            m.put_u32(s + at::HOST_PEER, 0)
+                .put_u32(s + lobby::LEADER_PEER, 1);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(HOST));
+            m.put_u32(s + lobby::LEADER_PEER, 0)
+                .put_u8(s + lobby::COUNTDOWN, 1);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(COUNTDOWN));
+            m.put_u8(s + lobby::COUNTDOWN, 0)
+                .put_u32(s + at::PEER_COUNT, 0);
+            assert_eq!(
+                eligible(&m, Mode::Multiplayer),
+                if class == 0 { Ok(()) } else { Err(SESSION) }
             );
-        assert_eq!(eligible(&m, Mode::Multiplayer), Ok(()));
-        m.put_u32(s + at::PEER_COUNT, 2);
-        assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
-        m.put_u32(s + at::PEER_COUNT, 1)
-            .put_u32(s + at::PLAYER_COUNT, 2);
-        assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
-        m.put_u32(s + at::PLAYER_COUNT, 1)
-            .put_u32(s + crate::variant_ext::SESSION_NETWORK_CLASS, 2);
-        assert_eq!(eligible(&m, Mode::Multiplayer), Err(SOLO));
+            m.put_u32(s + crate::variant_ext::SESSION_NETWORK_CLASS, 3);
+            assert_eq!(eligible(&m, Mode::Multiplayer), Err(SESSION));
+        }
     }
 
     #[test]

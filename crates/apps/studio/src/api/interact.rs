@@ -97,7 +97,7 @@ impl Provider for Interact {
             ),
             def(
                 m::SHORTCUT_LIST,
-                "The one shortcut table: every key Studio answers, the context it is live in (a context's keys reach it and the contexts inside it; `over` marks a row that hides an outer one on purpose), and who runs it (`shell` from the table, `panel` for a widget's own). `clashes` is empty: a chord bound twice in a context, or hiding one silently, is a test failure. The Cmd+/ sheet is this list",
+                "The one shortcut table: every key ick answers, the context it is live in (a context's keys reach it and the contexts inside it; `over` marks a row that hides an outer one on purpose), and who runs it (`shell` from the table, `panel` for a widget's own). `clashes` is empty: a chord bound twice in a context, or hiding one silently, is a test failure. The Cmd+/ sheet is this list",
                 r#"{"context?":"string (one context's rows)"}"#,
                 r#"{"contexts":"[{id,title,parent}]","shortcuts":"[{keys,context,does,run:\"shell|panel\",over}]","clashes":"[string]"}"#,
                 r#"{"context":"scene"}"#,

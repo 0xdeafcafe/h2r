@@ -80,6 +80,16 @@ pub struct PatchRow {
     pub id: String,
     pub label: Option<String>,
     pub tag: String,
+    /// The tag's group, for its type glyph.
+    pub group: Option<map::FourCC>,
+    /// The tag in words: its own name, else its type (`stage`, `Sky`).
+    pub name: String,
+    /// What the patch changes, in words: the field's label path and the
+    /// value, the old one first when the patch names it
+    /// (`Atmosphere › Fog: 0.5 → 0.8`).
+    pub what: String,
+    /// Where it applies, in words: `spillway only`, `all maps`.
+    pub reach: String,
     pub op: &'static str,
     /// `maps` in words.
     pub maps: String,
@@ -96,7 +106,7 @@ pub struct PatchRow {
 pub struct PatchView {
     pub package: String,
     pub rows: Vec<PatchRow>,
-    /// What the build gets: `12 maps: 22 apply, 2 skipped`.
+    /// What the build reaches: `12 maps`, `12 maps · 2 skipped`.
     pub receipt: String,
     pub error: Option<String>,
 }
@@ -506,10 +516,15 @@ impl App {
                         .iter()
                         .find(|(id, _)| *id == p.id)
                         .map_or_else(String::new, |(_, r)| r.summary());
+                    let (group, name) = tag_words(&p.tag);
                     view.rows.push(PatchRow {
                         id: p.id.clone(),
                         label: p.label.clone(),
                         tag: p.tag.clone(),
+                        group,
+                        name,
+                        what: what_words(p),
+                        reach: reach_words(&p.maps),
                         op: p.op().map_or("?", |o| o.word()),
                         maps: p.maps_word(),
                         on: p.on,
@@ -519,12 +534,9 @@ impl App {
                     });
                 }
                 if let Ok(r) = self.patch_receipt(&pkg) {
-                    let applies: usize = r.maps.values().map(|m| m.applies.len()).sum();
                     let skips: usize = r.maps.values().map(|m| m.skips.len()).sum();
-                    view.receipt = format!(
-                        "{}: {applies} apply, {skips} skipped",
-                        super::frame::plural(r.maps.len(), "map", "maps")
-                    );
+                    let maps = super::frame::plural(r.maps.len(), "map", "maps");
+                    view.receipt = if skips == 0 { maps } else { format!("{maps} \u{b7} {skips} skipped") };
                 }
             }
         }
@@ -560,6 +572,103 @@ impl App {
             });
         }
         out
+    }
+}
+
+/// A patch's tag in words: its group, and its own name (the path's last
+/// readable part), else its type (`Sky`), else the group's code.
+fn tag_words(tag: &str) -> (Option<map::FourCC>, String) {
+    let (group, path) = tag.split_once(':').unwrap_or(("", tag));
+    let fourcc = ::tags::defs::parse_fourcc(group);
+    let name = super::tag_api::path_leaf(path).map(str::to_owned).unwrap_or_else(|| {
+        fourcc
+            .and_then(super::kinds::group_word)
+            .map_or_else(|| fourcc.map_or_else(|| group.to_owned(), super::kinds::group_id), str::to_owned)
+    });
+    (fourcc, name)
+}
+
+/// What a patch changes, in words: the field's label path (`Fog ›
+/// Color`), then the value, the old one first when the line names it; the
+/// first line of several with how many more.
+fn what_words(p: &Patch) -> String {
+    use super::field_addr::FieldPath;
+    use ::workspace::Op;
+    let more = |n: usize| if n > 1 { format!(" and {} more", n - 1) } else { String::new() };
+    if let Some(line) = p.set.first() {
+        let field = FieldPath::new(line.path.as_str()).words();
+        let to = value_words(&line.value);
+        let change = match &line.from {
+            Some(from) => format!("{} \u{2192} {to}", value_words(from)),
+            None => format!("\u{2192} {to}"),
+        };
+        return format!("{field}: {change}{}", more(p.set.len()));
+    }
+    if let Some(line) = p.block.first() {
+        let list = FieldPath::new(line.path.as_str()).words();
+        let what = match (line.op, line.index) {
+            (Op::Add, _) => format!("{list}: an element added"),
+            (Op::Remove, Some(i)) => format!("{list}: element {i} removed"),
+            (Op::Remove, None) => format!("{list}: an element removed"),
+            (Op::Move, Some(i)) => match line.to {
+                Some(to) => format!("{list}: element {i} moved to {to}"),
+                None => format!("{list}: element {i} moved"),
+            },
+            (Op::Move, None) => format!("{list}: an element moved"),
+        };
+        return format!("{what}{}", more(p.block.len()));
+    }
+    if let Some(raw) = &p.raw {
+        let file = raw.source.rsplit(['/', '\\']).next().unwrap_or(&raw.source);
+        return match raw.image {
+            Some(i) => format!("Image {i} replaced by {file}"),
+            None => format!("Replaced by {file}"),
+        };
+    }
+    if let Some(new) = &p.new {
+        return match &new.like {
+            Some(like) => format!("A new tag like {}", tag_words(like).1),
+            None => "A new tag".to_owned(),
+        };
+    }
+    if let Some(take) = &p.take {
+        return format!("Taken from {}", take.from);
+    }
+    String::new()
+}
+
+/// A patch's value in words: a number or word as it is, a list in
+/// brackets, a long string (hex bytes, a hash) cut.
+fn value_words(v: &serde_yaml_ng::Value) -> String {
+    use serde_yaml_ng::Value as Y;
+    match v {
+        Y::Null => "none".to_owned(),
+        Y::Bool(b) => if *b { "on" } else { "off" }.to_owned(),
+        // Tag floats are f32: printed as one, 0.26 rather than 0.25999999046325684.
+        Y::Number(n) if n.is_f64() => n.as_f64().map_or_else(|| n.to_string(), |f| {
+            let s = (f as f32).to_string();
+            if s.contains(['.', 'e', 'i', 'N']) { s } else { format!("{s}.0") }
+        }),
+        Y::Number(n) => n.to_string(),
+        // Hex bytes and a payload's SHA-256 are cut: the tooltip has the patch.
+        Y::String(s) if s.chars().count() > 24 => format!("{}\u{2026}", s.chars().take(12).collect::<String>()),
+        Y::String(s) => s.clone(),
+        Y::Sequence(items) => format!("[{}]", items.iter().map(value_words).collect::<Vec<_>>().join(", ")),
+        Y::Mapping(_) => "{\u{2026}}".to_owned(),
+        Y::Tagged(t) => value_words(&t.value),
+    }
+}
+
+/// Where a patch applies, in words: `spillway only`, `3 maps`, `all
+/// maps`, `campaign maps`.
+fn reach_words(maps: &Maps) -> String {
+    match maps {
+        Maps::Names(n) if n.len() == 1 => format!("{} only", n[0]),
+        Maps::Names(n) => super::frame::plural(n.len(), "map", "maps"),
+        Maps::Scope(MapScope::All) => "all maps".to_owned(),
+        Maps::Scope(MapScope::Mainmenu) => "main menu".to_owned(),
+        Maps::Scope(MapScope::Shared) => "shared maps".to_owned(),
+        Maps::Scope(s) => format!("{} maps", s.word()),
     }
 }
 

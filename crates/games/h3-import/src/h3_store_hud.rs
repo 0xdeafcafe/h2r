@@ -95,6 +95,14 @@ fn ramp_shader(role: hud::Role) -> h3_assets::ramp::Shader {
     }
 }
 
+/// A crosshair half's identity apart from its sprite and colours: its side
+/// and what places the aim on it ([`hud::aim_column`]). None for a whole
+/// sprite.
+fn half_id(p: &hud::Piece) -> Option<String> {
+    let half = p.half?;
+    Some(format!("{}:{}:{:08x}:{:08x}:{}", half.word(), p.offset.0, p.registration[0].to_bits(), p.scale[0].to_bits(), p.flags & 1))
+}
+
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
 pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport, variants: &mut BTreeMap<TagKey, String>, digits: Result<&h3_assets::ramp::DigitSheet, &str>) {
@@ -121,6 +129,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     let mut ramps: BTreeMap<(u32, u8, bool), (TagKey, u32)> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
+    // A crosshair half by its sprite, colour set and placement ([`half_id`]),
+    // and each baked half by its name.
+    let mut halves: BTreeMap<(u32, u8, String, String), TagKey> = BTreeMap::new();
+    let mut baked_halves: BTreeMap<String, TagKey> = BTreeMap::new();
     let mut backings: BTreeMap<(u32, u8, u32), TagKey> = BTreeMap::new();
     let mut glows: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
@@ -198,7 +210,12 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     }
                 };
                 let tname = hud::tint_name(&t);
-                if tints.contains_key(&(bitmap.0, p.sequence, tname.clone())) {
+                let half = half_id(p);
+                let done = match &half {
+                    Some(id) => halves.contains_key(&(bitmap.0, p.sequence, tname.clone(), id.clone())),
+                    None => tints.contains_key(&(bitmap.0, p.sequence, tname.clone())),
+                };
+                if done {
                     continue;
                 }
                 let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
@@ -211,14 +228,30 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     }
                 };
                 let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
-                let tkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_tint{}_{tname}", p.sequence));
-                let c = h3_assets::ramp::baked(w, h, &hud::tinted(&texels, &t)).map_err(|e| e.to_string())?;
+                // A crosshair half: the tinted sprite with the other side of
+                // the aim clear, stored once a cut.
+                let suffix = hud::half_name(p, w).unwrap_or_default();
+                let bname = format!("{art}_tint{}_{tname}{suffix}", p.sequence);
+                if let (Some(id), Some(k)) = (&half, baked_halves.get(&bname)) {
+                    halves.insert((bitmap.0, p.sequence, tname, id.clone()), k.clone());
+                    continue;
+                }
+                let tkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &bname);
+                let c = h3_assets::ramp::baked(w, h, &hud::half_texels(&hud::tinted(&texels, &t), w, p)).map_err(|e| e.to_string())?;
                 let b = Built::new_in(Game::Halo3, tkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
                 note_variant(variants, &b.tag.key, &o);
                 step.tints.add(&o);
-                tints.insert((bitmap.0, p.sequence, tname), tkey);
+                match half {
+                    Some(id) => {
+                        baked_halves.insert(bname, tkey.clone());
+                        halves.insert((bitmap.0, p.sequence, tname, id), tkey);
+                    }
+                    None => {
+                        tints.insert((bitmap.0, p.sequence, tname), tkey);
+                    }
+                }
             }
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
             // One backing a row sprite and unfilled alpha
@@ -292,7 +325,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     glows.get(&(p.bitmap?.0, p.sequence)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
-                    tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
+                    match half_id(p) {
+                        Some(id) => halves.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t), id)).cloned(),
+                        None => tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned(),
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;

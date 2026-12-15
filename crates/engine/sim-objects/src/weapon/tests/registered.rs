@@ -28,9 +28,6 @@ impl WeaponStep for Scripted {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
     }
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo3
-    }
     fn heat(&self, _: u32, barrels: &[BarrelNow], _: &mut dyn WeaponStepHost) -> Result<HeatRule, Unported> {
         self.barrels.lock().unwrap().push(barrels.to_vec());
         match self.fail {

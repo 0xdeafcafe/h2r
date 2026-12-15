@@ -473,10 +473,10 @@ impl UnitHost for UnitCalls {
     fn grenade_format(&self) -> sim_tags::formats::TagFormat {
         use sim_tags::formats::TagFormat;
         *self.format.get_or_init(|| {
-            // With no grenade step registered every match is Halo 2's: the
-            // tag index is not walked for a format nobody claims.
+            // With no game's own grenade step registered no step can run:
+            // the tag index is not walked for the globals' format.
             let at = self.globals_at();
-            if at == 0 || sim_objects::grenade_steps::registered().is_empty() {
+            if at == 0 || !sim_objects::grenade_steps::registered().has_steps() {
                 return TagFormat::Halo2;
             }
             sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(self.cx.clone()), at)
@@ -492,7 +492,7 @@ impl UnitHost for UnitCalls {
         self.guest_body(&points::UNIT_LIGHT_UPDATE, "integrated light c50a0", unit).await
     }
     async fn equipment_use(&mut self, unit: Datum) {
-        if sim_objects::equipment_steps::registered().is_empty() {
+        if !sim_objects::equipment_steps::registered().has_steps() {
             return;
         }
         // The arena and the stores go back before the guest makes the item.

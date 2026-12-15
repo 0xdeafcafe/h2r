@@ -1,5 +1,5 @@
 //! The sweep after an import's commit (docs/games/h1/asset-store.md,
-//! "Stale variants"): the game's tag files nothing reads any more,
+//! "Sweeping old variants"): the game's tag files nothing reads any more,
 //! and the temporary files a stopped write left, under `<store>/tags/<game>/`
 //! and `<store>/<game>/`.
 //!
@@ -26,6 +26,7 @@ use std::time::Duration;
 use hostfs as fs;
 use level_store::LevelEntry;
 use tags::repo::TagKey;
+use tags::repo::prune::{self, PrunedRaws};
 
 use super::Store;
 use crate::Result;
@@ -36,6 +37,10 @@ use crate::sources::SourceKind;
 /// writer stores a tag file before the index line that names it is
 /// committed.
 pub const SWEEP_GRACE: Duration = Duration::from_secs(60 * 60);
+
+/// How long after it was written a raw file nothing names is kept: a
+/// writer stores raw files before the tag or pack index that names them.
+pub const RAW_GRACE: Duration = prune::GRACE;
 
 /// What [`Store::sweep`] removed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -106,7 +111,7 @@ fn folded(path: &Path) -> String {
 
 impl Store {
     /// The variants nothing reads any more (docs/games/h1/asset-store.md,
-    /// "Stale variants"), and the variants that stay: named by a
+    /// "Sweeping old variants"), and the variants that stay: named by a
     /// level entry, or by an index line that stays.
     fn superseded(&self) -> (BTreeSet<(TagKey, String)>, BTreeSet<(TagKey, String)>) {
         let mut live: BTreeSet<(TagKey, String)> = BTreeSet::new();
@@ -158,7 +163,7 @@ impl Store {
 
     /// Removes the game's tag files nothing reads any more and the
     /// temporary files of stopped writes (docs/games/h1/asset-store.md,
-    /// "Stale variants"), each written at least `min_age` ago; called
+    /// "Sweeping old variants"), each written at least `min_age` ago; called
     /// after an import's commit.
     /// The index lines of the files removed are committed first. A file
     /// that does not remove stays (and is not counted).
@@ -247,5 +252,16 @@ impl Store {
         out.files.sort();
         out.temps.sort();
         Ok(out)
+    }
+
+    /// Removes the raw files nothing names any more (`tags::repo::prune`:
+    /// every tag file of every game, the manifests, the extent tables of
+    /// the maps and the level images, and the texture packs), each written
+    /// at least `min_age` ago ([`RAW_GRACE`] after an import). Called after
+    /// [`Store::sweep`], whose removed variants were the last to name
+    /// some (docs/games/h1/asset-store.md, "Sweeping old variants").
+    pub fn prune_raws(&self, min_age: Duration) -> Result<PrunedRaws> {
+        let root = self.repo.root();
+        Ok(prune::prune_raws(root, &prune::beside(root), min_age, false)?)
     }
 }

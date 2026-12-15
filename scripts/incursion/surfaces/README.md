@@ -36,7 +36,9 @@ Each fit and its training-mean baseline use only that game and mode. Mode-tagged
 
 For each faction and setting, `direct_context_groups` in the mode profile and summary counts training maps with at least one unambiguous setting hint. A `trained` cell has direct evidence. An `indirect_only` cell draws all its training mass from ambiguous rows split across both settings. It still receives a prediction and participates in the reported errors. Interpret those predictions as extrapolations. Held-out observations never count as training support. A `holdout_only` or `absent` cell has no prediction.
 
-Campaign holdouts keep the linked Halo 2 missions below together. The same rule joins the Halo 1 return visits `a10/d40`, `a50/d20` and `b40/c40`, and the Halo 3 Voi missions `040_voi/050_floodvoi`. Multiplayer maps remain individual units. The reported errors compare supported held-out map cells with the same split's training mean. They measure inferred finish proportions only.
+Campaign holdouts keep the linked Halo 2 missions below together. The same rule joins the Halo 1 return visits `a10/d40`, `a50/d20` and `b40/c40`. Halo 3 groups `040_voi`, `050_floodvoi` and `110_hc` together. The first two share Voi. Floodgate references shaders under Cortana's `110_hc` folder, and the [production notes](https://www.halopedia.org/Floodgate#Production_notes) describe shared design work on the ship sequence. This precaution makes no assumption that the shipped missions contain identical floor polygons.
+
+Multiplayer maps remain individual units. The reported errors compare supported held-out map cells with the same split's training mean. They measure inferred finish proportions only.
 
 ```sh
 bash scripts/incursion/surfaces/fit-games-test.sh
@@ -74,7 +76,21 @@ Run `bash scripts/incursion/surfaces/normalize-test.sh` to check exact path matc
 
 The split holds out whole maps within the selected game. The baseline uses the same training maps. The report counts unknown faction rows separately and omits them from the fit. Read `support` before using a profile. Only `trained` cells have predictions. A `holdout_only` or `absent` cell receives no prediction and contributes no score. The counts under `coverage` distinguish direct setting evidence from ambiguous mass. A null `test_game` means there was no supported holdout. With no eligible data the report has `available: false` and contains no model or predictions.
 
-For `-game halo2`, missions that share or may share floor geometry stay together. The linked pairs are `01a_tutorial` and `01b_spacestation`, `05a_deltaapproach` and `05b_deltatowers`, `06a_sentinelwalls` and `06b_floodzone`, and `07a_highcharity` and `07b_forerunnership`. Each other map forms its own unit. The report lists `split_units` in order of their first member in the seeded map ordering. With two or more units the first fifth, rounded up, goes into the holdout. Area totals, training weights and errors remain per map and setting for each faction.
+For `-game halo2 -mode sp`, shared locations and material libraries motivate
+the same conservative holdout groups as the [route trainer](../space/composition/README.md).
+
+| Family | Members |
+|---|---|
+| Cairo | `01a_tutorial`, `01b_spacestation` |
+| Mombasa | `03a_oldmombasa`, `03b_newmombasa` |
+| Gas mine | `04a_gasgiant`, `04b_floodlab` |
+| Delta | `05a_deltaapproach`, `05b_deltatowers` |
+| Sentinel wall | `06a_sentinelwalls`, `06b_floodzone` |
+| High Charity | `00a_introduction`, `07a_highcharity`, `07b_forerunnership` |
+| Control room | `08a_deltacliffs`, `08b_deltacontrol` |
+
+With `-game halo2` and no mode, only the 01, 05, 06 and 07 pairs stay
+together and the introduction remains independent. The report lists `split_units` in order of their first member in the seeded map ordering. With two or more units the first fifth, rounded up, goes into the holdout. Area totals, training weights and errors remain per map and setting for each faction.
 
 ## Replay the mixed-source study
 
