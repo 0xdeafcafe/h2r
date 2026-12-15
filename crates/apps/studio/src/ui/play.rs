@@ -124,6 +124,8 @@ pub struct PlayUi {
     preview_kind: Option<(u64, map::CacheType)>,
     /// **Launch**'s game type search.
     launch_search: String,
+    /// **Launch**'s saved game variants (label and file), read when it opens.
+    launch_saved: Option<Vec<(String, PathBuf)>>,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
     /// The VR workspace's scene picker: its search and tab.
@@ -142,6 +144,7 @@ impl Default for PlayUi {
             level_game: false,
             preview_kind: None,
             launch_search: String::new(),
+            launch_saved: None,
             world_seen: Source::Draft,
             vr_picker: Default::default(),
             lab: Default::default(),
@@ -555,6 +558,7 @@ impl PlayUi {
                 self.launch(app, None);
             } else {
                 self.launch_search.clear();
+                self.launch_saved = None;
                 ui.open_popup(LAUNCH_POPUP);
             }
         }
@@ -572,17 +576,41 @@ impl PlayUi {
         let mut open = true;
         let Some(_modal) = super::controls::auto_dialog(ui, LAUNCH_POPUP, Some(&mut open)) else { return };
         let current = app.pairing.modes.launch_mode(&document);
-        theme::search(ui, "##launch-search", "Search rules", &mut self.launch_search, 320.0);
+        theme::search(ui, "##launch-search", "Search rules and saved variants", &mut self.launch_search, 320.0);
         let entries = launch_entries(&self.launch_search);
+        // The game variants saved in the game-variants folder, by name or
+        // file: what Game variants' Save says Launch reads.
+        let needle = self.launch_search.trim().to_lowercase();
+        let all = self.launch_saved.get_or_insert_with(|| {
+            app.variants_files_typed()
+                .into_iter()
+                .map(|(name, path, _)| {
+                    let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    (format!("{name}  \u{b7}  {file}"), path)
+                })
+                .collect()
+        });
+        let saved: Vec<(String, PathBuf)> =
+            all.iter().filter(|(label, _)| needle.is_empty() || label.to_lowercase().contains(&needle)).cloned().collect();
         let mut chosen = None;
-        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
+        let rows = entries.len() + saved.len() + 5;
+        theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), rows, 18, || {
             for entry in &entries {
                 if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
                 }
             }
-            if entries.is_empty() {
-                ui.text_disabled("No matching rules");
+            if !saved.is_empty() {
+                ui.text_disabled("Saved game variants");
+            }
+            for (label, path) in &saved {
+                let mode = Mode::Variant(path.clone());
+                if crate::ui::controls::option_row(ui, format!("{label}##launch-saved-{}", path.display()), mode == current) {
+                    chosen = Some(mode);
+                }
+            }
+            if entries.is_empty() && saved.is_empty() {
+                ui.text_disabled("No matching rules or saved variant");
             }
         });
         if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
