@@ -4,7 +4,8 @@
 //!
 //! In the browser (`wasm32`) there are no threads: [`ordered`],
 //! [`ordered_ahead`] and [`ordered_init`] run each item in order on the
-//! caller's thread and [`alongside`] runs its batch before its writer.
+//! caller's thread, [`alongside`] runs its batch before its writer and
+//! [`pool`] runs its items after its body.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
@@ -33,6 +34,68 @@ pub fn alongside<T: Send, U>(
         let written = writer();
         let done = worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
         Ok((done, written))
+    })
+}
+
+/// Runs `body` on the caller's thread while up to `limit` workers (no
+/// more than one per core) run `work` on each item `body` hands to its
+/// submit function, from the moment it hands it: a batch that grows as
+/// the caller goes overlaps the caller's own work. A worker starts with
+/// each of the first items up to the limit, so a body that submits
+/// nothing starts none. Returns `body`'s result and every item's result in
+/// submission order, once all are done.
+///
+/// `wasm32` has no threads: the items run in order after `body`, so the
+/// results are the same and only the overlap is lost.
+pub fn pool<T: Send, U: Send, R>(
+    limit: usize,
+    work: impl Fn(T) -> U + Sync,
+    body: impl FnOnce(&mut dyn FnMut(T)) -> R,
+) -> (R, Vec<U>) {
+    if cfg!(target_arch = "wasm32") {
+        let mut items = Vec::new();
+        let done = body(&mut |item| items.push(item));
+        return (done, items.into_iter().map(work).collect());
+    }
+    let cores = thread::available_parallelism().map_or(1, usize::from);
+    let width = cores.min(limit).max(1);
+    let (tx, rx) = mpsc::channel::<(usize, T)>();
+    let (done_tx, done_rx) = mpsc::channel::<(usize, U)>();
+    let queue = Mutex::new(rx);
+    let (queue, work) = (&queue, &work);
+    thread::scope(|scope| {
+        // Drop both senders before collecting, including on a panic.
+        let (tx, done_tx) = (tx, done_tx);
+        let (mut started, mut sent) = (0usize, 0usize);
+        let done = {
+            let mut submit = |item: T| {
+                if started < width {
+                    let done_tx = done_tx.clone();
+                    thread::Builder::new()
+                        .stack_size(STACK)
+                        .spawn_scoped(scope, move || loop {
+                            let next = queue.lock().expect("pool queue").recv();
+                            let Ok((n, item)) = next else { break };
+                            if done_tx.send((n, work(item))).is_err() {
+                                break;
+                            }
+                        })
+                        .expect("spawning a pool worker");
+                    started += 1;
+                }
+                tx.send((sent, item)).expect("pool queue closed");
+                sent += 1;
+            };
+            body(&mut submit)
+        };
+        drop(tx);
+        drop(done_tx);
+        let mut outs: Vec<Option<U>> = std::iter::repeat_with(|| None).take(sent).collect();
+        for (n, out) in done_rx {
+            outs[n] = Some(out);
+        }
+        let outs = outs.into_iter().map(|o| o.expect("pool worker panicked")).collect();
+        (done, outs)
     })
 }
 
@@ -233,6 +296,40 @@ mod tests {
             .unwrap();
             assert_eq!(output, (0..50).map(|n| n * n).collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn a_pool_works_items_while_its_body_runs_and_returns_them_in_submission_order() {
+        // The body waits for its first item's result before submitting the
+        // rest: a pool that ran items only after the body would hang here.
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let caller = thread::current().id();
+        let (done, outs) = pool(
+            4,
+            |n: u32| {
+                assert_ne!(thread::current().id(), caller);
+                if n == 0 {
+                    tx.lock().unwrap().send(()).unwrap();
+                }
+                // Later items finish first: the results keep their order.
+                thread::sleep(std::time::Duration::from_millis(u64::from(20 - n)));
+                n * n
+            },
+            |submit| {
+                submit(0);
+                rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the first item ran while the body did");
+                for n in 1..20 {
+                    submit(n);
+                }
+                "body"
+            },
+        );
+        assert_eq!(done, "body");
+        assert_eq!(outs, (0..20).map(|n| n * n).collect::<Vec<_>>());
+        // A body that submits nothing gets no results.
+        let (done, outs) = pool(4, |n: u32| n, |_| 7);
+        assert_eq!((done, outs), (7, Vec::new()));
     }
 
     #[test]

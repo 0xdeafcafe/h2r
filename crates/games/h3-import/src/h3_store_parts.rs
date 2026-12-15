@@ -24,6 +24,9 @@
 //! made under (a line `stem<TAB>version`), written as the map's receipt is
 //! ([`MapParts::done`]). Texture packs keep their own version in the pack
 //! and upgrade in place (`level_packs::texture_pack`); they are no part.
+//! `<store>/halo3/jobs` keeps, per multiplayer map, what its packs read
+//! beyond the map set ([`JobInputs`]): a map whose texture pack is gone
+//! rebuilds its packs alone from it ([`PACKS`], [`without_packs`]).
 //!
 //! [`CONVERTER`]: crate::h3_store_import::CONVERTER
 
@@ -162,7 +165,8 @@ pub fn cast_current(was: &str, now: &str) -> bool {
 pub enum Redo {
     /// Every part current: skipped.
     Nothing,
-    /// Only these steps' parts changed ([`Reach::Step`]): they run alone.
+    /// Only these steps' parts changed ([`Reach::Step`]), or only the
+    /// map's packs are gone ([`PACKS`], [`without_packs`]): they run alone.
     Steps(Vec<&'static str>),
     /// A whole part changed, or no record: the map converts whole.
     Whole,
@@ -177,6 +181,107 @@ pub fn redo(done: Option<&str>, now: &str) -> Redo {
     }
     let steps: Vec<&'static str> = changed.into_iter().filter(|p| reach(p) == Reach::Step).collect();
     if steps.is_empty() { Redo::Nothing } else { Redo::Steps(steps) }
+}
+
+/// The step that rebuilds a map's files under `<data>/materials` and
+/// `<data>/lightmaps` alone: its water packs, lightmap bundles and texture
+/// packs, from the map set and its [`JobInputs`] line, no tag converted.
+/// It is no part: the packs are redone when they are gone, not when a
+/// version changes.
+pub const PACKS: &str = "packs";
+
+/// What a map needs under `redo` whose texture pack is gone (someone
+/// removed `<data>/materials`). With its job inputs recorded (`recorded`,
+/// [`JobInputs::of`]) its packs are rebuilt with the steps `redo` names
+/// ([`PACKS`]); without, or under [`Redo::Whole`], it converts whole.
+pub fn without_packs(redo: Redo, recorded: bool) -> Redo {
+    match redo {
+        _ if !recorded => Redo::Whole,
+        Redo::Nothing => Redo::Steps(vec![PACKS]),
+        Redo::Steps(mut steps) => {
+            steps.push(PACKS);
+            Redo::Steps(steps)
+        }
+        Redo::Whole => Redo::Whole,
+    }
+}
+
+/// What one multiplayer map's lightmap bundles and texture packs read
+/// beyond its map set: what its tags' conversion gave them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapJob {
+    /// Its structure BSPs.
+    pub bsps: usize,
+    /// The render method paths of the native shaders its placed objects
+    /// name (`LevelStep::object_methods`): their maps join each BSP's
+    /// texture pack.
+    pub objects: Vec<String>,
+}
+
+/// `<store>/halo3/jobs`: per multiplayer map, its [`MapJob`] (a line
+/// `stem<TAB>bsps<TAB>method<TAB>method…`), written as its receipt is
+/// ([`JobInputs::done`]). A map whose texture pack is gone and whose
+/// receipts are current rebuilds its packs from this line ([`PACKS`])
+/// rather than converting whole.
+#[derive(Clone, Debug, Default)]
+pub struct JobInputs {
+    file: PathBuf,
+    by_map: BTreeMap<String, MapJob>,
+}
+
+/// The job inputs' file name under `<store>/halo3/`.
+pub const JOBS_FILE: &str = "jobs";
+
+impl JobInputs {
+    /// Reads `<dir>/jobs`; a line that does not read is left out, and its
+    /// map converts whole if its packs are gone.
+    pub fn load(dir: &Path) -> Self {
+        let file = dir.join(JOBS_FILE);
+        let by_map = hostfs::read_to_string(&file)
+            .map(|text| {
+                text.lines()
+                    .filter_map(|line| {
+                        let mut fields = line.split('\t');
+                        let stem = fields.next().filter(|s| !s.is_empty())?;
+                        let bsps = fields.next()?.parse().ok()?;
+                        let objects = fields.filter(|m| !m.is_empty()).map(str::to_owned).collect();
+                        Some((stem.to_owned(), MapJob { bsps, objects }))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self { file, by_map }
+    }
+
+    /// `stem`'s recorded job inputs.
+    pub fn of(&self, stem: &str) -> Option<&MapJob> {
+        self.by_map.get(stem)
+    }
+
+    /// Records `stem`'s job inputs and writes the file whole (a temporary
+    /// renamed into place).
+    pub fn done(&mut self, stem: &str, job: MapJob) -> std::io::Result<()> {
+        self.by_map.insert(stem.to_owned(), job);
+        if self.file.as_os_str().is_empty() {
+            return Ok(());
+        }
+        let text: String = self
+            .by_map
+            .iter()
+            .map(|(stem, j)| {
+                let mut line = format!("{stem}\t{}", j.bsps);
+                for m in &j.objects {
+                    line.push('\t');
+                    line.push_str(m);
+                }
+                line.push('\n');
+                line
+            })
+            .collect();
+        let tmp = self.file.with_extension("tmp");
+        hostfs::write(&tmp, text)?;
+        hostfs::rename(&tmp, &self.file)
+    }
 }
 
 /// `<store>/halo3/parts`: the version text each map's output was made
