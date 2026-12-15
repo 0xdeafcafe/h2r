@@ -357,8 +357,9 @@ Known gaps:
 A slot file can be served as a view of its source map, so nothing is
 copied and the slot takes no disk. `Vfs::bind_slot_view(slot, source,
 capacity)` binds the slot file open as `slot` to the file open as `source`
-(`crates/runtime/vfs/src/slot_view.rs`, `SlotView`). Nothing binds a slot
-yet: the copy machine keeps copying.
+(`crates/runtime/vfs/src/slot_view.rs`, `SlotView`). The copy machine binds
+it at each payload's first chunk with `map-copy.alias`
+([The copy machine binds the view](#the-copy-machine-binds-the-view)).
 
 ```
 offset   0 ......... 0x800 .................. source end ........ capacity
@@ -400,6 +401,56 @@ Rules:
   them.
 
 Tests: `crates/runtime/vfs/tests/slot_view.rs`, `slot_view::tests`.
+
+### The copy machine binds the view
+
+`map-copy.alias` (on by default, with `map-copy.direct`;
+`crates/extensions/game-core/src/map_copy_direct.rs`, `advance`, `bind`,
+`jump`) replaces the host copy of
+[the payload](cache-slots-host-copy.md#the-payload-copied-by-the-host)
+with a view. The game's own steps around the payload stay as retail's.
+
+```
+state 8    the game zeroes the slot's header (the slot file, unbound)
+state 11   payload start (offset 0x800, moved 0):
+           host: unbind any view the slot had (note_start)
+                 bind the slot to the source at its row's capacity
+                 checksum cached?  yes: jump to after the penultimate chunk
+                                   no:  read the chunks (no writes), as the copy would
+state 11   the game's last chunk: read the source, write the slot (equal: the view takes it)
+state 12   the game folds it into the checksum, compares with the header's
+later      the game writes the header: it lands in the view's overlay
+```
+
+| Piece | What it is |
+|---|---|
+| Capacity | the slot table row (`0x448f98`, {first, last, capacity}) that holds the slot (`map_copy_direct::slot_capacity`) |
+| The bind | `kernel::Kernel::bind_slot_view` (both guest handles through `file_handle`, then `Vfs::bind_slot_view`); it returns the source's identity |
+| Left after the bind | `offset` at the last chunk's start, `asked` and `moved` one chunk, the job serial counted once per chunk stood in for, the buffer holding the penultimate chunk, `checksum` as retail's state 12 leaves it after that chunk: exactly the globals retail's own chunks leave, so the game's next state 11 submits the last chunk's job |
+| The checksum | `map_copy_direct::CHECKSUMS`: the XOR of every whole qword of `0x800..total` (counted from `0x800`, unseeded, unfolded), keyed by `v<SLOT_FORMAT> <identity>` and the range. The first copy of a source reads it chunk by chunk as the host copy reads (the game's own chunks in between folded from its buffer), then reads the last chunk to complete it. With it cached, the bind reads only the last two chunks: the machine's checksum is the cached XOR less the last chunk's qwords, seeded per chunk as `0x123110` seeds an odd qword count, folded |
+| Source changed | before a cached value is used, `Vfs::check_slot_views` (`Kernel::slot_view_changed`): a change of the slot's source drops the value, binds again and reads again |
+| No identity | a source with none (the raw overlay, a memory file) is bound but never cached: every copy reads it |
+| A bind that fails | logged once a payload (`map_copy` warning naming the slot and the VFS error); any view the slot had ends, and the host copies the payload into the slot file as `map-copy.direct` does. The copy is the game's own behaviour, so this fallback is allowed |
+| A view that ends mid-payload | (the slot file overwritten or its volume formatted) the payload bytes before the current offset are copied into the slot file then, with a warning, and the copy goes on into the file |
+
+**The log.** The payload's `map_copy` line reads `slot N: alias, <MB> MB
+in <ms> ms (a view of the source, nothing copied; <MB> read by the host[,
+checksum cached])`.
+
+What stays: the slot's host file is not written past its header while
+bound, so N: grows by nothing for the payload. The header the game zeroed
+at state 8 stays zero on disk: after a relaunch the boot reads the slot as
+empty and it is copied (bound) again. Bindings and the checksum cache live
+in the host process only: snapshots and relaunches carry neither.
+`H2_FEATURES=-map-copy.alias` copies as `map-copy.direct` does.
+
+Tests (`map_copy_direct::tests`, the synthetic machine with a modelled
+view): the bind leaves the globals, the job serial and the compare as the
+game's own steps, with no payload byte written and the slot reading as the
+source past its header, first by reading every chunk and then from the
+cache with one read; a paced game's copy caching the checksum across its
+own chunks; a changed source bound again and read again; a failed bind
+taking the copy, tried once; the row capacity lookup.
 
 ## Copy speed on the loading screen
 
