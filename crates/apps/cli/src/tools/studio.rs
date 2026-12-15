@@ -61,7 +61,7 @@ fn editor_command(launch: &Launch, args: &[String]) -> Result<Command> {
     } else {
         let path = beside(&h2, "h2studio").map_err(|_| {
             anyhow::anyhow!(
-                "Studio is missing beside {}. Install h2studio there (cargo h2-all --release builds both) or run cargo h2 studio from the checkout.",
+                "Studio is missing beside {}. Run `h2 update` in the checkout (`cargo h2 update` the first time): it builds h2 and h2studio together and installs both there.",
                 h2.display()
             )
         })?;
