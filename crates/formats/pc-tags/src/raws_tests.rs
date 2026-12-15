@@ -202,7 +202,7 @@ fn p8_bump_to_vista_widens_through_the_given_palette() {
     let pixels = bump.pixels.clone();
     let xbox = bitmap(&[(bump.clone(), pixels.clone())]);
     // An invented table, every entry opaque.
-    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | ((i as u32) * 0x0001_0101));
     let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store_of([&pixels]))).unwrap();
     let want = pc_bitmap::to_pc_with_bump_palette(&bump, &palette).unwrap();
     assert_eq!(want.format, PixelFormat::Xrgb8888);
@@ -225,7 +225,7 @@ fn plain_p8_widens_through_the_palette_as_an_approximation() {
     let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap_err().to_string();
     assert!(e.contains(KEY) && e.contains("image 1 is P8,") && e.contains("--disc"), "{e}");
     // An invented table, every entry opaque.
-    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | ((i as u32) * 0x0001_0101));
     let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store)).unwrap();
     assert_eq!(pc.approximated.len(), 1, "{:?}", pc.approximated);
     assert!(pc.approximated[0].starts_with("image 1 is P8 (not bump)"), "{:?}", pc.approximated);
@@ -575,7 +575,7 @@ fn indices_outside_a_water_definition_are_left_as_they_are() {
 
 /// An invented palette: entry `i` is `0xff000000 | i * step`.
 fn ramp(step: u32) -> [u32; 256] {
-    std::array::from_fn(|i| 0xff00_0000 | (i as u32) * step)
+    std::array::from_fn(|i| 0xff00_0000 | ((i as u32) * step))
 }
 
 /// An `ltmp` of one group naming the test bitmap, with `palettes` and the
