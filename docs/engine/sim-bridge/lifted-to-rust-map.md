@@ -596,6 +596,29 @@ Four functions in the unit windows that Rust called as guest functions are typed
 
 `c70b0` leaves the lift (`110ab0` was its one caller); `10f630` keeps its other lifted callers. The differential (`sim_units/tests/kernels_diff.rs`) runs each lifted body alone against its entry, every callee a seeded stub on both sides, and compares the callee log (registers, stack words and `xmm0` each reads), the objects, the answer, the frame bytes retail keeps and the x87 stack; the control and state differentials (`sim_units/tests.rs`) run `d0080` and `110ab0` inline in `c49b0` and `c58f0`.
 
+## Wake leaves and getters
+
+The four wake leaves, the early-mover wake and the nine getters are typed entries marked `replaces_guest` (`sim_bridge::sim_wake_getters`, its `TYPED` row), each over a `sim_objects` kernel. Each makes retail's stores, the pushes below its entry `esp` included, and answers retail's `eax`, its upper bytes too where retail sets only `al`; `ecx`, `edx` and the flags are not answered (no read of them after these calls is in the [liveness scan](../sim-objects/object-update-liveness.md)).
+
+| Entry | Kernel | In | Out | Guest callouts left |
+|---|---|---|---|---|
+| `0xb7360` wake | `wake::wake` | `eax` object | `eax` | none |
+| `0xbaf80` root | `wake::root` | `ecx` object | `eax` the root ancestor | none |
+| `0xbba20` wake for post | `wake::wake_for_post` (the root, `wake` and `wake_children` as Rust) | `eax` object | `eax` | none |
+| `0xbc7b0` wake children | `wake::wake_children` (an explicit stack of retail's recursive frames) | stack: object; `ret 4` | `eax` | none |
+| `0x109580` early-mover wake | `wake::early_mover::early_mover_wake`, over a `Host` (guest memory and the visit); the stack probe `0x320560` inline as its three stores, the wakes as Rust, every slot of the `0x1004`-byte frame at retail's address | stack: mover; `ret 4` | `eax` the count | `0xbb050` |
+| `0xb8bd0` node matrix | `object_getters::node_matrix` | `eax` object; stack: node (i16); `ret 4` | `eax` | none |
+| `0xbf5a0` has animation | `object_getters::has_animation` | `eax` object | `al` | none |
+| `0xbfc90` attached | `object_getters::attached` | `ecx` object | `al` | none |
+| `0xbadc0` typed lookup | `object_getters::get_typed` | `eax` object; stack: type bits; `ret 4` | `eax` body or 0 | none |
+| `0xbff10` mask empty | `object_getters::mask_empty` | `ecx` mask | `al` | none |
+| `0xbfe80` mask invert | `object_getters::mask_invert` | `eax` mask | | none |
+| `0xbfed0` mask trim | `object_getters::mask_trim` (the direction flag clear, as the ABI has it) | `eax` bit count, `esi` mask | `eax` the partial word's mask | none |
+| `0xbfe20` mask set | `object_getters::mask_set` | `eax` word, `cl` bit, `dl` set | | none |
+| `0xb6780` animation valid | `object_getters::animation_valid` | `eax` record | `eax` | none |
+
+The register-level bodies in `engine::sim_objects::{wake, getters}` stay in `BODIES`; the body table leaves them out. The differential (`sim_wake_getters/tests.rs`) runs each lifted body against its entry over 64 seeded worlds (an objects pool of eight slots with random salts, flags, types and a random forest of parents and children) and compares `eax`, the bytes popped, the callee log, the headers, the bodies and the stack below the entry; for `0x109580` only `0xbb050` is a stub, its results written into the frame's buffer up front, and the lifted side runs the probe and the wakes itself.
+
 ## Projectile tree
 
 Five more callees of the projectile step `0xf8eb0` are typed entries over their own kernels (`sim_bridge::sim_projectile_tree`, one differential per body in `sim_projectile_tree/tests.rs`). Each runs its guest callees through `Rt` (the damage callees' host), in a frame that is retail's where a callee reads it:

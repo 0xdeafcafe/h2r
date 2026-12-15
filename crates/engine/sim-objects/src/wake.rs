@@ -1,7 +1,9 @@
 //! The wake leaves (docs/engine/sim-objects/object-update.md, "Slice 1: walks and
 //! dispatchers"): `b7360` wake, `baf80` root ancestor, `bba20` wake for
 //! the post walk and `bc7b0` wake children. None calls guest code, so each
-//! is a plain function over guest memory.
+//! is a plain function over guest memory. The early-mover wake `109580`,
+//! which calls the spatial visit `bb050` as a guest call and these leaves
+//! as Rust, is [`early_mover`], over a host trait.
 //!
 //! Each makes the stores retail makes, in retail's order and width (a byte
 //! store stays a byte store), and returns the registers retail leaves in
@@ -23,6 +25,8 @@
 
 use guest_layout::object::header;
 use guest_layout::{DatumArray, Fault, Mem, MemMut, Object, ObjectHeader, Off};
+
+pub mod early_mover;
 
 const NONE: u32 = u32::MAX;
 
