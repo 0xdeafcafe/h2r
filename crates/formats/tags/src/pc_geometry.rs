@@ -5,6 +5,10 @@
 //! `{type, stride}` change. The type table and each row's evidence are in
 //! docs/formats/tags/pc-geometry.md.
 //!
+//! One section also changes its indices: the BSP water definition's
+//! ([`water_to_pc`], [`water_from_pc`]), a quad list on the Xbox and a
+//! triangle list on Vista (pc-geometry.md, "Water section").
+//!
 //! A stream's descriptor is either an element of the descriptor block its
 //! resource names (descriptor index in the resource's `secondary`) or, with
 //! `secondary` `0xffff`, the `0x20` bytes of the section field the resource
@@ -184,15 +188,73 @@ pub struct PcStream {
 
 /// Rewrite an Xbox section's vertex streams in Vista's form.
 pub fn to_pc(block: &EncodedSection) -> Result<EncodedSection> {
-    convert(block, xbox_to_pc)
+    convert(block, xbox_to_pc, None)
 }
 
 /// Rewrite a Vista section's vertex streams in the Xbox form. `packing` is
 /// the owner's compression flags ([`Packing::NONE`] for structure and
 /// lightmap sections): it says which float streams go back to s16.
 pub fn from_pc(block: &EncodedSection, packing: Packing) -> Result<EncodedSection> {
-    convert(block, |t, s, bytes| pc_to_xbox(t, s, bytes, packing))
+    convert(block, |t, s, bytes| pc_to_xbox(t, s, bytes, packing), None)
 }
+
+/// The water section's index block field (`sbsp +0x214` definitions, the
+/// geometry block info at `+0x10`): u16 indices, element size 2. The Xbox
+/// draws them as a quad list (`0x0001c8a0(8, ...)`, `0x0003c598`); Vista
+/// stores the same quads as a triangle list.
+pub const WATER_INDICES: u16 = 0x20;
+
+/// [`to_pc`] for a water section: the streams as any section's, and each
+/// Xbox quad `[a, b, c, d]` as the two Vista triangles `[a, b, d]`,
+/// `[d, b, c]`.
+pub fn water_to_pc(block: &EncodedSection) -> Result<EncodedSection> {
+    convert(block, xbox_to_pc, Some(quads_to_triangles))
+}
+
+/// [`from_pc`] for a water section (no compression box): each pair of
+/// Vista triangles `[a, b, d]`, `[d, b, c]` back to the Xbox quad
+/// `[a, b, c, d]`. A pair of any other shape is refused.
+pub fn water_from_pc(block: &EncodedSection) -> Result<EncodedSection> {
+    convert(
+        block,
+        |t, s, bytes| pc_to_xbox(t, s, bytes, Packing::NONE),
+        Some(triangles_to_quads),
+    )
+}
+
+/// Xbox quads (four indices each) as Vista triangles (six each): quad
+/// `[a, b, c, d]` is `[a, b, d, d, b, c]`, both triangles in the quad's
+/// winding, the diagonal `b`-`d`.
+pub fn quads_to_triangles(quads: &[u16]) -> Result<Vec<u16>> {
+    if quads.len() % 4 != 0 {
+        return Err(Error::Invalid("water indices are not whole quads"));
+    }
+    Ok(quads
+        .chunks_exact(4)
+        .flat_map(|q| [q[0], q[1], q[3], q[3], q[1], q[2]])
+        .collect())
+}
+
+/// The inverse of [`quads_to_triangles`]: each six Vista indices
+/// `[a, b, d, d, b, c]` as the quad `[a, b, c, d]`.
+pub fn triangles_to_quads(triangles: &[u16]) -> Result<Vec<u16>> {
+    if triangles.len() % 6 != 0 {
+        return Err(Error::Invalid("water indices are not whole triangle pairs"));
+    }
+    triangles
+        .chunks_exact(6)
+        .map(|t| {
+            if t[3] != t[2] || t[4] != t[1] {
+                return Err(Error::Invalid("water triangles do not pair into quads"));
+            }
+            Ok([t[0], t[1], t[5], t[2]])
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(|q| q.concat())
+}
+
+/// An index rewrite: u16 indices in, u16 indices out.
+type Indices = fn(&[u16]) -> Result<Vec<u16>>;
 
 /// Read a Vista section's vertex streams: every kind settled, every stride
 /// the kind's, every resource whole vertices, and every stream of the
@@ -254,16 +316,21 @@ pub fn pc_streams(block: &EncodedSection) -> Result<Vec<PcStream>> {
 type Stream = (u8, u8, Vec<u8>);
 
 /// Validate `block`, convert each present vertex stream with `f`, rewrite
-/// its descriptor, and encode the section again.
+/// its descriptor, rewrite the index block at [`WATER_INDICES`] with
+/// `indices` when given, and encode the section again.
 fn convert(
     block: &EncodedSection,
     f: impl Fn(u8, u8, &[u8]) -> Result<Stream>,
+    indices: Option<Indices>,
 ) -> Result<EncodedSection> {
     let mut data = open(block)?;
     let table = descriptors(&data)?;
     let inline = inline_fields(&data)?;
-    if table.is_none() && inline.is_empty() {
+    if table.is_none() && inline.is_empty() && indices.is_none() {
         return Ok(block.clone());
+    }
+    if let Some(g) = indices {
+        rewrite_indices(&mut data, g)?;
     }
     let mut field = 0;
     if let Some((at, mut descriptors)) = table {
@@ -315,6 +382,31 @@ fn convert(
         descriptor_stride: DESCRIPTOR_STRIDE,
     };
     encode_section(&layout, &data)
+}
+
+/// The u16 index block at [`WATER_INDICES`] through `g`; the encoder
+/// writes its new count into the section struct. A section with no index
+/// block is left as it is.
+fn rewrite_indices(data: &mut SectionData, g: Indices) -> Result<()> {
+    let Some(r) = data
+        .resources
+        .iter()
+        .find(|r| r.kind == ResourceKind::Block && r.field == WATER_INDICES)
+    else {
+        return Ok(());
+    };
+    if r.secondary != 2 {
+        return Err(Error::Invalid("water index block is not u16 indices"));
+    }
+    let Some(bytes) = data.resource_mut(ResourceKind::Block, WATER_INDICES, 0) else {
+        return Ok(());
+    };
+    let old: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .collect();
+    *bytes = g(&old)?.iter().flat_map(|i| i.to_le_bytes()).collect();
+    Ok(())
 }
 
 /// The block validated as the decoder validates a loaded one.

@@ -83,6 +83,7 @@ The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-star
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 
+### Device builds
 
 **Devices** in the global bar opens the Devices page from anywhere in
 Studio: a page of the strip of its own, one of it, over whatever was in

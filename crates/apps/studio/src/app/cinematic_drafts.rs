@@ -8,7 +8,7 @@
 //! source changed under it) the action stops and the typed text stays.
 //! Compile is offered only once the draft compiles into the open map: a
 //! dry run ([`App::cinematic_draft_fit`]) says up front why a map cannot
-//! take it (docs/apps/studio/cinematics.md, "Drafts").
+//! take it (docs/apps/studio/cinematics.md, "Cinematics in Studio").
 
 use std::{
     fs,

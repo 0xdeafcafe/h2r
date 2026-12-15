@@ -140,6 +140,9 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
             }
         }
     }
+    if r.lightmap_pages_p8 > 0 || !r.lightmap_pages.is_empty() {
+        out.push_str(&lightmap_text(r));
+    }
     if !r.dropped.is_empty() {
         out.push_str(&format!("  dropped {} mouse cursor tags\n", r.dropped.len()));
     }
@@ -159,6 +162,42 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
     out
 }
 
+/// The lightmap lines: the pages made P8, and each page not exactly Vista's.
+fn lightmap_text(r: &ImportReport) -> String {
+    use pc_tags::raws::PageHow;
+    let (mut texels, mut exact) = (0u64, 0u64);
+    for (_, p) in &r.lightmap_pages {
+        if let PageHow::Palette { fit, .. } = &p.how {
+            texels += u64::from(fit.texels);
+            exact += u64::from(fit.exact);
+        }
+    }
+    let mut out = format!(
+        "  made {} lightmap pages P8 through their lightmap palettes; {} are approximated ({exact} of {texels} of their texels are palette entries)\n",
+        r.lightmap_pages_p8,
+        r.lightmap_pages.len()
+    );
+    for (key, p) in r.lightmap_pages.iter().take(LISTED) {
+        let line = match &p.how {
+            PageHow::Palette { group, index, fit, others } => format!(
+                "{} of {} texels exact, {} translucent, colour off by up to {}, palette {index} of group {group}{}",
+                fit.exact,
+                fit.texels,
+                fit.translucent,
+                fit.max_error,
+                if *others > 0 { format!(", {others} more palettes named and not used") } else { String::new() }
+            ),
+            PageHow::Colour => "kept a colour page".to_string(),
+            PageHow::Unnamed => "named by no render info: kept 32-bit".to_string(),
+        };
+        out.push_str(&format!("    {key} page {}: {line}\n", p.image));
+    }
+    if r.lightmap_pages.len() > LISTED {
+        out.push_str(&format!("    and {} more (--json lists them)\n", r.lightmap_pages.len() - LISTED));
+    }
+    out
+}
+
 pub(crate) fn report_json(r: &ImportReport) -> Value {
     json!({
         "converted": r.converted,
@@ -168,6 +207,8 @@ pub(crate) fn report_json(r: &ImportReport) -> Value {
         "shaders": r.vista_shaders.iter().map(|(k, h)| json!({"tag": k.to_string(), "how": format!("{h:?}")})).collect::<Vec<_>>(),
         "dropped": r.dropped.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "absent": r.absent.iter().map(|(k, by)| json!({"tag": k.to_string(), "named_by": by.to_string()})).collect::<Vec<_>>(),
+        "lightmap_pages_p8": r.lightmap_pages_p8,
+        "lightmap_pages_approximated": r.lightmap_pages.iter().map(|(k, p)| json!({"bitmap": k.to_string(), "page": p.image, "how": format!("{:?}", p.how)})).collect::<Vec<_>>(),
     })
 }
 
@@ -252,6 +293,8 @@ mod tests {
             absent: vec![(key(b"scen", "invented\\rock"), key(b"scnr", "invented\\level"))],
             sounds: 2,
             store_sounds: 3,
+            lightmap_pages_p8: 0,
+            lightmap_pages: Vec::new(),
         };
         let t = report_text(&r);
         assert!(t.starts_with("  converted 5 of the map's own tags\n  took 1 tags from the Xbox tag store\n"), "{t}");
