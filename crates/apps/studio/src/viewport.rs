@@ -892,6 +892,10 @@ impl ViewportView {
         if let Some(r) = self.camera_track_gizmo(ui, app, camera, origin, size, &view, &proj) {
             return r;
         }
+        // A package cinematic's points and flags, when one is shown.
+        if let Some(r) = self.authored_gizmo(ui, app, camera, origin, size, &view, &proj) {
+            return r;
+        }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
@@ -923,6 +927,7 @@ impl ViewportView {
         if at.hovered
             && !self.whole.ate_right()
             && !camera_track::ate_right()
+            && !cinematics::ate_right()
             && self.modal.is_none()
             && ui.is_mouse_clicked(MouseButton::Right)
         {
@@ -1434,6 +1439,10 @@ impl ViewportView {
         view: &[f32; 16],
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
+        // A package cinematic's own points take the gizmo ([`Self::authored_gizmo`]).
+        if app.cinematic_shown_authored().is_some() {
+            return None;
+        }
         let index = app.cinematics.point?;
         if app.cinematics.hide_points {
             return None;

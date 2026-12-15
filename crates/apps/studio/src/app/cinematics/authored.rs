@@ -130,6 +130,8 @@ pub struct Authored {
     pub keys: KeyHistory<Cinematic>,
     pub picked: Option<Pick>,
     pub form: Option<NewForm>,
+    /// What the page's text fields hold while typed, by field.
+    pub typed: BTreeMap<String, String>,
     /// Why an item of the package did not read.
     pub issue: Option<String>,
 }
