@@ -339,6 +339,11 @@ pane a frame. The outline ends with the scene's verbs
 (`cinematic_timeline::scene_verbs`): **Main menu**, or **Props** on the
 menu's flythrough, and the possessed actor with **Record**, **Release** or
 **Stop take**.
+While the stage shows a recovery action (a failed or lost live view), the
+transport and **View** leave out **Start game**, so the stage's action is the
+one instruction. A level with no cutscenes says so once, in the outline, with
+**Open another level…**; the timeline and inspector stay empty rather than ask
+for a selection (`ui/cinematics.rs`, `no_scenes`).
 
 | Outline group | A script is in it when |
 |---|---|

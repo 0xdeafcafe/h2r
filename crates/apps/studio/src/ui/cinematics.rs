@@ -807,7 +807,11 @@ fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let rows = match tool.rows.as_ref() {
         None | Some(Err(_)) => return,
         Some(Ok(rows)) if rows.is_empty() => {
-            states::empty(ui, NONE);
+            // The page's one explanation of an empty level, and the way to
+            // another: the timeline and the inspector ask for nothing.
+            if states::empty_action(ui, NONE, "Open another level\u{2026}") {
+                actions.push(Action::ShowHome);
+            }
             return;
         }
         Some(Ok(rows)) => rows,
@@ -866,6 +870,11 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
     let off = row.is_none().then_some("Pick a scene");
     let (ticks, at, playing) = (row.map_or(0, |r| r.timeline.ticks), tool.playhead, tool.preview.is_some());
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
+    // The stage shows a start that failed or a game that stopped, with its
+    // one way out (Restart game, Locate game executable): no second Start
+    // game here.
+    let stage_offers = !matches!(app.pairing.recovery, crate::play::recovery::Recovery::None)
+        || app.pairing.start_failure.is_some();
     let mut request = None;
     if controls::action_off(ui, "Start", "doc-start", off) {
         step_to(actions, playing, 0, ticks);
@@ -919,7 +928,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
     // The game's verbs, and the view's.
     if tier <= 1 {
         ui.same_line();
-        if !paired {
+        if !paired && !stage_offers {
             if controls::action(ui, "Start game", "doc-game-start") {
                 request = Some(GameRequest::Start);
             }
@@ -953,7 +962,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
         }
         if tier >= 2 {
             ui.text_disabled(format!("{} / {}", clock(at), clock(ticks)));
-            if !paired {
+            if !paired && !stage_offers {
                 if ui.menu_item_enabled_selected_no_shortcut("Start game##doc-game-start-m", false, true) {
                     request = Some(GameRequest::Start);
                 }
@@ -1011,12 +1020,19 @@ fn zoomed(view: tl::View, factor: f32, canvas: f32, ticks: u32) -> tl::View {
     v
 }
 
+/// The open level has no cutscene: the outline says so, once.
+fn no_scenes(tool: &CinematicsTool) -> bool {
+    matches!(&tool.rows, Some(Ok(rows)) if rows.is_empty())
+}
+
 /// The legend, then the tracks (the document's regrouping of them), or
 /// the plain strip when the script does not read as a set piece.
 fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     let Some(row) = tool.row() else {
-        states::empty(ui, "Pick a scene in the outline");
+        if !no_scenes(tool) {
+            states::empty(ui, "Pick a scene in the outline");
+        }
         return;
     };
     super::cinematic_timeline::pump(ui, tool, actions);
@@ -1063,7 +1079,7 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
     let item = selected(app, lanes);
     let key = curves_ui::selection_visible(app, lanes).then(|| curves_ui::picked_key(app)).flatten();
-    if item.is_none() && key.is_none() {
+    if item.is_none() && key.is_none() && !no_scenes(tool) {
         theme::section(ui, "Selected");
         ui.text_wrapped("Pick a shot, a call or a key on the timeline.");
     }

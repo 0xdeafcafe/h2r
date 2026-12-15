@@ -43,6 +43,8 @@ pub(super) enum Act {
     Reload,
     /// End the game and stay stopped.
     Stop,
+    /// Pick the `h2` binary a start could not find, then start again.
+    Locate,
 }
 
 /// What the screen reads.
@@ -58,6 +60,9 @@ pub(super) struct Screen<'a> {
     pub reload_off: Option<&'a str>,
     /// Studio's own game process runs (Reload and Stop have one to end).
     pub own_game: bool,
+    /// The start failed for want of the `h2` binary (`play::no_h2`):
+    /// **Locate game executable...** is the way out, not a restart.
+    pub h2_missing: bool,
 }
 
 /// One action as the screen offers it: what it does, its words and its id.
@@ -71,6 +76,9 @@ pub(super) struct Offer {
 const fn offer(act: Act, label: &'static str, id: &'static str) -> Offer {
     Offer { act, label, id }
 }
+
+/// The way out of a start that found no `h2` binary.
+pub(super) const LOCATE: Offer = offer(Act::Locate, "Locate game executable\u{2026}", "locate-h2");
 
 /// The one primary action of `r` in `phase`: **Reconnect now** for a
 /// dropped link, **Reload level** for a level that fell back to the menu,
@@ -114,6 +122,7 @@ pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
         (Act::Reload, _) => Some("No game of Studio's is up to reload"),
         (Act::Stop, Phase::Starting | Phase::Stalled | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
+        (Act::Locate, _) => None,
     }
 }
 
@@ -139,7 +148,7 @@ fn offer_off<'a>(s: &Screen<'a>, o: Offer) -> Option<&'a str> {
     phase_off(s.phase, o.act).or(match o.act {
         Act::Retry => s.retry_off,
         Act::Reload => s.reload_off,
-        Act::Reconnect | Act::Stop => None,
+        Act::Reconnect | Act::Stop | Act::Locate => None,
     })
 }
 
@@ -417,7 +426,9 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         rows.push(MenuItem::new(More::CopyReportPath, "world-recovery-copy-report-path", icon::COPY, "Copy crash report path", report.path.display().to_string()).row());
     }
     action_group(ui, |g| {
-        if let Some(o) = primary(s.recovery, s.phase)
+        // Starting again cannot find a binary that is not there.
+        let first = if s.h2_missing { Some(LOCATE) } else { primary(s.recovery, s.phase) };
+        if let Some(o) = first
             && g.primary_action_off(o.label, o.id, offer_off(s, o))
         {
             act = Some(o.act);
@@ -751,11 +762,25 @@ mod tests {
         let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
         let run = Record::default();
         let rect = [20.0, 30.0, 640.0, 480.0];
-        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false };
+        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false, h2_missing: false };
         assert_eq!(click(&mut h, &on, rect, "Try again###render-retry"), Some(Act::Retry), "Try again is drawn enabled");
         assert!(h.scene.find("Stop###world-stop").is_ok(), "Stop is drawn");
         let refused = Screen { retry_off: Some("busy"), ..on };
         assert_eq!(click(&mut h, &refused, rect, "Try again###render-retry"), None, "a refused launch draws it disabled");
+    }
+
+    /// A start that found no `h2` offers Locate game executable as its one
+    /// way out, not Restart game.
+    #[test]
+    fn a_missing_game_executable_offers_locate_not_restart() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let run = Record::default();
+        let failed = Recovery::Failed { why: crate::play::NO_H2.into() };
+        let s = Screen { recovery: &failed, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false, h2_missing: true };
+        let rect = [20.0, 30.0, 640.0, 480.0];
+        assert_eq!(click(&mut h, &s, rect, "Locate game executable\u{2026}###locate-h2"), Some(Act::Locate));
+        assert!(h.scene.find("Restart game###render-retry").is_err(), "no second, competing action");
     }
 
     #[test]
@@ -776,7 +801,7 @@ mod tests {
         run.fail("The game was stopped by signal 11", &["boot".into(), "boom".into()], None);
         run.begin(crate::play::run::Run { id: 3, attempt: 1, ..run.current.clone().unwrap() });
         let recovery = Recovery::Failed { why: "h2 not found".into() };
-        let s = Screen { recovery: &recovery, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false };
+        let s = Screen { recovery: &recovery, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false, h2_missing: false };
         let text = details_text(&s);
         assert!(text.starts_with("Exited \u{b7} ascension \u{b7} attempt 2 \u{b7} mac\nh2 not found\nrun 3 on mac pid 9, h2, map ascension, attempt 2"), "{text}");
         assert!(text.contains("the game's log: /tmp/play-2.log"));
@@ -809,7 +834,7 @@ mod tests {
         let shown = Recovery::LoadFailed { why };
         let run = record();
         for (w, ht) in [(240.0_f32, 160.0_f32), (380.0, 480.0), (1440.0, 900.0)] {
-            let s = Screen { recovery: &shown, phase: Phase::LoadFailed, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true };
+            let s = Screen { recovery: &shown, phase: Phase::LoadFailed, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true, h2_missing: false };
             let rect = [20.0, 30.0, w, ht];
             for _ in 0..2 {
                 h.draw(|ui| {

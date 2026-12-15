@@ -378,7 +378,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 |---|---|
 | A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A centred explanation with **Restart** in the empty World |
+| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no game executable found (`play::no_h2`) the one action is **Locate game executable…** instead of **Restart** |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
 | The live view on another level | `Live view of <map>` with **Open in Studio** |
 | Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |

@@ -2365,6 +2365,9 @@ fn pair_status_carries_link_view() {
 
     let t = Temp::new("pair-link");
     let mut app = app(&t);
+    // No game at rest is asked for: the pill would say Preparing
+    // (`live_view_pill_says_what_the_world_says`).
+    app.pairing.live_world = false;
     let mut play = Play::new();
     let mut api = Api::new();
     play.update(&mut app);
@@ -2380,6 +2383,31 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "connected");
     assert_eq!(status["link"]["state"], "viewing");
     assert_eq!(status["link"]["text"], play.link_view(&app).text);
+}
+
+/// The bar's pill and the World say one state: Preparing while a game at
+/// rest is asked for, and the start's failure with why once it failed.
+#[test]
+fn live_view_pill_says_what_the_world_says() {
+    use crate::play::{LinkTone, NO_H2, Play, no_h2};
+
+    let t = Temp::new("pill-world");
+    let mut app = app(&t);
+    let play = Play::new();
+    app.pairing.live_world = true;
+    let level = app.session.map_name().unwrap().to_owned();
+    // The World's line for the same state (`ui::play::render_wait_line`).
+    assert_eq!(play.link_view(&app).text, crate::play::preparing(&level));
+
+    app.pairing.start_failure = Some(NO_H2.to_owned());
+    let view = play.link_view(&app);
+    assert_eq!(view.text, "Live view couldn't start");
+    assert_eq!(view.tone, LinkTone::Error);
+    assert!(view.why.as_deref().is_some_and(no_h2));
+
+    app.pairing.start_failure = None;
+    app.pairing.live_world = false;
+    assert_eq!(play.link_view(&app).text, "No live view");
 }
 
 #[cfg(unix)]

@@ -92,6 +92,7 @@ impl Headless {
         });
         let mut studio = Studio::new(fonts);
         studio.dialogs = false;
+        studio.play.dialogs = false;
         // A command runs in the frame it is given.
         studio.defer_slow = false;
         // Screenshots want the camera where it was put, not gliding there.

@@ -641,9 +641,17 @@ impl Play {
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
         // `waiting` (a world-rev bump while the level loads cancels a reload).
+        let failure = app.pairing.start_failure.as_deref().filter(|_| !paired);
+        // The World says "Preparing the live view of <level>…" from the
+        // moment it is asked for (`ui::play::render_wait_line`): the pill
+        // says the same, not "No live view".
+        let asked = failure.is_none()
+            && !paired
+            && (app.pairing.live_world || app.pairing.play_state != warm::PlayState::Idle);
         let starting = (self.child.is_some() && !paired)
             .then(|| self.own_game.as_ref().map(|(level, _)| preparing(level)))
-            .flatten();
+            .flatten()
+            .or_else(|| asked.then(|| app.session.map_name().map(preparing)).flatten());
         let (state, tone, text, why) = match &self.conn {
             Conn::Off if starting.is_some() => (
                 State::NoGame,
@@ -656,6 +664,13 @@ impl Play {
                 Tone::Idle,
                 starting.clone().unwrap_or_default(),
                 None,
+            ),
+            // The World says the start failed: the pill too, with why.
+            Conn::Off if failure.is_some() => (
+                State::NoGame,
+                Tone::Error,
+                "Live view couldn't start".into(),
+                failure.map(str::to_owned),
             ),
             Conn::Off => match self.notice(app) {
                 Some(n) => (
@@ -1043,7 +1058,7 @@ impl Play {
             return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;
+            .ok_or(NO_H2)?;
         let disc = app
             .source()
             .and_then(launch::source_disc)
@@ -3138,6 +3153,15 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
     matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
+}
+
+/// Why a start fails with no `h2` binary found (`launch::find_h2`).
+pub const NO_H2: &str = "no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel";
+
+/// Whether a start failed for want of the `h2` binary: the way out is to
+/// locate it, not to start again.
+pub fn no_h2(why: &str) -> bool {
+    why.contains(NO_H2)
 }
 
 /// The World's one quiet line until the game's first frame of the level.

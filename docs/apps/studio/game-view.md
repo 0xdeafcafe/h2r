@@ -707,7 +707,7 @@ otherwise                       ─> none (the picture, or the idle card)
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
 | crashed | `The game crashed` (a signal) or `The game stopped` (a code), `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101`, why, the restarts spent; **Technical details** folds the log's last 10 lines and the crash report's name, exception and top 8 frames |
-| failed | `Live World couldn't start` and why |
+| failed | `Live World couldn't start` and why. When Studio found no game executable (`play::no_h2`), the primary action is **Locate game executable…** (`recovery::LOCATE`), which names the `h2` binary and starts again |
 | load_failed | `The level didn't load`, why, and that the game is still running on its menu |
 | retrying | `Starting the live view again…` and `Last attempt: <the last reason>` until a game is spawned (`Play::retrying`, cleared by the spawn or a new failure); after 8 s with nothing started, `Nothing has started after <t>` and **Try again** |
 
