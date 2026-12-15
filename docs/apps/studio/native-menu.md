@@ -70,41 +70,42 @@ a window-drawn dialog, so a headless Studio refuses it
 |---|---|
 | Left | ick's icon at 96 pt, a texture of `app_icon::ick::icon`: the [logo slot](#the-logo-slot) when it is filled, else the drawn [mark](#icks-mark) |
 | Middle, 380 pt | the name and what ick is; Version, Commit (sha on branch), Built and Platform as `theme::kv` rows (`app::BuildInfo::baked`, the game watermark's commit, branch and build time from `crates/apps/app/build.rs`); **After H2EK**, the homage; **Where things are**, key hints from the shortcut table (`app::shortcuts::text`, `panel_text`: Command bar, Quick open, All shortcuts, Play), two to a row when both fit; **Credits**, the source link and the trademark line. Every line wraps at the column's edge (`controls::note`, `kv`); text that outgrows the column scrolls it, nothing is cut |
-| Right | the photo card (`ui::about::ass_error`) |
+| Right | the photo card (`ui::about::photo_card`) |
 | Footer | **Copy version info** at the left puts the build rows on the clipboard (one `label: value` line each, after `ick (h2studio)`) and reads **Copied** for 1.5 s; **OK**, the primary, at the right, carries the Enter ring. Enter, Escape and the close button dismiss the window |
 
 The photo card is an homage to the Halo 2 Editing Kit's Error Report,
 which showed a photo captioned ".ASS Error!" (`.ass` was its export
-format). `ui::about::ass_error` draws it:
+format). `ui::about::photo_card` draws it.
 
 | | |
 |---|---|
 | Photo | fills a 240 x 480 pt frame (1:2 portrait) edge to edge |
 | Caption band | 36 pt below the photo, Studio's `BG`, a 1 pt rule between them: "Not this .ASS again" in white, SemiBold 18, centred; smaller where it would cross the card's edges (`caption_size`) |
 | Border | 1 pt `CONTROL_BORDER` round the card, inside it |
-| Image | `crates/apps/studio/assets/about/ass.jpg`, compiled in (`include_bytes!`), decoded once |
+| Image | About reads `ass.jpg` from the user's ick folder once per process. A missing or unreadable photo falls back to the bundled `crates/apps/studio/assets/about/ass.jpg` |
 | Expected size | 480 x 960 px (2x for Retina), under 200 KB |
 | Other sizes | scaled to cover the frame, centred, overflow cropped, never stretched |
 
-`.gitattributes` keeps `crates/apps/studio/assets/about/*.jpg` out of LFS,
-so `include_bytes!` reads the picture, not a pointer. To swap it, save a
-JPEG at that path (`sips -Z 960 in.jpg --out ass.jpg` on macOS: the longest edge at 960 px; ick crops the rest).
+Keep personal artwork in the `ick` folder under the [host config directory](../../runtime/vfs/storage.md#host-directories)
+(`~/Library/Application Support/h2recomp/ick/` on macOS). Save the photo
+as `ass.jpg` and the [icon](#the-logo-slot) as `logo.png`. Restart ick
+after replacing either file. Both files stay outside the checkout.
 
-The Problems drawer draws the same card, scaled to the drawer's height
+The Problems drawer always uses the bundled picture. It scales the card to the drawer's height
 (`ui::about::card`: the photo kept 1:2 in whole points, the band at least
 16 pt), in its corner when the checks finish with no errors and some
 warnings, as H2EK's Error Report did.
 
 ### The logo slot
 
-`logo.png` in `crates/apps/studio/assets/about/` is the owner's override for
-ick's icon. None is committed; with none there, ick draws its
-[mark](#icks-mark).
+ick uses the first readable `logo.png` in the user's ick folder or
+`crates/apps/studio/assets/about/`, in that order. If neither loads,
+ick draws its [mark](#icks-mark).
 
 | | |
 |---|---|
 | File | any PNG (colour or grey, with or without alpha), square; a wider or taller one is centre-cropped to a square |
-| Read | at run time from the checkout ick was built from (`app_icon::ick::LOGO_PATH`), once per process: no rebuild, but a running Studio keeps the icon it started with |
+| Read | once per process from `app_icon::ick::artwork_dir()`, then `app_icon::ick::LOGO_PATH` in the build checkout |
 | Used by | the About window's left column, the unbundled `h2studio` Dock tile and `ick.app`'s `AppIcon.icns`, which `h2 update` and `just mac-studio-dock` write. All take `app_icon::ick::icon`, which scales the logo to each size (each pixel the alpha-weighted mean of the pixels under it) |
 | Size | 1024 x 1024 px covers every iconset size; draw it on Apple's grid (an 824 px plate) to match other Dock icons |
 | Git | `.gitattributes` keeps `assets/about/*.png` out of LFS, so a committed logo is the picture, not a pointer. An unreadable file falls back to the drawn mark |
@@ -146,11 +147,15 @@ The scanlines fade out where a line would be under 3 px.
 
 At startup `Studio::install_native_menu` builds the NSMenu (`appkit::install`)
 and sets `native_menu`; `menu_bar` then draws nothing. Each item's tag is
-its index in `native_menu::flat`. Every frame `native_menu_frame` works out
+its index in `native_menu::flat`.
+
+Every frame `native_menu_frame` works out
 each item's `State`: enabled, checked and its title. The title is the
 catalogue label, except a `MenuCommand`'s, which is `MenuItem::title`: Undo
 and Redo name the owner they act on ("Undo in ascension") while they can
-run. `appkit::sync` sets only what changed since the last frame, so AppKit
+run.
+
+`appkit::sync` sets only what changed since the last frame, so AppKit
 sees a `setTitle:` only when an owner changes. The frame then runs the picks queued since
 (`appkit::take_picks`). The window-drawn bar shows the same titles.
 

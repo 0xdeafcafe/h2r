@@ -21,7 +21,7 @@
 //! ```
 //!
 //! The left column is ick's icon (`app_icon::ick::icon`: the owner's
-//! `assets/about/logo.png` when there is one, else the drawn mascot; the
+//! personal or checkout `logo.png` when there is one, else the drawn mascot; the
 //! icon `ick.app` and the unbundled Dock tile carry), as a texture. The
 //! middle column wraps every line to its width and scrolls if a short
 //! window leaves it too little room, so nothing is cut.
@@ -31,15 +31,16 @@
 //! ".ASS Error!", a pun on its `.ass` export format. Ours is clothed and
 //! has its own line ([`CAPTION`]).
 //!
-//! The photo is `assets/about/ass.jpg`, compiled in (`include_bytes!`,
-//! kept out of LFS by `.gitattributes`) and decoded once. It fills a
+//! About uses the owner's `ick/ass.jpg` from the host config directory
+//! when present. The Problems drawer always uses the built-in photo,
+//! `assets/about/ass.jpg`, also About's fallback. The picture fills a
 //! [`FRAME_W`] by [`FRAME_H`] point frame (240 x 480, 1:2 portrait) edge to
 //! edge; the caption sits in a [`CAPTION_H`] point band (36) below it, the
 //! two one bordered card. The image is expected at 480 x 960 pixels (2x for
 //! Retina); any other size is scaled to cover the frame, centred, the
 //! overflow cropped, never stretched.
 //!
-//! [`ass_error`] is the one widget for the photo and its caption: the
+//! [`photo_card`] is the one widget for the photo and its caption: the
 //! About window draws it full size, and the Problems drawer draws it
 //! smaller in its corner when a check finishes with no errors and some
 //! warnings, as H2EK's Error Report did.
@@ -93,27 +94,34 @@ const COPIED_FOR: f64 = 1.5;
 const SOURCE_URL: &str = "https://github.com/0xdeafcafe/h2r";
 
 thread_local! {
-    /// The photo's texture, once uploaded.
+    /// Keep About's personal picture separate from the Problems drawer.
+    static ABOUT_TEXTURE: Cell<Option<TextureId>> = const { Cell::new(None) };
     static TEXTURE: Cell<Option<TextureId>> = const { Cell::new(None) };
     /// The mark's texture, once uploaded.
     static MARK: Cell<Option<TextureId>> = const { Cell::new(None) };
-    /// A widget drew the photo or the mark this frame: the next frame keeps
-    /// them uploaded.
-    static WANTED: Cell<bool> = const { Cell::new(false) };
+    static ABOUT_WANTED: Cell<bool> = const { Cell::new(false) };
+    static DRAWER_WANTED: Cell<bool> = const { Cell::new(false) };
     /// When "Copy version info" was last pressed (`Ui::time`).
     static COPIED_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
 }
 
-/// The photo decoded, once per process. `None` if the file is not a
-/// picture (an LFS pointer, say).
+fn decode_photo(bytes: &[u8]) -> Option<Arc<Picture>> {
+    let rgba = image::load_from_memory(bytes).ok()?.to_rgba8();
+    Some(Arc::new(Picture { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() }))
+}
+
+/// The built-in card is independent of the owner's personal artwork.
 fn photo() -> Option<&'static Arc<Picture>> {
     static PHOTO: OnceLock<Option<Arc<Picture>>> = OnceLock::new();
-    PHOTO
-        .get_or_init(|| {
-            let rgba = image::load_from_memory(PHOTO_JPEG).ok()?.to_rgba8();
-            Some(Arc::new(Picture { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() }))
-        })
-        .as_ref()
+    PHOTO.get_or_init(|| decode_photo(PHOTO_JPEG)).as_ref()
+}
+
+fn about_photo() -> Option<&'static Arc<Picture>> {
+    static PERSONAL: OnceLock<Option<Arc<Picture>>> = OnceLock::new();
+    PERSONAL.get_or_init(|| {
+        let bytes = std::fs::read(app_icon::ick::artwork_dir()?.join("ass.jpg")).ok()?;
+        decode_photo(&bytes)
+    }).as_ref().or_else(photo)
 }
 
 /// ick's mark (`app_icon::ick::icon`: the owner's logo.png, else the drawn
@@ -127,13 +135,16 @@ fn mark() -> &'static Arc<Picture> {
 /// (`Studio::frame`, which has the GPU). The pictures cache keeps the
 /// textures.
 pub(super) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-    if !WANTED.with(|w| w.replace(false)) {
-        return;
+    if DRAWER_WANTED.with(|w| w.replace(false)) {
+        let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
+        TEXTURE.with(|t| t.set(id));
     }
-    let id = photo().and_then(|p| pictures.picture(gpu, "about:ass", p));
-    TEXTURE.with(|t| t.set(id));
-    let id = pictures.picture(gpu, "about:ick", mark());
-    MARK.with(|t| t.set(id));
+    if ABOUT_WANTED.with(|w| w.replace(false)) {
+        let id = about_photo().and_then(|p| pictures.picture(gpu, "about:photo", p));
+        ABOUT_TEXTURE.with(|t| t.set(id));
+        let id = pictures.picture(gpu, "about:ick", mark());
+        MARK.with(|t| t.set(id));
+    }
 }
 
 /// The part of a `w` x `h` picture that covers a 1:2 frame, centred:
@@ -155,7 +166,7 @@ fn cover_uv(w: f32, h: f32) -> ([f32; 2], [f32; 2]) {
     }
 }
 
-/// The card [`ass_error`] draws `height` points tall: `(width, photo,
+/// The card [`photo_card`] draws `height` points tall: `(width, photo,
 /// band)`, the photo exactly twice as tall as wide in whole points, the
 /// caption band the rest.
 pub(crate) fn card(height: f32) -> (f32, f32, f32) {
@@ -175,11 +186,16 @@ fn caption_size(width: f32, band: f32, measured: f32) -> f32 {
     (CAPTION_SIZE * scale).max(9.0).min(fit).min(band * 0.62)
 }
 
+/// The Problems drawer always draws the bundled card.
+pub(crate) fn ass_error(ui: &Ui, height: f32) {
+    DRAWER_WANTED.with(|w| w.set(true));
+    photo_card(ui, height, TEXTURE.with(Cell::get), photo());
+}
+
 /// The photo filling its 1:2 frame, the caption in a band below it, one
 /// bordered card `height` points tall ([`card`] gives its width; the About
 /// window's is [`COLUMN_H`]).
-pub(crate) fn ass_error(ui: &Ui, height: f32) {
-    WANTED.with(|w| w.set(true));
+fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<&Arc<Picture>>) {
     let (w, photo_h, band) = card(height);
     let [x, y] = ui.cursor_screen_pos().map(f32::round);
     ui.dummy([w, height]);
@@ -188,7 +204,7 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
     let split = y + photo_h;
     let dl = ui.get_window_draw_list();
     let clip = dl.push_clip_rect(a, b, true);
-    match (TEXTURE.with(Cell::get), photo()) {
+    match (texture, picture) {
         (Some(tex), Some(p)) => {
             let (uv0, uv1) = cover_uv(p.width as f32, p.height as f32);
             dl.add_image(tex, a, [b[0], split], uv0, uv1, theme::IMAGE);
@@ -219,7 +235,6 @@ pub(crate) fn ass_error(ui: &Ui, height: f32) {
 
 /// ick's mark, `size` points square (a plain plate before the upload).
 fn mark_image(ui: &Ui, size: f32) {
-    WANTED.with(|w| w.set(true));
     let [x, y] = ui.cursor_screen_pos().map(f32::round);
     ui.dummy([size, size]);
     let dl = ui.get_window_draw_list();
@@ -267,12 +282,15 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + theme::DIALOG_HEADER_H + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     controls::dialog(ui, POPUP, &mut want, size, size, || {
+        ABOUT_WANTED.with(|w| w.set(true));
         ui.child_window("##about-mark").size([LEFT_W, COLUMN_H]).flags(still).build(ui, || mark_image(ui, MARK_PT));
         ui.same_line_with_spacing(0.0, GAP);
         // The words take a scrollbar rather than cut when they outgrow it.
         ui.child_window("##about-words").size([MIDDLE_W, COLUMN_H]).build(ui, || words(ui, fonts));
         ui.same_line_with_spacing(0.0, GAP);
-        ui.child_window("##about-photo").size([FRAME_W, COLUMN_H]).flags(still).build(ui, || ass_error(ui, COLUMN_H));
+        ui.child_window("##about-photo").size([FRAME_W, COLUMN_H]).flags(still).build(ui, || {
+            photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
+        });
         footer_row(ui, content[0])
     });
     app.dialogs.show("about", want);
