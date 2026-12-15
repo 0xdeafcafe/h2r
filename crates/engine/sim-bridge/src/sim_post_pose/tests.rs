@@ -985,6 +985,101 @@ fn the_typed_motion_basis_matches_a9940() {
     }
 }
 
+// `bd970`.
+
+const LAYER_BLOCK: u32 = 0x0066_b800;
+const LAYER_GRAPH: u32 = 0x0066_b900;
+const LAYER_RECORDS: u32 = 0x0066_ba00;
+const CHANNEL_GRAPH: u32 = 0x0066_bb00;
+const LAYER_ELEMENT: u32 = 0x0066_bc00;
+const LAYER_TIME: u32 = 0x0066_bd00;
+const LAYER_GRAPH_TAG: u32 = 0xe3e3_0010;
+const CHANNEL_GRAPH_TAG: u32 = 0xe3e3_0011;
+
+fn layers_test_entry(cx: Cx) -> EntryFuture {
+    Box::pin(layers_with(cx, harness_mxcsr(), X87_CONTROL))
+}
+
+/// One seeded `bd970`: up to three layers, each with or without a preload
+/// clip, a function name, and mode 0, 1 or another; `1cb410` answering
+/// zero or not and writing the channel's graph and clip; the element's
+/// frame count, the function's value, the tick and the object handle
+/// (negative sums take the `fadd` of 2^32), and `_CIfmod`'s answer seeded.
+/// Every callee is a stub. `eax`, the frame (saved registers, channel,
+/// index, clip, operands) and the x87 status word at each call and the
+/// return are compared (`check_x87`).
+fn check_layers(seed: u32) -> bool {
+    let Some(image) = Image::get() else {
+        return false;
+    };
+    let entry = STACK;
+    let s = layers::frame(entry);
+    let mut r = Rng::new(seed);
+    let mut w = Writes::new();
+    fill(&mut w, s - 0x40, 0x40 + 0x48, &mut r);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (LAYER_GRAPH_TAG & 0xffff) * 16 + 8, LAYER_GRAPH);
+    put(&mut w, TAGS + (CHANNEL_GRAPH_TAG & 0xffff) * 16 + 8, CHANNEL_GRAPH);
+    fill(&mut w, LAYER_BLOCK, 0x80, &mut r);
+    put(&mut w, LAYER_BLOCK + 0x68, r.pick(&[LAYER_GRAPH_TAG, LAYER_GRAPH_TAG, LAYER_GRAPH_TAG, NONE]));
+    put(&mut w, LAYER_GRAPH + 0x44, r.pick(&[0, 1, 2, 3, 3]));
+    put(&mut w, LAYER_GRAPH + 0x48, LAYER_RECORDS);
+    fill(&mut w, LAYER_RECORDS, 3 * 20, &mut r);
+    for k in 0..3 {
+        let rec = LAYER_RECORDS + 20 * k;
+        let clip = r.next() & 0xffff | r.pick(&[0xffff, 0xffff, 2, 7]) << 16;
+        put(&mut w, rec + 4, clip);
+        let name = r.next();
+        put(&mut w, rec + 0xc, r.pick(&[0, name, name]));
+        half(&mut w, rec + 0xa, r.pick(&[0, 1, 1, 2]) as u16);
+    }
+    fill(&mut w, LAYER_ELEMENT, 0x20, &mut r);
+    half(&mut w, LAYER_ELEMENT + 0x14, r.pick(&[1, 30, 0, 0xfffd, 0x7fff]) as u16);
+    put(&mut w, 0x0051_0c54, LAYER_TIME);
+    let seconds = r.pick(&[0x3d08_8889, 0x3c88_8889, 0x3f80_0000]);
+    put(&mut w, LAYER_TIME + 4, seconds);
+    let tick = r.next();
+    put(&mut w, LAYER_TIME + 8, r.pick(&[tick & 0xffff, tick, 0x7fff_fff0, 0x8000_0000]));
+    for at in [0x0045_dbb8, 0x0045_dbc0, 0x0045_dc6c] {
+        image_bytes(&mut w, image, at, 4);
+    }
+    let value = r.pick(&[0x3f80_0000, 0x3f00_0000, 0, 0x3eaa_aaab, 0xbf40_0000]);
+    let frame = f32::from_bits(r.next() & 0x3fff_ffff | r.pick(&[0, 0x8000_0000]));
+    let object = r.pick(&[OBJECT, 0xffff_fff0, 0x8000_0001]);
+    let packed = r.next() & 0xffff | r.pick(&[3, 0x10]) << 16;
+    let stubs = [
+        stub(a::GRAPH_RESOLVE, 1, 0),
+        Stub {
+            effect: Some((s + 0x28, CHANNEL_GRAPH_TAG)),
+            second: Some((s + 0x2c, packed)),
+            ..stub(a::CHANNEL_SET, 6, r.pick(&[0, 1, 1, 0x100, 0x201]))
+        },
+        stub(a::GRAPH_ELEMENT, 1, LAYER_ELEMENT),
+        Stub { effect: Some((s + 0x10, value)), ..stub(a::FUNCTION_VALUE, 3, r.pick(&[0, 1])) },
+        stub(a::CHANNEL_FRAME, 1, 0),
+        stub(a::CHANNEL_EVALUATE, 4, 0),
+        Stub { st_pops: 2, st0: Some(guest_layout::entry::f80_from_f32(frame)), ..stub(a::FMOD, 0, r.next()) },
+    ];
+    let case = Case {
+        point: points::OBJECT_ANIMATION_LAYERS.base,
+        writes: &w,
+        regs: Regs { eax: 0x1111, ecx: 0x2222, edx: 0x3333, ebx: r.next(), ebp: r.next(), esi: r.next(), edi: r.next(), ..Default::default() },
+        stack: &[object, SKELETON, LAYER_BLOCK, NODE_MASK, r.pick(&[1, 8, 0x20]), BODY + 0x300],
+        stubs: &stubs,
+        watch: &[(s, 0x48)],
+    };
+    crate::lifted_diff::check_x87(&format!("bd970 seed {seed}"), &case, &layers_test_entry, u32::MAX)
+}
+
+#[test]
+fn the_typed_layers_match_bd970() {
+    for seed in 1..=800 {
+        if !check_layers(seed) {
+            return;
+        }
+    }
+}
+
 // Without the image: the installed host's gaps, and a running `bd090`
 // under an MXCSR that unmasks an exception.
 

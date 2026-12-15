@@ -10,7 +10,8 @@
 //! every stack argument it passes, the x87 operands of a callee that pops
 //! them), on `eax` and the bytes the entry pops, and on the watched memory
 //! afterwards; [`check_balanced`] also holds the lifted side to the x87
-//! stack it started with.
+//! stack it started with, and [`check_x87`] both sides to one x87 status
+//! word at each callout and at the return.
 //!
 //! The typed side faults on an address the case did not write, so a case
 //! that passes names everything the body reads. Callees write nothing: a
@@ -122,6 +123,8 @@ struct Call {
     args: Vec<u32>,
     /// The x87 operands a [`Stub::st_pops`] callee took, in load order.
     x87: Vec<[u8; 10]>,
+    /// The x87 status word at the call.
+    status: u16,
 }
 
 fn word(ram: &mut ir::interp::FlatMemory, at: u32) -> u32 {
@@ -140,14 +143,14 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
 /// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
 /// table offset) that a typed kernel has no reason to reproduce.
 pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, false, None).is_some()
+    run(name, case, entry, mask, false, false, None).is_some()
 }
 
 /// [`check_masked`], and the typed side's memory after it: a sequence
 /// of cases starts each from the last one's end. `None` without the
 /// image.
 pub fn check_state(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> Option<FakeGuest> {
-    run(name, case, entry, mask, false, None)
+    run(name, case, entry, mask, false, false, None)
 }
 
 /// [`check_masked`] for an entry that returns nothing on the x87 stack:
@@ -156,7 +159,16 @@ pub fn check_state(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> O
 /// stub popping its operands ([`Stub::st_pops`]), as the typed entry does
 /// by construction.
 pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, true, None).is_some()
+    run(name, case, entry, mask, true, false, None).is_some()
+}
+
+/// [`check_balanced`] for an entry whose own x87 or SSE instructions run
+/// between its calls: the x87 status word's flags and condition codes
+/// (not its stack top) at each callout, with the typed call's
+/// [`GuestCall::x87_status`] applied, and at the return, with
+/// `Ret::x87_status` applied, must be the lifted CPU's.
+pub fn check_x87(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
+    run(name, case, entry, mask, true, true, None).is_some()
 }
 
 /// What a [`Case`] holds on the typed side alone, and compares besides
@@ -172,10 +184,18 @@ pub struct Typed<'a> {
 
 /// [`check_masked`] with [`Typed`]'s memory and comparison.
 pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
-    run(name, case, entry, mask, false, Some(typed)).is_some()
+    run(name, case, entry, mask, false, false, Some(typed)).is_some()
 }
 
-fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, typed: Option<&Typed<'_>>) -> Option<FakeGuest> {
+fn run(
+    name: &str,
+    case: &Case<'_>,
+    entry: &EntryFn,
+    mask: u32,
+    balanced: bool,
+    x87_flags: bool,
+    typed: Option<&Typed<'_>>,
+) -> Option<FakeGuest> {
     let image = Image::get()?;
 
     // The lifted side.
@@ -197,6 +217,7 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
     cpu.x87.control = 0x027f;
     cpu.gpr = [r.eax, r.ecx, r.edx, r.ebx, STACK, r.ebp, r.esi, r.edi];
     let x87_start = (cpu.x87.control, cpu.x87.status & 0x3800, cpu.x87.tag, cpu.mxcsr & !0x3f);
+    let status_start = cpu.x87.status;
     let mut lifted_calls = Vec::new();
     let mut steps = 0;
     while cpu.eip != HARNESS_EXIT {
@@ -207,6 +228,7 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
             let args = (0..stub.args as u32).map(|i| word(&mut ram, esp + 4 + 4 * i)).collect();
             let n = lifted_calls.iter().filter(|c: &&Call| c.target == stub.target).count();
             let (eax, effect) = stub.answer(n);
+            let status = cpu.x87.status;
             // The operands the callee pops, in load order.
             let mut x87 = Vec::new();
             for _ in 0..stub.st_pops {
@@ -216,7 +238,7 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
                 cpu.x87.status = (cpu.x87.status & !0x3800) | ((top + 1) & 7) << 11;
             }
             if stub.ported_esi != Some(cpu.gpr[6]) {
-                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args, x87 });
+                lifted_calls.push(Call { target: stub.target, regs: cpu.gpr, args, x87, status });
             }
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
@@ -294,6 +316,9 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
     }
 
     assert_eq!(run.calls.len(), lifted_calls.len(), "{name}: the callouts' count: {:?}", run.calls);
+    // The typed side's x87 status word: the lifted start, each call's and
+    // the return's effect applied in turn (a stub changes no flags).
+    let mut status = status_start;
     for (i, (t, l)) in run.calls.iter().zip(&lifted_calls).enumerate() {
         let at = format!("{name}: callout {i} ({:#x})", t.target);
         assert_eq!(t.target, l.target, "{at}: target");
@@ -318,6 +343,18 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
         if case.stubs.iter().any(|s| s.target == t.target && s.st_pops > 0) {
             assert_eq!(t.x87, l.x87, "{at}: x87 operands");
         }
+        if let Some((and, or)) = t.x87_status {
+            status = (status & and) | or;
+        }
+        if x87_flags {
+            assert_eq!(status & !0x3800, l.status & !0x3800, "{at}: x87 status word {status:#06x} (lifted {:#06x})", l.status);
+        }
+    }
+    if let Some((and, or)) = ret.x87_status {
+        status = (status & and) | or;
+    }
+    if x87_flags {
+        assert_eq!(status & !0x3800, cpu.x87.status & !0x3800, "{name}: x87 status word at the return {status:#06x} (lifted {:#06x})", cpu.x87.status);
     }
     for &(at, len) in case.watch {
         let mut a = vec![0; len as usize];

@@ -1,6 +1,6 @@
 //! The post-update shell's typed entries (docs/engine/sim-bridge/lifted-to-rust-map.md,
 //! "Post-update shell and node matrices"), replacing the register-level
-//! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`, `1d3920`,
+//! bodies of `engine::sim_objects::{post, pose}` and the lifted `bdb60`, `bd970`, `1d3920`,
 //! `1d3d20`, `a9820`, `a98b0` and `a9940`. All are installed and marked
 //! `replaces_guest` but the motion query `a9820`, whose lifted callers keep
 //! its body.
@@ -10,6 +10,7 @@
 //! | `bc5e0` | `OBJECT_COMPONENT_TRANSFORM` | stack: object; `ret 4` | `component_transform` |
 //! | `bd090` | `OBJECT_NODE_MATRICES` | stack: object; `ret 4` | `node_matrices` |
 //! | `bdb60` | `OBJECT_ANIMATE` | `eax` count, `ecx` mask, `edx` object; stack: skeleton, block, out; `ret c` | `animate` |
+//! | `bd970` | `OBJECT_ANIMATION_LAYERS` | stack: object, skeleton, block, mask, count, out; `ret 18` | `layers` |
 //! | `be1d0` | `OBJECT_NODES_NOTIFY` | `eax` object; `ret` | `nodes_notify` |
 //! | `bef30` | `OBJECT_ATTACHMENTS` | stack: object, lights, lists, recurse, keep; `ret 14` | `attachments` |
 //! | `1d3920` | `PHYSICS_COMPONENT_NODES` | stack: record, mask, scale; `ret c` | `component_nodes` |
@@ -55,7 +56,8 @@
 //! The animate `bdb60` runs its kernel in place over [`NestedCalls`]:
 //! the count trim `13e530` and the type pose `109050` (its kernel
 //! `object_update::type_pose`) in Rust, the element `1daea0`, the base
-//! pose `1cd590`, the layers `bd970` and the blend `1d9470` guest calls.
+//! pose `1cd590`, the layers `bd970` (a guest call its typed entry
+//! answers, [`layers_entry`]) and the blend `1d9470` guest calls.
 //! A fault in any of them is a gap, and the call goes to its entry. The
 //! skeleton walk is one call of `engine::sim_anim::skeleton::walk` from
 //! retail's frame
@@ -107,6 +109,13 @@
 //! | `1daea0` element (`bdb60`) | `eax` tag index `<< 4`, `ecx` clip, `edx` graph, `ebx` object, `esi` count, `edi` mask; stack: clip |
 //! | `1cd590` base pose (`bdb60`) | `eax` out, `ecx` skeleton, `ebx`, `esi`, `edi`; stack: block, skeleton, 1.0, mask, out, 0, object |
 //! | `bd970` layers (`bdb60`) | `eax` skeleton, `ecx` -1 when no base pose ran, `edx` out, `ebx`, `esi`, `edi`; stack: object, skeleton, block, mask, count, out |
+//! | `1dd9d0` preload (`bd970`) | `eax` clip `>> 16`, `ecx` layers, `edx` graph, `ebx` -1, `esi` clip, `edi` name; stack: clip |
+//! | `1cb410` channel (`bd970`) | `eax`, `edx` block, `ebx` `7f`, `esi` clip, `edi` name; stack: `&S+28`, clip, -1, -1, -1, -1 |
+//! | `1daea0` element (`bd970`) | `eax` clip, `ecx` tag index `<< 4`, `edx` graph, `ebx` `7f`, `esi` 0, `edi` name; stack: clip |
+//! | `bab40` function value (`bd970`) | `eax` as the last call left it, `ecx` `&S+10`, `edx` object, `ebx` `7f`, `esi` element, `edi` name; stack: object, name, `&S+10` |
+//! | `1c6560` frame (`bd970`) | `eax` `&S+28`, `ecx` as the last call left it, `ebx` `7f`, `esi` element, `edi` name; stack: frame; the frame's MXCSR or x87 status effect |
+//! | `1c6f60` pose (`bd970`) | `eax`, `ecx`, `edx` as retail loads them, `ebx` `&S+28`, `esi` element, `edi` name; stack: weight, mask, count, out |
+//! | `373b6a` `_CIfmod` (`bd970`) | `st(1)` the timed frame, `st(0)` the frame count; `eax` time, `ecx` tick sum, `edx` frames, `ebx` `7f`, `esi`, `edi`; the x87 status effect |
 //! | `109050` type pose (`bdb60`, [`NestedCalls`] without `rust`) | `ecx` out, `ebx` object, `esi` count, `edi` mask; stack: mask, count, out |
 //! | `1d9470` blend (`bdb60`) | `eax` block `+64`, `ecx` out, `edx` node, `ebx` count as i16, `esi`, `edi`; stack: mask, node |
 //!
@@ -128,7 +137,7 @@ use sim_objects::damage::guest::GuestMem;
 use sim_objects::object_getters::{self as getters, TrimStack};
 use sim_objects::object_update;
 use sim_objects::post_pose::node_matrices::Walk;
-use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, motion, node_matrices, node_tree, nodes_notify};
+use sim_objects::post_pose::{addr, animate, attachments, component_nodes, component_transform, layers, motion, node_matrices, node_tree, nodes_notify};
 
 use crate::callouts::call;
 use crate::typed_entries::TypedEntries;
@@ -137,7 +146,8 @@ use crate::typed_entries::TypedEntries;
 pub const LABEL: &str = "post-update shell: typed";
 
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 10] = [
+pub const REPLACED: [&points::Point; 11] = [
+    &points::OBJECT_ANIMATION_LAYERS,
     &points::PHYSICS_COMPONENT_NODES,
     &points::PHYSICS_COMPONENT_NODE_TREE,
     &points::OBJECT_REPLICATED_READ,
@@ -197,6 +207,12 @@ pub const GUEST_CALLS: &[u32] = &[
     addr::INVERT,
     addr::TO_BASIS,
     addr::TO_ORIENTATION,
+    addr::GRAPH_RESOLVE,
+    addr::CHANNEL_SET,
+    addr::FUNCTION_VALUE,
+    addr::CHANNEL_FRAME,
+    addr::CHANNEL_EVALUATE,
+    addr::FMOD,
 ];
 
 /// The MXCSR a host runs its Rust leaves under when its entry carries none
@@ -998,6 +1014,34 @@ async fn node_tree_with(cx: Cx, mut h: LeafCalls) -> EntryResult {
     Ok(Ret::new(eax, 0x14))
 }
 
+/// The x87 control word the game thread runs under (53-bit precision,
+/// every exception masked), for an entry that carries none (a harness's).
+pub const X87_CONTROL: u16 = 0x027f;
+
+/// `bd970 (object, skeleton, block, mask, count, out)`; `ret 18`: every
+/// callee a guest call, the frame's `mulss` under the entry's MXCSR and its
+/// x87 sequence under the entry's control word.
+pub async fn layers_entry(cx: Cx) -> EntryResult {
+    let mxcsr = match cx.mxcsr() {
+        Some(m) => m,
+        None => logging::gap!(MXCSR, "layers bd970: the entry carries no MXCSR; the frame runs under {MXCSR:#x}"),
+    };
+    let control = match cx.x87_control() {
+        Some(c) => c,
+        None => logging::gap!(X87_CONTROL, "layers bd970: the entry carries no x87 control word; the frame runs under {X87_CONTROL:#x}"),
+    };
+    layers_with(cx, mxcsr, control).await
+}
+
+/// `bd970` under `mxcsr` and the x87 control word `control`.
+async fn layers_with(cx: Cx, mxcsr: u32, control: u16) -> EntryResult {
+    let e = cx.entry();
+    let mut h = LeafCalls { calls: Calls::new(&cx) };
+    let r = layers::In { saved: [e.ebx, e.ebp, e.esi, e.edi], mxcsr, control };
+    let eax = layers::layers(&mut h, e.esp, r).await;
+    Ok(Ret::new(eax, 0x18))
+}
+
 /// `a9820 (object: ecx; record)`; `ret 4`: the motion query, the record
 /// class's `+88` a guest call.
 pub async fn motion_query_entry(cx: Cx) -> EntryResult {
@@ -1048,6 +1092,9 @@ pub const TYPED: TypedEntries = TypedEntries { entries: &[(LABEL, &REPLACED)], c
 /// (docs/recompiler/emit/lift-pruning.md, "The replaced list"); the
 /// query's lifted callers `a969e`, `a970c` and `a97ac` keep its body.
 pub(crate) fn install(b: &mut Builder) {
+    b.raw()
+        .implement_async(&points::OBJECT_ANIMATION_LAYERS, LABEL, |cx| -> EntryFuture { Box::pin(layers_entry(cx)) })
+        .replaces_guest();
     b.raw()
         .implement_async(&points::PHYSICS_COMPONENT_NODE_TREE, LABEL, |cx| -> EntryFuture { Box::pin(node_tree_entry(cx)) })
         .replaces_guest();

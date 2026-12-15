@@ -3561,6 +3561,8 @@ points! { ALL;
     VEHICLE_POSE_CALLBACK @ 0x000f_06e0: [fn(object: stack 0, graph: stack 1, record: stack 2, weight: stack 3, a: stack 4, scale: stack 5, frame: stack 6) ret 28], Hot; "docs/engine/sim-objects/object-update.md";
     /// Animation channel evaluate: the channel record in `ebx` sampled at `weight` into the pose (the device pose `0x107000` calls it per live channel).
     ANIMATION_CHANNEL_EVALUATE @ 0x001c_6f60: [fn(channel: ebx, weight: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16]; "docs/engine/sim-objects/object-update.md";
+    /// A channel's frame from a float frame position (its element through `1daea0`).
+    ANIMATION_CHANNEL_SET_FRAME @ 0x001c_6560: [fn(channel: eax, frame: stack 0) ret 4]; "docs/engine/sim-bridge/lifted-to-rust-map.md";
     /// Physics component update: the component record (`0xa0` bytes) stepped by `value` (the crate update `0x11bce0` passes 1.0).
     PHYSICS_COMPONENT_UPDATE @ 0x001d_24a0: [fn(component: stack 0, value: stack 1) ret 8]; "docs/engine/sim-objects/object-update.md";
     // The unit pose `0x112070`'s guest callees (`sim_objects::unit_slots`).
