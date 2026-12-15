@@ -17,7 +17,7 @@ impl Provider for NewMap {
         vec![
             def(
                 m::MAPS_CUSTOM,
-                "The data directory's Custom Maps: each map package under maps/ that Studio made (File > New scenario, a block-out build, an opened package saved again; `[package] tool = \"studio\"` in its manifest.toml), which the game lists under Custom Maps in its Select Map. A paired game reads them again after each write (`maps.rescan`); its `maps.list` answers the same `map_id`s. A download or an import is not one (Mods)",
+                "The data directory's Custom Maps: each map package under maps/ that ick made (File > New scenario, a block-out build, an opened package saved again; `[package] tool = \"studio\"` in its manifest.toml), which the game lists under Custom Maps in its Select Map. A paired game reads them again after each write (`maps.rescan`); its `maps.list` answers the same `map_id`s. A download or an import is not one (Mods)",
                 r#"{}"#,
                 r#"{"maps_dir":"string","maps":[{"dir":"string","name":"string","map":"string (the map name)","map_id":"string (maps.load's map_id)","derived":"boolean (a new map, not an edit of a disc map)"}]}"#,
                 r#"{}"#,

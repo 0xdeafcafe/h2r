@@ -119,7 +119,7 @@ impl StringDrafts {
         if let Some(path) = &self.journal
             && let Err(why) = super::draft_journal::write(path, self)
         {
-            eprintln!("h2-editor: unsaved text was not journaled to {}: {why}", path.display());
+            eprintln!("h2studio: unsaved text was not journaled to {}: {why}", path.display());
         }
     }
 

@@ -203,3 +203,52 @@ fn the_transport_steps_to_the_next_and_previous_key() {
     assert_eq!(prev_mark(&marks, 0), None);
     assert_eq!(prev_mark(&[], 10), None);
 }
+
+#[test]
+fn times_are_written_as_the_display_says() {
+    assert_eq!(time_in(75, TimeDisplay::Timecode), "00:02.15");
+    assert_eq!(time_in(75, TimeDisplay::Frames), "75f");
+    assert_eq!(time_in(75, TimeDisplay::Seconds), "2.50s");
+    assert_eq!(ruler_label_in(60, 30, TimeDisplay::Seconds), "2s");
+    assert_eq!(ruler_label_in(45, 15, TimeDisplay::Seconds), "1.5s");
+    assert_eq!(ruler_label_in(45, 15, TimeDisplay::Frames), "45");
+    assert_eq!(ruler_label_in(45, 15, TimeDisplay::Timecode), ruler_label(45, 15));
+    // The transport's toggle goes round the three.
+    let d = TimeDisplay::default();
+    assert_eq!((d, d.next(), d.next().next(), d.next().next().next()), (
+        TimeDisplay::Timecode,
+        TimeDisplay::Frames,
+        TimeDisplay::Seconds,
+        TimeDisplay::Timecode
+    ));
+    assert_eq!(TimeDisplay::parse("frames"), Some(TimeDisplay::Frames));
+    assert_eq!(TimeDisplay::parse("beats"), None);
+}
+
+#[test]
+fn the_overview_window_is_the_visible_ticks_and_back() {
+    // 300 ticks over a 600-point bar; the canvas is 600 points at 4 a
+    // tick, from tick 30: ticks 30 to 180 show.
+    let view = View { zoom: 4.0, pan: 30.0, ..View::default() };
+    assert_eq!(overview_window(&view, 300, 600.0, 600.0), [60.0, 360.0]);
+    // Dragged on by 100 points: the same zoom, 50 ticks on.
+    let moved = view_of_window(&view, [160.0, 460.0], 300, 600.0, 600.0);
+    assert!((moved.zoom - 4.0).abs() < 1e-4 && (moved.pan - 80.0).abs() < 1e-3, "{moved:?}");
+    // Its end drawn out to the bar's: the view zooms out to show more.
+    let wider = view_of_window(&view, [60.0, 600.0], 300, 600.0, 600.0);
+    assert!(wider.zoom < view.zoom && (wider.pan - 30.0).abs() < 1e-3, "{wider:?}");
+    // The rest of the view stays.
+    assert_eq!((moved.snap, moved.range, moved.time), (view.snap, view.range, view.time));
+    // An unfitted view's window is the whole bar.
+    assert_eq!(overview_window(&View::default(), 300, 600.0, 600.0), [0.0, 600.0]);
+}
+
+#[test]
+fn a_pinch_zooms_by_its_magnification() {
+    assert_eq!(pinch_factor(0.0), 1.0);
+    assert!((pinch_factor(0.1) - 1.1).abs() < 1e-6);
+    assert!((pinch_factor(-0.2) - 0.8).abs() < 1e-6);
+    assert_eq!(pinch_factor(5.0), 2.0);
+    assert_eq!(pinch_factor(-5.0), 0.5);
+    assert_eq!(pinch_factor(f32::NAN), 1.0);
+}

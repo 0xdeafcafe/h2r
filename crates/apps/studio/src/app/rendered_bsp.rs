@@ -160,7 +160,7 @@ impl RenderedBsp {
             (Some(s), _) => format!("The game is loading {}", self.name_of(s.to())),
             (None, Some(i)) => format!("The game renders {} (its active BSP, read back)", self.name_of(i)),
             (None, None) if self.live.on_level => "The game has not said which BSP it renders".to_owned(),
-            (None, None) => "No game runs this level: Studio draws every BSP".to_owned(),
+            (None, None) => "No game runs this level: ick draws every BSP".to_owned(),
         }
     }
 

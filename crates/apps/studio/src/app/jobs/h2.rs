@@ -43,7 +43,7 @@ pub(super) fn check_subcommand(bin: &Path, words: &[&str]) -> Result<(), String>
         return Ok(());
     }
     Err(format!(
-        "the h2 at {} is older than this Studio: it has no `h2 {}`",
+        "the h2 at {} is older than this ick: it has no `h2 {}`",
         bin.display(),
         words.join(" ")
     ))
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(
             why,
             format!(
-                "the h2 at {} is older than this Studio: it has no `h2 lighting lightmaps`",
+                "the h2 at {} is older than this ick: it has no `h2 lighting lightmaps`",
                 old.display()
             )
         );

@@ -34,7 +34,7 @@ const FACE: MethodDef = def(
 
 const TIME: MethodDef = def(
     m::INSPECT_TIME,
-    "The strip's time controls (docs/apps/studio/inspect.md, \"Time\"): `speed` is `game_speed` (`cheat.set`; 1, 0.5, 0.25 or 0.1), sent to Studio's own game only, and `step` the strip's step size in ticks (1, 5 or 30) that the global bar's Step takes. Without params it reads. REFUSED when a speed is asked with no game paired",
+    "The strip's time controls (docs/apps/studio/inspect.md, \"Time\"): `speed` is `game_speed` (`cheat.set`; 1, 0.5, 0.25 or 0.1), sent to ick's own game only, and `step` the strip's step size in ticks (1, 5 or 30) that the global bar's Step takes. Without params it reads. REFUSED when a speed is asked with no game paired",
     r#"{"speed?":"number","step?":"integer"}"#,
     r#"{"speed":"number","step":"integer","speeds":"[number]","steps":"[integer]","note":"string|null"}"#,
     r#"{"speed":0.5}"#,

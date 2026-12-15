@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime};
 
 /// How an older-`h2` reason begins: the World's screen reads it to offer
 /// **Locate h2…** (`ui/play/recovery.rs`).
-pub const OLDER_MARK: &str = "This h2 is older than Studio";
+pub const OLDER_MARK: &str = "This h2 is older than ick";
 
 /// The fix for an `h2` older than Studio, under the reason.
 pub const REBUILD: &str = "Rebuild or reinstall it (More copies the command), or pick a newer one with Locate h2\u{2026}";
@@ -187,7 +187,7 @@ mod tests {
     fn an_old_h2s_refusal_reads_as_one_sentence_naming_the_setting() {
         assert_eq!(unknown_setting(REFUSAL), Some("game.sandbox"));
         let why = older_reason(REFUSAL).unwrap();
-        assert_eq!(why, "This h2 is older than Studio: it doesn't know the setting game.sandbox.");
+        assert_eq!(why, "This h2 is older than ick: it doesn't know the setting game.sandbox.");
         assert!(why.starts_with(OLDER_MARK));
         assert!(!why.contains("there are"), "never the list of settings");
         // Anything else is not this refusal.

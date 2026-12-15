@@ -1,5 +1,5 @@
 //! The field registry: every byte of every group's root and block elements
-//! as a labelled, typed field, for editors (`h2-editor`'s tag editor).
+//! as a labelled, typed field, for editors (`h2studio`'s tag editor).
 //!
 //! Two sources merge here:
 //!

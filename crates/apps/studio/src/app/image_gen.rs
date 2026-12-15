@@ -124,7 +124,7 @@ impl App {
         };
         if !crate::imagegen::fit::writable(format) {
             return Err(format!(
-                "image {image} of {} is {format:?}, not a picture format Studio writes",
+                "image {image} of {} is {format:?}, not a picture format ick writes",
                 open.name
             ));
         }

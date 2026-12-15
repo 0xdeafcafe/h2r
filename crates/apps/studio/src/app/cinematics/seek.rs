@@ -152,7 +152,7 @@ pub fn gate(stance: Stance) -> Result<(), String> {
     match stance {
         Stance::Edit => Ok(()),
         Stance::Foreign(why) => Err(format!(
-            "seeking runs in Studio's own game: start it from the Game panel ({why})"
+            "seeking runs in ick's own game: start it from the Game panel ({why})"
         )),
         Stance::Playing => Err("the game is playing: Stop it, so the simulation is held, and seek then".into()),
         Stance::SessionPaused => {
@@ -753,7 +753,7 @@ impl crate::app::App {
         let published = self.pairing.published.as_ref();
         // The scrub also needs the link to be on the game Studio started.
         if !self.cinematic_can_look() {
-            return Err(gate(Stance::Foreign("not the game Studio started")).unwrap_err());
+            return Err(gate(Stance::Foreign("not the game ick started")).unwrap_err());
         }
         let stance = match published.and_then(|p| p["stance"].as_str()) {
             Some("edit") => Stance::Edit,
@@ -761,8 +761,8 @@ impl crate::app::App {
             Some("session_paused") => Stance::SessionPaused,
             _ => {
                 // The game's published reason, as gate words a foreign stance.
-                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game Studio started");
-                return Err(format!("seeking runs in Studio's own game: start it from the Game panel ({why})"));
+                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game ick started");
+                return Err(format!("seeking runs in ick's own game: start it from the Game panel ({why})"));
             }
         };
         gate(stance)?;
@@ -780,19 +780,47 @@ impl crate::app::App {
     /// is the last word. Without an own game of Studio's the scrub stays
     /// Studio's own, as it was, and nothing is said.
     pub fn cinematic_seek_follow(&mut self, live: bool) {
+        self.cinematic_seek_to(self.cinematics.playhead, live);
+    }
+
+    /// Have the own game show `tick` of the shown cutscene: the playhead's
+    /// follow, and a skim's. `live` holds it to the drag's rate.
+    pub fn cinematic_seek_to(&mut self, tick: u32, live: bool) {
         if !self.cinematic_can_look() || self.cinematics.restoring {
             return;
         }
         let Some(name) = self.cinematics.selected.clone() else { return };
         match self.cinematic_seek_gate() {
             Ok(endpoint) => {
-                let tick = self.cinematics.playhead;
                 let job = Job::new(endpoint, Op::Seek { name, tick }, live, self.cinematic_seek_rev());
                 self.cinematics.scrubbing = true;
                 self.cinematics.seek.request(job, Instant::now());
             }
             Err(why) if !live => self.cinematics.game = Some(Err(why)),
             Err(_) => {}
+        }
+    }
+
+    /// The pointer skims the timeline at `tick`, or left it (`None`): the
+    /// viewport and the stage show that instant
+    /// ([`super::CinematicsTool::shown_tick`]); the playhead does not move.
+    /// Only with **Skim the game** on (`skim_game`) does the own game seek
+    /// to it, at the drag's rate, and land back on the playhead after.
+    pub fn cinematic_skim(&mut self, tick: Option<u32>) {
+        let ticks = self.cinematics.row().map_or(0, |r| r.timeline.ticks).max(self.cinematics.observed_end);
+        let tick = tick.map(|t| t.min(ticks));
+        let was = std::mem::replace(&mut self.cinematics.skim, tick);
+        if was == tick {
+            return;
+        }
+        self.cinematic_show();
+        if !self.cinematics.skim_game {
+            return;
+        }
+        match tick {
+            Some(t) => self.cinematic_seek_to(t, true),
+            None if self.cinematics.scrubbing => self.cinematic_seek_follow(false),
+            None => {}
         }
     }
 

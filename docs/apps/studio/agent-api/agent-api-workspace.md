@@ -98,7 +98,7 @@ image shows without a call. An install cannot be stopped part way:
 ## Device builds
 
 `device.build` shares the window's **File > Device builds** job in both
-Studio and `h2-editor --serve`. The [root recipes](../../cli/building.md)
+Studio and `h2studio --serve`. The [root recipes](../../cli/building.md)
 run on the Studio computer. Studio looks for the checkout above the
 working directory, then in the tree that built the editor.
 

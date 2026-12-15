@@ -1,11 +1,11 @@
 [alias]
 # `cargo h2 analyze` etc. Uses the disc in disc/ unless given a path.
 h2 = "run --profile play -q -p cli --"
-# `cargo h2-all --release`: h2 and h2-editor in one invocation, so the crates
+# `cargo h2-all --release`: h2 and h2studio in one invocation, so the crates
 # they share compile once, with one feature set, and the two link in parallel.
-# `cargo h2 studio` builds h2-editor with the same selection
+# `cargo h2 studio` builds h2studio with the same selection
 # (docs/apps/studio/editor-play.md, "Launching Studio").
-h2-all = "build --locked -p cli -p studio --bin h2 --bin h2-editor"
+h2-all = "build --locked -p cli -p studio --bin h2 --bin h2studio"
 # `cargo h2-tools firefight kit beavercreek` etc.: the offline map, tag and
 # script tools, built without the game (docs/runtime/cli-tools.md). `cargo h2
 # <tool>` runs the same, after building h2 too.

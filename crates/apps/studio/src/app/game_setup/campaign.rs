@@ -427,7 +427,7 @@ impl App {
         if self.campaign_mission_open(&mission.map) {
             let req = crate::play::pair::Request::StartOwn;
             let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
-                return Err("the game starts from the editor window or h2-editor --serve: this editor has neither".into());
+                return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
             };
             if let Some(why) = req.refusal(link) {
                 return Err(why.to_string());
@@ -455,7 +455,7 @@ impl App {
                 })
         };
         let action =
-            action.ok_or_else(|| format!("{game} {}: no source Studio can open holds it (levels.list)", mission.map))?;
+            action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
         self.dispatch(action);
         Ok(Played { mission, started: false })
     }

@@ -370,7 +370,7 @@ impl FileDrop {
             Some("map" | "iso") | None => FileDrop::Source,
             Some("glb" | "gltf" | "obj") => FileDrop::Mesh,
             Some(other) => FileDrop::Refused(format!(
-                "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
+                "ick does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
                  .map, a disc image or a folder of maps"
             )),
         }

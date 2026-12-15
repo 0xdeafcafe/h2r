@@ -104,7 +104,7 @@ mod tests {
         assert_eq!(s.take_requests(), [Request::OpenMap("/maps/tiny.map".into())]);
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
         assert_eq!(s.file(), Some("tiny.map"));
-        assert_eq!(s.title(), "tiny.map - h2r Studio");
+        assert_eq!(s.title(), crate::brand::title(Some("tiny.map")));
         // Nothing edited: no save goes to the worker.
         s.save();
         assert!(s.take_requests().is_empty());

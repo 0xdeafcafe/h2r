@@ -1,7 +1,7 @@
 # Building every target with `just`
 
 Status: Built. A guide to the root `justfile`.
-Code: `Makefile`, `justfile`, `scripts/device.sh`, `scripts/doctor.sh`. Tests: `scripts/tests/just_test.sh`.
+Code: `Makefile`, `justfile`, `scripts/device.sh`, `scripts/doctor.sh`, `crates/apps/cli/src/update_cmd.rs` (`h2 update`). Tests: `scripts/tests/just_test.sh`.
 Switch: `H2_ISO`, `H2_DISC`, `H2_MAPPACK`, `H2_OPT` and the toolchain variables, see [switches.md](../../runtime/switches.md).
 
 The root `justfile` is one front door for building each target from your own
@@ -233,13 +233,16 @@ script tools (`rules`, `variants`, `maps`, `tags`, `firefight`, `forge
 build`, `hud`, `shader` and the rest) are a second binary, `h2-tools`, that
 `h2` runs with the same words; `cargo h2-tools <tool>` builds and runs only
 that one ([cli-tools.md](../h2-tools/cli-tools.md)). `cargo h2-all` builds
-`h2` and Studio's `h2-editor` in one invocation, so their shared crates
+`h2` and Studio's `h2studio` in one invocation, so their shared crates
 compile once ([editor-play.md](../studio/editor-play.md#launching-studio)).
-Install them into one directory:
+To install `h2` and `h2studio`, use [`h2 update`](#fast-update) rather than
+`cargo install --path crates/apps/cli`: `cargo install` builds in a new
+temporary target every time, and installs no `h2studio`, so `h2 studio`
+then stops with "Studio is missing beside". The offline tools install on
+their own:
 
 ```sh
-cargo h2-all --release
-cp target/release/h2 target/release/h2-editor ~/.cargo/bin/
+cargo h2 update               # the first time; then h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
 
@@ -272,6 +275,53 @@ cargo run --release -p cli --features perf -- bench list
 cargo run --release -p cli --features perf -- bench --only hot-loop
 cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 5 --out $TMPDIR/prof
 ```
+
+## Fast update
+
+`h2 update` takes a checkout from new commits to a game and Studio ready
+to run and installed, doing only what changed
+(`crates/apps/cli/src/update_cmd.rs`). It replaces
+`cargo install --path crates/apps/cli`: it builds in the checkout's own
+target folder, so only what changed recompiles, and installs `h2studio`
+beside `h2`. Run it from the `h2` you already have; the first time, run
+`cargo h2 update` in the checkout.
+
+```sh
+h2 update --pull              # pull, build what changed, update the image
+h2 update --pull --dry-run    # say what would rebuild, change nothing
+h2 update --no-install        # build and update the image, install nothing
+```
+
+| Step | Does | Skipped when |
+| --- | --- | --- |
+| `pull` | `git pull --ff-only` with `--pull` | no `--pull`; a tree with uncommitted changes stops the update before anything is touched |
+| `rust` | `h2` and `h2studio` in one `cargo build --profile play`, the selection of `cargo h2-all` | the receipt (`<git dir>/h2-update`) names this commit, its binaries are still there, it was built from a clean tree, and only `docs/`, `.github/` or top-level `*.md` changed since. `--force` runs cargo anyway. |
+| `image` | the new `h2` runs Play's module check (`boot::tier::plan`, then `boot::tier::prepare`) on Play's image folder (`--out`, else `$H2_IMAGE`, else `$TMPDIR/h2boot`) | its stamp matches: `image up to date`, with no compile |
+| `install` | copies `h2` and `h2studio` side by side into the folder of the running `h2` when it is an installed copy, else `~/.cargo/bin`; `--install DIR` picks another | `--no-install`, or the files there are already these |
+
+Each step prints a line with its time and what it did or skipped, and why:
+
+```text
+update: /src/h2recomp
+pull      1.4s  fast-forwarded 3 commit(s), 4bbc12b893 to 3c8a5db617
+rust     41.2s  built h2 and h2studio, 12 crate(s) compiled (crates/apps/studio/src/app.rs changed since 4bbc12b893)
+image     0.2s  image up to date (clang tier in /tmp/h2boot, H2_OPT=2)
+install   0.4s  copied h2 and h2studio into /Users/you/.cargo/bin
+```
+
+The image check runs in the new `h2` because only it carries the new
+generator hash (`crates/runtime/recomp/build.rs`). A rebuild reuses the
+image folder, so the emit receipt skips lifting and emission. The update
+sets `H2_OBJ_CACHE` to the user cache's `h2recomp/obj` when it is unset,
+so only the shards whose C changed recompile
+([build-cache.md](../../recompiler/emit/build-cache.md)). The image line
+names `H2_OPT`; run `h2 play` with the same value, or it rebuilds.
+`H2_TIER=fast` updates the fast tier's module, any other value clang's.
+
+`--dry-run` fetches but does not pull. When the Rust step would build, the
+new stamp does not exist yet, so the image line is a forecast from the
+changed paths: the folders recomp's `build.rs` hashes, kept in step by a
+test (`image_inputs_follow_recomps_build_script`).
 
 ## The store
 

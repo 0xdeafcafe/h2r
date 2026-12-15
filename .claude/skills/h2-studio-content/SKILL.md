@@ -1,12 +1,12 @@
 ---
 name: h2-studio-content
-description: Use when building or changing game content (a model, a weapon such as the Pogo Stick from content/pogo, an object, a sound, a UI screen or a HUD piece) so it is seen before the user plays it. Covers Studio (h2-editor) as the content workbench, its renders (model.render, ui.render, hud.render), check.run, and game.preview and game.audio on a running game, and what a content lane's report attaches.
+description: Use when building or changing game content (a model, a weapon such as the Pogo Stick from content/pogo, an object, a sound, a UI screen or a HUD piece) so it is seen before the user plays it. Covers Studio (h2studio) as the content workbench, its renders (model.render, ui.render, hud.render), check.run, and game.preview and game.audio on a running game, and what a content lane's report attaches.
 ---
 
 # Build content through Studio
 
 Content written blind turns up broken in play: a weapon that turns the
-screen black, a sound far too loud. Studio (`h2-editor`,
+screen black, a sound far too loud. Studio (`h2studio`,
 `crates/apps/studio`) is the workbench for models, weapons, objects,
 sounds, UI screens and HUD pieces. Open the content in Studio, render
 it, check it, then preview it in a running game through the pairing.
@@ -26,7 +26,7 @@ h2 studio session.methods
 ```
 
 The window listens at `~/Library/Caches/h2recomp/studio.sock` (or
-`$H2_STUDIO`). With no window, `h2-editor --serve --map <file.map>` runs
+`$H2_STUDIO`). With no window, `h2studio --serve --map <file.map>` runs
 the same API headless, pairing included. Check `session.methods` before
 you rely on a method: an entry with `"status": "planned"` answers
 `NOT_YET`.

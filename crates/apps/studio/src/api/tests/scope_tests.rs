@@ -107,7 +107,7 @@ fn theirs(t: &Temp) {
     .unwrap();
 }
 
-/// One run of the common client (`h2 studio` or `h2-editor call`) on its
+/// One run of the common client (`h2 studio` or `h2studio call`) on its
 /// own thread: the studio's answer and what it printed.
 type Ran = Result<(Result<(), RpcError>, String), String>;
 
@@ -158,7 +158,7 @@ fn scope_both_cli_spellings_bind_on_the_agent_socket() {
         socket: Some(s.agent.clone()),
         grant: Some(token.clone()),
     };
-    for prog in ["h2 studio", "h2-editor call"] {
+    for prog in ["h2 studio", "h2studio call"] {
         let (r, out) = s
             .finish(cli(prog, env.clone(), &[m::PROJECT_READ, r#"{"project":"mine"}"#]))
             .unwrap();
@@ -177,7 +177,7 @@ fn scope_both_cli_spellings_bind_on_the_agent_socket() {
         socket: Some(s.agent.clone()),
         grant: None,
     };
-    for prog in ["h2 studio", "h2-editor call"] {
+    for prog in ["h2 studio", "h2studio call"] {
         let (r, out) = s
             .finish(cli(prog, bare.clone(), &[m::PROJECT_READ, r#"{"project":"mine"}"#]))
             .unwrap();
@@ -199,7 +199,7 @@ fn scope_a_tokenless_client_keeps_the_ordinary_socket() {
         socket: Some(s.ordinary.clone()),
         grant: None,
     };
-    for prog in ["h2 studio", "h2-editor call"] {
+    for prog in ["h2 studio", "h2studio call"] {
         // Every method listed, a project no session holds read, and a
         // method off the agent's list answered.
         let (r, out) = s.finish(cli(prog, env.clone(), &[m::METHODS])).unwrap();

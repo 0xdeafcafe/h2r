@@ -139,7 +139,7 @@ impl Finder {
         let (tx, rx) = mpsc::channel();
         let scan = Arc::clone(&self.scan);
         let spawned = std::thread::Builder::new()
-            .name("h2-editor-find".into())
+            .name("h2studio-find".into())
             .spawn(move || {
                 let _ = tx.send(scan());
             });

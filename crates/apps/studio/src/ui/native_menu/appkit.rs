@@ -48,6 +48,11 @@ define_class!(
         fn pick_rules(&self, sender: &AnyObject) {
             pick(sender, true);
         }
+
+        #[unsafe(method(about:))]
+        fn about(&self, _sender: &AnyObject) {
+            about();
+        }
     }
 );
 
@@ -68,6 +73,39 @@ thread_local! {
 
 fn class(name: &CStr) -> Option<&'static AnyClass> {
     AnyClass::get(name)
+}
+
+/// Name the process with the product's name, for the app menu's title
+/// and the Dock: the unbundled editor is otherwise `h2studio`.
+/// Called before the event loop makes the application.
+pub(super) fn name_process() {
+    let Some(info) = class(c"NSProcessInfo") else {
+        return;
+    };
+    let name = NSString::from_str(crate::brand::PRODUCT);
+    // SAFETY: processInfo answers the shared NSProcessInfo; setProcessName:
+    // takes an NSString, which it copies.
+    unsafe {
+        let info: Retained<AnyObject> = msg_send![info, processInfo];
+        let _: () = msg_send![&*info, setProcessName: &*name];
+    }
+}
+
+/// The standard About panel under the product's full name.
+fn about() {
+    let (Some(app), Some(dict)) = (class(c"NSApplication"), class(c"NSDictionary")) else {
+        return;
+    };
+    // NSAboutPanelOptionApplicationName's value.
+    let key = NSString::from_str("ApplicationName");
+    let name = NSString::from_str(crate::brand::PRODUCT);
+    // SAFETY: a one-entry NSDictionary of NSStrings, handed to the shared
+    // application on the main thread (a menu action).
+    unsafe {
+        let options: Retained<AnyObject> = msg_send![dict, dictionaryWithObject: &*name, forKey: &*key];
+        let app: Retained<AnyObject> = msg_send![app, sharedApplication];
+        let _: () = msg_send![&*app, orderFrontStandardAboutPanelWithOptions: &*options];
+    }
 }
 
 fn new_menu(title: &str) -> Option<Retained<AnyObject>> {
@@ -106,7 +144,7 @@ fn add(menu: &AnyObject, item: &AnyObject) {
 /// The responder-chain action of a system item.
 fn system_action(item: Std) -> Sel {
     match item {
-        Std::About => sel!(orderFrontStandardAboutPanel:),
+        Std::About => sel!(about:),
         Std::Hide => sel!(hide:),
         Std::HideOthers => sel!(hideOtherApplications:),
         Std::ShowAll => sel!(unhideAllApplications:),
@@ -119,6 +157,15 @@ fn system_action(item: Std) -> Sel {
 fn make_item(item: &Item, tag: usize, target: &MenuTarget) -> Option<Retained<AnyObject>> {
     let key = item.key.as_ref().map_or("", |k| k.chars.as_str());
     let ns = match item.entry.run() {
+        // About is ours: the panel names the product, not the process.
+        Some(Run::System(Std::About)) => {
+            let ns = new_item(&item.title, Some(sel!(about:)), key)?;
+            // SAFETY: as below.
+            unsafe {
+                let _: () = msg_send![&*ns, setTarget: target];
+            }
+            ns
+        }
         Some(Run::System(std)) => new_item(&item.title, Some(system_action(std)), key)?,
         _ => {
             let ns = new_item(&item.title, Some(sel!(pick:)), key)?;

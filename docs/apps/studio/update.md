@@ -49,7 +49,7 @@ unsaved.
 
 Once the window has closed,
 `main` writes the source, level (or package entry) and the chain to
-`<temp>/h2-editor-restore-<pid>.json` and starts `current_exe` with the
+`<temp>/h2studio-restore-<pid>.json` and starts `current_exe` with the
 arguments this Studio had, in place of any `--restore`, plus
 `--restore <file>`. The new Studio reads and deletes the file after its own
 arguments have opened their source, then opens the level and sets the
@@ -62,6 +62,6 @@ camera, game link) is kept.
 | Method | Does |
 |---|---|
 | `studio.update` | `{studio:{update_ready, watching, can_restart}, game:{out_of_date}, restart_needed:[...], items:[{restart, label, tip}]}` |
-| `studio.restart {what}` | `studio`: `RestartStudio`; answers `{requested, held}` (`held`: the save prompt is waiting). Refused in `h2-editor --serve`: there is no window to restart. `game`: Stop then Start, as `game.stop` and `game.start`; refused with no game Studio started |
+| `studio.restart {what}` | `studio`: `RestartStudio`; answers `{requested, held}` (`held`: the save prompt is waiting). Refused in `h2studio --serve`: there is no window to restart. `game`: Stop then Start, as `game.stop` and `game.start`; refused with no game Studio started |
 
 See [agent-api.md](agent-api/agent-api.md).

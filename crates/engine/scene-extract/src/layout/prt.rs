@@ -161,22 +161,59 @@ pub fn adds_stream(mem: &dyn GuestRead, mode: u32, shader: u32) -> Result<bool, 
     Ok(short(mem, data, SHADER_FLAGS)? & 1 == 0)
 }
 
-/// What the geometry draw adds for the object item of layer 5 whose
-/// render record is at `record` (the module notes): `None` when the
-/// record's model has no PRT block, and a named cause when the draw's
-/// stream or constants do not read, or are left as the draws before it
-/// left them. The caller has checked the shader's flag bit 0
-/// (`object_walk::layer_part`).
-pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, LayerObjectRefusal> {
+/// What the object's PRT entry gives the draw of the object item of
+/// layer 5 whose render record is at `record`: the constants
+/// `0x00024040` sets and the first vertex of the item's section in the
+/// model's PRT stream at the entry's level (`0x00024490`'s pair offset
+/// over 5). [`read`] adds the guest's stream header; a host holding the
+/// model's PRT stream itself reads its vertices from there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrtEntry {
+    /// The vertex constants from [`PRT_FIRST_CONSTANT`] on
+    /// ([`PrtStream::constants`]).
+    pub constants: Vec<[f32; 4]>,
+    /// The section's first vertex in the stream.
+    pub vertex: i32,
+}
+
+impl PrtEntry {
+    /// The byte offset of the section's vertices in a stream of type
+    /// `kind` (10 bytes a vertex for [`SHORT_STREAM`], else 20, as
+    /// `0x00024490` counts them).
+    pub fn offset(&self, kind: u8) -> u32 {
+        self.vertex.wrapping_mul(if kind == SHORT_STREAM { 10 } else { 20 }) as u32
+    }
+}
+
+/// What [`read_entry`] finds for a record.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EntryRead {
+    /// The record's model has no PRT block: the draw adds nothing.
+    NoBlock,
+    /// The object has no PRT entry (the setup made none, or the view's
+    /// table was full): the stream setup finds no stream and the draw
+    /// draws nothing.
+    NoEntry,
+    /// The entry's constants and the section's first vertex.
+    Entry(PrtEntry),
+}
+
+/// [`PrtEntry`] of the record at `record` (`0x00024040`'s and
+/// `0x00024490`'s reads), [`LayerObjectRefusal::Layer5Stream`] when the
+/// slot has no coefficients or the level no pair for the section (the
+/// draw would bind what the draws before it left).
+pub fn read_entry(mem: &dyn GuestRead, record: u32) -> Result<EntryRead, LayerObjectRefusal> {
     use frame_scene::LayerObjectRefusal::Layer5Stream as Stale;
     let Some(prt) = model_block(mem, word(mem, record, RECORD_MODEL)?)? else {
-        return Ok(None);
+        return Ok(EntryRead::NoBlock);
     };
     let packed = word(mem, record, RECORD_KEY)?;
     let slot = packed & (SLOTS - 1);
     let section = packed >> 9 & 0x1ff;
     let key = word(mem, word(mem, record, RECORD_LIGHTING)?, 0)?;
-    let entry = entry(mem, key)?.ok_or(Stale)?;
+    let Some(entry) = entry(mem, key)? else {
+        return Ok(EntryRead::NoEntry);
+    };
 
     // 0x00024040: the constants.
     let count = byte(mem, entry, ENTRY_COUNTS + slot)?;
@@ -225,17 +262,36 @@ pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, Layer
             break;
         }
     }
-    let vertices = vertices.ok_or(Stale)?;
+    let vertex = vertices.ok_or(Stale)?;
+    Ok(EntryRead::Entry(PrtEntry { constants, vertex }))
+}
+
+/// What the geometry draw adds for the object item of layer 5 whose
+/// render record is at `record` (the module notes): `None` when the
+/// record's model has no PRT block, and a named cause when the draw's
+/// stream or constants do not read, or are left as the draws before it
+/// left them. The caller has checked the shader's flag bit 0
+/// (`object_walk::layer_part`).
+pub fn read(mem: &dyn GuestRead, record: u32) -> Result<Option<PrtStream>, LayerObjectRefusal> {
+    use frame_scene::LayerObjectRefusal::Layer5Stream as Stale;
+    let entry = match read_entry(mem, record)? {
+        EntryRead::NoBlock => return Ok(None),
+        EntryRead::NoEntry => return Err(Stale),
+        EntryRead::Entry(entry) => entry,
+    };
+    let Some(prt) = model_block(mem, word(mem, record, RECORD_MODEL)?)? else {
+        return Ok(None);
+    };
     if byte(mem, prt, PRT_GEOMETRY + RESIDENT)? == 0 {
         return Err(Stale);
     }
     let header = word(mem, prt, PRT_STREAM)?;
     let kind = byte(mem, header, 0)?;
     let stride = byte(mem, header, STREAM_STRIDE)?;
-    let bytes = vertices.wrapping_mul(if kind == SHORT_STREAM { 10 } else { 20 });
+    let bytes = entry.offset(kind);
     let buffer = word(mem, header, STREAM_BUFFER)?;
-    let data = (0x8000_0000 | (word(mem, buffer, RESOURCE_DATA)? & 0x0fff_ffff)).wrapping_add(bytes as u32);
-    Ok(Some(PrtStream { kind, stride, data, constants }))
+    let data = (0x8000_0000 | (word(mem, buffer, RESOURCE_DATA)? & 0x0fff_ffff)).wrapping_add(bytes);
+    Ok(Some(PrtStream { kind, stride, data, constants: entry.constants }))
 }
 
 #[cfg(test)]

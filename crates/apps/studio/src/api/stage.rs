@@ -4,7 +4,7 @@
 //!
 //! `stage.open` builds the stage project (`project.build`, kit `StageKit`),
 //! starts the own game on it when there is none (a request the window or
-//! `h2-editor --serve` takes once a frame, as `game.start` is), then loads
+//! `h2studio --serve` takes once a frame, as `game.start` is), then loads
 //! the map and waits for gameplay over the own game's socket
 //! (`play::stage::open`). The game takes a while to boot, so a call that
 //! had to start it answers `starting`: call again once `stage.status` says
@@ -45,7 +45,7 @@ const METHODS: [MethodDef; 8] = [
     ),
     def(
         m::STAGE_OPEN,
-        "Build the stage project with the content's kits (kept when its key has not changed), start Studio's own game on it when there is none, load the map, wait for gameplay and stand the content on the bay's subject pad (the editor's subject place; a weapon is also given to the player). Content is a kit name ({kit}; the pogo kit places its first look) or an object tag by path and group ({tag, group: weapon|vehicle|scenery|biped}). With no game running it starts one and answers opened false, starting true: call again once stage.status says the game is running. REFUSED with the data root in a Git checkout, with no disc, with no h2 image (named in stage.status's refusal), and with a content tag the stage's map does not hold (named)",
+        "Build the stage project with the content's kits (kept when its key has not changed), start ick's own game on it when there is none, load the map, wait for gameplay and stand the content on the bay's subject pad (the editor's subject place; a weapon is also given to the player). Content is a kit name ({kit}; the pogo kit places its first look) or an object tag by path and group ({tag, group: weapon|vehicle|scenery|biped}). With no game running it starts one and answers opened false, starting true: call again once stage.status says the game is running. REFUSED with the data root in a Git checkout, with no disc, with no h2 image (named in stage.status's refusal), and with a content tag the stage's map does not hold (named)",
         r#"{"content?":"[{kit,source?}|{tag,group}]","bay?":"string"}"#,
         r#"{"opened":"boolean","starting":"boolean","map_id":"string","unchanged":"boolean","map?":"string","activation?":"integer","bay?":"string","subject?":"{pad:[x,y,z],yaw}","placed?":"[{item,group,tag,object,point,in_world,held}]","took_ms":"integer","next?":"string"}"#,
         r#"{"content":[{"kit":"pogo"}]}"#,

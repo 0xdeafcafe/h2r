@@ -75,7 +75,7 @@ pub struct Plan {
 pub fn spawn(plan: Plan, steps: Arc<Mutex<Vec<String>>>) -> mpsc::Receiver<Value> {
     let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
-        .name("h2-editor-preview".into())
+        .name("h2studio-preview".into())
         .spawn(move || {
             let _ = tx.send(run(&plan, &steps));
         });

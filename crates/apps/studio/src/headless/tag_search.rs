@@ -36,7 +36,7 @@ fn a_result_keeps_its_value_off_its_label_and_the_list_stays_when_picked() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
-        let dir = std::env::temp_dir().join(format!("h2-editor-tag-search-{}-{}", size[0], std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-tag-search-{}-{}", size[0], std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = crate::app::tag_tests::app(&dir);
         h.frames(&mut app, 4).unwrap();

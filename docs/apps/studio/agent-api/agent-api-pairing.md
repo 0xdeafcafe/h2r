@@ -25,7 +25,7 @@ One game session per Studio instance, launched or connected locally or through a
   `game.connect` is `REFUSED` while another session is live (disconnect it,
   or `game.stop` Studio's own, first), for a batch playtest worker, and
   with none or several games running when no `socket` is given.
-  The window runs it each frame and `h2-editor --serve` between requests
+  The window runs it each frame and `h2studio --serve` between requests
   (`Api::serve_once`); an `Api` with neither answers REFUSED.
   `game.connect` answers before the editor has connected: poll
   `game.status` for `state: "connected"`.
@@ -361,7 +361,7 @@ One game session per Studio instance, launched or connected locally or through a
   120000, `game_wait::MAX_WAIT_MS`) passes first, and `state` is the
   picture's (`none` with no session). From the socket the call is held as
   `review.wait` is (`api::game_wait::Parked`, `Api::settle_waits`): each
-  settle, between the window's frames and each turn of `h2-editor
+  settle, between the window's frames and each turn of `h2studio
   --serve`, marks the picture shown and polls it, so the frame is the one
   the game published whether or not the panel is on screen, and other
   calls go on on another connection. A direct call answers at once.
@@ -386,7 +386,7 @@ One game session per Studio instance, launched or connected locally or through a
   The procedural pose and stick contacts
   are in the game picture. [Pogo Stick](../../../live/superbounce/pogo-stick.md)
   describes the rider and chase camera.
-- **Starting a game.** `game.start` leaves a request for the window (or `h2-editor --serve`) to
+- **Starting a game.** `game.start` leaves a request for the window (or `h2studio --serve`) to
   start the editor's own game on the open document, as `h2 play --editor`,
   and answers `{requested: true}`; it replaces a game this editor started
   before and is `REFUSED` while Studio is connected to another one. It is `REFUSED` with
@@ -421,7 +421,7 @@ One game session per Studio instance, launched or connected locally or through a
   frame; `game.status.placement` reports the result. The session, camera,
   pause, picture subscription and input capture stay as they are; closing
   the window snaps back. A wrong `to` is `INVALID_PARAMS`; `window` is
-  `REFUSED` in `h2-editor --serve`, which has no window. Example:
+  `REFUSED` in `h2studio --serve`, which has no window. Example:
   `{"to": "window"}`.
 - **Live mirror.** The paired editor reads the game's `objects`,
   `players` and `camera` stream. `mirror.status.stream.refused.camera`

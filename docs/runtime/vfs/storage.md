@@ -65,7 +65,7 @@ A UWP host has none of these: it passes its package's LocalFolder to
 The game, Studio and the lab host keep what they leave in these
 directories to a bound (`host_dirs::tidy`,
 `crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
-and `complete`) and `h2-editor` call `tidy::run_due` at start; the lab host
+and `complete`) and `h2studio` call `tidy::run_due` at start; the lab host
 calls it before each job, with its `--data` root. It sweeps on a
 background thread, at most every six hours (the stamp `.tidy-stamp` in the
 cache dir), and skips anything it cannot remove. **Code**

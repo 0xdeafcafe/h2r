@@ -217,9 +217,9 @@ fn interrupted(ui: &Ui, app: &mut App) {
     let detail = if app.continue_check().is_some() {
         "Nothing was reopened and no game started. Continue shows what the last session brings back; or start safe with the default layout."
     } else {
-        "It left no session to restore, so Studio starts with the default layout and no game."
+        "It left no session to restore, so ick starts with the default layout and no game."
     };
-    let title = "Studio did not close properly last time";
+    let title = "ick did not close properly last time";
     if controls::notice(ui, icon::INFO, title, detail, Some("Start safe###workspace-safe-start")) {
         app.keep_safe_start();
     }
@@ -327,7 +327,7 @@ fn install_words(app: &App) -> (&'static str, String) {
         ),
         StartState::Empty => (
             "Bring in your Halo content",
-            "Studio has no Halo content yet. Open level to open a disc image, a map or a folder of maps.".to_owned(),
+            "ick has no Halo content yet. Open level to open a disc image, a map or a folder of maps.".to_owned(),
         ),
     }
 }
@@ -351,7 +351,7 @@ fn install_state(ui: &Ui, app: &App) {
             "Open level to import them.".to_owned(),
         ),
         StartState::Empty => (
-            "Studio has no Halo content yet".to_owned(),
+            "ick has no Halo content yet".to_owned(),
             "Open level to open a disc image, a map or a folder of maps.".to_owned(),
         ),
     };

@@ -65,7 +65,7 @@ impl Provider for Areas {
             ),
             def(
                 m::AREA_RENDERED,
-                "Which structure BSP the paired game renders, read back from the game's own status (`at.bsp`, its active BSP), not Studio's guess: the scenario's BSPs in the game's order, the switch under way, the World toolbar's label (`Rendered BSP: bsp_02`, `Loading bsp_03…`), whether a held game follows the editor camera into another BSP, and the BSP the World offers to render while the game plays",
+                "Which structure BSP the paired game renders, read back from the game's own status (`at.bsp`, its active BSP), not ick's guess: the scenario's BSPs in the game's order, the switch under way, the World toolbar's label (`Rendered BSP: bsp_02`, `Loading bsp_03…`), whether a held game follows the editor camera into another BSP, and the BSP the World offers to render while the game plays",
                 "{}",
                 r#"{"label":"string (the World toolbar's)","status":"string (the menu's line)","rendered":"integer|null (the game's active BSP, read back; null with no game on the level)","loading":"integer|null (the BSP a switch waits for)","on_level":"boolean (a game runs the open level)","refusal":"string|null (why a switch can't be sent now)","held":"boolean","follow":"boolean","offer":"integer|null","bsps":"[{index,tag,name,rendered,loading,bounds:{min,max}|null}]"}"#,
                 "{}",

@@ -119,7 +119,7 @@ playlists and their changed fields against the loaded published file.
 base before writing `multiplayer_hopper.dat`. The game downloads the file
 at sign-in.
 
-The native editor's hopper tool (`h2-editor`, [editor.md](../../../apps/studio/editor.md))
+The native editor's hopper tool (`h2studio`, [editor.md](../../../apps/studio/editor.md))
 opens and saves the raw image or download envelope with the same fields,
 validation and presets. In the web editor, pick from the built-in variants or
 scripted variants already in the published file. The native tool also accepts

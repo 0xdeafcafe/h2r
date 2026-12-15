@@ -13,7 +13,7 @@ artifact, to check that it starts on a machine with no LLVM. It holds:
 | File | What |
 | --- | --- |
 | `h2.exe` | the game and its command line, release build |
-| `h2-editor.exe` | Studio, the editor |
+| `h2studio.exe` | Studio, the editor |
 | `lld-link.exe` | links the generated game module |
 | `README.txt`, `LICENSE`, `THIRD_PARTIES.md` | |
 

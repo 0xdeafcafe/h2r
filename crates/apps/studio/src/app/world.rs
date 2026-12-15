@@ -261,7 +261,7 @@ mod tests {
         let own = shown(Source::Game, &there, true);
         assert_eq!((own.source, own.bring), (Source::Draft, true));
         assert_eq!(own.why.as_deref(), Some("The live view is on ascension"));
-        assert!(!shown(Source::Game, &there, false).bring, "a game Studio did not start is not moved");
+        assert!(!shown(Source::Game, &there, false).bring, "a game ick did not start is not moved");
     }
 
     #[test]

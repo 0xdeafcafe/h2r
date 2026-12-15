@@ -5,7 +5,7 @@
 # lets the level settle, requests a frame and converts it to a JPEG (macOS
 # `sips`). No window opens. It never builds: pass the image you built.
 #
-#   scripts/readme-screenshots.sh --only studio --editor target/release/h2-editor [--disc <iso>]
+#   scripts/readme-screenshots.sh --only studio --editor target/release/h2studio [--disc <iso>]
 #   scripts/readme-screenshots.sh --out-image <image dir> [--disc <iso>]
 #       [--only <name>[,<name>]] [--dest <dir>] [--settle <seconds>]
 #
@@ -44,7 +44,7 @@ Usage: scripts/readme-screenshots.sh --only studio [--editor <path>] [--disc <is
   --disc <iso>       the disc image (default: $H2_DISC, else disc/halo2.iso)
   --only <names>     comma-separated game shots (default: all game shots)
                      or studio alone
-  --editor <path>    Studio executable (default: h2-editor on PATH)
+  --editor <path>    Studio executable (default: h2studio on PATH)
   --dest <dir>       where to write (default: docs/images/readme)
   --settle <s>       seconds of gameplay before the frame is taken (default 20)
   -h, --help         show this help
@@ -53,7 +53,7 @@ EOT
 
 disc="${H2_DISC:-$root/disc/halo2.iso}"
 image=""
-editor="h2-editor"
+editor="h2studio"
 only=""
 dest="$root/docs/images/readme"
 settle=20
@@ -107,7 +107,7 @@ wait_for_agent() {
 if [[ "$only" == studio ]]; then
   export H2_STUDIO="$scratch/editor.sock" H2_DATA="$scratch/data"
   # Run from scratch so Studio does not auto-import a checkout's disc/ folder.
-  editor="$(command -v "$editor")" || { echo "pass --editor with the path to h2-editor" >&2; exit 1; }
+  editor="$(command -v "$editor")" || { echo "pass --editor with the path to h2studio" >&2; exit 1; }
   [[ "$editor" = /* ]] || editor="$PWD/$editor"
   "${H2:-h2}" tags extract "$disc" --maps 03a_oldmombasa --out "$H2_DATA/tags"
   (

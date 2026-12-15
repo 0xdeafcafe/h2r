@@ -142,7 +142,7 @@ fn list(v: &[f32]) -> String {
 /// each point's position and orientation.
 pub fn source_text(track: &Track) -> String {
     let mut s = String::from(
-        "# A camera track (trak) written by Studio's camera track editor\n\
+        "# A camera track (trak) written by ick's camera track editor\n\
          # (docs/apps/studio/camera-tracks.md): the control points in order, the\n\
          # pitch rising from straight down to straight up.\n",
     );

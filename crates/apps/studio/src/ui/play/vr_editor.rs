@@ -672,8 +672,8 @@ impl super::PlayUi {
         }
         let stream = self.play.editor.stream;
         let line = match view {
-            View::Headset => format!("Centre crop of the left eye · Studio preview target {:.0} fps", stream.fps),
-            View::LeftEye => format!("Whole left eye, lens edges included · Studio preview target {:.0} fps", stream.fps),
+            View::Headset => format!("Centre crop of the left eye · ick preview target {:.0} fps", stream.fps),
+            View::LeftEye => format!("Whole left eye, lens edges included · ick preview target {:.0} fps", stream.fps),
             View::Body => {
                 let o = self.play.bench.orbit;
                 format!(

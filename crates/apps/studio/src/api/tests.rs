@@ -4084,7 +4084,7 @@ fn a_registered_provider_answers_a_planned_method() {
     );
 }
 
-/// A headless editor on a socket, as `h2-editor --serve` runs: the app
+/// A headless editor on a socket, as `h2studio --serve` runs: the app
 /// lives on its own thread, which answers the queue.
 fn serve(
     sock: PathBuf,
@@ -5237,7 +5237,7 @@ mod windowless_serve {
     }
 
     impl Served {
-        /// A socket call answered by `Api::serve_once`, as `h2-editor --serve` runs.
+        /// A socket call answered by `Api::serve_once`, as `h2studio --serve` runs.
         fn call(&mut self, method: &str, params: Value) -> Value {
             let client = &mut self.client;
             std::thread::scope(|scope| {
@@ -7401,7 +7401,7 @@ fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
     camera.target = anchor;
     camera.distance = 8.0;
     marks.refresh(&app, &camera, [640, 480]);
-    assert!(!marks.prims().is_empty(), "without a game that draws them, Studio's own shapes");
+    assert!(!marks.prims().is_empty(), "without a game that draws them, ick's own shapes");
     assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
 
     // The game takes them: no shapes, no per-move work, the picks stay.

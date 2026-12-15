@@ -1,6 +1,6 @@
 # bitmap-edit
 
-The Textures tool's canvas in `h2-editor`: an RGBA8 image in shared tiles, a brush and eraser, a clone stamp, fill, levels, hue and invert, channel copy, flips and quarter turns, resampling and PNG in and out, with undo and a dirty-rectangle log. The edits are `BitmapOp` values, so the window's tools and the `bitmap.*` agent methods perform the same thing.
+The Textures tool's canvas in `h2studio`: an RGBA8 image in shared tiles, a brush and eraser, a clone stamp, fill, levels, hue and invert, channel copy, flips and quarter turns, resampling and PNG in and out, with undo and a dirty-rectangle log. The edits are `BitmapOp` values, so the window's tools and the `bitmap.*` agent methods perform the same thing.
 
 ## Where it sits
 

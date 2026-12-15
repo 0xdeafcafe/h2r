@@ -16,8 +16,8 @@ PLAY
 
 STUDIO AND AGENTS
   agent CALL                   call a running game's agent API
-  studio CALL                  call Studio's agent API (the open window or
-                               `h2-editor --serve`)
+  studio [CALL]                open Studio and prepare the game, or send a call
+                               to a running editor
   rules                        write, check and run game type scripts
   variants                     make .h2variant files from records, saves or
                                scripts
@@ -46,6 +46,7 @@ CONTENT
 BUILD
   build [DISC]                 lift, emit and compile the whole game image
   run [DISC]                   build if needed, then boot it natively
+  update                       rebuild the game and Studio; only what changed
 
 LIVE
   live                         run and administer the Xbox Live service

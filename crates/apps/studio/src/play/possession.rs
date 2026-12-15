@@ -112,7 +112,7 @@ pub(crate) fn request(app: &mut App, op: Op) -> Result<(), String> {
     if state.busy() {
         return Err("Waiting for the game to answer the previous request".into());
     }
-    let game = app.pairing.published.as_ref().ok_or("Start a game in Studio first")?;
+    let game = app.pairing.published.as_ref().ok_or("Start a game in ick first")?;
     let read = op == Op::Refresh;
     match game["stance"].as_str() {
         Some("playing") => {}
@@ -121,7 +121,7 @@ pub(crate) fn request(app: &mut App, op: Op) -> Result<(), String> {
         _ => {
             return Err(game["stance_why"]
                 .as_str()
-                .unwrap_or("Start a game in Studio first")
+                .unwrap_or("Start a game in ick first")
                 .into());
         }
     }

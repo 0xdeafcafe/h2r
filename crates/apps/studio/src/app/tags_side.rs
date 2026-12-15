@@ -1073,7 +1073,7 @@ mod tests {
     /// data root.
     #[test]
     fn the_first_tag_line_shows_until_got_it() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-first-tag-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-first-tag-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert!(!first_tag_seen(&dir));
         dismiss_first_tag(&dir).unwrap();

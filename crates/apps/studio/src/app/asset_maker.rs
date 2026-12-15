@@ -813,7 +813,7 @@ const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and python3, for Make wi
 pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
-const NO_GENERATOR: &str = "Studio has no generator for it";
+const NO_GENERATOR: &str = "ick has no generator for it";
 
 /// The cell of `kind` by `route` given the `facts`: the one table both the
 /// window and `make.kinds` read.
@@ -848,7 +848,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
         }
         (K::Sound, R::Ai) => {
-            c.none = Some("Studio has no sound-effect generator: ai.generate's sfx kind has no provider. A dialogue line is New line's (voice.newline.*)");
+            c.none = Some("ick has no sound-effect generator: ai.generate's sfx kind has no provider. A dialogue line is New line's (voice.newline.*)");
         }
         (K::Model, R::Classic) => {
             c.maker = "Import a model source";
@@ -857,7 +857,7 @@ fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> Ma
             c.needs = vec![need(PACKAGE, f.package)];
         }
         (K::Model, R::Ai) => {
-            c.none = Some("Studio has no model generator: ai.generate's model kind has no provider");
+            c.none = Some("ick has no model generator: ai.generate's model kind has no provider");
         }
         (K::Shader, R::Classic) => {
             c.maker = "New tag (shad), then the shader editor";

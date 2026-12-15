@@ -25,7 +25,7 @@ use super::{GizmoOp, ViewportView};
 use crate::app::cinematics::authored::{self, Edit, Pick};
 use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::camera_keys::CameraKeys;
-use crate::app::cinematics::{lens_at, path, pose_at};
+use crate::app::cinematics::{lanes, lens_at, path, pose_at};
 use crate::app::{Action, App, CinematicAction};
 use crate::theme;
 
@@ -169,7 +169,7 @@ pub fn shot(timeline: &Timeline, points: &[CameraPoint], tick: u32) -> Shot {
 /// no cutscene shown.
 fn shot_shown(app: &App, points: &[CameraPoint]) -> Shot {
     let tool = &app.cinematics;
-    tool.row().map(|r| shot(&r.timeline, points, tool.playhead)).unwrap_or_default()
+    tool.row().map(|r| shot(&r.timeline, points, tool.shown_tick())).unwrap_or_default()
 }
 
 /// Each actor of the shown set piece that stands somewhere at the
@@ -184,7 +184,7 @@ pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
         .actors
         .iter()
         .filter_map(|a| {
-            let s = a.stand_at(tool.playhead, flags)?;
+            let s = a.stand_at(tool.shown_tick(), flags)?;
             Some((a.name.clone(), s.position, s.at))
         })
         .collect()
@@ -199,7 +199,7 @@ pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
 /// names stay Studio's.
 pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     let tool = &app.cinematics;
-    if tool.hide_points {
+    if tool.hide_points || tool.in_shot {
         return;
     }
     for (_, position, _) in actors_at(app) {
@@ -234,6 +234,10 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         marks.camera(p.position, p.orientation, LOOK, colour, if picked { SELECTED_WIDTH } else { MARK_WIDTH });
         marks.dot(p.position, if picked { 0.06 } else { 0.04 }, colour);
     }
+    for (k, f) in setup_frustums(app, &shown.points).iter().enumerate() {
+        let [a, b, c, d] = f.far;
+        marks.pyramid([f.eye, a, b, c, d], setup_colour(app, k), MARK_WIDTH);
+    }
     if let Some(f) = shot.frustum {
         let [a, b, c, d] = f.far;
         marks.pyramid([f.eye, a, b, c, d], theme::OK, SELECTED_WIDTH);
@@ -241,6 +245,94 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         let [a, b] = f.tick();
         marks.line(a, b, theme::OK, SELECTED_WIDTH);
     }
+}
+
+
+thread_local! {
+    /// The camera setup under the pointer last frame ([`setup_pick`]).
+    static SETUP_HOVER: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// Each camera setup of the shown cutscene over `points` as the frustum
+/// its shot sees through, at its lens, in setup order
+/// (`app::cinematics::lanes::setups`).
+fn setup_frustums(app: &App, points: &[CameraPoint]) -> Vec<Frustum> {
+    let Some(row) = app.cinematics.row() else {
+        return Vec::new();
+    };
+    lanes::setups(&row.timeline, points)
+        .iter()
+        .map(|s| Frustum::new(s.position, s.orientation, s.lens, SHOT_ASPECT, NEAR, FAR))
+        .collect()
+}
+
+/// Setup `k`'s colour: white under the pointer, green while it is the
+/// shot at the shown tick, else the accent, faded.
+fn setup_colour(app: &App, k: usize) -> [f32; 4] {
+    let tool = &app.cinematics;
+    if SETUP_HOVER.with(Cell::get) == Some(k) {
+        return theme::TEXT;
+    }
+    let active = tool.row().and_then(|r| lanes::active(&lanes::setups(&r.timeline, &tool.shown_points()), tool.shown_tick()));
+    if active == Some(k) { theme::OK } else { theme::faded(theme::ACCENT, 0.7) }
+}
+
+/// How far `p` is from the segment `a` to `b`, points.
+pub fn segment_distance(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> f32 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx * dx + dy * dy;
+    let t = if len > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+    let q = [a[0] + dx * t, a[1] + dy * t];
+    (p[0] - q[0]).hypot(p[1] - q[1])
+}
+
+/// The camera setup frustum under the pointer over the picture at `rect`
+/// seen by `cam` (while the stage is not in the shot): it lights up, says
+/// its shot, and a click puts the playhead on that shot. Whether the
+/// pointer is on one (the viewport's other clicks then leave it alone).
+pub(super) fn setup_pick(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], hovered: bool, actions: &mut Vec<Action>) -> bool {
+    SETUP_HOVER.with(|h| h.set(None));
+    let tool = &app.cinematics;
+    if tool.hide_points || tool.in_shot || !hovered {
+        return false;
+    }
+    let (Some(row), Some(shown)) = (tool.row(), shown(app)) else {
+        return false;
+    };
+    let setups = lanes::setups(&row.timeline, &shown.points);
+    let aspect = rect[2] / rect[3].max(1.0);
+    let screen = |p: Vec3| cam.project(p, aspect).map(|[x, y]| [rect[0] + x * rect[2], rect[1] + y * rect[3]]);
+    let mouse = ui.io().mouse_pos();
+    let near = setups
+        .iter()
+        .enumerate()
+        .filter_map(|(k, s)| {
+            let f = Frustum::new(s.position, s.orientation, s.lens, SHOT_ASPECT, NEAR, FAR);
+            let d = f
+                .edges()
+                .iter()
+                .filter_map(|[a, b]| Some(segment_distance(mouse, screen(*a)?, screen(*b)?)))
+                .fold(f32::INFINITY, f32::min);
+            (d <= PICK).then_some((k, d))
+        })
+        .min_by(|a, b| a.1.total_cmp(&b.1));
+    let Some((k, _)) = near else {
+        return false;
+    };
+    SETUP_HOVER.with(|h| h.set(Some(k)));
+    let s = &setups[k];
+    ui.set_tooltip(format!(
+        "Shot {} \u{b7} {} at {}, lens {:.0}\u{b0}. Click to put the playhead on it",
+        k + 1,
+        s.name,
+        crate::app::cinematics::timeline::time_in(s.tick, tool.view.time),
+        s.lens
+    ));
+    if ui.is_mouse_clicked(MouseButton::Left) {
+        actions.push(Action::Cinematic(CinematicAction::Scrub(s.tick)));
+        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
+    }
+    true
 }
 
 /// How far an actor's diamond reaches, world units.
@@ -414,6 +506,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
         return;
     }
     actors(ui, app, cam, rect, by_game);
+    if tool.in_shot {
+        return;
+    }
     let Some(shown) = shown(app) else {
         return;
     };
@@ -462,6 +557,12 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
     if !by_game {
         for w in shot.path.windows(2) {
             segment(w[0], w[1], theme::ACCENT);
+        }
+        for (k, f) in setup_frustums(app, &shown.points).iter().enumerate() {
+            let colour = setup_colour(app, k);
+            for [a, b] in f.edges() {
+                segment(a, b, colour);
+            }
         }
         for [a, b] in shot.frustum.iter().flat_map(Frustum::edges) {
             segment(a, b, theme::OK);
@@ -698,5 +799,14 @@ mod tests {
         // An angle that is not a number leaves the lens as it was.
         assert_eq!(lens(32), 80.0);
         assert_eq!(lens_at(&hs::cinematic::Timeline::default(), 7), crate::play::camera::DEFAULT_FOV);
+    }
+
+    /// A frustum is picked by how near the pointer comes to its edges.
+    #[test]
+    fn a_point_is_as_far_from_a_segment_as_its_nearest_point() {
+        assert_eq!(segment_distance([5.0, 3.0], [0.0, 0.0], [10.0, 0.0]), 3.0);
+        assert_eq!(segment_distance([-3.0, 4.0], [0.0, 0.0], [10.0, 0.0]), 5.0);
+        assert_eq!(segment_distance([13.0, 4.0], [0.0, 0.0], [10.0, 0.0]), 5.0);
+        assert_eq!(segment_distance([3.0, 4.0], [0.0, 0.0], [0.0, 0.0]), 5.0);
     }
 }

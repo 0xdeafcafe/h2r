@@ -197,7 +197,7 @@ A row of `measures.json`:
 ## Capturing a card
 
 Every capture is a call on Studio's socket
-([agent-api.md](agent-api/agent-api.md)), run with `h2-editor --serve`
+([agent-api.md](agent-api/agent-api.md)), run with `h2studio --serve`
 so `shell.capture` is allowed. Outputs default to the cache directory
 and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 

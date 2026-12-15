@@ -93,7 +93,7 @@ impl Pending {
         };
         let serial = NEXT.fetch_add(1, Ordering::Relaxed);
         std::thread::Builder::new()
-            .name("Studio play copy".into())
+            .name("ick play copy".into())
             .spawn(move || {
                 let out = Ready(root.join(format!("preparing-{serial}.map")));
                 let result = std::fs::create_dir_all(&root)

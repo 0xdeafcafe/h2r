@@ -85,7 +85,7 @@ impl Favourites {
             }
         };
         if let Some(file) = &self.file {
-            fs::create_dir_all(file.parent().expect("the Studio data directory"))?;
+            fs::create_dir_all(file.parent().expect("the ick data directory"))?;
             let guard = File::options()
                 .create(true)
                 .truncate(false)

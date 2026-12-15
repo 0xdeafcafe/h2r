@@ -226,7 +226,7 @@ impl Clusters {
         self.sync_saved(root, map);
         self.rescope(g.pair, map);
         self.note = None;
-        self.read_only = (!g.own).then(|| "Edits go only to the game Studio started: this one is read only".to_owned());
+        self.read_only = (!g.own).then(|| "Edits go only to the game ick started: this one is read only".to_owned());
         // A look stays wanted until a read answers it or there is nothing
         // to read.
         if self.flight.is_some() || self.quiet_until.is_some_and(|t| now < t) {

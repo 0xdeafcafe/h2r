@@ -284,7 +284,7 @@ pub fn plan_add(dir: &Path, map: &str, group: Group, text: String, changes: Vec<
         manifest.push('\n');
     }
     manifest.push_str(&format!(
-        "\n# {map}: its own {}, added in Studio (Environment tool, {}).\n[[item]]\nkind = \"tag\"\nsource = \"{source}\"\ntag = '{}'\nmaps = [\"{map}\"]\n",
+        "\n# {map}: its own {}, added in ick (Environment tool, {}).\n[[item]]\nkind = \"tag\"\nsource = \"{source}\"\ntag = '{}'\nmaps = [\"{map}\"]\n",
         group.noun, group.add, group.path
     ));
     Manifest::from_toml(&manifest).map_err(|e| format!("the manifest would not read: {e}"))?;
