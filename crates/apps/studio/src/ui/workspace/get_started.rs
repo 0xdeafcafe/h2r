@@ -145,10 +145,11 @@ fn texture(level: &Level, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option
     Some((texture, [pic.width, pic.height]))
 }
 
-/// The room between Home's blocks, over the item spacing on each side.
-fn gap(ui: &Ui) {
+/// The room between Home's blocks on a page of [`welcome::tallness`]
+/// `tall`, over the item spacing on each side.
+fn gap(ui: &Ui, tall: f32) {
     let spacing = ui.clone_style().item_spacing()[1];
-    ui.dummy([0.0, (welcome::HOME_GAP - 2.0 * spacing).max(0.0)]);
+    ui.dummy([0.0, (welcome::home_gap(tall) - 2.0 * spacing).max(0.0)]);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -161,6 +162,9 @@ pub(super) fn draw(
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
+    // A tall window spreads the page out: more room between its blocks
+    // and a taller hero, rather than half the window left empty.
+    let tall = welcome::tallness(ui.content_region_avail()[1]);
     let held = app.continue_check().is_some();
     let greeting = !held && !can_resume;
     // The welcome picks up the level last opened, when there is one.
@@ -173,18 +177,18 @@ pub(super) fn draw(
         install_state(ui, app);
     }
     let exit = if held {
-        continue_hero(ui, app, st, can_resume, pictures, gpu).flatten()
+        continue_hero(ui, app, st, can_resume, tall, pictures, gpu).flatten()
     } else if can_resume {
-        return_hero(ui, app, pictures, gpu)
+        return_hero(ui, app, tall, pictures, gpu)
     } else {
-        welcome_hero(ui, app, latest.as_ref(), actions, pictures, gpu)
+        welcome_hero(ui, app, latest.as_ref(), actions, tall, pictures, gpu)
     };
     if exit.is_some() {
         return exit;
     }
     before_safe_start(ui, app);
-    gap(ui);
-    if let Some(exit) = recent(ui, app, actions, pictures, gpu) {
+    gap(ui, tall);
+    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu) {
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
@@ -378,6 +382,7 @@ fn welcome_hero(
     app: &mut App,
     latest: Option<&Level>,
     actions: &mut Vec<Action>,
+    tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
@@ -402,6 +407,7 @@ fn welcome_hero(
             title: &title,
             about: &about,
             lines: &[],
+            tall,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -424,7 +430,7 @@ fn welcome_hero(
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
-fn return_hero(ui: &Ui, app: &App, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<HomeExit> {
+fn return_hero(ui: &Ui, app: &App, tall: f32, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<HomeExit> {
     let level = find_level(app, |e, _| e.current.then_some(u8::from(e.picture.is_none())));
     let title = match &level {
         Some(l) => l.title.clone(),
@@ -444,6 +450,7 @@ fn return_hero(ui: &Ui, app: &App, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) 
             title: &title,
             about: &about,
             lines: &lines,
+            tall,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -461,6 +468,7 @@ fn continue_hero(
     app: &mut App,
     st: &mut WorkspaceUi,
     can_resume: bool,
+    tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<Option<HomeExit>> {
@@ -500,6 +508,7 @@ fn continue_hero(
             title: &title,
             about: &about,
             lines: &shown,
+            tall,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -544,6 +553,7 @@ fn recent(
     ui: &Ui,
     app: &mut App,
     actions: &mut Vec<Action>,
+    tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
@@ -560,7 +570,7 @@ fn recent(
         if app.continue_check().is_none() {
             welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
-            gap(ui);
+            gap(ui, tall);
         }
         return None;
     }
@@ -602,7 +612,7 @@ fn recent(
     let rows = cards.len().div_ceil(cols) as f32;
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, rows * (ch + step) - step]);
-    gap(ui);
+    gap(ui, tall);
     let with = open?;
     app.frame.chain.restore(None);
     actions.push(open_action(with));
