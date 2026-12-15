@@ -528,6 +528,37 @@ fn bound_base_map<R: Read + Seek>(
         })
 }
 
+/// Whether a resolved material lays its surface down blended over what is
+/// behind it: the first pass of its first level of detail enables alpha
+/// blending with an additive (`ONE` or `SRCALPHA` onto `ONE`) or an alpha
+/// (`SRCALPHA` onto `INVSRCALPHA`) blend (Xbox `D3DBLEND` values). An
+/// opaque surface's first pass writes without blending; its later passes
+/// (a self-illumination glow, a decal) blend over it and keep it opaque.
+fn surface_blends(material: &tags_material::Material) -> bool {
+    let Some(imp) = material
+        .layers
+        .iter()
+        .filter(|l| l.lod == 0)
+        .flat_map(|l| &l.passes)
+        .find_map(|p| p.implementations.first())
+    else {
+        return false;
+    };
+    let state = |name: &str| {
+        imp.render_states.iter().rev().find(|r| tags::shader::render_state_name(r.state) == Some(name)).map(|r| r.value)
+    };
+    blends(state("ALPHABLENDENABLE"), state("SRCBLEND"), state("DESTBLEND"))
+}
+
+/// [`surface_blends`]'s test on one pass's `ALPHABLENDENABLE`, `SRCBLEND`
+/// and `DESTBLEND`.
+fn blends(enable: Option<u32>, src: Option<u32>, dst: Option<u32>) -> bool {
+    const ONE: u32 = 1;
+    const SRCALPHA: u32 = 0x302;
+    const INVSRCALPHA: u32 = 0x303;
+    enable == Some(1) && matches!((src, dst), (Some(ONE | SRCALPHA), Some(ONE)) | (Some(SRCALPHA), Some(INVSRCALPHA)))
+}
+
 fn finish<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
@@ -554,6 +585,25 @@ fn finish_cached<R: Read + Seek>(
     if model.draws.is_empty() && model.transparents.is_empty() {
         return Err(NOTHING_TO_DRAW.into());
     }
+    let mut library = None;
+    // A part the geometry calls opaque whose shader blends its surface over
+    // what is behind it (a shield, a glow, a light's lens) joins the
+    // transparents: drawn solid, its texture's black or bright ground would
+    // stand as a slab.
+    let mut blended: HashMap<u16, bool> = HashMap::new();
+    let mut see_through = |m: u16| {
+        *blended.entry(m).or_insert_with(|| {
+            let Some(material) = geo.materials.get(usize::from(m)) else { return false };
+            let Some(lib) = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok()).as_mut() else {
+                return false;
+            };
+            lib.material(material.shader.id, None).is_ok_and(|resolved| surface_blends(&resolved))
+        })
+    };
+    let (kept, moved): (Vec<ModelDraw>, Vec<ModelDraw>) = model.draws.drain(..).partition(|d| !see_through(d.material));
+    model.draws = kept;
+    model.transparents.extend(moved);
+    model.transparents.sort_by_key(|d| (d.material, d.first_index));
     // A model of transparent and alpha-tested sections only draws them as
     // its picture: its first draws are the opaque ones, none here.
     if model.draws.is_empty() {
@@ -561,7 +611,6 @@ fn finish_cached<R: Read + Seek>(
     }
     let mut base = HashMap::new();
     let mut untextured = Vec::new();
-    let mut library = None;
     for m in model.materials() {
         let picture = match decoded.get(&m) {
             Some(known) => known.clone(),
@@ -1613,6 +1662,16 @@ impl MaterialSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_additive_or_alpha_first_pass_is_see_through_and_an_unblended_one_opaque() {
+        assert!(blends(Some(1), Some(1), Some(1)), "ONE onto ONE: a glow");
+        assert!(blends(Some(1), Some(0x302), Some(1)), "SRCALPHA onto ONE: a shield");
+        assert!(blends(Some(1), Some(0x302), Some(0x303)), "alpha blend");
+        assert!(!blends(Some(0), Some(1), Some(1)), "blending off");
+        assert!(!blends(None, None, None), "no states: opaque");
+        assert!(!blends(Some(1), Some(0x306), Some(0x300)), "a double-multiply decal keeps the surface");
+    }
 
     #[test]
     fn portrait_accessories_never_match_the_head_itself() {
