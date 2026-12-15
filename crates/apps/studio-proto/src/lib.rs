@@ -112,6 +112,9 @@ pub mod method {
     /// The disc folder's sources (`h2 ark`'s scan) with their install
     /// state and maps (Home's content sections).
     pub const CONTENT_SOURCES: &str = "content.sources";
+    /// The Maps page's content library: the cards of its My, Official and
+    /// Downloaded tabs, filtered by a search.
+    pub const CONTENT_LIST: &str = "content.list";
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 

@@ -169,6 +169,16 @@ Tooling:
     token.
   - `symbols` is the outline: the header, then each declaration and
     handler, with an enum's variants and a table's columns as children.
+  - `inlay_hints` over a range of lines (`ide/hints.rs`): the parameter
+    name at each argument of a call to a `fn` or to an API entry of two
+    or more parameters (none where the argument is called what its
+    parameter is), and after a `settings { }` value its row read out
+    (`Respawn Time: 3 s`, a choice's name, `on`/`off`). `code_lenses`:
+    **Check** and **Run in game** on the `rules` header (commands the
+    host owns, `lens_command`), and on each top-level `on` handler its
+    worst-case ops against the tick budget (`verify`), while the script
+    builds. Studio's script editor draws both after their lines; the
+    language server (`h2 rules lsp`) does not offer them.
   - `format` lays a script that parses out canonically: four-space
     indents by bracket depth, one statement per line (a block's braces
     and `;` break lines), one space around operators and after commas

@@ -45,6 +45,9 @@ pub struct WorkspaceUi {
     /// Why the last Extract would not start, if it would not.
     note: Option<String>,
     map_filter: String,
+    /// The Maps page's library tab (`app::content_library`); Official, the
+    /// disc folder, until the user picks another.
+    library: crate::app::content_library::Section,
     source_path: String,
     /// Why the last Continue was refused, until the next one.
     continue_note: Option<String>,
@@ -326,11 +329,24 @@ fn maps(
     ui.spacing();
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text("##workspace-map-filter", &mut st.map_filter)
-        .hint("Search maps")
+        .hint("Search content")
         .build();
     let filter = st.map_filter.to_lowercase();
-    // What the disc folder holds, one section per game (`h2 ark`'s scan).
-    if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
+    // My, Official and Downloaded content (`app::content_library`).
+    use super::content_home::{self as home, Picked};
+    use crate::app::content_library::{Go, Section};
+    home::tabs(ui, app, &mut st.library, &filter);
+    if st.library != Section::Official {
+        return match home::library_cards(ui, app, st.library, &filter, actions, pictures, gpu)? {
+            Picked::Go(Go::Editor) => Some(HomeExit::Editor),
+            Picked::Go(Go::GameTypes) => Some(HomeExit::GameTypes),
+            Picked::Go(Go::Packages) => Some(HomeExit::Packages),
+            Picked::NewScenario => Some(HomeExit::NewScenario),
+        };
+    }
+    // What the disc folder holds, one section per game (`h2 import`'s
+    // scan), and the Halo 1 maps converted from it.
+    if home::draw(ui, app, &filter, actions, pictures, gpu) || home::converted(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
     theme::section(ui, "Open in ick");
@@ -344,7 +360,9 @@ fn loose_map(path: &std::path::Path) -> Option<PathBuf> {
         .map(|_| path.to_owned())
 }
 
-/// The open source's maps and the packages, as rows.
+/// The open source's maps and the installed Map Pack's, as rows. Packages
+/// are the library's cards (My, Downloaded, Converted from Halo 1), not
+/// rows here.
 fn draw_map_rows(
     ui: &Ui,
     app: &App,
@@ -355,6 +373,9 @@ fn draw_map_rows(
     let mut matched = false;
     let mut picked = None;
     crate::app::commands::levels(app, |id, label, detail, action| {
+        if id.starts_with("level:package:") {
+            return;
+        }
         any = true;
         let name = format!("{label} {detail}").to_lowercase();
         if !filter.split_whitespace().all(|word| name.contains(word)) {
@@ -534,6 +555,40 @@ mod tests {
         assert!(h.scene.find("###content-0-alpha").is_ok(), "the Custom Edition map's card");
         assert!(h.scene.find("###content-install-ce:").is_ok(), "Install on a new source");
         assert!(h.scene.find("###content-1-lockout").is_ok(), "the Vista map's card, dimmed");
+    }
+
+    /// The Maps page's tabs split the content by who made it: a package ick
+    /// made is My content, one that came from elsewhere is Downloaded, and a
+    /// Halo 1 map converted from a disc is Official, under the disc folder.
+    #[test]
+    fn the_maps_page_tabs_show_each_section() {
+        let _turn = crate::headless::ONE_CONTEXT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("ws-tabs");
+        let data = t.0.join("data");
+        crate::app::content_library_tests::write_packages(&data);
+        let mut app = crate::App::new();
+        app.set_data_root(data);
+        app.load_session_snapshot();
+        h.capture(&mut app, 6).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        h.step(&mut app, &click("###home-maps")).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("###home-content-tab-1").is_ok(), "the tabs");
+        assert!(h.scene.find("###home-level:package:h1_bloodgulch").is_ok(), "Official opens first");
+        assert!(h.scene.find("###home-level:package:my-yard").is_err());
+        h.step(&mut app, &click("###home-content-tab-2")).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("###home-level:package:their-pack").is_ok());
+        assert!(h.scene.find("###home-level:package:my-yard").is_err());
+        h.step(&mut app, &click("###home-content-tab-0")).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        h.step(&mut app, &click("###home-level:package:my-yard")).unwrap();
+        assert!(!app.frame.home, "a card leaves Home for the editor");
     }
 
     /// Studio Home can open a map from a source without a tag repository.

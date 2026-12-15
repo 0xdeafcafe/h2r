@@ -136,6 +136,27 @@ answers the plan it applied with `home` and `tool`. It never starts the
 game. It is `REFUSED`, with the blockers, when the session does not
 check out or none is held. `api/tests/gate1_tests.rs` tests both.
 
+## content.list
+
+The Maps page's My, Official and Downloaded tabs as cards
+([home.md](../home.md#the-maps-page), `api/content.rs` over
+`app/content_library.rs`). Read-only.
+
+| Param | Type | Effect |
+|---|---|---|
+| `section` | `my`, `official` or `downloaded` | whose cards `items` lists; every tab's when absent. Any other value is `INVALID_PARAMS` |
+| `query` | string | keeps the cards holding every word of it, in the title, kind, game, mode, source or detail |
+| `wait` | boolean | holds the call up to 10 s for the first look at the disc folder |
+
+| Result | Holds |
+|---|---|
+| `sections` | `[{section, label, count}]`, one per tab in its order; `count` is the cards `query` keeps |
+| `items` | `[{id, section, title, kind, game, mode, source, detail, description, picture, modified, opens, why_not}]`; the fields are in [The disc folder](agent-api-workspace.md#the-disc-folder) |
+
+`h2 studio content.list '{"section":"my","query":"lockout"}'`.
+`api/tests/content_tests.rs` (`content_list_splits_the_library_into_sections`)
+and `app/content_library_tests.rs` test it.
+
 ## studio.perf
 
 Frame time, p95, max, fps, allocations a frame, the costliest stages and

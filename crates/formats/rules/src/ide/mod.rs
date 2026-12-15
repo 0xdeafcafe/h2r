@@ -23,6 +23,7 @@ pub use tags::TagCatalog;
 mod fix;
 mod fold;
 mod format;
+mod hints;
 mod info;
 mod model;
 mod scan;
@@ -30,6 +31,7 @@ mod scan;
 mod tests;
 
 pub use format::{format, format_range};
+pub use hints::{CodeLens, InlayHint, LensCommand, PARAMETER_HINT, command as lens_command};
 
 /// A place in the source: a 0-based line and a UTF-16 column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -522,6 +524,20 @@ pub fn highlights(src: &str, pos: Position) -> Vec<Highlight> {
 /// name there, or a palette (named by its string).
 pub fn prepare_rename(src: &str, pos: Position) -> Result<PrepareRename, String> {
     with(src, |m| fix::prepare_rename(m, m.li.offset(pos)))
+}
+
+/// The parameter names at a call's arguments and the labels of a
+/// `settings { }` line's values, over the lines of `range`
+/// (LSP's `textDocument/inlayHint`).
+pub fn inlay_hints(src: &str, range: Range) -> Vec<InlayHint> {
+    with(src, |m| hints::inlay_hints(m, range))
+}
+
+/// The lenses on the `rules` header (Check, Run in game) and on each
+/// handler (its worst-case ops against the tick budget), when the script
+/// builds (LSP's `textDocument/codeLens`).
+pub fn code_lenses(src: &str) -> Vec<CodeLens> {
+    with(src, hints::code_lenses)
 }
 
 /// The foldable spans: each bracketed block, table or list over more

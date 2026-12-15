@@ -123,6 +123,82 @@ pub struct Analysis {
     pub check: Option<Check>,
     /// The names the script declares, for the symbol list and the path.
     pub outline: Vec<outline::Item>,
+    /// Parameter names at call arguments and settings values read out
+    /// (`ide::inlay_hints`), over the whole script.
+    pub hints: Vec<ide::InlayHint>,
+    /// Check and Run in game on the header, each handler's worst-case ops
+    /// (`ide::code_lenses`).
+    pub lenses: Vec<ide::CodeLens>,
+}
+
+/// Every line: the range `ide::inlay_hints` reads.
+const WHOLE: Range = Range {
+    start: Position { line: 0, character: 0 },
+    end: Position { line: u32::MAX, character: 0 },
+};
+
+/// What a lens link does when clicked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LensAction {
+    /// Show the Check pane.
+    Check,
+    /// Compile the script and reload it into the game.
+    Run,
+}
+
+/// What the editor draws, faint, after a line's text
+/// (docs/apps/studio/guide/editor-guide-variants.md, "5. Game type scripts"): the line's
+/// parameter names in brackets, its settings values read out and its
+/// facts (a handler's worst-case ops), then its lens links.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LineNote {
+    /// 0-based.
+    pub line: usize,
+    /// Empty when the line has links only.
+    pub text: String,
+    pub links: Vec<(String, LensAction)>,
+}
+
+/// The analysis's hints and lenses as one note a line, in line order.
+pub fn line_notes(hints: &[ide::InlayHint], lenses: &[ide::CodeLens]) -> Vec<LineNote> {
+    use std::collections::BTreeMap;
+    #[derive(Default)]
+    struct Parts {
+        params: Vec<String>,
+        facts: Vec<String>,
+        links: Vec<(String, LensAction)>,
+    }
+    let mut lines: BTreeMap<usize, Parts> = BTreeMap::new();
+    let mut ordered: Vec<&ide::InlayHint> = hints.iter().collect();
+    ordered.sort_by_key(|h| h.position);
+    for h in ordered {
+        let at = lines.entry(h.position.line as usize).or_default();
+        if h.kind == Some(ide::PARAMETER_HINT) {
+            at.params.push(h.label.trim_end_matches(':').to_string());
+        } else {
+            at.facts.push(h.label.clone());
+        }
+    }
+    for l in lenses {
+        let at = lines.entry(l.range.start.line as usize).or_default();
+        let title = l.command.title.clone();
+        match l.command.command {
+            ide::lens_command::CHECK => at.links.push((title, LensAction::Check)),
+            ide::lens_command::RUN => at.links.push((title, LensAction::Run)),
+            _ => at.facts.push(title),
+        }
+    }
+    lines
+        .into_iter()
+        .map(|(line, p)| {
+            let mut pieces = Vec::new();
+            if !p.params.is_empty() {
+                pieces.push(format!("({})", p.params.join(", ")));
+            }
+            pieces.extend(p.facts);
+            LineNote { line, text: pieces.join("  \u{b7}  "), links: p.links }
+        })
+        .collect()
 }
 
 /// Where the last reload into the game stands.
@@ -668,6 +744,8 @@ impl RulesEditor {
                 diagnostics: ide::diagnostics(&self.text),
                 check: Some(workbench::check(&self.text)),
                 outline: outline::items(&self.text),
+                hints: ide::inlay_hints(&self.text, WHOLE),
+                lenses: ide::code_lenses(&self.text),
             };
             self.analysed = Some(self.text.clone());
             self.hover = None;

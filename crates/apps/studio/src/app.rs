@@ -21,6 +21,7 @@ pub mod ground;
 pub mod commands;
 pub mod edit_owner;
 pub mod content_sources;
+pub mod content_library;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
@@ -3204,6 +3205,8 @@ mod audition_tests;
 mod sound_mouth_tests;
 #[cfg(test)]
 pub(crate) mod map_cards_tests;
+#[cfg(test)]
+pub(crate) mod content_library_tests;
 #[cfg(test)]
 mod map_pack_tests;
 #[cfg(test)]

@@ -10,6 +10,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::content_library::{self as library, Section};
 use crate::app::content_sources::source_id;
 
 /// How long `wait` holds the call for the first look at the folder.
@@ -28,6 +29,13 @@ impl Provider for ContentApi {
                 r#"{"folder":"$CONTENT","wait":true}"#,
             ),
             def(
+                m::CONTENT_LIST,
+                "The Maps page's content library: the cards of its My, Official and Downloaded tabs. `section` (my, official or downloaded; every one when absent) picks whose cards `items` lists, `query` keeps the cards holding every word of it (in the title, kind, game, mode, source or detail), and `sections` counts the matches of each tab. My content is the edit target and the local content packages, map packages ick made and the open game type script's file, newest first; Official content is the disc folder's maps (the sources of content.sources) and the Halo 1 maps converted from them; Downloaded content is the map packages ick did not make (Live mod packs, imports) and the maps of a source opened from outside the disc folder. `wait` holds the call up to 10 s for the first look at the disc folder",
+                r#"{"section?":"my|official|downloaded","query?":"string","wait?":"boolean"}"#,
+                r#"{"sections":"[{section,label,count}]","items":"[{id,section,title,kind,game,mode,source,detail,description,picture,modified,opens,why_not}]"}"#,
+                r#"{"section":"my","query":"lockout"}"#,
+            ),
+            def(
                 m::CONTENT_INSTALL,
                 "Install a source of the disc folder (`id` from content.sources, or a kind when the folder holds one of it) with the installer h2 ark runs, as the background job install-content; answered at once with the job's id (job.log has its lines, content.sources its progress). REFUSED while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold",
                 r#"{"source":"string"}"#,
@@ -38,7 +46,7 @@ impl Provider for ContentApi {
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        if !matches!(method, m::CONTENT_SOURCES | m::CONTENT_INSTALL) {
+        if !matches!(method, m::CONTENT_SOURCES | m::CONTENT_LIST | m::CONTENT_INSTALL) {
             return None;
         }
         Some(call(app, method, &P(params)))
@@ -57,6 +65,21 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
                 app.poll_content();
             }
             Ok(app.content_json())
+        }
+        m::CONTENT_LIST => {
+            let section = match p.opt_str("section")? {
+                Some(s) => Some(Section::parse(s).ok_or_else(|| {
+                    err(code::INVALID_PARAMS, format!("section: {s:?} is not my, official or downloaded"))
+                })?),
+                None => None,
+            };
+            let query = p.opt_str("query")?.unwrap_or_default();
+            if p.bool("wait")? {
+                app.content_wait(WAIT);
+            } else {
+                app.poll_content();
+            }
+            Ok(library::list_json(app, section, query))
         }
         m::CONTENT_INSTALL => {
             app.poll_content();
