@@ -652,6 +652,7 @@ pub mod method {
     pub const SHELL_PANEL: &str = "shell.panel";
     pub const SHELL_MENU: &str = "shell.menu";
     pub const SHELL_MENUS: &str = "shell.menus";
+    pub const SHELL_COMMAND: &str = "shell.command";
     pub const SHELL_DIALOGS: &str = "shell.dialogs";
     pub const SHELL_DIALOG: &str = "shell.dialog";
     pub const AI_ASK: &str = "ai.ask";

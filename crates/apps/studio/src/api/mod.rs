@@ -54,7 +54,7 @@ mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
 mod colours;
-mod command;
+pub(crate) mod command;
 mod campaign_evolved_scan;
 mod campaign_evolved_import;
 pub(crate) mod command_methods;
@@ -1098,6 +1098,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"menu":"file"}"#,
     ),
     def(
+        m::SHELL_COMMAND,
+        "Type `text` into the command bar and press Enter: its first row runs when that row names the text (each word in its label, a tag's path or a field's value; any text with a > # @ : = prefix) and answers `ran` (the command.list id), `label`, `kind` and `result` (command.run's); anything else goes to the agent, the Chat's session in the Agent panel, as the bar's Ask row sends it, and answers `sent` {session, short, new (no session was named before), queued, panel}. The window's Chat sends it once its session runs; the reply shows in the Agent panel. REFUSED while the agent waits on a question in Rush view, and for the Chat's own socket. Empty text is INVALID_PARAMS",
+        r#"{"text":"string"}"#,
+        r#"{"ran?":"string","label?":"string","kind?":"string","result?":"any","sent?":"{session,short,new,queued,panel}"}"#,
+        r#"{"text":"Which tags does this level use most?"}"#,
+    ),
+    def(
         m::SHELL_DIALOGS,
         "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
         "{}",
@@ -1107,7 +1114,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_DIALOG,
         "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
+        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open|agent} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
@@ -1486,6 +1493,7 @@ impl Api {
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),
+            "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
             "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),

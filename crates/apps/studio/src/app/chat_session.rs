@@ -446,6 +446,52 @@ pub fn new_session_id() -> String {
     format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
+/// Where the Chat stands, as its pane last saw it (`ui/console/chat.rs`
+/// writes it each frame it draws): what the command bar's Ask row and its
+/// sending card say about where a message goes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ChatLink {
+    /// The pane has not looked yet.
+    #[default]
+    Unknown,
+    /// Checking the sign-in and the session.
+    Checking,
+    /// No `rush` found: why.
+    NoRush(String),
+    /// Neither Claude nor Codex is signed in to Rush.
+    SignedOut,
+    /// The session runs.
+    Ready,
+    /// The session runs and waits on the owner in Rush view (a question,
+    /// an approval): nothing is sent until they answer there.
+    NeedsYou,
+    /// The pane did not open: why.
+    Failed(String),
+}
+
+/// How a message to the Chat went (`App::send_to_agent`, then the
+/// Chat's `pump`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SendState {
+    /// In the outbox, waiting for the session.
+    Queued,
+    /// `rush session send` runs.
+    Sending,
+    /// Rush took it.
+    Sent,
+    /// Rush did not take it: why. The message stays queued.
+    Failed(String),
+}
+
+/// The last message the owner sent to the Chat and how it went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSend {
+    pub text: String,
+    /// The session it goes to.
+    pub session: String,
+    pub state: SendState,
+}
+
 /// A UUID in its 8-4-4-4-12 hex form.
 pub fn is_uuid(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
@@ -465,6 +511,32 @@ impl App {
     pub fn ask_chat(&mut self, message: String) {
         self.chat_outbox.push(message);
         self.command_panel = Some("chat".to_owned());
+    }
+
+    /// The command bar's send (`shell.command`, its Ask row): `text` to
+    /// the Chat's session, as [`Self::ask_chat`] queues it, the session
+    /// named first when there is none yet, so the answer can say where it
+    /// goes. The Chat starts a session it does not know under that id.
+    /// Answers the session and whether it is a new one.
+    pub fn send_to_agent(&mut self, text: &str) -> (String, bool) {
+        let fresh = self.chat_session.is_none();
+        let session = self.chat_session.get_or_insert_with(new_session_id).clone();
+        self.ask_chat(text.to_owned());
+        self.chat_sent = Some(ChatSend { text: text.to_owned(), session: session.clone(), state: SendState::Queued });
+        (session, fresh)
+    }
+
+    /// The Chat's `pump` on `message`: how its send went, kept for the
+    /// command bar when it is the last message sent.
+    pub fn chat_send_state(&mut self, message: &str, state: SendState) {
+        if let Some(sent) = self.chat_sent.as_mut().filter(|s| s.text == message) {
+            sent.state = state;
+        }
+    }
+
+    /// The messages waiting for the Chat's session.
+    pub fn chat_queued(&self) -> usize {
+        self.chat_outbox.len()
     }
 
     /// The map, package and scope an Agent request is about; `scope` is the

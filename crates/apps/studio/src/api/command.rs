@@ -141,3 +141,115 @@ impl Api {
         Ok(json!({"result": result}))
     }
 }
+
+/// What the command bar does with its text (docs/apps/studio/studio-chat.md,
+/// "One bar"): run its first row, or send the text to the agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// `entries[i]`, as Enter on it runs it.
+    Run(usize),
+    /// The agent's: the Chat's session.
+    Ask,
+}
+
+/// The prefixes that make the text a search of one kind (`>` commands,
+/// `#` tags, `@` objects, `:` places, `=` field values).
+const PREFIXES: [char; 5] = ['>', '#', '@', ':', '='];
+
+/// The bar's routing of `text` over `entries` (`command.list`'s rows for
+/// it, in order): the first row runs when it names the text ([`names`]) or
+/// the text starts with a prefix; with no row, or a first row that does
+/// not name it, the text goes to the agent.
+pub(crate) fn route(text: &str, entries: &[Value]) -> Route {
+    let text = text.trim();
+    // The bar lists the API's methods last: its first row is the first
+    // that is not one.
+    let first = entries.iter().position(|e| e["kind"] != "method").unwrap_or(0);
+    match entries.get(first) {
+        Some(_) if text.starts_with(PREFIXES) => Route::Run(first),
+        Some(row) if names(row, text) => Route::Run(first),
+        _ => Route::Ask,
+    }
+}
+
+/// Whether `row` names `text`: each of its words, case-blind, is in the
+/// row's label or shortcut, a destination's place (a tag's path, a
+/// level's), or a field's crumbs and value. A command's description is
+/// prose and never counts, so a sentence for the agent does not run the
+/// command whose description happens to hold its words.
+pub(crate) fn names(row: &Value, text: &str) -> bool {
+    let s = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_owned();
+    let mut hay = vec![s(row, "label"), s(row, "shortcut")];
+    if !matches!(row["kind"].as_str(), Some("command" | "method")) {
+        hay.push(s(row, "detail"));
+    }
+    let field = &row["field"];
+    if field.is_object() {
+        hay.push(s(field, "value"));
+        hay.extend(field["crumbs"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
+    }
+    let hay = hay.join(" ").to_lowercase();
+    let mut words = text.split_whitespace().peekable();
+    words.peek().is_some() && words.all(|w| hay.contains(&w.to_lowercase()))
+}
+
+impl Api {
+    /// `shell.command {text}`: the command bar's Enter on `text`
+    /// ([`route`]): a row that names it runs (`command.run`), anything
+    /// else goes to the agent (`App::send_to_agent`).
+    pub(super) fn shell_command(&mut self, app: &mut App, p: &P) -> Reply {
+        let text = p.str("text")?.trim().to_owned();
+        if text.is_empty() {
+            return Err(err(code::INVALID_PARAMS, "text is empty: give a command, a page, a tag or a message for the agent"));
+        }
+        // The rows the bar lists (`ui::palette::LIMIT`), so its first row is the bar's.
+        let listed = self.call(app, m::COMMAND_LIST, json!({"query": text, "mode": "all", "limit": 200}))?;
+        let entries = listed["entries"].as_array().cloned().unwrap_or_default();
+        if let Route::Run(i) = route(&text, &entries) {
+            let row = &entries[i];
+            let result = self.call(app, m::COMMAND_RUN, json!({"id": row["id"], "query": text, "mode": "all"}))?;
+            return Ok(json!({"ran": row["id"], "label": row["label"], "kind": row["kind"], "result": result["result"]}));
+        }
+        if app.chat_link == crate::app::chat_session::ChatLink::NeedsYou {
+            let mut e = err(code::REFUSED, "The agent waits on a question or an approval: answer it in Rush view first");
+            e.data = Some(json!({"why": "needs_you"}));
+            return Err(e);
+        }
+        let (session, new) = app.send_to_agent(&text);
+        Ok(json!({"sent": {
+            "session": session,
+            "short": crate::app::chat_session::short_id(&session),
+            "new": new,
+            "queued": app.chat_queued(),
+            "panel": "agent",
+        }}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_runs_a_row_that_names_the_text_and_sends_the_rest() {
+        let command = json!({"kind": "command", "label": "Command bar...", "detail": "Go to anything, run any command", "shortcut": "Cmd+K"});
+        let tag = json!({"kind": "tag", "label": "battle_rifle", "detail": r"objects\weapons\rifle\battle_rifle"});
+        let field = json!({"kind": "field", "label": "Rounds per second", "detail": "",
+            "field": {"value": "9.5", "crumbs": ["Barrels", "0"]}});
+        let method = json!({"kind": "method", "label": "shell.front", "detail": "Bring a tab forward"});
+        // Every word in the label, a tag's path or a field's value and crumbs.
+        assert_eq!(route("command bar", &[command.clone()]), Route::Run(0));
+        assert_eq!(route("rifle weapons", &[tag.clone()]), Route::Run(0));
+        assert_eq!(route("barrels 9.5", &[field.clone()]), Route::Run(0));
+        // A command's description is prose: a sentence holding its words is the agent's.
+        assert_eq!(route("go to anything", &[command.clone()]), Route::Ask);
+        assert_eq!(route("make the grunts more aggressive", &[tag.clone()]), Route::Ask);
+        assert_eq!(route("make the grunts more aggressive", &[]), Route::Ask);
+        // A prefix is a search of one kind: its first row runs.
+        assert_eq!(route("#brfl", &[tag.clone()]), Route::Run(0));
+        assert_eq!(route("#brfl", &[]), Route::Ask);
+        // The bar lists the API's methods last, so its first row is the tag.
+        assert_eq!(route("battle_rifle", &[method.clone(), tag]), Route::Run(1));
+        assert_eq!(route("shell.front", &[method]), Route::Run(0));
+    }
+}
