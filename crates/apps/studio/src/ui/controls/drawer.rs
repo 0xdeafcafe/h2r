@@ -140,6 +140,65 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
     Head { ui, left: x, right, end: Some(x + w), bottom: y + h }
 }
 
+/// A tab's inset either side of its word in [`head_tabs`].
+const TAB_PAD: f32 = 6.0;
+
+/// Start the head of a pane that shows one of several views (Console's
+/// Terminal, Agent and Director): `glyph` in the accent where a head's mark
+/// goes, then the views' names as its title, the current one in the Medium
+/// face with the 2 pt accent underline, the others dim, each a tab. The
+/// first name sits where a [`head`]'s title does, so two heads side by
+/// side line up. Each tab keeps the id `{id}-{i}`. The index picked, never
+/// the current one's.
+pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], selected: usize) -> (Head<'ui>, Option<usize>) {
+    let [x, y] = ui.cursor_screen_pos();
+    let right = x + ui.content_region_avail()[0];
+    let h = theme::control_h();
+    ui.dummy([GLYPH, h]);
+    let ty = text_y(ui, y, h);
+    let gw = ui.calc_text_size(glyph)[0];
+    theme::paint().add_text([(x + (GLYPH - gw) * 0.5).round(), ty], theme::ACCENT, glyph);
+    let mut end = x + GLYPH;
+    let mut picked = None;
+    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, theme::space().item_spacing[1]]));
+    for (i, name) in names.iter().enumerate() {
+        let on = i == selected;
+        // Measured in the Medium face whether picked or not, so a tab keeps
+        // its place when it is picked.
+        let tw = {
+            let _medium = theme::push_medium(ui);
+            ui.calc_text_size(name)[0]
+        };
+        let w = tw + 2.0 * TAB_PAD;
+        let at = if i == 0 { x + GLYPH + GAP - TAB_PAD } else { end };
+        ui.same_line_with_spacing(0.0, 0.0);
+        ui.set_cursor_screen_pos([at, y]);
+        let label = format!("{name}###{id}-{i}");
+        let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
+        record(Kind::Tab, &label);
+        let dl = theme::paint();
+        if (hovered || held) && !on {
+            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], if held { theme::PRESS } else { theme::HOVER })
+                .rounding(theme::CONTROL_R)
+                .filled(true)
+                .build();
+        }
+        let medium = on.then(|| theme::push_medium(ui)).flatten();
+        let shown_w = ui.calc_text_size(name)[0];
+        dl.add_text([(at + (w - shown_w) * 0.5).round(), ty], if on || hovered { theme::TEXT } else { theme::DIM }, name);
+        drop(medium);
+        if on {
+            dl.add_rect([at + TAB_PAD, y + h - 2.0], [at + w - TAB_PAD, y + h], theme::ACCENT).filled(true).build();
+        }
+        theme::nav_ring(ui);
+        if clicked && !on {
+            picked = Some(i);
+        }
+        end = at + w;
+    }
+    (Head { ui, left: x, right, end: Some(end), bottom: y + h }, picked)
+}
+
 /// A segment of a [`Head::filter`]: its word and, when known, how many
 /// rows it holds.
 pub type Segment<'a> = (&'a str, Option<usize>);
@@ -427,6 +486,13 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
 /// A heading inside a panel's body: its title in the Medium face, the
 /// faint count, then a hairline to the right edge, one row high.
 pub fn section(ui: &Ui, title: &str, count: Option<usize>) {
+    section_note(ui, title, count, "");
+}
+
+/// A [`section`] head with a faint `note` at the right end of its
+/// hairline: what the section's rows reach together (`1 map`), never
+/// their count again.
+pub fn section_note(ui: &Ui, title: &str, count: Option<usize>, note: &str) {
     let h = theme::row_h();
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
@@ -447,9 +513,22 @@ pub fn section(ui: &Ui, title: &str, count: Option<usize>) {
         dl.add_text([at, ty], theme::FAINT, &n);
         at += ui.calc_text_size(&n)[0] + GAP;
     }
+    let mut end = x + w;
+    if !note.is_empty() {
+        // Its right edge is the rows' own, inside the row inset.
+        let right = end - super::row_inset();
+        let shown = theme::fit(ui, note, (right - at - 2.0 * GAP).max(0.0));
+        if !shown.is_empty() {
+            let nw = ui.calc_text_size(&shown)[0];
+            end = right - nw;
+            dl.add_text([end, ty], theme::FAINT, &shown);
+            end -= GAP;
+            record(Kind::Readout, note);
+        }
+    }
     let mid = (y + h * 0.5).round() + 0.5;
-    if at < x + w {
-        dl.add_line([at, mid], [x + w, mid], theme::RULE).build();
+    if at < end {
+        dl.add_line([at, mid], [end, mid], theme::RULE).build();
     }
 }
 
@@ -678,6 +757,16 @@ pub fn empty(ui: &Ui, glyph: &str, title: &str, hint: &str, action: Option<(&str
             false
         }
     }
+}
+
+/// Put the next pane beside the list pane just drawn, a hairline between
+/// them from the list's top to its foot, so the list's scrollbar stands
+/// against an edge rather than in the open.
+pub fn beside(ui: &Ui) {
+    let ([_, top], [right, foot]) = (ui.item_rect_min(), ui.item_rect_max());
+    ui.same_line();
+    let x = ((right + ui.cursor_screen_pos()[0]) * 0.5).floor() + 0.5;
+    theme::paint().add_line([x, top], [x, foot], theme::RULE).build();
 }
 
 /// A panel's scrolling body under its head: [`theme::panel_body`].

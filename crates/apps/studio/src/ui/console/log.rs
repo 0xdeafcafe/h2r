@@ -335,10 +335,11 @@ pub(crate) fn short_paths(text: &str) -> String {
         .join(" ")
 }
 
-/// One row of the app log: the time right-aligned in 44 pt (code font,
-/// `FAINT`), the text at 56 in the severity's colour, paths as file names and the
-/// whole line as the tooltip when it was cut or shortened.
-pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f64, tone: [f32; 4], text: &str) {
+/// One row of the app log: the time right-aligned in 44 pt (the text's
+/// face in `FAINT`, the drawer's meta style), the text at 56 in the
+/// severity's colour, paths as file names and the whole line as the
+/// tooltip when it was cut or shortened.
+pub(crate) fn app_row(ui: &Ui, pick: &mut Pick, row: usize, at: f64, tone: [f32; 4], text: &str) {
     let width = ui.content_region_avail()[0].max(1.0);
     let origin = ui.cursor_screen_pos();
     {
@@ -356,10 +357,8 @@ pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f
     let time = format!("{at:.2}");
     let dl = ui.get_window_draw_list();
     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
-    {
-        let _code = ui.push_font(fonts.code);
-        dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
-    }
+    // The time in the kit's meta style: the text's own face, faint.
+    dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
     let ink = if tone == theme::ERROR { theme::ERROR } else { theme::TEXT };
     dl.add_text([origin[0] + TEXT_AT, y], ink, &shown);
     if hovered && shown != text {

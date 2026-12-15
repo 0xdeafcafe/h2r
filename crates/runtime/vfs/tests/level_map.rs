@@ -129,8 +129,6 @@ type Answer = std::result::Result<Option<LevelImage>, String>;
 struct Fake {
     answers: HashMap<(String, String), Answer>,
     id_checks: usize,
-    /// The thread of each `image` and `build_job` call, with its level.
-    calls: Vec<(std::thread::ThreadId, String)>,
 }
 impl Fake {
     fn answer(&self, level: &str, sandbox: &str) -> Answer {
@@ -146,16 +144,7 @@ impl LevelBuilds for Fake {
         self.answer(level, sandbox).map(|a| a.map(|i| i.id))
     }
     fn image(&mut self, level: &str, sandbox: &str) -> Answer {
-        self.calls.push((std::thread::current().id(), level.to_owned()));
         self.answer(level, sandbox)
-    }
-    fn build_job(
-        &mut self,
-        level: &str,
-        _sandbox: &str,
-    ) -> std::result::Result<Option<vfs::level_map::BuildJob>, String> {
-        self.calls.push((std::thread::current().id(), level.to_owned()));
-        Ok(None)
     }
 }
 
@@ -452,102 +441,4 @@ fn studio_pins_the_open_layout_and_streams_raw_ranges_on_both_paths() {
         assert_eq!(offer.read_at(path, at, &mut range).unwrap(), range.len());
         assert_eq!(range, &data[at as usize..at as usize + range.len()]);
     }
-}
-
-/// Three store levels at data-partition paths, each with an image under
-/// `halo1` and `halo2`, served over a disc that holds none of them, with
-/// `sandbox` in force from the start.
-fn table_rig(sandbox: &str) -> (Rig, LevelMapBackend<Disc>, Vec<(String, Vec<u8>, Vec<u8>)>) {
-    use vfs::level_map::LevelPaths;
-    let r = rig();
-    r.active.set(sandbox);
-    let paths = LevelPaths::default();
-    let mut levels = Vec::new();
-    for (i, l) in ["t0", "t1", "t2"].iter().enumerate() {
-        let one = bytes(40 + i as u8, LEN);
-        let two = bytes(60 + i as u8, LEN + 0x20);
-        let a = image(&r.dir.0, &r.dir.0, &format!("{l}a"), &one);
-        let b = image(&r.dir.0, &r.dir.0, &format!("{l}b"), &two);
-        r.give(l, "halo1", Ok(Some(a)));
-        r.give(l, "halo2", Ok(Some(b)));
-        paths.register(&format!("offer{i}\\{l}.map"), l);
-        levels.push((format!("offer{i}\\{l}.map"), one, two));
-    }
-    let shared = SharedBuilds(r.fake.clone() as Arc<Mutex<dyn LevelBuilds>>);
-    let table = LevelMapBackend::on_paths(
-        Disc("maps\\level.map".into(), r.disc.clone()),
-        &r.dir.0,
-        shared,
-        r.active.clone(),
-        paths,
-    );
-    (r, table, levels)
-}
-
-fn read_all(b: &mut LevelMapBackend<Disc>, path: &str, len: usize) -> Vec<u8> {
-    let mut buf = vec![0u8; len];
-    assert_eq!(b.read_at(path, 0, &mut buf).unwrap(), len);
-    buf
-}
-
-/// The thread that asks for a level (the game's, whose map list opens
-/// every multiplayer level) never builds, opens or checks one: a level
-/// not yet ready resolves on a thread of its own, over the DVD as over
-/// the data partition's table, and serves the same bytes.
-#[test]
-fn level_map_a_load_on_the_game_thread_never_builds() {
-    let game = std::thread::current().id();
-    let (r, mut table, levels) = table_rig("halo1");
-    for (path, one, _) in &levels {
-        assert_eq!(table.stat(path).unwrap().end_of_file, LEN as u64);
-        table.opened(path);
-        assert_eq!(read_all(&mut table, path, LEN), *one);
-        table.closed(path);
-    }
-    let mut dvd = rig();
-    let built = bytes(9, LEN);
-    let img = image(&dvd.dir.0, &dvd.dir.0, "dddd", &built);
-    dvd.give("level", "halo1", Ok(Some(img)));
-    dvd.active.set("halo1");
-    assert_eq!(dvd.read(LEN), built);
-    for fake in [&r.fake, &dvd.fake] {
-        let calls = &fake.lock().unwrap().calls;
-        assert!(!calls.is_empty(), "the levels were built somewhere");
-        assert!(
-            calls.iter().all(|(thread, _)| *thread != game),
-            "a build ran on the asking thread: {calls:?}"
-        );
-    }
-}
-
-/// The table's levels are built and opened ahead under the sandbox in
-/// force, once each: the map list reading every level again (past the
-/// two idle images the backend holds) asks for no build, and a new
-/// sandbox resolves each level again under it.
-#[test]
-fn level_map_table_levels_are_ready_ahead_once_per_sandbox() {
-    let (r, mut table, levels) = table_rig("halo1");
-    assert!(table.settle(std::time::Duration::from_secs(30)));
-    assert_eq!(table.ready_levels(), 3);
-    let builds = |r: &Rig| r.fake.lock().unwrap().calls.len();
-    // build_job and image, once per level.
-    assert_eq!(builds(&r), 6);
-    for _ in 0..3 {
-        for (path, one, _) in &levels {
-            table.opened(path);
-            assert_eq!(read_all(&mut table, path, LEN), *one);
-            table.closed(path);
-        }
-    }
-    assert_eq!(builds(&r), 6, "a listing read no level again");
-
-    r.active.set("halo2");
-    assert!(table.settle(std::time::Duration::from_secs(30)));
-    assert_eq!(builds(&r), 12);
-    for (path, _, two) in &levels {
-        table.opened(path);
-        assert_eq!(read_all(&mut table, path, LEN + 0x20), *two);
-        table.closed(path);
-    }
-    assert_eq!(builds(&r), 12);
 }

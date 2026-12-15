@@ -85,8 +85,8 @@ level's next load; `--set game.sandbox=<id>` sets it for one run of
 package, `T:\$c\<offer>\<map>.map` ([map-pack.md](../../../formats/content/map-pack.md),
 "Loading"); the vfs level backend (`vfs::LevelMapBackend`,
 `crates/runtime/vfs/src/level_map.rs`) answers that path and
-`d:\maps\<map>.map` for a store level, with the image for (level,
-sandbox), built and opened off the game thread. Over the data partition, `boot::map_slots` reads content
+`d:\maps\<map>.map` for a store level, building the image for (level,
+sandbox) on open. Over the data partition, `boot::map_slots` reads content
 package slots (`t:\$c\<offer>\<map>.map`, `map_slots::slot_file`); the
 game's cached copy of a level whose sandbox changed is dropped
 (`Backend::map_changed`) and the next load copies the new image.

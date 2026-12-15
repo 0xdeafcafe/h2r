@@ -82,29 +82,7 @@ The support comes from data, one function a mode
 | Mode | A map supports it when | A variant supports it when |
 |---|---|---|
 | Firefight | it is a kit package (`Firefight · <map>`), an installed kit package names it, or the game builds a kit for it (`lobby_start::BUILTIN_KIT_MAPS`); with a wave set made for one map, only that map (`map_modes::firefight_support`) | its document has AI ground (`forge::files::variants::Listed::ground`) and the wave set takes the map |
-| Siege | its census has a `siege_site`, a territory, a `siege_goal` or the defending team's flag stand (`rules::gate::siege_objectives`, through `rules_gate::siege_supports` over the map file, [told off the game thread](#siege-told-off-the-game-thread)) | the census of the map with the variant's edits has one (`rules::gate::siege_supports_variant`) |
-
-### Siege, told off the game thread
-
-A Siege answer needs a census: the map file read through the VFS and
-parsed (`rules_gate::Sources::census`). Select Map's constructor
-(`Selection::begin_picker`) runs on the game thread, so it reads only
-answers told before and never runs a census
-(`crates/extensions/game-core/src/rules_gate/siege.rs`):
-
-| Step | Where |
-|---|---|
-| the picker asks about each map and variant (`siege_supports`, `siege_supports_variant`) | game thread: a lookup; a map not told yet is queued and is not Siege for this open |
-| the census of each queued map | the `siege-census` thread |
-| the listed maps are queued when the catalogue is read (`prepare_sources`, `Selection::set`) and when the gate's sources are installed (`rules_gate::install`) | the caller: queueing only |
-
-An answer, a census that could not tell included, is kept by list id,
-path and saved variant (file and document id), under the sandbox in
-force and the tag store's revisions (`siege::Stamp`, `Sources::store_stamp`).
-The worker reads that stamp every second: when it moves, every kept
-answer is told again, and until then those maps read as not Siege. A new
-catalogue drops the answers of the maps it no longer lists and keeps the
-rest. Test: `begin_picker_never_runs_a_census_on_the_calling_thread`.
+| Siege | its census has a `siege_site`, a territory, a `siege_goal` or the defending team's flag stand (`rules::gate::siege_objectives`, through `rules::gate::siege_supports` over the map file) | the census of the map with the variant's edits has one (`rules::gate::siege_supports_variant`) |
 
 **A row supports the union** of what the map does and what its variants
 do (`View::support`; `View::own` is the map's alone). The filter, the

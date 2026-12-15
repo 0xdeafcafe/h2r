@@ -1871,7 +1871,7 @@ impl Studio {
                         Status::Info(_) => theme::DIM,
                         Status::Error(_) => theme::ERROR,
                     };
-                    console::app_row(ui, &self.fonts, &mut self.log_pick, i, line.at, color, line.status.text());
+                    console::app_row(ui, &mut self.log_pick, i, line.at, color, line.status.text());
                 }
                 if app.log().len() != self.log_seen {
                     self.log_seen = app.log().len();

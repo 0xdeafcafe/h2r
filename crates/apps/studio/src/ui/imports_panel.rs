@@ -402,31 +402,44 @@ fn map_row(ui: &Ui, r: &MapRow, picked: bool) -> bool {
     let top = y + ((pitch - line) * 0.5).round();
     let (status, colour) = map_status(r);
     let gap = theme::space().item_spacing[0];
-    let (stem_x, status_x, meta_y) = if stacked {
-        (0.0, (width * 0.38).floor(), top + line + 2.0)
-    } else {
-        ((width * 0.42).floor(), (width * 0.64).floor(), top)
-    };
-    let title_room = if stacked { width } else { stem_x - gap };
-    let stem_end = if status.is_empty() { width } else { status_x - gap };
     let mut cut = false;
     {
         let draw = ui.get_window_draw_list();
-        for (text, ink, left, y, room) in [
-            (r.title.as_str(), theme::TEXT, 0.0, top, title_room),
-            (r.stem.as_str(), theme::FAINT, stem_x, meta_y, stem_end - stem_x),
-            (status.as_str(), colour, status_x, meta_y, width - status_x),
-        ] {
+        let mut put = |text: &str, ink: [f32; 4], left: f32, y: f32, room: f32| {
             if text.is_empty() {
-                continue;
+                return;
             }
             if room < line {
                 cut = true;
-                continue;
+                return;
             }
             let fitted = controls::fit_text(ui, text, room);
             cut |= fitted != text;
             draw.add_text([x + left, y], ink, &fitted);
+        };
+        if stacked {
+            // Narrow: the title on its own line, the code and the state under it.
+            let meta_y = top + line + 2.0;
+            put(r.title.as_str(), theme::TEXT, 0.0, top, width);
+            let status_x = (width * 0.38).floor();
+            let stem_end = if status.is_empty() { width } else { status_x - gap };
+            put(r.stem.as_str(), theme::FAINT, 0.0, meta_y, stem_end);
+            put(status.as_str(), colour, status_x, meta_y, width - status_x);
+        } else {
+            // The drawer row's shape: the title at the left, the map's code in
+            // the faint meta slot at the right edge, its state just before it.
+            let right = width - controls::row_inset();
+            let stem_w = ui.calc_text_size(&r.stem)[0].min(right * 0.3);
+            let stem_x = right - stem_w;
+            put(r.stem.as_str(), theme::FAINT, stem_x, top, stem_w + 1.0);
+            let mut end = stem_x - 2.0 * gap;
+            if !status.is_empty() {
+                let status_w = ui.calc_text_size(&status)[0].min(end * 0.45);
+                let status_x = end - status_w;
+                put(status.as_str(), colour, status_x, top, status_w + 1.0);
+                end = status_x - 2.0 * gap;
+            }
+            put(r.title.as_str(), theme::TEXT, 0.0, top, end);
         }
     }
     if cut && ui.is_item_hovered() {

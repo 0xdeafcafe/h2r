@@ -1,7 +1,7 @@
 # Game capabilities: what each game declares, and the bridge every object crosses
 
-Status: Partly built. Slice 0 is built (the registry, a manifest per game, `h2 games`); no router reads the answers yet. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
-Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` and `crates/games/campaign-evolved-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` (registration). Tests: `crates/engine/game-registry/src/tests.rs`, each manifest crate's `answers_keep_the_rules`.
+Status: Partly built. Slice 0 (the registry, a manifest per game, `h2 games`) and slice 1 (vehicles: every vehicle crosses a registered step, Halo 2's included) are built; the routers read the registered steps, not yet a recorded bridge. It takes over slice 5 of [cross-game-data.md](cross-game-data.md) ("Model words and one router") and extends it to Halo 2 and to features that are not facets (dual wielding, animation modes).
+Code: `crates/engine/game-registry/src/lib.rs` (`Capability`, `Game`, `register`), `crates/games/{h1,h2,h3}-game/src/lib.rs` and `crates/games/campaign-evolved-game/src/lib.rs` (the manifests), `crates/apps/h2-tools/src/games_cmd.rs` (`h2 games`), `crates/apps/boot/src/lib.rs` (registration), `crates/engine/sim-objects/src/{movement,steps,vehicle,vehicle_behaviour}.rs` (the vehicle routers, `vehicle::Halo2Step`). Tests: `crates/engine/game-registry/src/tests.rs`, each manifest crate's `answers_keep_the_rules`, `sim_objects::movement::tests` (the route table).
 Switch: none.
 
 Every game, Halo 2 included, registers a **manifest** that answers every
@@ -31,8 +31,8 @@ back in silence.
 |---|---|---|
 | A game says what it can do | nowhere; inferred from `TagFormat`, path prefixes, sandbox words | its manifest, one answer per capability |
 | A new capability | a branch per game that needs it, found by playing | a compile error in every game until each answers |
-| Halo 2's content | skips the path (`movement::route` returns `Route::Halo2` first) | crosses its own bridge like any game's |
-| A missing piece | quietly Halo 2's update (vehicles), or a gap (bipeds) | a named bridge or a build error, per object |
+| Halo 2's content | its vehicles cross Halo 2's registered step (`vehicle::Halo2Step`); its bipeds take Halo 2's update (its step serves none); the other routers still return Halo 2's update for `halo2` first | crosses its own bridge like any game's |
+| A missing piece | a named gap, then Halo 2's update (vehicles, bipeds) | a named bridge or a build error, per object |
 
 ## Terms
 
@@ -103,9 +103,11 @@ h2_game::register(); h1_game::register(); h3_game::register(); campaign_evolved_
 | `Game::problems` | a required capability answered `off`, an empty note; `register` panics on either |
 | `h2 games list`, `h2 games explain [GAME|CAPABILITY]` | the answers, with owed ones marked (`h2-tools` `games_cmd.rs`) |
 
-Halo 2 registers like any other game. Its steps will wrap the engine's
-native updates (slice 1 onwards), so the router treats Halo 2 the same as
-any other game.
+Halo 2 registers like any other game. Its steps are the engine's native
+updates, marked native (`MovementStep::native`) so the router runs them in
+place: its vehicle step is built (`sim_objects::vehicle::Halo2Step`, slice
+1), the others come with their routers. The router treats Halo 2 the same
+as any other game.
 
 ## Match-wide capabilities
 
@@ -156,10 +158,10 @@ it there and never asks which game a tag came from.
 
 | | Today | With capabilities |
 |---|---|---|
-| Halo 2 | `movement::route` short-circuits to `Route::Halo2` (`sim-objects/src/movement.rs`); `vehicle_behaviour::for_vehicle` returns none | `own`: Halo 2's update registered as the `halo2` vehicle step |
-| Halo 1 | `Halo1Movement` claims `TagFormat::Halo1`, then reads the `H1MV` mark; the contact filter works out the vehicle's game again | `own`: the step and the contact filter are the bridge's run half, routed by the recorded bridge |
-| Halo 3 | no step; `Halo3Vehicle` behaviour layered after Halo 2's physics | `host` for drive, `own` for behaviour |
-| Any vehicle, other gameplay | the build refits or makes the drive through the hub (`sandbox_source/vehicle_drive.rs`); at run, `route` picks by `MovementModel` and format, and a vehicle lacking the model's data runs Halo 2's update with no gap | the same build; at run, the recorded bridge; no quiet fallback |
+| Halo 2 | `own` (built): Halo 2's update is the `halo2` vehicle step (`sim_objects::vehicle::Halo2Step`, registered by `boot`), a native step that `movement::route` runs in place (`Route::Native`: no call, no allocation, the claim's one lookup); `vehicle_behaviour::for_vehicle` has no Halo 2 arm and Halo 2 registers no behaviour | the same, routed by the recorded bridge |
+| Halo 1 | `own`: `Halo1Movement` claims a vehicle by its `h1mv` mark and pins Halo 1's format; the contact filter works out the vehicle's game again | `own`: the step and the contact filter are the bridge's run half, routed by the recorded bridge |
+| Halo 3 | `host` (built): its step moves bipeds only, so `MovementSteps::vehicle_claim` hands its vehicles to the native step; `Halo3Vehicle` behaviour layered after Halo 2's physics | `host` for drive, `own` for behaviour |
+| Any vehicle, other gameplay | the build refits or makes the drive through the hub (`sandbox_source/vehicle_drive.rs`); at run, `route` picks by `MovementModel` and the data the definition carries; a vehicle lacking the step's data, or whose game has no step, is a named gap (`movement::Gaps`), then Halo 2's update | the same build; at run, the recorded bridge; no quiet fallback |
 
 ### Dual wielding
 
@@ -233,7 +235,7 @@ unaffected. This list replaces its slice 5.
 | # | Slice | Adds | Deletes | Check |
 |---|---|---|---|---|
 | 0 | Registry and manifests (built) | `game-registry`, `h1-game`, `h2-game`, `h3-game`, `campaign-evolved-game` answering as today's code behaves; `h2 games list|explain` | nothing | the printed answers match the inventory above |
-| 1 | Vehicles | the `vehicle.drive` and `vehicle.behaviour` routers; Halo 2's registered vehicle step; the recorded bridge | the Halo 2 short-circuit and the quiet vehicle fallback in `movement::route`; `for_vehicle`'s Halo 2 none | the headless behaviour suite per Gameplay |
+| 1 | Vehicles (built, but the recorded bridge: the router reads the registered steps) | the `vehicle.drive` and `vehicle.behaviour` routers; Halo 2's registered vehicle step; the recorded bridge | the Halo 2 short-circuit and the quiet vehicle fallback in `movement::route`; `for_vehicle`'s Halo 2 none | the headless behaviour suite per Gameplay |
 | 2 | Dual wield | the capability, the Gameplay want, Halo 1's answer | the accidental refusal in `arsenal.rs` | a dual-wield mix under each Gameplay |
 | 3 | Animation modes | mode coverage in the answer | `campaign_seats` in the sandbox files | the seat and dual modes per mix |
 | 4 | Health and HUD | answers for `unit.health` and `hud` | `HealthModel`, `HudStyle`'s game arms, the `Built` booleans | `hud.render` per mix |
@@ -242,7 +244,7 @@ unaffected. This list replaces its slice 5.
 
 ## Not verified
 
-- That Halo 2's native vehicle update can be wrapped as a step without a frame-time cost. It runs from the recompiled code today.
+- Slice 1 under each Gameplay in the headless behaviour suite. The route table and the vehicle update's routes are unit-tested (`sim_objects::movement::tests`, `sim_objects::vehicle::tests`, `h1_sim` `gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle`).
 - The owed answers: `h2 games list` counts them per game; each note names what runs instead.
 - That the Halo 3 HUD takes the build's health meter fit and draws two weapons. Neither was run.
 - Campaign Evolved registers `campaign-evolved-game`, which answers every capability through its manifest.

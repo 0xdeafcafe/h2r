@@ -131,7 +131,7 @@ The main file of a key is the first disc map's copy under the first converter th
 
 A level's own scenario, BSPs and lightmaps are never the disc's. The main file is no stand-in for what the disc's levels read: it can be an older converter's copy, such as a grenade's `jpt!` without the Halo 1 format marker, whose explosion does no damage. Evidence: [note](notes/2026-12-07-halo-pc-disc-copies.md).
 
-### Superseded versions
+### Sweeping old variants
 
 Each converter bump that changes a key's bytes stores the new copy as a
 variant (`<key>~<hash>`) beside the old ones. After its last commit, every
@@ -333,7 +333,7 @@ flowchart TD
   G --> S
 ```
 
-The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`; a table level's comes back from the ready ones, [Resolved ahead](#resolved-ahead)), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
+The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
 
 A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
 
@@ -367,8 +367,13 @@ map by its game-prefixed file stem, such as `halo3_guardian`.
 The sandbox's swaps apply to each placement kind, the globals' player units and the multiplayer lists; the per-build parts (sound gestalt, locale rows, sky scale, bitmap blocks, low-detail region) are made after the closure. An image's id covers the scenario key, sandbox rows, store revision, extraction identity, package set and builder version. Details and the key table: [reference](notes/2026-12-05-asset-store-reference.md#build-on-load).
 
 The VFS checks build ids only for maps it has served. For each sandbox tag and `extract.toml`, `SandboxLevels` hashes the current file bytes before reusing a canonical hash. A changed file is decoded again even if its length and modification time match. Failed reads and decodes are retried at the next check.
-`level_sandbox::sweep` (run by `h2 import halo1` and `h2 tags extract`)
-deletes images whose recorded store revision is not current.
+`level_sandbox::sweep_data` runs after every Halo 1 import (`h2 import halo1` and the start import, `h1_store_import::import`), every Halo 3 import (`h3_store_import::import`) and `h2 tags extract` (`store_prepare::prepare`). It deletes an image when
+
+- its entry records another `BUILDERS_VERSION` or `SANDBOX_BUILD_VERSION`;
+- a game revision it recorded (`ImageEntry::revisions`, by game folder) is not that game's current `<store>/<game>/revision`; each game is compared by itself, so an image built from both `halo1` and `halo3` stays while both are current; or
+- another image of the same level, sandbox and revisions has a newer entry: the newest stays, so a level built twice at one revision keeps one image.
+
+An image that read no imported tag records no revision and is subject to the first and last rules only. A level removed from or failing in the store changes its game's revision, so its images go with the next sweep.
 
 Campaign images built from scenarios use [slots 4 and 5](../../runtime/cache-slots.md#converted-campaign-slots), including Halo 2 under any sandbox.
 Both the initial build and package pass (`onto::build_sandbox_items`) use `level_sandbox::file_size_limit`, bounded by `map::writer::store_campaign_file_limit`: `VIEW_STORE_CAMPAIGN_FILE_LIMIT` (`0x2bc0_0000`) with `map-copy.alias`, else `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` (`0x2800_0000`) ([rows past the host files](../../runtime/cache-slots.md#rows-past-the-host-files)).
@@ -376,24 +381,12 @@ Both the initial build and package pass (`onto::build_sandbox_items`) use `level
 Store multiplayer images use [slot 3](../../runtime/cache-slots.md#native-multiplayer-slot) and `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` (`0x2080_0000`).
 A level over its limit fails with `map exceeds the engine's cache size limit`. The independent tag memory check applies to every build.
 
-The build runs off the opening thread ([Resolved ahead](#resolved-ahead)): a
-multiplayer level is built for the sandbox in force before the list or the
-lobby opens it, so the open is usually a hit. A non-empty `closure.missing` fails the build with the
+The build runs on the opening thread, behind the loading screen; the lobby
+starts it when the map or sandbox is chosen (`level_sandbox::warm`), so the
+open is usually a hit. A non-empty `closure.missing` fails the build with the
 keys, and the game returns to the menu. A network game's peers build the
 same image: the `LevelId` travels as a retail level's identity does
 ([asset-store.md](../../tools/workspace/asset-store.md), "Identity on the network and in films").
-
-### Resolved ahead
-
-No level is built, opened or checked on the thread that asks the backend for it (`crates/runtime/vfs/src/level_map/ahead.rs`). That thread is often the game's: its file I/O and its host hooks. (The Select Map census, which opens every multiplayer level, runs on its own thread: [map-select.md](../../extensions/game/map-select.md#siege-told-off-the-game-thread).)
-
-| Thread | Does |
-|---|---|
-| `vfs-level-ahead`, one per backend over a `LevelPaths` table (the data partition's offers) | resolves every level the table names under the sandbox in force, one at a time: the build (`LevelBuilds::build_job`, off the builds' lock), the image (`image`), its open and `check_raws`. It starts again when the sandbox or the table changes, and keeps each result ready |
-| `vfs-level-open`, one per miss | resolves the one level asked for that is not ready (a DVD level, or a table level the worker has not reached) |
-| the caller | takes a ready level as a `StoreFile::reader` over its skeleton, or waits for that one level |
-
-The bytes served are the image's either way: a caller never gets another file while a level resolves. Ready images are kept up to `READY_BYTES` (512 MiB of skeleton; a multiplayer level is 7 to 20 MB), past the two idle images the backend holds, so the list reading every level again opens none. A level past the budget opens again on its own thread at its next use, with no build. A ready image whose identity moved under the same sandbox (the store changed) is dropped when `opened` or `map_changed` sees the new id, and queued again. Where no thread starts (the browser's wasm32 module) the caller resolves the level itself. Tests: `level_map_a_load_on_the_game_thread_never_builds`, `level_map_table_levels_are_ready_ahead_once_per_sandbox`.
 
 ## Settings
 
@@ -534,7 +527,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | old converted maps | after a run that writes (not `--dry-run`), each campaign level the store holds loses the old converter's `<data>/campaigns/halo1/<level>.map` and `h2/<level>.map` (`h1_store_import::drop_converted_maps`), each named on the console: the game takes the level from the store, and Live art its card. `campaign.toml`, `cards/`, `*.hud.toml`, `import.stamp` and `import-timing.txt` stay |
-| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go (`Store::sweep`, "Superseded versions"), counted in one `store: removed ...` line |
+| superseded versions | after the store's last commit, the variants no level and no current index line names and the temporary files of stopped writes go (`Store::sweep`, "Sweeping old variants"), counted in one `store: removed ...` line |
 | exit | non-zero when any level is not listed |
 
 `h1_import::import::prefetch` uses `h1_import::workers::ordered` to read, hash

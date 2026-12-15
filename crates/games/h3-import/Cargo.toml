@@ -42,6 +42,7 @@ h1-map = { path = "../h1-map" }
 h1-campaign = { path = "../h1-campaign" }
 tag-defs-data.workspace = true
 tempfile = "3"
+content-hash.workspace = true
 
 [lints]
 workspace = true

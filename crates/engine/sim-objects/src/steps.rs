@@ -1,6 +1,7 @@
-//! The movement seam (docs/dev/multi-game.md, "Seams"): a game other than
-//! Halo 2 moves a biped or vehicle through a [`MovementStep`] it registers
-//! at startup, and the engine's one dispatch ([`crate::movement::route`])
+//! The movement seam (docs/dev/multi-game.md, "Seams"): a game moves a
+//! biped or vehicle through a [`MovementStep`] it registers at startup
+//! (Halo 2's vehicle step is the engine's own update,
+//! [`crate::vehicle::Halo2Step`]), and the engine's one dispatch ([`crate::movement::route`])
 //! asks the registry. The engine names no game here: a step says which
 //! [`MovementModel`] key it serves and claims a biped definition by the
 //! format the loaded map's table records for it (rule 5, by content), a
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use sim_tags::formats::TagFormat;
 use sim_world::Store;
 
-use crate::movement::{Claim, Kind, MovementModel};
+use crate::movement::{Claim, Data, Kind, MovementModel};
 
 /// What a step did this tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -675,6 +676,14 @@ pub trait MovementStep: Send + Sync {
     fn pins_vehicles(&self) -> bool {
         false
     }
+    /// Whether the step's run is the engine's own update, which the caller
+    /// runs in place with no [`Self::step`] call ([`crate::movement::Route::Native`]):
+    /// Halo 2's vehicle step ([`crate::vehicle::Halo2Step`]). A native
+    /// step claims a vehicle in the native form and carries no record of
+    /// its own ([`MovementSteps::vehicle_record`]).
+    fn native(&self) -> bool {
+        false
+    }
     /// One tick of `object`, with what the host lets it reach.
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
     /// Whether the step turns an object of `kind` itself (its own
@@ -733,13 +742,36 @@ impl MovementSteps {
         }
     }
 
+    /// The step that drives the vehicle definition `definition` (its full
+    /// datum) when its game is `game`, and what that step says about it:
+    /// `game`'s own step when it moves vehicles; when it moves only
+    /// bipeds, its vehicles are in the native form (`host` for
+    /// `vehicle.drive`, docs/dev/game-capabilities.md) and the native
+    /// step answers ([`MovementStep::native`]). With no step for `game`,
+    /// or no native one to host it, the claim names the gap
+    /// ([`Claim::NoStep`], [`Claim::NotServed`]). The same one lookup the
+    /// claim always took; a native step's claim is a bool.
+    pub fn vehicle_claim(&self, game: MovementModel, definition: u32, host: &mut dyn StepHost) -> (MovementModel, Data) {
+        let gap = |claim| (game, Data { claim, ..Data::default() });
+        let step = match self.for_model(game) {
+            None => return gap(Claim::NoStep),
+            Some(s) if s.serves(Kind::Vehicle) => s,
+            Some(_) => match self.0.iter().find(|s| s.native() && s.serves(Kind::Vehicle)) {
+                Some(s) => &**s,
+                None => return gap(Claim::NotServed),
+            },
+        };
+        let claim = if step.claims_vehicle(definition, host) { Claim::Has } else { Claim::Lacks };
+        (step.model(), Data { claim, globals: false, native: step.native() })
+    }
+
     /// The game other than `model` whose registered step finds its own
     /// data in the vehicle definition `definition` (the first registered),
     /// if any: the definition carries that game's drive record.
     pub fn vehicle_record(&self, model: MovementModel, definition: u32, host: &mut dyn StepHost) -> Option<MovementModel> {
         self.0
             .iter()
-            .filter(|s| s.model() != model && s.serves(Kind::Vehicle))
+            .filter(|s| s.model() != model && !s.native() && s.serves(Kind::Vehicle))
             .find(|s| s.claims_vehicle(definition, host))
             .map(|s| s.model())
     }

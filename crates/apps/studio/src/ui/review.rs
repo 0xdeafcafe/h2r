@@ -165,7 +165,7 @@ pub fn draw(
             }
         }
     });
-    ui.same_line();
+    drawer::beside(ui);
     theme::panel_pane(ui, "##review-item", 0.0, WindowFlags::empty(), || match &selected {
         Some(item) => detail(ui, app, st, item, actions, gpu),
         None => {
