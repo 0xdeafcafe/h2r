@@ -15,9 +15,10 @@
 //!
 //! A wide hit has no surface word; the sites ([`super::sites`]) take its
 //! sector from [`wide_sector`]: the structure case with the wide plane,
-//! and the ref from [`SurfaceRefs`]. Nothing a wide map carries maps a
-//! wide surface to a ref, so [`NoBlock`] answers none through a named gap
-//! (docs/engine/wide-geometry.md, "Not verified").
+//! and the ref from [`SurfaceRefs`]: on a wide map [`LevelRefs`], the
+//! installed level's `wgeo` path refs block (`level_geo::paths`); a level
+//! with no block, or a surface it holds no ref for, has no sector, through
+//! a named gap.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -70,7 +71,7 @@ pub trait SurfaceRefs {
     fn surface_ref(&self, bsp: u32, surface: u32) -> Option<u32>;
 }
 
-/// No block: a wide map carries no table from its surfaces to refs.
+/// No block: refs for none of a level's surfaces.
 pub struct NoBlock;
 
 impl SurfaceRefs for NoBlock {
@@ -79,9 +80,19 @@ impl SurfaceRefs for NoBlock {
     }
 }
 
-/// The refs a wide map answers with: none until a block holds them.
+/// The installed level's refs: its `wgeo` path refs block, set at install
+/// (`sim_collision::wide_level::path_ref`).
+pub struct LevelRefs;
+
+impl SurfaceRefs for LevelRefs {
+    fn surface_ref(&self, bsp: u32, surface: u32) -> Option<u32> {
+        sim_collision::wide_level::path_ref(bsp, surface)
+    }
+}
+
+/// The refs a wide map answers with: the installed level's.
 pub fn level_refs() -> &'static dyn SurfaceRefs {
-    &NoBlock
+    &LevelRefs
 }
 
 /// The pathfinding block, if the structure has one.
@@ -282,7 +293,8 @@ pub fn walk(m: &dyn GuestMemory, pf: u32, mut r: u32, p: [u32; 2]) -> Result<u32
 
 /// The sector of the wide structure hit `hit`, whose plane is `plane`, at
 /// `point`: `0x1fa3a0`'s structure case with the wide surface's ref from
-/// `refs`. A ref no block holds is no sector, through a named gap.
+/// `refs`. A ref no block holds is no sector, through a named gap; a ref
+/// of none is no sector, as on a retail map.
 pub fn wide_sector(
     m: &dyn GuestMemory,
     hit: &WideHit,
@@ -298,7 +310,7 @@ pub fn wide_sector(
     let Some(r) = refs.surface_ref(hit.bsp, surface) else {
         return Ok(logging::gap!(
             NONE,
-            "path sector: no block maps a wide surface to its pathfinding ref; a wide hit has no sector"
+            "path sector: the level's path refs block holds no ref for a wide surface (or the level has none); the hit has no sector"
         ));
     };
     walk_from(m, pf, r, wide_plane_words(plane), point)

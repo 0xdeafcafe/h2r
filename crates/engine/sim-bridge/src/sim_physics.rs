@@ -52,6 +52,7 @@ impl Feature for NativePhysics {
         install_physics(b);
         install_contact_filters(b);
         install_bracket(b);
+        install_level_agents(b);
         crate::lifecycle::install(b);
         Ok(())
     }
@@ -136,8 +137,9 @@ fn original(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32, resume: bool) -> Resul
     Ok(handler.invoke(cpu, ctx, selector))
 }
 
-/// The contact commit's arm from `next`: a guest call is made with the
-/// arm's esp, ecx and argument already set, its return token where retail
+/// The contact commit's arm from `next`: a guest call (a listener, a
+/// removal, or a call out inside a Rust listener or removal) is made with the
+/// arm's esp, registers and arguments already set, its return token where retail
 /// has its return site, and the kernel resumes when it returns; a return
 /// goes to the commit's caller.
 fn commit_step(
@@ -197,6 +199,26 @@ fn install_bracket(b: &mut Builder) {
     b.raw()
         .implement_async(&points::HAVOK_ISLAND_REBUILD, PHYSICS, engine::havok_rebuild::entry)
         .replaces_guest();
+}
+
+/// The level-mesh agents (`engine::havok_level_agents`, docs/engine/sim-havok/havok-level-agents.md):
+/// typed entries that answer every call by address, the pair pass's
+/// inline arms aside.
+fn install_level_agents(b: &mut Builder) {
+    use engine::havok_level_agents::{self as agents, reversed};
+    for calls in agents::GUEST_CALLS {
+        b.calls_guest_slice(calls);
+    }
+    for (point, entry) in [
+        (&points::HAVOK_TREE_REVERSED, reversed::tree_entry as fn(guest_layout::entry::Cx) -> guest_layout::entry::EntryFuture),
+        (&points::HAVOK_WELD_REVERSED, reversed::weld_entry),
+        (&points::HAVOK_SPHERE_WELD_REVERSED, reversed::sphere_weld_entry),
+        (&points::HAVOK_TREE_CHILDREN, agents::children::entry),
+        (&points::HAVOK_TREE_PROCESS, agents::tree::entry),
+        (&points::HAVOK_SPHERE_WELD_PROCESS, agents::sphere_weld::entry),
+    ] {
+        b.raw().implement_async(point, PHYSICS, entry).replaces_guest();
+    }
 }
 
 fn install_physics(b: &mut Builder) {
@@ -299,8 +321,8 @@ fn install_physics(b: &mut Builder) {
         .after_feature("sim-submix");
     // The contact commit: the `Commit` kernel driven step by step, Halo's
     // contact callback and the manager's removal in Rust, each other
-    // listener or removal a guest call at retail's esp whose return resumes
-    // the kernel (`commit_step`). Only a decline before any store runs the
+    // listener or removal and each call out inside Halo's listener or the
+    // removal a guest call at retail's esp whose return resumes the kernel (`commit_step`). Only a decline before any store runs the
     // lifted original. `ret 0x10`.
     let commit = &points::HAVOK_CONTACT_COMMIT;
     b.raw()
@@ -460,6 +482,13 @@ mod tests {
         assert!(bracket.replaces_guest() && bracket.continuation_sites().0.is_empty());
         let rebuild = plan.chains[&points::HAVOK_ISLAND_REBUILD.base].implement.as_ref().unwrap();
         assert!(rebuild.replaces_guest() && rebuild.continuation_sites().0.is_empty());
+        // The level-mesh agents are typed entries with no lifted body to
+        // fall back to.
+        for point in [&points::HAVOK_TREE_REVERSED, &points::HAVOK_WELD_REVERSED, &points::HAVOK_SPHERE_WELD_REVERSED, &points::HAVOK_TREE_CHILDREN, &points::HAVOK_TREE_PROCESS, &points::HAVOK_SPHERE_WELD_PROCESS] {
+            let hook = plan.chains[&point.base].implement.as_ref().unwrap();
+            assert_eq!(hook.label, PHYSICS, "{:?}", point.name);
+            assert!(hook.replaces_guest() && hook.continuation_sites().0.is_empty(), "{:?}", point.name);
+        }
         for gone in [0x0031_1100, 0x0030_fcb0, 0x0031_7d30, 0x0031_88c0, 0x0031_87a0] {
             assert!(!plan.chains.contains_key(&gone), "{gone:#x} has a hook");
         }

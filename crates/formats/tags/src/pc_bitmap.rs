@@ -4,8 +4,9 @@
 //! * [`to_pc`] takes one Xbox LOD chain (as stored: swizzled or linear
 //!   with a 64-byte pitch, cube faces padded to 128 bytes) and gives the PC
 //!   chain: row-major, tightly packed, the 16-bit formats widened to
-//!   `A8R8G8B8`, P8 bump to `X8R8G8B8` or `A8R8G8B8` through the game's
-//!   bump palette ([`to_pc_with_bump_palette`]), `AY8` widened to `A8Y8`.
+//!   `A8R8G8B8`, P8 bump and P8 to `X8R8G8B8` or `A8R8G8B8` through the
+//!   game's scene palette ([`to_pc_with_bump_palette`]), `AY8` widened to
+//!   `A8Y8`.
 //! * [`from_pc`] goes the other way for loading a PC map in this engine:
 //!   the format is kept and the pixels laid out as the Xbox decoders read
 //!   them (`assets::bitmap`).
@@ -380,18 +381,22 @@ impl Widen<'_> {
 /// loses the swizzled bit and gains bit 13. A DXT chain keeps the levels
 /// the Xbox stores, and `mip_count` says so.
 ///
-/// P8 bump is refused here: its colours are the game's bump table, which
-/// the tag does not hold. Use [`to_pc_with_bump_palette`].
+/// P8 bump and P8 are refused here: their colours are the palette bound
+/// at the sampling stage, which the tag does not hold. Use
+/// [`to_pc_with_bump_palette`].
 pub fn to_pc(xbox: &Image) -> Result<Image> {
     convert_to_pc(xbox, Through::Nothing)
 }
 
-/// [`to_pc`], with P8 bump widened through `palette` (the game's bump
-/// colour table, `A8R8G8B8` entries: the scene palette of the disc's
-/// `default.xbe`, `crate::lighting::scene_palette`). The result is
-/// `X8R8G8B8` when every texel of the chain takes an opaque entry and
-/// `A8R8G8B8` otherwise, as the Vista maps store the same-named bitmaps
-/// (docs/formats/tags/pc-bitmaps.md).
+/// [`to_pc`], with P8 bump and P8 widened through `palette` (the game's
+/// bump colour table, `A8R8G8B8` entries: the scene palette of the disc's
+/// `default.xbe`, `crate::lighting::scene_palette`, which the Xbox binds
+/// at stages 0..2). The result is `X8R8G8B8` when every texel of the
+/// chain takes an opaque entry and `A8R8G8B8` otherwise, as the Vista
+/// maps store the same-named bump bitmaps. For P8 it is an approximation:
+/// a P8 image sampled at stage 3 reads another palette, and no Vista
+/// bitmap of a P8 image's name was compared
+/// (docs/formats/tags/pc-bitmaps.md, "P8 on Vista").
 pub fn to_pc_with_bump_palette(xbox: &Image, palette: &[u32; 256]) -> Result<Image> {
     convert_to_pc(xbox, Through::Bump(palette))
 }
@@ -401,7 +406,7 @@ pub fn to_pc_with_bump_palette(xbox: &Image, palette: &[u32; 256]) -> Result<Ima
 enum Through<'a> {
     /// None: P8 and P8 bump are refused.
     Nothing,
-    /// The game's bump palette, for P8 bump.
+    /// The game's bump palette, for P8 bump and (approximated) P8.
     Bump(&'a [u32; 256]),
     /// The palette the `ltmp` pairs a lightmap page with, for P8.
     Lightmap(&'a [u32; 256]),
@@ -434,7 +439,9 @@ fn convert_to_pc(x: &Image, through: Through<'_>) -> Result<Image> {
         (F::Ay8, _) => (F::A8Y8, Widen::Ay8),
         (F::P8Bump, Through::Bump(p)) => (F::Argb8888, Widen::Palette(p)),
         (F::P8Bump, _) => return Err(Error::Invalid("P8 bump needs the game's bump palette (to_pc_with_bump_palette)")),
-        (F::P8, _) => return Err(Error::Invalid("P8 has no palette in the tag; not converted (a lightmap page: lightmap_to_pc)")),
+        // A P8 image no `ltmp` names: the scene palette, as an approximation.
+        (F::P8, Through::Bump(p)) => (F::Argb8888, Widen::Palette(p)),
+        (F::P8, _) => return Err(Error::Invalid("P8 has no palette in the tag; give the scene palette (to_pc_with_bump_palette; a lightmap page: lightmap_to_pc)")),
         (f, _) => (f, Widen::Copy),
     };
     let levels = if dxt { s.levels.min(stored_dxt_levels(s.w, s.h)) } else { s.levels };
@@ -497,11 +504,15 @@ impl Image {
 }
 
 /// A PC image's chain (its `pixels`, as [`unpack_vista`] gives them) in
-/// the Xbox form this engine's decoders read: the format kept; a single
-/// 2D level of a format the decoders read linear is made linear (rows
-/// padded to 64 bytes), anything else uncompressed is swizzled; cube faces
-/// padded to 128 bytes, the chain padded to 128. A DXT chain is cut to the
-/// levels the Xbox stores, and `mip_count` says so.
+/// the Xbox form this engine's decoders read: the format kept; an
+/// uncompressed image whose sides are powers of two is swizzled, and only
+/// a single 2D level that is not, of a format the decoders read linear, is
+/// made linear (rows padded to 64 bytes); cube faces padded to 128 bytes,
+/// the chain padded to 128. The Xbox maps swizzle every power-of-two image
+/// outside the HUD and UI cache policies, and an object or structure pass
+/// refuses a linear stage image (`native_render::stage_images`), so a
+/// power-of-two picture made linear would draw nothing there. A DXT chain
+/// is cut to the levels the Xbox stores, and `mip_count` says so.
 pub fn from_pc(pc: &Image) -> Result<Image> {
     let s = Shape::of(pc)?;
     let t = texel(pc.format)?;
@@ -516,7 +527,7 @@ pub fn from_pc(pc: &Image) -> Result<Image> {
         return Err(Error::Invalid("bitmap format has no Xbox form"));
     }
     let levels = if dxt { s.levels.min(stored_dxt_levels(s.w, s.h)) } else { s.levels };
-    let linear = !dxt && has_linear_form(pc.format) && levels == 1 && s.faces == 1 && s.d == 1;
+    let linear = !dxt && !s.pow2() && has_linear_form(pc.format) && levels == 1 && s.faces == 1 && s.d == 1;
     let swizzled = !dxt && !linear;
     if swizzled && !s.pow2() {
         return Err(Error::Invalid("bitmap image can be neither linear nor swizzled (not a power of two)"));

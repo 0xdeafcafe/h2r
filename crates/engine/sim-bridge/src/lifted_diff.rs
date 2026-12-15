@@ -27,6 +27,9 @@ use runtime::exec::HARNESS_EXIT;
 
 /// Where the entry's stack starts (the return address), on both sides.
 pub const STACK: u32 = 0x0070_0800;
+/// Held by every test that installs a wide level
+/// (`sim_collision::wide_level::install`): the level is process-wide.
+pub static WIDE_LEVEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const STEPS: u32 = 400_000;
 
 /// A guest callee both sides see as a call: its address, how many stack
@@ -137,6 +140,13 @@ pub fn check(name: &str, case: &Case<'_>, entry: &EntryFn) -> bool {
 /// only `al`, or nothing, leaves leftovers in the rest (a stack address, a
 /// table offset) that a typed kernel has no reason to reproduce.
 pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
+    run(name, case, entry, mask, false, None).is_some()
+}
+
+/// [`check_masked`], and the typed side's memory after it: a sequence
+/// of cases starts each from the last one's end. `None` without the
+/// image.
+pub fn check_state(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> Option<FakeGuest> {
     run(name, case, entry, mask, false, None)
 }
 
@@ -146,7 +156,7 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
 /// stub popping its operands ([`Stub::st_pops`]), as the typed entry does
 /// by construction.
 pub fn check_balanced(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> bool {
-    run(name, case, entry, mask, true, None)
+    run(name, case, entry, mask, true, None).is_some()
 }
 
 /// What a [`Case`] holds on the typed side alone, and compares besides
@@ -162,11 +172,11 @@ pub struct Typed<'a> {
 
 /// [`check_masked`] with [`Typed`]'s memory and comparison.
 pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
-    run(name, case, entry, mask, false, Some(typed))
+    run(name, case, entry, mask, false, Some(typed)).is_some()
 }
 
-fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, typed: Option<&Typed<'_>>) -> bool {
-    let Some(image) = Image::get() else { return false };
+fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, typed: Option<&Typed<'_>>) -> Option<FakeGuest> {
+    let image = Image::get()?;
 
     // The lifted side.
     let mut code = image.original();
@@ -318,7 +328,7 @@ fn run(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, balanced: bool, 
     if let Some(t) = typed {
         (t.compare)(&ram, &run.guest);
     }
-    true
+    Some(run.guest)
 }
 
 /// Memory writes a [`Case`] starts from.

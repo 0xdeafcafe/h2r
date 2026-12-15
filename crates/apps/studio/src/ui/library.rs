@@ -117,14 +117,13 @@ impl LibraryUi {
         self.bible_state.empty
     }
 
-    /// Why the tags cannot be listed, as the sidebar says it: `Some(true)`
-    /// while the index builds, `Some(false)` with no tags tree to index,
-    /// `None` when the tags are listed.
-    pub(super) fn tags_missing(&self) -> Option<bool> {
-        match &self.read {
-            Some((_, Err(e))) => Some(e.contains("is building")),
+    /// The tag library as the list finds it: listed, missing, building or
+    /// failed (`app::tags_side::Library`).
+    pub(super) fn library(&self) -> crate::app::tags_side::Library<'_> {
+        crate::app::tags_side::Library::of(match &self.read {
+            Some((_, Err(e))) => Some(e.as_str()),
             _ => None,
-        }
+        })
     }
 
     /// Select a tag (a click on its gallery card).
@@ -616,49 +615,46 @@ pub fn draw(
     let view = match answer {
         Ok(view) => view,
         Err(e) => {
-            // An index that is still building says how far, wrapped to the pane.
-            let building = e.contains("is building");
-            let failed = e.starts_with("the Index failed");
-            let title = if building {
-                "Building the tag index"
-            } else if failed {
-                "Tags are unavailable"
-            } else {
-                "No tag library yet"
-            };
-            let hint = if building {
-                e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
-            } else {
-                e.as_str()
-            };
-            // Nothing counted yet: the disc is still being read.
-            let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
-            // From the top left, as the tree is, not a block in the middle.
-            theme::section(ui, title);
-            // A build under way or one that failed says so (`api::nodes::index_of`).
-            if building || failed {
-                ui.text_wrapped(hint);
+            // With no tag open the centre draws the tab's one state
+            // (`Studio::bench_body`, `app::tags_side::TagsEmpty`) and the
+            // list stays quiet, so the two never disagree. With a tag open
+            // the list says it here, from the top left as the tree is.
+            let level = (id != "map-tags" && app.session.is_open())
+                .then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len())))
+                .flatten();
+            let state = crate::app::tags_side::TagsEmpty::of(
+                level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                crate::app::tags_side::Library::of(Some(e.as_str())),
+            );
+            if super::frame::bench_is_empty(app) && state.list_quiet() {
                 return;
             }
-            // No tag library: what it is for and that New tag needs none, then a
-            // link to Home's Set up tag library (the bench beside has the
-            // primary action), or the open level's tags, which need none.
-            let level = id != "map-tags" && app.session.is_open();
-            ui.text_wrapped(if level {
-                "Extracting the maps' tags lets you browse every map's. Browse this level's tags now; New tag works without it."
-            } else {
-                "Extracting the maps' tags lets you browse every map's. New tag works without it."
-            });
-            if super::controls::ghost(ui, "Set up tag library", "tags-setup-repository") {
-                app.frame.home_extract = true;
-                actions.push(Action::ShowHome);
-            }
-            if level {
-                if !bench_offers {
-                    super::controls::same_line_if_fits(ui, "Browse this level's tags");
+            theme::section(ui, state.title());
+            ui.text_wrapped(state.hint(false));
+            for (k, (label, act)) in state.actions().into_iter().enumerate() {
+                if k > 0 {
+                    super::controls::same_line_if_fits(ui, label.split("###").next().unwrap_or(&label));
                 }
-                if super::controls::action(ui, "Browse this level's tags", "tags-browse-level") {
-                    actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                let (text, sid) = label.split_once("###").unwrap_or((label.as_str(), "tags-empty"));
+                // The first is the primary action; the rest are links.
+                let pressed = if k == 0 {
+                    super::controls::action(ui, text, sid)
+                } else {
+                    super::controls::ghost(ui, text, sid)
+                };
+                if pressed {
+                    match act {
+                        crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            app.frame.home_extract = true;
+                            actions.push(Action::ShowHome);
+                        }
+                        crate::app::tags_side::EmptyAction::BrowseLevel => {
+                            actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                        }
+                        crate::app::tags_side::EmptyAction::OpenLevel => {
+                            actions.push(Action::ShowHome);
+                        }
+                    }
                 }
             }
             return;

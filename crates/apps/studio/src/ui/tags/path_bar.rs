@@ -1,0 +1,294 @@
+//! The path bar (docs/apps/studio/tag-editing.md, "The path bar"): pinned
+//! under the head, it names where the form is: the section and the
+//! blocks and elements of the topmost visible row
+//! (`Item › Predicted resources 23 › 4 battle_rifle_lod`), so the form
+//! never loses its ancestry when it scrolls. A block's crumb goes to the
+//! block; an element's opens that level's element picker; `⎘` copies the
+//! path. Too long, the middle crumbs fold to `… ▾`; the first and the last
+//! two always show. On a narrow page, where there is no outline column,
+//! a **Sections ▾** menu leads it.
+
+use dear_imgui_rs::{ListClipper, Ui};
+use map::TagId;
+
+use crate::app::tag_doc::TagDoc;
+use crate::app::{Action, App, tag_api};
+use crate::fields::row;
+use crate::theme;
+use crate::ui::controls;
+
+/// Elements an element crumb's picker lists before it asks for a filter.
+const PICKER_ROWS: usize = 12;
+
+/// What a crumb names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CrumbKind {
+    /// The section the row sits in (`Item`).
+    Section,
+    /// A list, by its `tag.set` path (`parts`).
+    Block { path: String },
+    /// Element `index` of the list at `list`, of `count`.
+    Element { list: String, index: u32, count: u32 },
+    /// The row itself.
+    Field,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Crumb {
+    pub text: String,
+    pub kind: CrumbKind,
+}
+
+/// The element a field's `tag.set` path is in (`parts[1].bones[0].name`
+/// is in `parts[1].bones[0]`; `flags` in the root, `""`).
+pub fn element_of(path: &str) -> &str {
+    let mut depth = 0;
+    let mut cut = None;
+    for (i, c) in path.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            '.' if depth == 0 => cut = Some(i),
+            _ => {}
+        }
+    }
+    cut.map_or("", |i| &path[..i])
+}
+
+/// The crumbs of the row at `path` of `tag`: its section when it is in
+/// one, each list and element it is under, then the row.
+pub fn crumbs(doc: &TagDoc, tag: TagId, path: &str) -> Vec<Crumb> {
+    let mut out = Vec::new();
+    let steps = tag_api::element_steps(doc, tag, element_of(path)).unwrap_or_default();
+    // The section of the root field the row is under.
+    let root = steps.first().map(|s| &s.field);
+    let field = tag_api::resolve(doc, tag, path).ok().map(|(_, _, f)| f);
+    let section_of = root.or(field.as_ref()).map(|f| f.section.clone());
+    if let (Some(section), Some(layout)) = (section_of, doc.layout(tag)) {
+        let text = match doc.tag(tag) {
+            Some(t) if section.is_empty() => row::kind_name(doc, t.group),
+            _ => row::section_label(doc, layout, &section),
+        };
+        out.push(Crumb { text, kind: CrumbKind::Section });
+    }
+    let mut up = doc.tag(tag).map(|t| t.address);
+    for s in &steps {
+        let list = s.path.rsplit_once('[').map_or(s.path.clone(), |(l, _)| l.to_owned());
+        let count = match (&s.field.kind, up) {
+            (tags::registry::Kind::Block(child), Some(at)) => doc.block(tag, at + s.field.offset, child).map_or(0, |(n, _)| n),
+            _ => 0,
+        };
+        out.push(Crumb { text: format!("{} {count}", row::label(&s.field)), kind: CrumbKind::Block { path: list.clone() } });
+        let title = row::element_title(doc, tag, s.at, &s.layout);
+        out.push(Crumb {
+            text: row::element_text(s.index, title.as_deref()),
+            kind: CrumbKind::Element { list, index: s.index, count },
+        });
+        up = Some(s.at);
+    }
+    if let Some(f) = field.filter(|f| !matches!(f.kind, tags::registry::Kind::Block(_))) {
+        out.push(Crumb { text: row::label(&f), kind: CrumbKind::Field });
+    }
+    out
+}
+
+/// Which crumbs show in `room` points, given each one's width and the
+/// width of a `… ▾` fold: all when they fit, else the first and the last
+/// two always and as many before those as fit. Answers the shown indices;
+/// a gap between two of them is folded.
+pub fn fold(widths: &[f32], fold_w: f32, room: f32) -> Vec<usize> {
+    let n = widths.len();
+    if widths.iter().sum::<f32>() <= room || n <= 3 {
+        return (0..n).collect();
+    }
+    let mut keep = vec![0, n - 2, n - 1];
+    let mut used = widths[0] + widths[n - 2] + widths[n - 1] + fold_w;
+    for i in (1..n - 2).rev() {
+        if used + widths[i] > room {
+            break;
+        }
+        used += widths[i];
+        keep.push(i);
+    }
+    keep.sort_unstable();
+    keep
+}
+
+/// The bar, `width` wide: **Sections ▾** on a narrow page, the crumbs of
+/// the form's top row, and `⎘`.
+pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: bool, actions: &mut Vec<Action>) {
+    let [x0, _] = ui.cursor_pos();
+    let width = ui.content_region_avail()[0];
+    if narrow {
+        sections_menu(ui, app, st, id, actions);
+        ui.same_line();
+    }
+    let path = app.tag_views.live.top_row.clone().unwrap_or_default();
+    let list = crumbs(app.shown_tags(), id, &path);
+    app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
+    let copy_w = theme::control_h();
+    let sep = 13.0;
+    let widths: Vec<f32> = list.iter().map(|c| ui.calc_text_size(&c.text)[0] + 2.0 * theme::BADGE_PAD + sep).collect();
+    let fold_w = ui.calc_text_size("\u{2026}")[0] + 2.0 * theme::BADGE_PAD + 16.0 + sep;
+    let room = (x0 + width - ui.cursor_pos()[0] - copy_w - 8.0).max(0.0);
+    let shown = fold(&widths, fold_w, room);
+    let mut go = None;
+    let mut last = None;
+    for &i in &shown {
+        if let Some(prev) = last {
+            controls::crumb_separator(ui);
+            if i > prev + 1 {
+                if let Some(_menu) = controls::menu(ui, "\u{2026}", "tag-path-fold", "The levels between") {
+                    for (k, c) in list.iter().enumerate().take(i).skip(prev + 1) {
+                        if ui.selectable_config(format!("{}##fold-{k}", c.text)).build() {
+                            go = Some(k);
+                        }
+                    }
+                }
+                controls::crumb_separator(ui);
+            }
+        } else {
+            ui.same_line_with_spacing(0.0, 0.0);
+        }
+        last = Some(i);
+        let c = &list[i];
+        match &c.kind {
+            CrumbKind::Element { list: block, index, count } => {
+                let popup = format!("##tag-path-pick-{i}");
+                if controls::breadcrumb(ui, &c.text, &format!("tag-path-{i}"), i + 1 == list.len()) {
+                    ui.open_popup(&popup);
+                }
+                ui.set_item_tooltip("Pick another element of this list");
+                if let Some(_p) = ui.begin_popup(&popup)
+                    && let Some(k) = element_picker(ui, app.shown_tags(), id, block, *index, *count)
+                {
+                    pick(app, st, id, block, k, actions);
+                    ui.close_current_popup();
+                }
+            }
+            _ => {
+                if controls::breadcrumb(ui, &c.text, &format!("tag-path-{i}"), i + 1 == list.len()) {
+                    go = Some(i);
+                }
+            }
+        }
+    }
+    ui.same_line_with_pos(x0 + width - copy_w);
+    if controls::tool(ui, theme::icon::COPY, "tag-path-bar-copy", false, false) && !path.is_empty() {
+        crate::ui::interact::set_system_text(ui, &path);
+    }
+    ui.set_item_tooltip("Copy the field's path");
+    if let Some(i) = go {
+        match &list[i].kind {
+            CrumbKind::Block { path } => super::go_to(app, id, path, actions),
+            CrumbKind::Element { list: block, index, .. } => pick(app, st, id, block, *index, actions),
+            CrumbKind::Section | CrumbKind::Field => {
+                if !path.is_empty() {
+                    super::go_to(app, id, &path, actions);
+                }
+            }
+        }
+    }
+}
+
+/// The elements of the list at `list` to pick from, the one shown marked.
+fn element_picker(ui: &Ui, doc: &TagDoc, id: TagId, list: &str, on: u32, count: u32) -> Option<u32> {
+    let Ok((at, _, f)) = tag_api::resolve(doc, id, list) else { return None };
+    let tags::registry::Kind::Block(child) = &f.kind else { return None };
+    let (_, first) = doc.block(id, at + f.offset, child)?;
+    let mut picked = None;
+    let rows = (count as usize).min(PICKER_ROWS) as f32;
+    theme::fixed_pane(ui, "##tag-path-picker", [320.0, rows * theme::row_h()], || {
+        for i in ListClipper::new(count as usize).begin(ui).iter() {
+            let i = i as u32;
+            let title = row::element_title(doc, id, first + i * child.size, child);
+            if ui
+                .selectable_config(format!("{}##element-{i}", row::element_text(i, title.as_deref())))
+                .selected(i == on)
+                .build()
+            {
+                picked = Some(i);
+            }
+        }
+    });
+    picked
+}
+
+/// Show element `index` of the list at `list`, and take the form there.
+fn pick(app: &mut App, st: &mut super::TagsUi, id: TagId, list: &str, index: u32, actions: &mut Vec<Action>) {
+    let mut settings = st.panel.settings.clone();
+    settings.form.set_open(id, list, true);
+    settings.form.set_element(id, list, index);
+    st.panel.set_settings(settings);
+    super::go_to(app, id, list, actions);
+}
+
+/// **Sections ▾**: the outline's sections and their lists, for a page
+/// with no room for the outline column.
+fn sections_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
+    let Some(_menu) = controls::menu(ui, "Sections", "tag-path-sections", "Go to a section or a list of this tag") else {
+        return;
+    };
+    let empty = std::collections::BTreeSet::new();
+    let ask = super::outline::Ask {
+        own_first: app.tag_views.live.own_first,
+        flipped: &empty,
+        shown: &st.panel.settings.form,
+    };
+    let list = super::outline::nodes(app.shown_tags(), id, &ask);
+    let mut go = None;
+    for (i, node) in list.iter().enumerate().filter(|(_, n)| n.depth <= 1) {
+        let indent = "    ".repeat(node.depth);
+        let count = node.count.map_or(String::new(), |n| format!("  {n}"));
+        if ui.selectable_config(format!("{indent}{}{count}##section-{i}", node.label)).build() {
+            go = Some(i);
+        }
+    }
+    if let Some(i) = go
+        && let super::outline::Target::Field(path) = &list[i].target
+    {
+        let path = path.clone();
+        super::go_to(app, id, &path, actions);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_is_in_the_element_its_path_names() {
+        assert_eq!(element_of("parts[1].bones[0].name"), "parts[1].bones[0]");
+        assert_eq!(element_of("flags"), "");
+        assert_eq!(element_of("modes[0].classes[0].types[0].actions[0]"), "modes[0].classes[0].types[0]");
+        assert_eq!(element_of(""), "");
+    }
+
+    #[test]
+    fn a_long_path_folds_its_middle_and_keeps_the_first_and_last_two() {
+        let widths = [80.0; 9];
+        let shown = fold(&widths, 30.0, 400.0);
+        assert_eq!(shown.first(), Some(&0));
+        assert_eq!(&shown[shown.len() - 2..], &[7, 8]);
+        assert!(shown.len() < 9, "{shown:?}");
+        let used: f32 = shown.iter().map(|i| widths[*i]).sum::<f32>() + 30.0;
+        assert!(used <= 400.0, "{shown:?}");
+        assert_eq!(fold(&widths, 30.0, 1000.0), (0..9).collect::<Vec<_>>(), "all fit");
+    }
+
+    #[test]
+    fn a_row_in_a_list_names_its_list_and_element() {
+        use crate::app::tag_tests;
+        let dir = std::env::temp_dir().join(format!("h2-path-bar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (app, ..) = tag_tests::app(&dir);
+        let weap = tag_tests::weap_id();
+        let list = crumbs(&app.tags, weap, "parts[1].item");
+        let kinds: Vec<&CrumbKind> = list.iter().map(|c| &c.kind).collect();
+        assert!(matches!(kinds[0], CrumbKind::Section), "{list:?}");
+        assert!(matches!(kinds[1], CrumbKind::Block { path } if path == "parts"), "{list:?}");
+        assert!(matches!(kinds[2], CrumbKind::Element { index: 1, .. }), "{list:?}");
+        assert!(list[1].text.starts_with("Parts "), "the list's count beside its name: {list:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -56,6 +56,10 @@ pub struct WideLevel {
     /// type 7 physics keys ([`physics`]); none for a level built without
     /// them, whose physics keys are not answered.
     physics: Option<Arc<StructureGeo>>,
+    /// The structure BSP's id and the pathfinding ref of each of its
+    /// surfaces (the `wgeo` path refs block, `level_geo::paths`); none for
+    /// a level given no block, whose structure hits find no sector.
+    path_refs: Option<(u32, Arc<[u32]>)>,
 }
 
 /// A wide BSP's edges and vertices as the collision block holds them.
@@ -181,6 +185,36 @@ impl WideLevel {
         self.physics.as_ref()
     }
 
+    /// Sets the pathfinding ref of each surface of BSP `bsp`, the
+    /// structure's (the `wgeo` path refs block). Refused by name when the
+    /// level has no such BSP (`geo: path refs: bsp <id>`) or the refs are
+    /// not one per surface (`geo: path refs: surfaces <n>`); nothing is set.
+    pub fn set_path_refs(&mut self, bsp: u32, refs: Vec<u32>) -> Result<(), Narrow> {
+        let refuse = |field, value: usize| Narrow {
+            record: "path refs",
+            field,
+            value: value as u64,
+        };
+        let b = self.bsp(bsp).ok_or_else(|| refuse("bsp", bsp as usize))?;
+        if refs.len() != b.surfaces.len() {
+            return Err(refuse("surfaces", refs.len()));
+        }
+        self.path_refs = Some((bsp, refs.into()));
+        Ok(())
+    }
+
+    /// The pathfinding ref of surface `surface` of BSP `bsp`: a sector, a
+    /// node of the pathfinding block's 2D BSP (bit 31), or none (`-1`).
+    /// `None` when no block holds it: the level has none, or `bsp` is not
+    /// the structure's.
+    pub fn path_ref(&self, bsp: u32, surface: u32) -> Option<u32> {
+        let (id, refs) = self.path_refs.as_ref()?;
+        if *id != bsp {
+            return None;
+        }
+        refs.get(surface as usize).copied()
+    }
+
     pub fn len(&self) -> usize {
         self.bsps.len()
     }
@@ -225,6 +259,12 @@ pub fn installed() -> bool {
 /// with no level installed, or one installed without them.
 pub fn structure_geo() -> Option<Arc<StructureGeo>> {
     level()?.physics().cloned()
+}
+
+/// The pathfinding ref of surface `surface` of the installed level's BSP
+/// `bsp` ([`WideLevel::path_ref`]).
+pub fn path_ref(bsp: u32, surface: u32) -> Option<u32> {
+    level()?.path_ref(bsp, surface)
 }
 
 /// The installed BSP the guest names by the pointer `addr` of its empty
@@ -353,10 +393,11 @@ pub struct WidePlane {
 pub const MAX_WIDE_HITS: usize = 256;
 
 /// Held hits at once ([`WideHits::hold`]): one per object slot, as each
-/// item keeps one rest record (the object array's 2048 slots,
-/// [`crate::layout::OBJECT_MARK_SLOTS`]). Past the bound the oldest goes,
+/// item keeps one rest record, for the largest pool a handle names (a
+/// slot is a signed 16-bit index: `0x7fff`, past retail's 2,048 and any
+/// raised pool, `sim_objects::limits`). Past the bound the oldest goes,
 /// and [`WideHits::held_dropped`] counts it.
-pub const MAX_HELD_HITS: usize = crate::layout::OBJECT_MARK_SLOTS as usize;
+pub const MAX_HELD_HITS: usize = 0x7fff;
 
 /// The wide hits by result record and tick, oldest first, and the held
 /// hits by the record that keeps them.

@@ -4795,6 +4795,7 @@ dependencies = [
  "settings",
  "sha2 0.10.9",
  "shaders",
+ "sim-collision-bridge",
  "sound-clips",
  "studio-proto",
  "superbounce",
@@ -6561,6 +6562,7 @@ name = "lowering"
 version = "0.1.0"
 dependencies = [
  "ir",
+ "map",
 ]
 
 [[package]]
@@ -10094,6 +10096,7 @@ dependencies = [
  "sim-collision",
  "sim-core",
  "sim-havok",
+ "sim-objects",
  "simd",
  "smallvec",
  "x87",

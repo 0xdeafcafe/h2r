@@ -6,7 +6,7 @@
 //! these from `frame_scene::ObjectRecords` and never runs the function
 //! evaluator or reads the arena's animation state.
 
-use engine::sim_objects::functions::arm::function_answer;
+use engine::sim_objects::functions::library::function_answer;
 use frame_scene::{DrawnPose, FunctionAnswer, ObjectFunctions};
 
 use super::functions::{ENV, Read, names};

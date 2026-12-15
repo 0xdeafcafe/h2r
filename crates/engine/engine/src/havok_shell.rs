@@ -166,7 +166,9 @@ pub enum Callee {
     LifoGrow,
     /// The LIFO's `vt[+0x10]`: storage of a class (`(bytes, class)`).
     LifoTake,
-    /// A shape's AABB, `vt[+0x18]` (thiscall shape, `(transform, tolerance, out)`).
+    /// A shape's AABB, `vt[+0x18]` (thiscall shape, `(transform, tolerance, out)`), or a BV tree's
+    /// container's child shape, `vt[+0x34]` (thiscall container, `(key, buffer)`, eax the shape;
+    /// `havok_passes::collide`, `Work::TreeChild`).
     Aabb,
     /// The broadphase's batch update, `vt[+0x14]` (thiscall broadphase,
     /// `(handles, aabbs, n, &added, &removed)`).

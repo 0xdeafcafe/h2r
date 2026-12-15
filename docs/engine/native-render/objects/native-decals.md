@@ -49,7 +49,7 @@ The replayed layer setup uses `0x00015370(1)` for layers 1 and 3 (stencil `ALWAY
 
 The pool is game state. `0x00043890` carves `0x14000` bytes from the top of the game-state arena, keeps its stream header at `[0x00509444]` (`+4` the physical base) and its allocator (`0x0013d170`, 64-byte units) at `[0x00509448]`. Checkpoints save the vertices with the records. `render_bridge::decal_pool` (feature `decal-pool`, every run) answers the one device step for the lifted callers of `0x000439d0`.
 
-`0x0017ee20` and the store's lifecycle are Rust entries (`sim_bridge::sim_decal_build`, [decal-builder-port.md](../../sim-effects/decal-builder-port.md), "The entry and its hooks"). Each runs the Rust builder over `sim_effects::decals::Decals` gathered from the arena and writes back what changed, so the records, buckets, owners and vertices stay in these guest blocks and checkpoints carry them. The allocator `0x0013d170` stays lifted: the entry calls `0x0013d370` and `0x0013d830` itself and stamps the allocation as `0x000439d0` would.
+`0x0017ee20` and the store's lifecycle are Rust entries (`sim_bridge::sim_decal_build`, [decal-builder-port.md](../../sim-effects/decal-builder-port.md), "The entry and its hooks"). Each runs the Rust builder over `sim_effects::decals::Decals` gathered from the arena and writes back what changed, so the records, buckets, owners and vertices stay in these guest blocks and checkpoints carry them. The vertex pool `0x0013d170` builds is a page pool in Rust over its guest record ([page-pool.md](../../sim-effects/page-pool.md)): the entry allocates and releases through it with the store's callbacks in Rust, and stamps the allocation as `0x000439d0` would.
 
 ```mermaid
 flowchart LR

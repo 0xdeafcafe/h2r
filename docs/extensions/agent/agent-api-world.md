@@ -412,7 +412,7 @@ An array (`objects`, `components`, each `cluster_lists` row) has `header`,
 | `objects.collector` | Since the map load: `runs` by mode (`"0"` to `"3"`), mode 3 split as `mode_3_by_heap` and `mode_3_by_slots`, `idle` (no mode), `gate_no` (the gate ended the run), `passes` (`main` calls) |
 | `objects.game_state` | `free` and `least_free` of the game-state block ([`memory.state`](#memorystate)) |
 | `objects.raise` | `{slots: 4096, heap_bytes: 0x200000}`, `extra_bytes` (the added slots' elements and bitmap and the added heap; the cluster lists not counted), `fits_now` and `fits_at_peak` against `free` and `least_free` |
-| `havok.pages_used`, `page_limit`, `pages_free`, `peak_pages` | The class pool's page count `+0xf0340` against `0x76`, the page `22c830` stops at (`page_bytes` `0x2000`) |
+| `havok.pages_used`, `page_limit`, `pages_free`, `peak_pages` | The class pool's page count `+0xf0340` against the page limit the game runs with (`PhysicsLimits::heap_pages`, retail's `0x76`, where `22c830` stops; [havok-step.md](../../engine/sim-havok/havok-step.md), "Page limit"); `page_bytes` `0x2000` |
 | `havok.bytes_used` | `0x22cb90`'s sum before its scale: bytes handed out over the 16 size classes |
 | `havok.level`, `thresholds` | The pressure level `0x146fd0` (0 to 3) and its floats: `pages_scale`, `pages_limit`, `usage_scale`, `usage_limits` (levels 1, 2, 3) |
 | `havok.overflow_entries`, `borrowed_entries` | The entry counts of `[0x4798a0]` and `[0x47989c]`; above 0 is level 3 |

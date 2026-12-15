@@ -25,6 +25,7 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
 mod favourites;
@@ -130,6 +131,8 @@ pub mod tag_api;
 pub mod tag_browse;
 pub mod tag_bundle;
 pub mod tag_doc;
+pub mod tag_structure;
+pub mod tag_view;
 pub mod assets;
 pub mod content_tree;
 pub mod links;
@@ -715,6 +718,9 @@ pub enum Action {
     // Tags.
     /// A tag editor command: select a tag, write a field, change a block.
     Tag(TagAction),
+    /// A list command with what changes with it (a deep copy, index
+    /// fields renumbered), one undo step (`app::tag_structure`).
+    Structure(tag_structure::Command),
     /// An inspector edit always targets the open map's tag document.
     InspectorTag(TagAction),
     /// Open a tag from a shared cache by group and name.
@@ -1176,6 +1182,9 @@ pub struct App {
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
+    /// Each tag tab's view: the one in front and the parked ones
+    /// (`app::tag_view`).
+    pub tag_views: tag_view::TagViews,
     /// The selected tag's shared-map line, for the tag and revision.
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     /// Another map of the source shown read-only in the Tags tool (a
@@ -1384,6 +1393,7 @@ impl App {
             maker: Default::default(),
             reference: Default::default(),
             tag_fields: Default::default(),
+            tag_views: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
             interact: Default::default(),
@@ -2344,6 +2354,7 @@ impl App {
             }
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
+            Action::Structure(c) => self.run_structure(c),
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
@@ -2451,12 +2462,24 @@ impl App {
                 }
                 done
             }
+            // The receipt names the change and the playlist ("Undid
+            // Description change in Rumble Pit"), read from the step
+            // itself, and that playlist comes forward.
             ToolKind::Playlists => {
-                if undo {
-                    self.hoppers.undo()
-                } else {
-                    self.hoppers.redo()
+                let before = self.hoppers.hoppers().map(<[_]>::to_vec);
+                let done = if undo { self.hoppers.undo() } else { self.hoppers.redo() };
+                if done {
+                    let change = before.zip(self.hoppers.hoppers()).and_then(|(b, a)| commands::playlist_change(&b, a));
+                    let verb = if undo { "Undid" } else { "Redid" };
+                    match change {
+                        Some((i, what)) => {
+                            self.hopper_selected = i;
+                            self.info(format!("{verb} {what}"));
+                        }
+                        None => self.info(format!("{verb} a step past the save")),
+                    }
                 }
+                done
             }
             ToolKind::UiScreens => self.ui_undo_redo(undo),
             // The map's scripts are the map document's while the Scripts
@@ -2493,7 +2516,7 @@ impl App {
             (true, _)
                 if !matches!(
                     tool,
-                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens
+                    ToolKind::Scenario | ToolKind::Tags | ToolKind::Hud | ToolKind::UiScreens | ToolKind::Playlists
                 ) =>
             {
                 self.info(if undo { "undone" } else { "redone" })
@@ -3110,7 +3133,7 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tag_tests;
 #[cfg(test)]
-mod tag_data_tests;
+pub(crate) mod tag_data_tests;
 #[cfg(test)]
 mod audition_tests;
 #[cfg(test)]

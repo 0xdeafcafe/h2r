@@ -350,6 +350,7 @@ pub mod method {
     pub const TAG_LIST: &str = "tag.list";
     pub const TAG_FIELDS: &str = "tag.fields";
     pub const TAG_VIEW: &str = "tag.view";
+    pub const TAG_OUTLINE: &str = "tag.outline";
     pub const TAG_FIND: &str = "tag.find";
     pub const TAG_SEARCH: &str = "tag.search";
     pub const TAG_CHOICES: &str = "tag.choices";
@@ -393,6 +394,7 @@ pub mod method {
     pub const TAG_BLOCK_MOVE: &str = "tag.block.move";
     pub const TAG_REFERENCE: &str = "tag.reference";
     pub const TAG_FORM: &str = "tag.form";
+    pub const TAG_TABLE: &str = "tag.table";
     pub const TAG_BROWSE: &str = "tag.browse";
     pub const TAG_RESOURCES: &str = "tag.resources";
     pub const TAG_EXPORT: &str = "tag.export";

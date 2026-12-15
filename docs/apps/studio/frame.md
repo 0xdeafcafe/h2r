@@ -24,8 +24,8 @@ The words, one each across the window and the guide:
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the head's write chip, view row and search, a preview, Links and the fields |
-| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
+| Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the view row and search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)), Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window
 
@@ -43,15 +43,15 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Console   Problems   Jobs   Pending edits   Imports                                                 |
+ | Console   Problems   Jobs   Pending edits   Imports   Review                                        |
  +---------------------------------------------------------------------------+
 ```
 
 **View → Layout** and **View → Panels** control the layout ([Docking](#docking)): three
 fixed regions (the page, the side panel at its left or right, the drawer),
 a layout kept per workspace, and the lock that keeps it as it is. While the
-layout is editable, drag a divider to size the side panel or the drawer; the
-Scenario tags column beside a tag has a grip of its own.
+layout is editable, drag a divider to size the side panel or the drawer; a tag page's outline
+and aside have grips of their own.
 
 ### Where each kind of item goes
 
@@ -293,9 +293,10 @@ presets.
 | Tags (the tag tree)         ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
-| drawer: Console, Problems, Jobs, Pending edits, Imports |
+| drawer: Console, Problems, Jobs, Pending edits, Imports,|
+|         Review                                          |
 +---------------------------------------------------------+
-| drawer row: the five tabs, the status                   |
+| drawer row: the six tabs, the status                    |
 +---------------------------------------------------------+
 ```
 
@@ -303,7 +304,7 @@ presets.
 |---|---|---|
 | Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
-| Drawer | one of Console, Problems, Jobs, Pending edits and Imports, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
+| Drawer | one of Console, Problems, Jobs, Pending edits, Imports and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
 No region draws a tab strip of its own: no `##dock-strip-*` window exists,
 over the World or over the Tags home. A region with nothing to show now (no
@@ -323,7 +324,7 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 |---|---|
 | Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Content → Lightmaps) shows it again |
 | Width | The divider between main and side follows the window until a drag pins it: the active tool's width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
-| Drawer | The row's tabs open and close the five panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Drawer | The row's tabs open and close the six panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
 | Kept | One layout for the repository and one for the map (the side's edge, whether it shows, its pinned width) in the session (`Frame::docks`, `app/restore.rs`). A session kept before the regions were fixed (a tree of places and floating panels) loads with the default layout and the rest of the session (`Dock::restore`) |
 | Lock | **Lock layout** stops the divider drags, the side panel's rows and `layout.set`'s side and size keys |
@@ -332,8 +333,9 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 While a tag of an open level is on the Bench, the World and the tag tree take
-no room (`ui/frame.rs` `parks_home`): the editor has the width, with the
-[Scenario tags column](#map-tags-column) as its navigator. The game, the camera
+no room (`ui/frame.rs` `parks_home`): the editor has the width; Back, Forward
+and their history menu, and the **Scenario tags** tool (Cmd+L), are its
+navigators. The game, the camera
 and the selection are untouched, so going back to the level finds them as they
 were, and a parked World releases captured input.
 
@@ -372,13 +374,12 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-The Scenario home's **Scenario tags** tool shows the tags of the current map, and
-the Scenario tags column beside a tag on the Bench
+The Scenario home's **Scenario tags** tool shows the tags of the current map
 ([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag library**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Go → World** goes back to the scenario.
-In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
-switches the Scenario home between **Scenario tags** and **Outliner** elsewhere;
+In a map Cmd+L switches the Scenario home between **Scenario tags** and
+**Outliner**;
 outside a map it opens the Tags home.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
@@ -603,7 +604,7 @@ each level in the session.
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the layout, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
+| Kept | The session keeps the layout and whether the tag sheet's aside is folded (`Frame::widths`, `app/restore.rs`); each tag tab keeps its own pane widths (`app/tag_view.rs`) |
 
 | Tool | In the column |
 |---|---|
@@ -653,17 +654,6 @@ tag is one row of it.
 filters, and answers the groups
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 
-### Map tags column
-
-While a tag of the open level (not its scenario) is on the Bench, the same
-list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
-`map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
-the path filter, the row of type chips and the groups, sharing the Scenario tags tool's
-filters. The tag in front is its selected row. The column narrows, down to
-180 points, to keep 420 points for the tag beside it, and shows while the
-Bench has room for both; its close button or Cmd+L hides it, and
-Cmd+L shows it again.
-
 ### Tag hover card
 
 Use `h1` or `h3` at the start of a search in Scenario tags or the Library
@@ -692,7 +682,7 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Scenario tags, the Scenario tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (Scenario tags, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 

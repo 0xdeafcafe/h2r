@@ -467,7 +467,7 @@ fn a_meshs_class_is_worked_out_once_and_again_after_an_edit() {
 fn a_wide_twin_lists_and_opens_its_sections_from_the_wgeo_tag_and_refuses_a_save() {
     let bytes = fixture::fixture_with_textured_bsp();
     let mut source = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
-    let twin = level_geo::twin::write(&mut source).expect("the fixture twins").bytes;
+    let twin = level_geo::twin::write(&mut source, None).expect("the fixture twins").bytes;
     let counts = |b: &[u8]| {
         let mut map = Map::from_reader(Cursor::new(b.to_vec())).unwrap();
         let all = crate::list(&mut map, &mut Local(b.to_vec()));

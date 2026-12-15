@@ -1055,13 +1055,15 @@ impl PlayUi {
             loading::draw(ui, [x, y, w, h], &line);
             return;
         }
-        // No h2: locating it is the one way out.
-        let missing = app.pairing.start_failure.as_deref().is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
+        // No h2, or one older than Studio: locating one is the one way out.
+        let failure = app.pairing.start_failure.as_deref();
+        let older = failure.filter(|why| why.contains(play::h2_settings::OLDER_MARK)).map(recovery::older_sentence);
+        let missing = older.is_some() || failure.is_some_and(|why| why.contains(play::launch::NO_H2_MARK));
         let (glyph, title, hint, label, id) = if missing {
             (
                 theme::icon::ALERT,
                 "Live World couldn't start",
-                "Studio can't find the game (h2). Locate it to start the live view.",
+                older.unwrap_or("Studio can't find the game (h2). Locate it to start the live view."),
                 "Locate h2\u{2026}",
                 "world-locate-h2",
             )
@@ -1174,6 +1176,8 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
         app.light_bake_ask_dismiss();
     }
     ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+    // The strip goes on beside the chip, not on a row of its own.
+    super::controls::same_line_if_fits(ui, "Setup: Map native");
 }
 
 fn bots_picker(ui: &Ui, play: &mut Play) {

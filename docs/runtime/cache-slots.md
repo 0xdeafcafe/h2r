@@ -87,7 +87,8 @@ This pause/reopen test does not terminate and relaunch the whole runner.
 ## Converted campaign slots
 
 At boot any installed store campaign reserves 640 MiB each for slots 4
-and 5. This includes Halo 2 scenarios rebuilt from loose tags and imported
+and 5. With `map-copy.alias` their row is 700 MiB, of which the host files
+hold 640 ([Rows past the host files](#rows-past-the-host-files)). This includes Halo 2 scenarios rebuilt from loose tags and imported
 levels loaded directly without a campaign menu manifest. For Halo 2,
 `boot::store_status::campaign_headers` reads the type and internal header
 name from the scenario manifest via `TagRepo::scenario_identity`.
@@ -103,7 +104,10 @@ The campaign hook at `CACHE_VALIDATE_HEADER` runs on return from
 `0x122870`, with the original header in ESI. Only a failed check of a
 campaign over 520 MiB can change AL. The hook checks both signatures,
 version 8, type 0, a terminated name in the 32-byte field, registration
-at boot and both the slot capacity and `NATIVE_STORE_CAMPAIGN_FILE_LIMIT`.
+at boot and both the slot capacity and `map::writer::store_campaign_file_limit`
+(`NATIVE_STORE_CAMPAIGN_FILE_LIMIT`, or `VIEW_STORE_CAMPAIGN_FILE_LIMIT` with
+slot views). A registered store campaign over them keeps its rejection and
+is logged once (`map_copy` warning naming the level and the limit).
 
 An oversized loose override excludes its internal name from this extension.
 Editor file reloads keep the 520 MiB maximum. Unregistered campaigns
@@ -154,7 +158,7 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 | shared | `0x448fa4` | 0 | `0x0b400000` | the same |
 | single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
 | multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000`, or `0x20800000` with a store multiplayer level |
-| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x28000000` for store campaigns ([above](#converted-campaign-slots)) |
+| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x28000000` for store campaigns ([above](#converted-campaign-slots)); `0x2bc00000` with `map-copy.alias` ([rows past the host files](#rows-past-the-host-files)) |
 
 | Limit | Where | Multiplayer |
 |---|---|---|
@@ -167,7 +171,8 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 **Disk.** Each slot is its own file, sized to its capacity at boot, so
 slots do not overlap. N: holds slots 2-5 and every utility partition grows
 by slot 2's 120 MiB, slot 3's 120 or 440 MiB and both campaign slots' growth
-(`vfs::Config::extra_cache_bytes`), keeping retail's 30 MiB spare on N:;
+(`vfs::Config::extra_cache_bytes`, at what each host file holds, not a
+raised row's capacity), keeping retail's 30 MiB spare on N:;
 the raw disk grows by three times that. Z: (slots 0-1, 700 MiB) is
 unchanged. A `cache003.map` left at retail's size by an earlier build is
 resized and zeroed by the boot's slot pass, which deletes the slots above
@@ -397,8 +402,8 @@ Rules:
   than the capacity (`STATUS_FILE_TOO_LARGE`), when the source's backend
   gives no `FileSource`, when the raw overlay edits the source, or when the
   source changes while it is opened.
-- Bindings live in the `Vfs` only: snapshots and a relaunch do not carry
-  them.
+- A snapshot, a relaunch and N:'s format carry bindings
+  ([bound slots across launches](cache-slots-host-copy.md#bound-slots-across-launches)).
 
 Tests: `crates/runtime/vfs/tests/slot_view.rs`, `slot_view::tests`.
 
@@ -424,7 +429,7 @@ later      the game writes the header: it lands in the view's overlay
 
 | Piece | What it is |
 |---|---|
-| Capacity | the slot table row (`0x448f98`, {first, last, capacity}) that holds the slot (`map_copy_direct::slot_capacity`) |
+| Capacity | the slot table row (`0x448f98`, {first, last, capacity}) that holds the slot (`map_copy_direct::slot_capacity`), raised for store campaigns ([Rows past the host files](#rows-past-the-host-files)) |
 | The bind | `kernel::Kernel::bind_slot_view` (both guest handles through `file_handle`, then `Vfs::bind_slot_view`); it returns the source's identity |
 | Left after the bind | `offset` at the last chunk's start, `asked` and `moved` one chunk, the job serial counted once per chunk stood in for, the buffer holding the penultimate chunk, `checksum` as retail's state 12 leaves it after that chunk: exactly the globals retail's own chunks leave, so the game's next state 11 submits the last chunk's job |
 | The checksum | `map_copy_direct::CHECKSUMS`: the XOR of every whole qword of `0x800..total` (counted from `0x800`, unseeded, unfolded), keyed by `v<SLOT_FORMAT> <identity>` and the range. The first copy of a source reads it chunk by chunk as the host copy reads (the game's own chunks in between folded from its buffer), then reads the last chunk to complete it. With it cached, the bind reads only the last two chunks: the machine's checksum is the cached XOR less the last chunk's qwords, seeded per chunk as `0x123110` seeds an odd qword count, folded |
@@ -439,9 +444,9 @@ checksum cached])`.
 
 What stays: the slot's host file is not written past its header while
 bound, so N: grows by nothing for the payload. The header the game zeroed
-at state 8 stays zero on disk: after a relaunch the boot reads the slot as
-empty and it is copied (bound) again. Bindings and the checksum cache live
-in the host process only: snapshots and relaunches carry neither.
+at state 8 stays zero on disk; the binding, its header and the checksum are
+recorded beside it and come back at the next launch
+([bound slots across launches](cache-slots-host-copy.md#bound-slots-across-launches)).
 `H2_FEATURES=-map-copy.alias` copies as `map-copy.direct` does.
 
 Tests (`map_copy_direct::tests`, the synthetic machine with a modelled
@@ -450,7 +455,72 @@ game's own steps, with no payload byte written and the slot reading as the
 source past its header, first by reading every chunk and then from the
 cache with one read; a paced game's copy caching the checksum across its
 own chunks; a changed source bound again and read again; a failed bind
-taking the copy, tried once; the row capacity lookup.
+taking the copy, tried once; the row capacity lookup; a source past the
+held row bound at the raised row, and refused (copied) at the unraised one.
+
+### Rows past the host files
+
+A bound slot's capacity costs no disk, so with `map-copy.alias` the boot
+raises the campaign row past what slots 4 and 5's host files hold
+(`campaign_cache::configure`, `campaign_row`, `raised_slots`). A slot that
+is not bound keeps its host file at the size it has without the raise; the
+VFS answers the rest (`vfs::RaisedSlot`, `vfs::Config::raised_slots`).
+
+| | Without views | With views (store campaign installed) |
+|---|---|---|
+| Campaign row (`0x448fc8 + 8`) | 640 MiB | 700 MiB (`VIEW_STORE_CAMPAIGN_FILE_LIMIT`) |
+| Host file of slot 4, 5 | 640 MiB | 640 MiB (`held`) |
+| N:'s growth (`extra_cache_bytes`) | from 640 | from 640: the raise adds nothing |
+| Validator hook ceiling, store build limit | `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` | `VIEW_STORE_CAMPAIGN_FILE_LIMIT` |
+
+```
+host file   0 ................ held (640 MiB)
+guest       0 ................ held ........ capacity (700 MiB)
+                                 | zeros, no host bytes
+bound       0 header | the source's bytes ... | zeros ... capacity
+```
+
+**Preallocation of a raised slot**, the slot file not bound:
+
+| Operation | Answer |
+|---|---|
+| Length (stat, query, listings) | a host length in `held..=capacity` reads as `capacity`; any other is the host's, so an empty or odd-sized file still reads as the wrong size to `0x213970` |
+| `set_end_of_file(capacity)` (`0x213970` sizing a slot) | the host file is set to `held`, or left as it is when already in `held..=capacity` |
+| `set_end_of_file` to any other length | set as asked |
+| Create's allocation hint | capped at `held` |
+| Read past the host file, before `capacity` | zeros |
+| Write | to the host file as asked: past `held` it takes partition space |
+
+Bound, the view answers as in [Slot views](#slot-views) at the raised
+capacity and the host file stays at `held`. Every raised slot file reads at
+the row's capacity, so the boot's slot pass accepts a slot kept or blanked
+across launches at `held` as it does today.
+
+**Where the raise stops.** A copy into the host file of a map larger than
+`held` (a bind that fails, or a view that ends mid-payload) takes
+partition space N: does not reserve: with retail's 30 MiB spare it fails as
+a full disk does, and the game's copy failure path refuses the map (three
+fails refuse its path for the session). Only store campaigns are raised;
+loose Halo 1 levels keep the 520 MiB validator bound, and slots 2 and 3
+keep their rows. The web runtime grows its VFS rather than building it from
+`vfs::Config`, so it raises nothing (`configure`'s `slot_views` false).
+Bindings do not carry over a relaunch: the slot is bound again at its next
+copy.
+
+**The store build.** `level_sandbox::file_size_limit` gives a store
+campaign `map::writer::store_campaign_file_limit`, 700 MiB with slot views;
+the boot sets it from the switches (`level_sandbox::set_slot_views`,
+`map_copy_direct::alias_enabled`), on until told. A build over it fails
+naming the level and the limit
+(`level <stem> under sandbox <s>: map exceeds the engine's cache size limit (…, limit …)`).
+
+Tests: `campaign_cache::tests::slot_views_raise_the_campaign_row_past_the_host_files`
+(the row, the raised files, the validator's answer and acceptance),
+`crates/runtime/vfs/tests/slot_view.rs`
+(`a_raised_slot_answers_its_capacity_with_no_host_bytes_behind_it`),
+`slot_view::tests` (`RaisedSlot`), `map_copy_direct::tests`
+(`a_source_past_the_held_row_is_bound_at_the_raised_row`), and the map
+crate's `multiplayer_and_the_menu_have_the_native_limits`.
 
 ## Copy speed on the loading screen
 

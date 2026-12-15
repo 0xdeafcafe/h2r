@@ -70,7 +70,6 @@ use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 use crate::callouts::{Scratch, call};
 use crate::object_writes::UpdateObjects;
 
-pub mod after_root;
 pub mod anim;
 pub mod anim_leaves;
 pub mod kernels;
@@ -1080,7 +1079,6 @@ pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::Type
     entries: &[
         (LABEL, &REPLACED),
         (leaves::LABEL, &leaves::REPLACED),
-        (after_root::LABEL, &after_root::REPLACED),
         (kernels::LABEL, &kernels::REPLACED),
         (anim_leaves::LABEL, &anim_leaves::REPLACED),
     ],

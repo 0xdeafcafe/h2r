@@ -501,18 +501,24 @@ pub fn wide_geometry<R: Read + Seek>(
     level_geo::store::structure_geo(map, raw, bsp)
 }
 
-/// A structure's `wgeo` collision block, undecoded, and the limits it is
-/// decoded under (`sim_collision_bridge::wide_install`).
+/// A structure's `wgeo` collision block, undecoded, the limits it is
+/// decoded under (`sim_collision_bridge::wide_install`), and its path refs
+/// block's refs, decoded, when the tag places one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WideCollision {
     pub limits: GeoLimits,
     pub block: Vec<u8>,
+    /// Each structure surface's pathfinding ref (`level_geo::paths`); none
+    /// when the tag places no path refs block.
+    pub path_refs: Option<Vec<u32>>,
 }
 
 /// The collision block of BSP `bsp`'s `wgeo` tag (docs/engine/wide-geometry.md,
-/// "Loading and naming"), read under the same admission as
-/// [`wide_geometry`]: `None` when no tag names the slot or the tag places
-/// no collision block.
+/// "Loading and naming"), with its path refs block, read under the same
+/// admission as [`wide_geometry`]: `None` when no tag names the slot or the
+/// tag places no collision block. A path refs block with no collision
+/// block, or one that does not read, is an error naming the map and the
+/// structure.
 pub fn wide_collision<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
@@ -520,6 +526,9 @@ pub fn wide_collision<R: Read + Seek>(
 ) -> Result<Option<WideCollision>, Error> {
     let Some((root, what)) = wide_root(map, bsp)? else { return Ok(None) };
     if root.collision == wgeo::RawRef::NONE {
+        if root.path_refs != wgeo::RawRef::NONE {
+            return Err(format!("{what}: a path refs block with no collision block").into());
+        }
         return Ok(None);
     }
     if root.collision.size > MAX_COLLISION_BLOCK {
@@ -530,7 +539,23 @@ pub fn wide_collision<R: Read + Seek>(
     let block = raw
         .read_raw(pointer, root.collision.size)
         .map_err(|e| format!("{what}: the collision block does not read ({e})"))?;
-    Ok(Some(WideCollision { limits: root.limits, block }))
+    let path_refs = match root.path_refs {
+        r if r == wgeo::RawRef::NONE => None,
+        r => {
+            // One `u32` a surface past the count: under the surface limit.
+            let budget = 4 + 4 * u64::from(root.limits.surfaces);
+            if u64::from(r.size) > budget {
+                return Err(format!("{what}: the path refs block's {} bytes exceed the surface limit's {budget}", r.size).into());
+            }
+            let pointer =
+                RawPointer::decode(r.offset).ok_or_else(|| format!("{what}: the path refs block has no pointer"))?;
+            let bytes = raw
+                .read_raw(pointer, r.size)
+                .map_err(|e| format!("{what}: the path refs block does not read ({e})"))?;
+            Some(level_geo::paths::decode(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?)
+        }
+    };
+    Ok(Some(WideCollision { limits: root.limits, block, path_refs }))
 }
 
 /// The page a cluster's or instance's render info names: none for page
@@ -1350,6 +1375,7 @@ mod wide_tests {
             indices: [&list[..], &strip[..]].concat(),
             parts: vec![wide_part(0x8, 0, list.len()), wide_part(0, list.len(), strip.len())],
             subparts: Vec::new(),
+            opaque_vertices: 0,
         };
         let mut input = section_input_wide(&wide).expect("a wide section builds");
         assert_eq!(input.positions.len(), VERTICES as usize);
@@ -1374,7 +1400,7 @@ mod wide_tests {
     }
 
     fn no_geometry() -> WideSection {
-        WideSection { vertex_count: 0, streams: Vec::new(), indices: Vec::new(), parts: Vec::new(), subparts: Vec::new() }
+        WideSection::none()
     }
 
     /// A structure of two clusters, the second with no geometry, and one

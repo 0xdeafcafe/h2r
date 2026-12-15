@@ -32,6 +32,7 @@ use guest_layout::points;
 use crate::callout::Callout;
 use crate::damage::guest::GuestMem;
 use crate::limits::ObjectLimits;
+use crate::marks::{self, Marks};
 use crate::sse::Sse;
 
 const NONE: u32 = u32::MAX;
@@ -98,10 +99,11 @@ const COLLECT_WORD_FLOOR: i16 = 0x32;
 const GATE_WORD_FLOOR: i16 = 0x1e;
 /// `[0x45dbd8]`: `0.0`, the radius the visit floods above.
 pub const ZERO: u32 = 0x0045_dbd8;
-/// The visit's active byte, generation and per-slot marks.
-pub const VISIT_ACTIVE: u32 = 0x004d_e2f8;
-pub const VISIT_GENERATION: u32 = 0x004d_e2fc;
-pub const VISIT_MARKS: u32 = 0x004d_e300;
+/// The visit's active byte, generation and retail's per-slot marks; the
+/// kernel takes each mark's address from its [`Marks`].
+pub const VISIT_ACTIVE: u32 = Marks::RETAIL.active;
+pub const VISIT_GENERATION: u32 = Marks::RETAIL.generation;
+pub const VISIT_MARKS: u32 = Marks::RETAIL.base;
 /// The flood's active byte and epoch.
 pub const FLOOD_ACTIVE: u32 = 0x004e_7411;
 pub const FLOOD_EPOCH: u32 = 0x004e_7414;
@@ -509,6 +511,7 @@ struct List {
 
 /// What a visit is asked.
 struct Query {
+    marks: Marks,
     types: u32,
     centre: u32,
     radius: u32,
@@ -527,8 +530,10 @@ struct Query {
 /// reaches the query's (SSE, retail's order) is appended to `out` while
 /// fewer than `capacity` are there; a full `out` ends the visit with the
 /// count in `ax` over the handle. Otherwise `ax` is the count over the
-/// cluster index the walk stopped at.
-pub async fn spatial_visit<H: Callout>(h: &mut H, entry: u32) -> u32 {
+/// cluster index the walk stopped at. Each mark is `marks`' (retail's
+/// `0x4de300 + 4 * slot` at [`Marks::RETAIL`]); a slot past them is
+/// skipped as marked, with a gap.
+pub async fn spatial_visit<H: Callout>(h: &mut H, marks: &Marks, entry: u32) -> u32 {
     let s = entry.wrapping_sub(VISIT_FRAME);
     let arg = move |k: u32| entry.wrapping_add(4 + 4 * k);
     let mut types = h.read_u32(arg(1));
@@ -581,6 +586,7 @@ pub async fn spatial_visit<H: Callout>(h: &mut H, entry: u32) -> u32 {
     let mut eax: u32 = 0;
     if i16_of(clusters) > 0 {
         let q = Query {
+            marks: *marks,
             types,
             centre,
             radius,
@@ -656,9 +662,10 @@ fn walk<H: Callout>(h: &mut H, s: u32, q: &Query, list: &List, handle: u32, coun
     loop {
         let kind = h.read_u8(bounds);
         if q.types & (1u32 << (kind & 31)) != 0 {
-            let generation = h.read_u32(VISIT_GENERATION);
-            let mark = VISIT_MARKS.wrapping_add((handle & 0xffff) * 4);
-            if h.read_u32(mark) != generation {
+            let generation = h.read_u32(q.marks.generation);
+            if let Some(mark) = marks::at_or_gap(&q.marks, handle, "spatial visit bb050")
+                && h.read_u32(mark) != generation
+            {
                 h.write_u32(mark, generation);
                 if reaches(h, bounds, q, list.collideable) {
                     if i16_of(*count) >= q.capacity {

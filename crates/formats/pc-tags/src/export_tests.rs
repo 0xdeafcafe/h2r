@@ -331,11 +331,38 @@ fn a_shader_no_donor_template_fits_is_refused_by_name() {
     assert!(err.contains("1 tag(s)"), "{err}: the template is not refused again");
     assert!(
         err.contains(&format!(
-            "its template {} is in no donor map and not in the shared map, and no donor template takes any of its slots",
+            "its template {} is in no donor map and not in the shared map, and no donor map holds a template \
+             to approximate it on (no donor template takes any of its slots",
             xbox_key()
         )),
         "{err}"
     );
+}
+
+#[test]
+fn an_approximated_refit_says_how_it_was_picked_and_filled() {
+    use crate::export::{Pick, Refitted};
+    use crate::import_shaders::How;
+    let mut f = Refitted {
+        shader: key("shad", "invented\\shader"),
+        own: key("stem", "invented\\xbox template"),
+        onto: key("stem", "invented\\vista template"),
+        how: How::Approximated {
+            resolved: 0,
+            by_role: 2,
+            defaulted: 5,
+            dropped_animations: 1,
+        },
+        pick: Pick::Roles { roles: 2, unheld: 3 },
+    };
+    let why = f.approximation().unwrap();
+    assert!(why.starts_with("shader on invented\\vista template.stem in place of invented\\xbox template.stem"), "{why}");
+    assert!(why.contains("picked by 2 roles of its maps, no shared pass; 3 slots no donor shader holds"), "{why}");
+    assert!(why.contains("0 slots from its own, 2 from its own maps, 5 defaulted"), "{why}");
+    f.pick = Pick::Passes;
+    assert!(f.approximation().unwrap().contains("picked by shared passes"));
+    f.how = How::Reslotted { dropped_animations: 0 };
+    assert_eq!(f.approximation(), None, "an exact refit is not an approximation");
 }
 
 #[test]

@@ -1,12 +1,14 @@
 //! The function values' typed entries against their lifted bodies, each
-//! run alone over seeded worlds: `108d90`, `ba8c0` and `be8e0`. Every callee
-//! is a seeded stub on both sides whose answer (`eax`, `xmm0`) and writes
+//! run alone over seeded worlds: `108d90`, `ba8c0`, `bab40` and `be8e0`.
+//! Every callee (`bab40`'s own address too, as its parent call) is a
+//! seeded stub on both sides whose answer (`eax`, `xmm0`) and writes
 //! (through the pointers it is given) are a function of the seed, the
 //! call's index and what it reads; each call is logged with its target,
 //! its `esp`, the registers it reads ([`spec`]), its stack arguments and
 //! `xmm5` where it reads it. The two sides must leave the same log, the
 //! same answer (`al`, or all of `eax`), the same bytes popped, the same
-//! `xmm0` low lane where the entry leaves one, and the same watched memory;
+//! `xmm0` low lane where the entry leaves one, the same `ecx` where it
+//! answers one (`bab40`), and the same watched memory;
 //! the lifted body must leave the x87 stack, control word and MXCSR
 //! controls as it found them.
 //!
@@ -17,6 +19,11 @@ use crate::lifted_diff::{Rng, STACK, Writes, put};
 use guest_layout::entry::{EntryFn, testing};
 use guest_layout::memory::GuestMemory;
 use guest_layout::testing::FakeGuest;
+use engine::sim_objects::functions::library;
+use guest_layout::entry::Ret;
+use sim_objects::functions::evaluator::Decline;
+use sim_objects::functions::native::{self, NativeFunction, NativeFunctions};
+use std::sync::Arc;
 use ir::interp::{Cpu, Memory};
 use lifted::Code;
 use lifted::code::step;
@@ -55,6 +62,7 @@ fn spec(target: u32) -> (usize, u32, u8, bool) {
         addr::OVERRIDE => (3, 12, EAX | ECX | EDX | EBX | ESI, false),
         addr::FUNCTION => (2, 8, EAX | EDI, false),
         addr::VALUE => (3, 12, 0, false),
+        addr::EVALUATE => (2, 8, EAX | EBX | ESI | EDI, false),
         addr::INTERPOLATE_RGB => (0, 0, EAX | ECX | EBX | ESI | EDI, true),
         t if HANDLERS.contains(&t) => (4, 16, ALL, false),
         t => panic!("function values: no stub for callee {t:#x}"),
@@ -117,6 +125,7 @@ fn answer(seed: u64, n: usize, c: &Call, r: &[u32; 6]) -> (u32, u32, Vec<(u32, V
         ),
         addr::VALUE => (al(v, u32::from(v % 3 != 0)), 0, vec![word(c.args[2], fl(v >> 4))]),
         addr::OVERRIDE => (al(v, u32::from(v % 4 == 0)), 0, vec![word(c.args[1], fl(v >> 4))]),
+        addr::EVALUATE => (al(v, [0, 1, 0, 2][(v & 3) as usize]), fl(v >> 20), vec![word(c.args[1], fl(v >> 4))]),
         addr::FUNCTION => (v, fl(v >> 4), vec![]),
         addr::INTERPOLATE_RGB => (v, 0, vec![word(r[5], fl(v >> 4)), word(r[5] + 4, fl(v >> 8)), word(r[5] + 8, fl(v >> 12))]),
         t => panic!("function values: no stub for callee {t:#x}"),
@@ -138,6 +147,9 @@ struct End {
     eax: u32,
     pop: u32,
     xmm0: u32,
+    /// `ecx` at the return: the lifted side's always, the typed side's
+    /// where its entry answers it (`Ret::ecx`).
+    ecx: Option<u32>,
     watched: Vec<Vec<u8>>,
 }
 
@@ -167,9 +179,12 @@ fn lifted(image: &Image, point: u32, case: &Case, seed: u64) -> End {
     while cpu.eip != HARNESS_EXIT {
         steps += 1;
         assert!(steps < STEPS, "{point:#x} seed {seed}: no end in {STEPS} steps ({:#x})", cpu.eip);
-        let stub = [addr::IMPORT, addr::OVERRIDE, addr::FUNCTION, addr::VALUE, addr::INTERPOLATE_RGB].contains(&cpu.eip)
+        let stub = [addr::IMPORT, addr::OVERRIDE, addr::FUNCTION, addr::VALUE, addr::EVALUATE, addr::INTERPOLATE_RGB]
+            .contains(&cpu.eip)
             || HANDLERS.contains(&cpu.eip);
-        if stub && cpu.eip != point {
+        // The entry's own address is a stub only when the body calls it
+        // (`bab40`'s parent).
+        if stub && (cpu.eip != point || steps > 1) {
             let (n, pop, mask, x5) = spec(cpu.eip);
             let esp = cpu.gpr[4];
             let g = cpu.gpr;
@@ -205,7 +220,7 @@ fn lifted(image: &Image, point: u32, case: &Case, seed: u64) -> End {
             b
         })
         .collect();
-    End { log, eax: cpu.gpr[0], pop: cpu.gpr[4] - STACK - 4, xmm0: cpu.xmm[0] as u32, watched }
+    End { log, eax: cpu.gpr[0], pop: cpu.gpr[4] - STACK - 4, xmm0: cpu.xmm[0] as u32, ecx: Some(cpu.gpr[1]), watched }
 }
 
 fn typed(entry: &EntryFn, case: &Case, seed: u64) -> (End, Option<u32>) {
@@ -241,7 +256,7 @@ fn typed(entry: &EntryFn, case: &Case, seed: u64) -> (End, Option<u32>) {
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("seed {seed}: the typed entry: {e}"));
     let watched = case.watch.iter().map(|&(at, len)| run.guest.bytes(at, len as usize).unwrap()).collect();
-    (End { log, eax: ret.eax, pop: u32::from(ret.pop), xmm0: ret.xmm0.unwrap_or(0), watched }, ret.xmm0)
+    (End { log, eax: ret.eax, pop: u32::from(ret.pop), xmm0: ret.xmm0.unwrap_or(0), ecx: ret.ecx, watched }, ret.xmm0)
 }
 
 /// Runs `case` on both sides and asserts they agree; the lifted side's log
@@ -253,6 +268,9 @@ fn check(image: &Image, point: u32, entry: &EntryFn, case: &Case, mask: u32, see
     assert_eq!((t.eax & mask, t.pop), (l.eax & mask, l.pop), "{point:#x} seed {seed}: eax and the bytes popped");
     if xmm0.is_some() {
         assert_eq!(t.xmm0, l.xmm0, "{point:#x} seed {seed}: xmm0");
+    }
+    if let Some(ecx) = t.ecx {
+        assert_eq!(Some(ecx), l.ecx, "{point:#x} seed {seed}: ecx");
     }
     for (i, (a, b)) in l.watched.iter().zip(&t.watched).enumerate() {
         assert_eq!(a, b, "{point:#x} seed {seed}: memory {:#x}", case.watch[i].0);
@@ -469,4 +487,176 @@ fn the_typed_change_colors_matches_be8e0() {
         assert!(reached.get(&t).is_some_and(|&n| n > 50), "few cases reach {t:#x} ({reached:x?})");
     }
     assert!(changed > 100 && changed < 550, "the cases answer both ways ({changed} of 600)");
+}
+
+// `bab40`.
+
+const EXPORTS: u32 = 0x0060_3800;
+const VALUE_OUT: u32 = 0x0060_3400;
+const PARENT: u32 = 0xe300_0002;
+const NONE: u32 = u32::MAX;
+const NAMES: [u32; 2] = [0x1111_0001, 0x2222_0002];
+
+/// The function value's world: the override bit, the name (0, "one",
+/// "zero" or an export's), the object or none, the definition's exports
+/// (Halo 2 records: flag bit 31 clear), the parent flag and handle, and the
+/// out slot's old word. The none handle's slot holds the body too, so both
+/// sides read the same words before its test.
+fn value_case(image: &Image, seed: u64) -> Case {
+    let mut r = Rng::new(seed as u32);
+    let mut w = pool(image);
+    for at in [addr::NAME_ONE, addr::NAME_ZERO] {
+        let i = (at - image.ram.base) as usize;
+        w.push((at, image.ram.bytes[i..i + 4].to_vec()));
+    }
+    let word = |at: u32| {
+        let i = (at - image.ram.base) as usize;
+        u32::from_le_bytes(image.ram.bytes[i..i + 4].try_into().unwrap())
+    };
+    put(&mut w, DATA + 0xffff * 12 + 8, BODY);
+    put16(&mut w, BODY + 0xc0, r.pick(&[0, 0, 0, 0x200]) as u16);
+    put(&mut w, BODY + 4, r.pick(&[1 << 26, 1 << 26, 0]) | (r.next() & 0x03ff_fff0));
+    put(&mut w, BODY + 0x14, r.pick(&[PARENT, PARENT, NONE]));
+    let count = r.next() % 4;
+    put(&mut w, DEFINITION + 0x64, count);
+    put(&mut w, DEFINITION + 0x68, EXPORTS);
+    for k in 0..count {
+        let record = EXPORTS + 0x20 * k;
+        put(&mut w, record, r.next() & 0x7fff_ffff);
+        put(&mut w, record + 4, r.next());
+        put(&mut w, record + 8, r.pick(&NAMES));
+    }
+    put(&mut w, VALUE_OUT, r.next());
+    let name = r.pick(&[0, word(addr::NAME_ONE), word(addr::NAME_ZERO), NAMES[0], NAMES[1], NAMES[0], NAMES[1]]);
+    let object = r.pick(&[OBJECT, OBJECT, OBJECT, NONE]);
+    Case {
+        regs: REGS,
+        stack: vec![object, name, VALUE_OUT],
+        writes: w,
+        // The out word, the arguments (the out slot takes the body) and the
+        // result byte (the saved `ecx`'s top byte).
+        watch: vec![(VALUE_OUT, 4), (STACK + 4, 12), (STACK - 1, 1)],
+    }
+}
+
+#[test]
+fn the_typed_value_matches_bab40() {
+    let Some(image) = Image::get() else { return };
+    let entry = entry_of(value_entry);
+    let mut reached = std::collections::BTreeMap::<u32, usize>::new();
+    let mut active = 0;
+    for seed in 1..=1000u64 {
+        let case = value_case(image, seed);
+        let (log, eax) = check(image, addr::VALUE, &entry, &case, 0xff, seed);
+        active += usize::from(eax as u8 != 0);
+        for c in &log {
+            *reached.entry(c.target).or_default() += 1;
+        }
+    }
+    for t in [addr::OVERRIDE, addr::IMPORT, addr::EVALUATE, addr::VALUE] {
+        assert!(reached.get(&t).is_some_and(|&n| n > 15), "few cases reach {t:#x} ({reached:x?})");
+    }
+    assert!(active > 100 && active < 900, "the cases answer both ways ({active} of 1000)");
+}
+
+// `bab40`'s native exports (flag bit 31): no lifted oracle answers them (the
+// lifted body evaluates the Halo 2 header), so the typed entry alone runs,
+// over `engine::sim_objects::functions::library`.
+
+/// A registered game whose one export answers 0.75, active.
+struct Probe;
+
+impl NativeFunction for Probe {
+    fn value(&self, _: &mut dyn native::Host) -> Result<native::Output, Decline> {
+        Ok(native::Output { value: 0.75, active: true })
+    }
+}
+
+struct Probes;
+
+impl NativeFunctions for Probes {
+    fn name(&self) -> &'static str {
+        "bab40 test probe"
+    }
+    fn decode(&self, data: &[u8]) -> Option<Arc<dyn NativeFunction>> {
+        data.starts_with(b"B40T").then(|| Arc::new(Probe) as Arc<dyn NativeFunction>)
+    }
+}
+
+const NATIVE_DATA: u32 = 0x0060_3a00;
+
+/// One marked export named `NAMES[0]` on the object, no override, no
+/// parent; `image` the guest's RAM under it, or none.
+fn native_guest(image: Option<&Image>) -> FakeGuest {
+    let mut g = FakeGuest::new();
+    match image {
+        Some(image) => {
+            g.put(image.ram.base, &image.ram.bytes);
+        }
+        // The built-in names' words the kernel compares with.
+        None => {
+            g.put_u32(addr::NAME_ONE, 0x0300_05a6);
+            g.put_u32(addr::NAME_ZERO, 0x0400_05a7);
+        }
+    }
+    g.map(STACK - 0x3000, 0x3800);
+    let mut w = Writes::new();
+    put(&mut w, points::OBJECTS.base, ARRAY);
+    put(&mut w, ARRAY + 0x44, DATA);
+    put(&mut w, DATA + 12, OBJECT);
+    put(&mut w, DATA + 12 + 8, BODY);
+    put(&mut w, BODY, DEF_TAG);
+    put(&mut w, points::TAG_ENTRIES.base, TAGS);
+    put(&mut w, TAGS + (DEF_TAG & 0xffff) * 16 + 8, DEFINITION);
+    put16(&mut w, BODY + 0xc0, 0);
+    put(&mut w, BODY + 4, 0);
+    put(&mut w, DEFINITION + 0x64, 1);
+    put(&mut w, DEFINITION + 0x68, EXPORTS);
+    for (off, v) in [(0, native::NATIVE), (4, 0), (8, NAMES[0]), (0xc, 0), (0x10, 0), (0x14, 4), (0x18, NATIVE_DATA), (0x1c, 0)] {
+        put(&mut w, EXPORTS + off, v);
+    }
+    w.push((NATIVE_DATA, b"B40T".to_vec()));
+    put(&mut w, VALUE_OUT, 0x1234_5678);
+    for (at, bytes) in &w {
+        g.put(*at, bytes);
+    }
+    for (i, a) in [OBJECT, NAMES[0], VALUE_OUT].iter().enumerate() {
+        g.put_u32(STACK + 4 + 4 * i as u32, *a);
+    }
+    g
+}
+
+/// The typed `bab40` over `g`: the targets it called (the import answers
+/// none, an export's `ba8c0` 0), its return and its guest.
+fn native_run(g: FakeGuest) -> (Vec<u32>, Ret, FakeGuest) {
+    let entry = entry_of(value_entry);
+    let run = testing::run(&entry, g, Regs { esp: STACK, ..REGS }, |c, _| match c.target {
+        addr::IMPORT | addr::EVALUATE => Regs::default(),
+        t => panic!("native bab40: no stub for {t:#x}"),
+    });
+    let ret = run.result.clone().unwrap_or_else(|e| panic!("native bab40: {e}"));
+    (run.calls.iter().map(|c| c.target).collect(), ret, run.guest)
+}
+
+/// The library's answer replaces `ba8c0`'s call; a library that declines
+/// (here: no image constants, so it does not load) is a gap, and `ba8c0`
+/// answers from the Halo 2 header. One test: the library is the process's.
+#[test]
+fn a_native_export_is_the_librarys_and_a_decline_calls_ba8c0() {
+    native::register(Arc::new(Probes));
+
+    library::reset();
+    let (calls, _, _) = native_run(native_guest(None));
+    assert_eq!(calls, [addr::IMPORT, addr::EVALUATE], "a declining library leaves the export to ba8c0");
+
+    if let Some(image) = Image::get() {
+        library::reset();
+        let (calls, ret, guest) = native_run(native_guest(Some(image)));
+        assert_eq!(calls, [addr::IMPORT], "the native export makes no call");
+        assert_eq!(guest.bytes(VALUE_OUT, 4).unwrap(), 0.75f32.to_bits().to_le_bytes(), "the value stored");
+        assert_eq!(ret.eax & 0xff, 1, "al: the export's active bit");
+        assert_eq!(ret.xmm0, Some(0.75f32.to_bits()), "xmm0");
+        assert_eq!(ret.ecx, Some((REGS.ecx & 0x00ff_ffff) | 1 << 24), "ecx: the result byte on top");
+    }
+    library::reset();
 }

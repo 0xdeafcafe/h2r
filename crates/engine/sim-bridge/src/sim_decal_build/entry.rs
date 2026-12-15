@@ -1,11 +1,13 @@
 //! The async entries: `add_chain` (`0x17ee20`) and the lifecycle functions
-//! that call the pool's allocator or the level (docs/engine/sim-effects/decal-builder-port.md,
+//! that reach the vertex pool or the level (docs/engine/sim-effects/decal-builder-port.md,
 //! "The entry and its hooks").
 //!
 //! Each runs the store's Rust between guest calls. A step gathers the store
-//! from the arena, runs, and scatters it back ([`super::arena`]); the
-//! allocator's calls it could not make wait in [`GuestPool`] and are made
-//! after it, at retail's stack depth.
+//! from the arena, runs, and scatters it back ([`super::arena`]). The pool
+//! is `sim_effects::page_pool` over its guest record: its releases run
+//! inside a step ([`GuestPool`]), and `add_chain`'s allocation runs before
+//! emit's step with the store's callbacks answered in Rust
+//! ([`super::NATIVES`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,12 +23,13 @@ use sim_effects::decal_build::{
     flags,
 };
 use sim_effects::decals::{DecalLimits, Decals, NONE};
+use sim_effects::page_pool;
 
 use super::arena::{self, Arena};
-use super::world::{GuestPool, GuestWorld, Services, STAMP_WRAP, read_bitmap, read_decal_tag, read_time, tag_data, widen};
+use super::world::{GuestPool, GuestWorld, Services, Wide, read_bitmap, read_decal_tag, read_time, tag_data, widen};
 use super::{
-    ALLOCATE, BSP_INDEX, GEOMETRY, POINT_LEAF, RELEASE, RELEASE_ALL, RENUMBER, RNG, SCENARIO_CLUSTERS, STRUCTURE,
-    STRUCTURE_BSP, TEXTURE_GET, TEXTURE_REQUEST, TEXTURE_STAMP, publish,
+    BSP_INDEX, GEOMETRY, NATIVES, POINT_LEAF, RNG, SCENARIO_CLUSTERS, STRUCTURE, STRUCTURE_BSP, TEXTURE_GET,
+    TEXTURE_REQUEST, TEXTURE_STAMP, publish,
 };
 
 /// The float state at the entry: the MXCSR and the x87 control word the
@@ -114,11 +117,8 @@ struct Call {
     skip_overlap: bool,
     a: u32,
     entry: u32,
-}
-
-/// What a step that ended with the pool's calls waiting returns.
-struct Released {
-    allocations: Vec<u32>,
+    /// On a wide map, the wide BSP `bsp` names.
+    wide: Option<Wide>,
 }
 
 /// One link's setup, with the store: the history, the draws, and the image
@@ -159,6 +159,7 @@ impl Call {
             mxcsr: env.mxcsr,
             x87_control: env.x87_control,
             flood_declined: Cell::new(false),
+            wide: self.wide.clone(),
         }
     }
 }
@@ -192,6 +193,7 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
         skip_overlap: args[6] != 0,
         a: aligned(e.esp),
         entry: e.esp,
+        wide: Wide::named(args[0]),
     };
     let limits = DecalLimits::RETAIL;
     let mut fpu = env.fpu();
@@ -199,9 +201,16 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
     let mut built = false;
     let mut tag = call.tag;
     loop {
-        let placement = cx.read(|m: &dyn GuestMemory| read_placement(m, call.placement_at))?;
+        let mut placement = cx.read(|m: &dyn GuestMemory| read_placement(m, call.placement_at))?;
         if placement.cluster.is_none() {
             break;
+        }
+        if let Some(w) = &call.wide {
+            // The record holds no surface word: the seed is the hit J kept
+            // for it, keyed by the game tick as J keys it.
+            let tick = cx.read(|m: &dyn GuestMemory| read_time(m))?.map_or(0, |t| t.tick as u32);
+            let Some(seed) = w.seed(call.placement_at, tick) else { break };
+            placement.surface = seed;
         }
         let mut frame = Frame::default();
 
@@ -272,50 +281,65 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
             built = true;
         }
 
-        // `0x180f12..0x180f1f`: the allocation, at emit's depth.
+        // `0x180f12..0x180f1f`: the allocation (`0x13d370`, its three
+        // arguments pushed at emit's depth), its callbacks the store's in
+        // Rust.
         let emit_reserve = reserve(call.entry, call.a.wrapping_sub(depth::EMIT));
         let made = match bytes {
             Some(bytes) => {
                 let g = word(&cx, GEOMETRY)?;
-                let r = cx.call(GuestCall::new(ALLOCATE).args([g, bytes, 1]).reserve(emit_reserve)).await?;
-                Some((r.eax, bytes))
+                let a = page_pool::allocate(&cx, NATIVES, g, bytes, 1, emit_reserve + 16).await?;
+                Some((a, bytes))
             }
             None => None,
         };
 
-        // Emit, over the store.
-        let out = cx.write(|m: &mut dyn GuestMemory| -> Result<(Result<u32, Refusal>, Released), MemFault> {
-            let Some((arena, mut decals)) = arena::gather(m, true)? else {
-                let allocations = made.map(|(a, _)| a).into_iter().collect();
-                return Ok((Err(Refusal::Unresolved), Released { allocations }));
-            };
+        // Emit, over the store. An allocation emit did not take goes back
+        // through the store (`0x1817d7`'s release). `None`: the store did
+        // not gather.
+        let out = cx.write(|m: &mut dyn GuestMemory| -> Result<Option<Result<u32, Refusal>>, MemFault> {
+            let Some((arena, mut decals)) = arena::gather(m, true)? else { return Ok(None) };
             let (rng_at, mut rng) = read_rng(m)?;
             let cell = RefCell::new(m);
             let world = call.world(&cell, services, env);
-            let mut pool = GuestPool { mem: &cell, made, released: Vec::new(), renumbered: false };
+            let mut pool = GuestPool { mem: &cell, made, orphans: Vec::new() };
             let eargs = EmitArgs { tag, placement: &placement, matrix: call.matrix.as_ref(), forced: call.scenario };
             let r = emit(&world, &mut decals, &mut pool, &mut rng, &mut fpu, &eargs, &frame, &soup, &mut cache);
             if r.is_ok() && world.flood_declined.get() {
                 // The flood's gap is logged: the decal goes.
-                if let Some((allocation, _)) = made {
+                if let Some((allocation, _)) = made.filter(|&(a, _)| a != NONE) {
                     decals.release(&mut pool, allocation);
                 }
             }
             if let Some((allocation, _)) = pool.made.take() {
                 // Emit refused before it took the allocation.
-                pool.released.push(allocation);
+                pool.orphans.push(allocation);
             }
-            let released = std::mem::take(&mut pool.released);
+            for allocation in std::mem::take(&mut pool.orphans) {
+                if allocation != NONE {
+                    decals.release(&mut pool, allocation);
+                }
+            }
             drop(pool);
             drop(world);
             let m = cell.into_inner();
             m.set_u32(rng_at, rng.seed())?;
             arena::scatter(m, &arena, &decals)?;
             publish(m, decals);
-            Ok((r, Released { allocations: released }))
+            Ok(Some(r))
         })?;
-        let (r, released) = out;
-        give_back(&cx, &released, emit_reserve).await?;
+        let r = match out {
+            Some(r) => r,
+            None => {
+                // The arena's gap is logged: the allocation goes back through
+                // the pool alone, at emit's depth.
+                if let Some((allocation, _)) = made.filter(|&(a, _)| a != NONE) {
+                    let g = word(&cx, GEOMETRY)?;
+                    page_pool::release(&cx, NATIVES, g, allocation, emit_reserve + 4).await?;
+                }
+                Err(Refusal::Unresolved)
+            }
+        };
         match r {
             Ok(next) if next != NONE => tag = next,
             _ => break,
@@ -363,16 +387,6 @@ async fn resident(cx: &Cx, call: &Call, bitmap: u32, image: i16) -> Result<bool,
     Ok(asked.eax != 0)
 }
 
-/// `0x13d830` for each allocation the step released, in order (`ebx` the
-/// allocation, `edi` the allocator).
-async fn give_back(cx: &Cx, released: &Released, reserve: u32) -> Result<(), EntryError> {
-    for &allocation in &released.allocations {
-        let g = word(cx, GEOMETRY)?;
-        cx.call(GuestCall::new(RELEASE).ebx(allocation).edi(g).reserve(reserve)).await?;
-    }
-    Ok(())
-}
-
 /// Runs `f` on the store gathered from the arena and scatters it back.
 /// `None` when the arena is not made (a gap).
 pub(super) fn with_store<T>(
@@ -393,31 +407,14 @@ pub(super) fn with_store<T>(
     Ok(Some(out))
 }
 
-/// The store's step over the pool: `f` with a [`GuestPool`], then the
-/// releases it queued.
-fn pool_step(
-    m: &mut dyn GuestMemory,
-    vertices: bool,
-    renumbered: bool,
-    f: impl FnOnce(&mut Decals, &mut GuestPool<'_, '_>),
-) -> Result<Released, MemFault> {
-    let out = with_store(m, vertices, |decals, cell, _| {
-        let mut pool = GuestPool { mem: cell, made: None, released: Vec::new(), renumbered };
+/// The store's step over the pool: `f` with a [`GuestPool`], whose
+/// releases and stamp step write the pool's record as they go.
+fn pool_step(m: &mut dyn GuestMemory, vertices: bool, f: impl FnOnce(&mut Decals, &mut GuestPool<'_, '_>)) -> Result<(), MemFault> {
+    with_store(m, vertices, |decals, cell, _| {
+        let mut pool = GuestPool { mem: cell, made: None, orphans: Vec::new() };
         f(decals, &mut pool);
-        std::mem::take(&mut pool.released)
     })?;
-    Ok(Released { allocations: out.unwrap_or_default() })
-}
-
-/// `0x43990`'s first half, for a step that bumps the stamp: the renumber
-/// `0x13d230` (`eax` the allocator) when the stamp is at its wrap.
-async fn renumber_at_wrap(cx: &Cx, reserve: u32) -> Result<bool, EntryError> {
-    let g = word(cx, GEOMETRY)?;
-    if word(cx, g + 0x38)? != STAMP_WRAP {
-        return Ok(false);
-    }
-    cx.call(GuestCall::new(RENUMBER).eax(g).reserve(reserve)).await?;
-    Ok(true)
+    Ok(())
 }
 
 fn valid(cx: &Cx) -> Result<bool, MemFault> {
@@ -428,8 +425,8 @@ fn valid(cx: &Cx) -> Result<bool, MemFault> {
 }
 
 /// `DECALS_UPDATE` (`0x17d690`), each tick: the stamp (`0x43990`, its
-/// renumber at `0x17d69f`'s depth), each live root's lifetime, and the
-/// releases at `0x17cd76`'s depth.
+/// renumber at the ceiling), each live root's lifetime, and the releases
+/// of the roots that end.
 pub(crate) async fn update(cx: Cx, env: Env) -> EntryResult {
     if !valid(&cx)? {
         return Ok(Ret::new(0, 0));
@@ -437,21 +434,15 @@ pub(crate) async fn update(cx: Cx, env: Env) -> EntryResult {
     let Some(time) = cx.read(read_time)? else {
         return Ok(logging::gap!(Ret::new(0, 0), "decals: the tick update has no game time ([0x510c54] is null)"));
     };
-    // `push edi; push esi; call 0x43990; push esi; push edi`.
-    let renumbered = renumber_at_wrap(&cx, 0x14).await?;
     let mut fpu = env.fpu();
-    let released = cx.write(|m: &mut dyn GuestMemory| pool_step(m, true, renumbered, |d, pool| d.update(pool, &time, &mut fpu)))?;
-    // `0x17d690` (4 pushes), `0x17cc60` (2), `0x17ccd0` (4), three returns.
-    give_back(&cx, &released, 0x30).await?;
+    cx.write(|m: &mut dyn GuestMemory| pool_step(m, true, |d, pool| d.update(pool, &time, &mut fpu)))?;
     Ok(Ret::new(0, 0))
 }
 
 /// `0x17d520`: the kept flags dropped, the stamp bumped (inline, its
 /// renumber at `0x17d53f`), every root not permanent released.
 pub(crate) async fn flush(cx: Cx) -> EntryResult {
-    let renumbered = renumber_at_wrap(&cx, 0x10).await?;
-    let released = cx.write(|m: &mut dyn GuestMemory| pool_step(m, false, renumbered, |d, pool| d.flush(pool)))?;
-    give_back(&cx, &released, 0x10).await?;
+    cx.write(|m: &mut dyn GuestMemory| pool_step(m, false, |d, pool| d.flush(pool)))?;
     Ok(Ret::new(0, 0))
 }
 
@@ -459,24 +450,17 @@ pub(crate) async fn flush(cx: Cx) -> EntryResult {
 /// permanent roots released.
 pub(crate) async fn release_permanent(cx: Cx) -> EntryResult {
     let cluster = ClusterId::new(widen(cx.arg(0)? as u16));
-    let released = cx.write(|m: &mut dyn GuestMemory| pool_step(m, false, false, |d, pool| d.release_permanent(pool, cluster)))?;
-    give_back(&cx, &released, 0x14).await?;
+    cx.write(|m: &mut dyn GuestMemory| pool_step(m, false, |d, pool| d.release_permanent(pool, cluster)))?;
     Ok(Ret::new(0, 4))
 }
 
 /// `DECALS_DISPOSE_FROM_OLD_MAP` (`0x17d330`): both flags dropped
-/// (`0x17d5f0(1)`), every allocation released by the allocator
-/// (`0x13d2b0`, whose owner callback `0x43820` deletes each chain), the
-/// array no longer valid.
+/// (`0x17d5f0(1)`), every allocation released in the pool's index order
+/// (`0x13d2b0`, whose owner callback `0x43820` deletes each chain: the
+/// store's half and the unlink, as `Decals::release`), the array no
+/// longer valid.
 pub(crate) async fn dispose_map(cx: Cx) -> EntryResult {
-    cx.write(|m: &mut dyn GuestMemory| with_store(m, false, |d, _, _| d.drop_flags(true)))?;
-    let g = word(&cx, GEOMETRY)?;
-    cx.call(GuestCall::new(RELEASE_ALL).eax(g)).await?;
-    cx.write(|m: &mut dyn GuestMemory| -> Result<(), MemFault> {
-        let h = m.u32(super::DECALS)?;
-        m.set_u8(h + 0x29, 0)
-    })?;
-    super::invalidate();
+    cx.write(|m: &mut dyn GuestMemory| pool_step(m, false, |d, pool| d.dispose_map(pool)))?;
     Ok(Ret::new(0, 0))
 }
 

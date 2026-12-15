@@ -49,7 +49,7 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
         Panel::Library => !home_parked(app),
-        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => true,
+        Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => true,
         Panel::Bench => !level_panel::tools_front(app),
         _ => !repository(app) && app.level_tab().is_some(),
     }
@@ -335,7 +335,7 @@ impl Studio {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, r, actions);
             }
-            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports => {
+            Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Imports | Panel::Review => {
                 if let Some(d) = panel.drawer() {
                     self.drawer_body(ui, app, gpu, d, r, actions);
                 }
