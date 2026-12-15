@@ -2593,6 +2593,28 @@ pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i6
     )
 }
 
+/// A whole-number field that keeps what is typed as typed: `2.75` stays
+/// `2.75` (an integer field would cut it to `2`), so the caller refuses a
+/// fraction with its reason (`ui::controls::sheet::integer`). Drags move
+/// in whole steps.
+pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: f64, hi: f64) -> bool {
+    let cell = std::cell::RefCell::new(v);
+    number_field(
+        ui,
+        id,
+        width,
+        |label| {
+            let mut v = cell.borrow_mut();
+            let drag = Drag::<f64, _>::new(label).speed(speed).range(lo, hi);
+            match NumericFormat::new("%.0f") {
+                Ok(f) => drag.display_format(f).build(ui, &mut **v),
+                Err(_) => drag.build(ui, &mut **v),
+            }
+        },
+        || format!("{:.0}", **cell.borrow()),
+    )
+}
+
 /// A hex field of `bytes` bytes (1 to 8), shown `0x` and two digits a byte.
 pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> bool {
     let bytes = bytes.clamp(1, 8);
