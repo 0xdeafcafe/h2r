@@ -228,7 +228,8 @@ The result is a `Resources`: the tag, and each resource made with the
 | Image with no LOD 0 resource | left as it is |
 | P8 bump to Vista, palette given (`to_pc_with_bump_palette`; `ExportOptions::bump_palette`, the scene palette of the disc's `default.xbe`) | `pc_bitmap::to_pc_with_bump_palette`: `X8R8G8B8` when every texel takes an opaque entry, else `A8R8G8B8` ([pc-bitmaps.md](pc-bitmaps.md#formats)) |
 | P8 bump to Vista, no palette (`to_pc`) | refused, naming the tag and `h2 cache export --disc` |
-| P8 to Vista | refused, naming the tag: no palette for it is settled |
+| P8 to Vista, palette given | widened through the same palette as P8 bump, and listed in `Resources::approximated` (the stage that samples it is not known from the tag; [pc-bitmaps.md](pc-bitmaps.md#p8-on-vista)) |
+| P8 to Vista, no palette | refused, naming the tag and `h2 cache export --disc` |
 | A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
 | A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
 | A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |

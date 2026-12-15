@@ -23,6 +23,9 @@
 //! an Xbox shader whose template no Vista map at hand holds goes onto the
 //! Vista template [`nearest_vista_template`] picks, learning from the
 //! Vista maps' shaders; colours are not re-targeted (no `Recoloured`).
+//! When no Vista template shares a pass with it, [`by_role_vista_shader`]
+//! runs the no-template rule: the template whose usual slots take the
+//! most of the shader's runtime maps by [`Role`], every slot approximated.
 //!
 //! See `docs/formats/map/vista-import.md`, "Shaders", and
 //! `docs/formats/map/cache-targets.md`, "Shaders without a Vista template".
@@ -230,6 +233,108 @@ pub fn nearest_vista_template<'c>(xbox_stem: &LooseTag, candidates: &'c [LooseTa
         }
     }
     Ok(best.map(|(_, c)| c))
+}
+
+/// A shader on the template [`by_role_vista_shader`] picked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoleFit<'c> {
+    /// The shader on `onto`, every slot approximated
+    /// ([`How::Approximated`] with `resolved` 0).
+    pub refit: Refit,
+    /// The donor template it is on.
+    pub onto: &'c LooseTag,
+    /// Roles ([`Role`]) of the shader's own runtime maps that a slot of
+    /// `onto` takes.
+    pub roles: usize,
+    /// Slots `onto` binds that no donor shader on it holds: null bitmaps
+    /// and zero values (counted in `defaulted` too).
+    pub unheld: usize,
+}
+
+/// The import's rule for a shader with no template at hand, run for the
+/// export when no donor template shares a pass with `shad`'s own
+/// ([`nearest_vista_template`] gives `None`): of `candidates` (Vista
+/// templates), the one whose bound bitmap slots usually hold the most
+/// roles of which `shad` has a runtime map ([`Role`], [`UsualBitmap::role`]),
+/// then the most slots its donor shaders hold, then the most donor
+/// shaders, then the longest path prefix shared with `shad`'s own
+/// template. Each bitmap slot takes `shad`'s map of the slot's role, else
+/// the donor shaders' usual bitmap; each colour and vector the usual
+/// value; a slot no donor shader holds a null bitmap or zero. `usual`
+/// gives what the donor shaders on a template hold. `None` when no
+/// candidate is a readable template.
+pub fn by_role_vista_shader<'c>(
+    shad: &LooseTag,
+    candidates: &'c [LooseTag],
+    usual: &dyn Fn(&TagKey) -> Option<Learned>,
+) -> Result<Option<RoleFit<'c>>> {
+    let own = template(shad)?;
+    let runtime = runtime_maps(tree_of(shad)?);
+    let prefix = |k: &TagKey| {
+        k.path
+            .bytes()
+            .zip(own.path.bytes())
+            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+            .count()
+    };
+    type Score = (usize, usize, usize, usize);
+    let mut best: Option<(Score, &LooseTag, Learned, usize)> = None;
+    for c in candidates.iter().filter(|c| c.key.group == STEM) {
+        let Ok(t) = Template::read(c) else { continue };
+        let bound = t.bound();
+        let mut learned = usual(&c.key).unwrap_or_default();
+        let mut roles: BTreeSet<Role> = BTreeSet::new();
+        let (mut held, mut unheld) = (0, 0);
+        for (kind, s) in bound.keys() {
+            let s = usize::from(*s);
+            let holds = match kind {
+                Kind::Bitmap => {
+                    if let Some(r) = learned.bitmaps.get(s).and_then(|b| b.role)
+                        && runtime[r as usize].is_some()
+                    {
+                        roles.insert(r);
+                    }
+                    s < learned.bitmaps.len()
+                }
+                Kind::Colour => s < learned.colours.len(),
+                Kind::Vector => s < learned.vectors.len(),
+            };
+            if holds {
+                held += 1;
+            } else {
+                unheld += 1;
+            }
+        }
+        let score = (roles.len(), held, learned.shaders, prefix(&c.key));
+        if best.as_ref().is_some_and(|(b, ..)| score <= *b) {
+            continue;
+        }
+        // A slot no donor shader holds: a null bitmap, zero values.
+        for (kind, s) in bound.keys() {
+            let n = usize::from(*s) + 1;
+            match kind {
+                Kind::Bitmap if learned.bitmaps.len() < n => learned.bitmaps.resize_with(n, || UsualBitmap {
+                    bitmap: None,
+                    rest: [0; 8],
+                    role: None,
+                }),
+                Kind::Colour if learned.colours.len() < n => learned.colours.resize(n, [0; 4]),
+                Kind::Vector if learned.vectors.len() < n => learned.vectors.resize(n, [0; 16]),
+                _ => {}
+            }
+        }
+        best = Some((score, c, learned, unheld));
+    }
+    let Some(((roles, ..), onto, learned, unheld)) = best else {
+        return Ok(None);
+    };
+    let refit = refit_with(shad, None, onto, &mut |_| Ok(Some(learned.clone())), Toward::Vista)?;
+    Ok(Some(RoleFit {
+        refit,
+        onto,
+        roles,
+        unheld,
+    }))
 }
 
 /// Which way a refit goes: the platform of the template it fits onto.

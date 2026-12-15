@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, anyhow, bail};
 use map::{CacheTarget, FourCC, Map, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
-use pc_tags::export::{ExportOptions, ExportReport, Refitted, to_pc_map};
+use pc_tags::export::{ExportOptions, ExportReport, Pick, Refitted, to_pc_map};
 use pc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tag_repo_build::{MapSource, SharedFiles};
@@ -102,12 +102,12 @@ fn shared_slots(donors: &[(PathBuf, PcMap)]) -> Result<Vec<(TagKey, TagId)>> {
     Ok(seen.into_iter().map(|(k, (id, _))| (k, id)).collect())
 }
 
-/// The game's bump palette, which P8 bump images widen through: the
+/// The game's bump palette, which P8 bump and P8 images widen through: the
 /// scene palette of the Xbox disc's `default.xbe`
 /// (`tags::lighting::scene_palette`), from `disc` (an image or the XBE),
 /// else the default disc. A `disc` given that does not give one is an
-/// error; with no default disc there is none, and each P8 bump image is
-/// refused saying to pass `--disc`.
+/// error; with no default disc there is none, and each P8 bump or P8 image
+/// is refused saying to pass `--disc`.
 fn bump_palette(disc: Option<&Path>) -> Result<Option<[u32; 256]>> {
     let read = |path: &Path| -> Result<[u32; 256]> {
         let bytes = crate::load_xbe(path)?;
@@ -226,6 +226,13 @@ pub(crate) fn report_text(r: &ExportReport) -> String {
             out.push_str(&format!("    {}\n", refit_line(f)));
         }
     }
+    if !r.approximated.is_empty() {
+        out.push_str(&format!("  approximated (not converted exactly): {}\n", r.approximated.len()));
+        // Every one, by name: each is a guess to check in the game.
+        for (k, why) in &r.approximated {
+            out.push_str(&format!("    {k}: {why}\n"));
+        }
+    }
     out.push_str("  carried as the Xbox map had them (no conversion yet):\n");
     for line in CARRIED {
         out.push_str(&format!("    {line}\n"));
@@ -247,7 +254,13 @@ fn refit_line(f: &Refitted) -> String {
         How::Reslotted { dropped_animations } => format!("re-slotted: {dropped_animations} animations dropped"),
         h => h.word().to_ascii_lowercase(),
     };
-    format!("{}: {} onto {}, {how}", f.shader, f.own, f.onto)
+    let picked = match f.pick {
+        Pick::Passes => String::new(),
+        Pick::Roles { roles, unheld } => {
+            format!(" (no shared pass: picked by {roles} roles of its maps, {unheld} slots no PC map's shader holds)")
+        }
+    };
+    format!("{}: {} onto {}{picked}, {how}", f.shader, f.own, f.onto)
 }
 
 /// One refitted shader for `--json`: the rule's word and its counts.
@@ -273,6 +286,14 @@ fn refit_json(f: &Refitted) -> Value {
         How::Reslotted { dropped_animations } => v["dropped_animations"] = json!(dropped_animations),
         How::Copied | How::Recoloured => {}
     }
+    match f.pick {
+        Pick::Passes => v["pick"] = json!("passes"),
+        Pick::Roles { roles, unheld } => {
+            v["pick"] = json!("roles");
+            v["roles"] = json!(roles);
+            v["unheld"] = json!(unheld);
+        }
+    }
     v
 }
 
@@ -284,6 +305,11 @@ pub(crate) fn report_json(r: &ExportReport) -> Value {
         "shared": keys(&r.shared),
         "removed": keys(&r.removed),
         "refitted": r.refitted.iter().map(refit_json).collect::<Vec<_>>(),
+        "approximated": r
+            .approximated
+            .iter()
+            .map(|(k, why)| json!({ "tag": k.to_string(), "why": why }))
+            .collect::<Vec<_>>(),
         "carried": CARRIED,
     })
 }
@@ -345,7 +371,9 @@ mod tests {
                     defaulted: 3,
                     dropped_animations: 0,
                 },
+                pick: Pick::Passes,
             }],
+            approximated: Vec::new(),
             refused: Vec::new(),
         };
         let t = report_text(&r);
@@ -364,6 +392,42 @@ mod tests {
         assert_eq!((v["converted"].clone(), v["removed"].as_array().unwrap().len()), (json!(7), 14));
         assert_eq!(v["refitted"][0]["onto"], json!(r.refitted[0].onto.to_string()));
         assert_eq!((v["refitted"][0]["how"].clone(), v["refitted"][0]["defaulted"].clone()), (json!("Approximated"), json!(3)));
+        assert_eq!(v["refitted"][0]["pick"], json!("passes"));
+        assert!(!t.contains("approximated (not converted exactly)"), "{t}");
+    }
+
+    #[test]
+    fn the_report_lists_every_approximated_tag() {
+        let key = |g: &[u8; 4], p: &str| TagKey::new(FourCC(*g), p);
+        let f = Refitted {
+            shader: key(b"shad", "invented\\shader"),
+            own: key(b"stem", "invented\\xbox template"),
+            onto: key(b"stem", "invented\\vista template"),
+            how: How::Approximated {
+                resolved: 0,
+                by_role: 2,
+                defaulted: 4,
+                dropped_animations: 1,
+            },
+            pick: Pick::Roles { roles: 2, unheld: 1 },
+        };
+        let picture = key(b"bitm", "invented\\picture");
+        let r = ExportReport {
+            approximated: vec![
+                (f.shader.clone(), f.approximation().unwrap()),
+                (picture.clone(), "image 0 is P8 (not bump), widened through the scene palette".into()),
+            ],
+            refitted: vec![f],
+            ..Default::default()
+        };
+        let t = report_text(&r);
+        assert!(t.contains("approximated (not converted exactly): 2\n"), "{t}");
+        assert!(t.contains("    invented\\picture.bitm: image 0 is P8"), "{t}");
+        assert!(t.contains("no shared pass: picked by 2 roles of its maps, 1 slots"), "{t}");
+        let v = report_json(&r);
+        assert_eq!(v["approximated"].as_array().unwrap().len(), 2);
+        assert_eq!(v["approximated"][1]["tag"], json!(picture.to_string()));
+        assert_eq!((v["refitted"][0]["pick"].clone(), v["refitted"][0]["roles"].clone()), (json!("roles"), json!(2)));
     }
 
     #[test]

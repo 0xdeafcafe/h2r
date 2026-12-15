@@ -57,6 +57,24 @@ fn p8_bump_widens_through_the_given_table_only() {
 }
 
 #[test]
+fn p8_widens_through_the_given_table_only() {
+    let mut x = texel_image(PixelFormat::P8, vec![5]);
+    x.flags |= FLAG_PALETTIZED;
+    let e = to_pc(&x).unwrap_err().to_string();
+    assert!(e.contains("P8 has no palette"), "{e}");
+    // An invented table: entry 5 half clear, entry 6 opaque.
+    let mut table = [0u32; 256];
+    table[5] = 0x7f30_2010;
+    table[6] = 0xff01_0203;
+    let pc = to_pc_with_bump_palette(&x, &table).unwrap();
+    assert_eq!(pc.format, PixelFormat::Argb8888);
+    assert_eq!(pc.pixels, [0x10, 0x20, 0x30, 0x7f]);
+    assert_eq!(pc.flags & (FLAG_PALETTIZED | FLAG_SWIZZLED | FLAG_PC), FLAG_PC);
+    x.pixels = vec![6];
+    assert_eq!(to_pc_with_bump_palette(&x, &table).unwrap().format, PixelFormat::Xrgb8888);
+}
+
+#[test]
 fn p8_bump_is_x8r8g8b8_when_every_texel_is_opaque() {
     // An invented table: entry 1 opaque, entry 2 clear.
     let mut table = [0u32; 256];

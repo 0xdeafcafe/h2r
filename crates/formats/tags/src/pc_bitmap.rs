@@ -4,8 +4,9 @@
 //! * [`to_pc`] takes one Xbox LOD chain (as stored: swizzled or linear
 //!   with a 64-byte pitch, cube faces padded to 128 bytes) and gives the PC
 //!   chain: row-major, tightly packed, the 16-bit formats widened to
-//!   `A8R8G8B8`, P8 bump to `X8R8G8B8` or `A8R8G8B8` through the game's
-//!   bump palette ([`to_pc_with_bump_palette`]), `AY8` widened to `A8Y8`.
+//!   `A8R8G8B8`, P8 bump and P8 to `X8R8G8B8` or `A8R8G8B8` through the
+//!   game's scene palette ([`to_pc_with_bump_palette`]), `AY8` widened to
+//!   `A8Y8`.
 //! * [`from_pc`] goes the other way for loading a PC map in this engine:
 //!   the format is kept and the pixels laid out as the Xbox decoders read
 //!   them (`assets::bitmap`).
@@ -373,18 +374,22 @@ impl Widen<'_> {
 /// loses the swizzled bit and gains bit 13. A DXT chain keeps the levels
 /// the Xbox stores, and `mip_count` says so.
 ///
-/// P8 bump is refused here: its colours are the game's bump table, which
-/// the tag does not hold. Use [`to_pc_with_bump_palette`].
+/// P8 bump and P8 are refused here: their colours are the palette bound
+/// at the sampling stage, which the tag does not hold. Use
+/// [`to_pc_with_bump_palette`].
 pub fn to_pc(xbox: &Image) -> Result<Image> {
     convert_to_pc(xbox, None)
 }
 
-/// [`to_pc`], with P8 bump widened through `palette` (the game's bump
-/// colour table, `A8R8G8B8` entries: the scene palette of the disc's
-/// `default.xbe`, `crate::lighting::scene_palette`). The result is
-/// `X8R8G8B8` when every texel of the chain takes an opaque entry and
-/// `A8R8G8B8` otherwise, as the Vista maps store the same-named bitmaps
-/// (docs/formats/tags/pc-bitmaps.md).
+/// [`to_pc`], with P8 bump and P8 widened through `palette` (the game's
+/// bump colour table, `A8R8G8B8` entries: the scene palette of the disc's
+/// `default.xbe`, `crate::lighting::scene_palette`, which the Xbox binds
+/// at stages 0..2). The result is `X8R8G8B8` when every texel of the
+/// chain takes an opaque entry and `A8R8G8B8` otherwise, as the Vista
+/// maps store the same-named bump bitmaps. For P8 it is an approximation:
+/// a P8 image sampled at stage 3 reads another palette, and no Vista
+/// bitmap of a P8 image's name was compared
+/// (docs/formats/tags/pc-bitmaps.md, "P8 on Vista").
 pub fn to_pc_with_bump_palette(xbox: &Image, palette: &[u32; 256]) -> Result<Image> {
     convert_to_pc(xbox, Some(palette))
 }
@@ -415,7 +420,10 @@ fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
             Some(p) => (F::Argb8888, Widen::Palette(p)),
             None => return Err(Error::Invalid("P8 bump needs the game's bump palette (to_pc_with_bump_palette)")),
         },
-        F::P8 => return Err(Error::Invalid("P8 has no palette in the tag; not converted")),
+        F::P8 => match palette {
+            Some(p) => (F::Argb8888, Widen::Palette(p)),
+            None => return Err(Error::Invalid("P8 has no palette in the tag; give the scene palette (to_pc_with_bump_palette)")),
+        },
         f => (f, Widen::Copy),
     };
     let levels = if dxt { s.levels.min(stored_dxt_levels(s.w, s.h)) } else { s.levels };

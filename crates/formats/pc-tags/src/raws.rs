@@ -22,6 +22,10 @@ pub struct Resources {
     pub tag: LooseTag,
     /// Each resource the conversion made, by the `RawRes` the tree names.
     pub made: Vec<(RawRes, Vec<u8>)>,
+    /// What the conversion approximated, one line each: a plain P8 image
+    /// widened through the scene palette (`docs/formats/tags/pc-bitmaps.md`,
+    /// "P8 on Vista").
+    pub approximated: Vec<String>,
 }
 
 /// Groups whose resources differ between Xbox and PC.
@@ -82,8 +86,8 @@ pub fn to_xbox(
 }
 
 /// `tag`, already in the `kind` layout, with its Xbox resources in the
-/// `kind` form. `raw` reads a resource the tree names. A P8 bump image is
-/// refused: use [`to_pc_with_bump_palette`].
+/// `kind` form. `raw` reads a resource the tree names. A P8 bump or P8
+/// image is refused: use [`to_pc_with_bump_palette`].
 pub fn to_pc(
     tag: &LooseTag,
     kind: PcKind,
@@ -92,10 +96,11 @@ pub fn to_pc(
     convert(tag, kind, raw, Way::ToPc, None)
 }
 
-/// [`to_pc`], with P8 bump images widened through `bump_palette`, the
-/// game's bump palette (`tags::lighting::scene_palette` of the disc's
-/// `default.xbe`; `pc_bitmap::to_pc_with_bump_palette`). `None` refuses
-/// them as [`to_pc`] does.
+/// [`to_pc`], with P8 bump and P8 images widened through `bump_palette`,
+/// the game's scene palette (`tags::lighting::scene_palette` of the disc's
+/// `default.xbe`; `pc_bitmap::to_pc_with_bump_palette`). Each P8 image is
+/// listed in [`Resources::approximated`]. `None` refuses both as
+/// [`to_pc`] does.
 pub fn to_pc_with_bump_palette(
     tag: &LooseTag,
     kind: PcKind,
@@ -132,6 +137,7 @@ fn convert(
     let unchanged = || Resources {
         tag: tag.clone(),
         made: Vec::new(),
+        approximated: Vec::new(),
     };
     let Some(tree) = tag.tree() else {
         return Ok(unchanged());
@@ -154,6 +160,7 @@ fn convert(
         read: HashMap::new(),
         tree: tree.clone(),
         made: Vec::new(),
+        approximated: Vec::new(),
     };
     if tag.key.group == BITM {
         cx.bitmaps()?;
@@ -166,6 +173,7 @@ fn convert(
             body: Body::Tree(cx.tree),
         },
         made: cx.made,
+        approximated: cx.approximated,
     })
 }
 
@@ -175,13 +183,15 @@ struct Cx<'a, 'p> {
     key: String,
     raw: &'a mut dyn FnMut(&RawRes) -> Result<Vec<u8>>,
     way: Way,
-    /// The game's bump palette, for P8 bump images going to the PC.
+    /// The game's bump palette, for P8 bump and P8 images going to the PC.
     bump_palette: Option<&'p [u32; 256]>,
     /// The source bytes of each raw read so far, by index (a raw two
     /// fields name is read once).
     read: HashMap<u32, Vec<u8>>,
     tree: Tree,
     made: Vec<(RawRes, Vec<u8>)>,
+    /// [`Resources::approximated`].
+    approximated: Vec<String>,
 }
 
 impl Cx<'_, '_> {
@@ -277,11 +287,26 @@ impl Cx<'_, '_> {
             flags: u16_at(&e, FLAGS_AT),
             pixels: Vec::new(),
         };
-        if self.way == Way::ToPc && matches!(shape.format, PixelFormat::P8Bump) && self.bump_palette.is_none() {
-            return Err(self.invalid(format!(
-                "image {i} is P8 bump, which needs the game's bump palette to go to the PC: \
-                 give the Xbox disc or its default.xbe (h2 cache export --disc)"
-            )));
+        if self.way == Way::ToPc && self.bump_palette.is_none() {
+            let what = match shape.format {
+                PixelFormat::P8Bump => Some("P8 bump"),
+                PixelFormat::P8 => Some("P8"),
+                _ => None,
+            };
+            if let Some(what) = what {
+                return Err(self.invalid(format!(
+                    "image {i} is {what}, which needs the game's scene palette to go to the PC: \
+                     give the Xbox disc or its default.xbe (h2 cache export --disc)"
+                )));
+            }
+        }
+        if self.way == Way::ToPc && matches!(shape.format, PixelFormat::P8) {
+            // The tag names no stage; the scene palette is what stages 0..2
+            // hold (docs/formats/tags/pc-bitmaps.md, "P8 on Vista").
+            self.approximated.push(format!(
+                "image {i} is P8 (not bump), widened through the scene palette: the palette bound \
+                 at the stage that samples it is not known from the tag"
+            ));
         }
         let palette = self.bump_palette;
         let mut first = None;

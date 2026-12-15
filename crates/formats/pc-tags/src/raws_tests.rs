@@ -211,6 +211,28 @@ fn p8_bump_to_vista_widens_through_the_given_palette() {
     assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Xrgb8888));
     assert_eq!(half(e, 0xe) & (FLAG_PC | FLAG_SWIZZLED), FLAG_PC);
     assert_eq!(word(e, 0x34), pc.made[0].1.len() as u32);
+    assert!(pc.approximated.is_empty(), "P8 bump is exact: {:?}", pc.approximated);
+}
+
+#[test]
+fn plain_p8_widens_through_the_palette_as_an_approximation() {
+    let mut p8 = picture(4, 4, PixelFormat::P8, 0, 16);
+    p8.flags = FLAG_SWIZZLED;
+    let a8 = xbox_images().remove(0);
+    let pixels = p8.pixels.clone();
+    let xbox = bitmap(&[a8.clone(), (p8.clone(), pixels.clone())]);
+    let store = store_of([&a8.1, &pixels]);
+    let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("image 1 is P8,") && e.contains("--disc"), "{e}");
+    // An invented table, every entry opaque.
+    let palette: [u32; 256] = std::array::from_fn(|i| 0xff00_0000 | (i as u32) * 0x0001_0101);
+    let pc = to_pc_with_bump_palette(&xbox, PcKind::Vista, Some(&palette), &mut reader(&store)).unwrap();
+    assert_eq!(pc.approximated.len(), 1, "{:?}", pc.approximated);
+    assert!(pc.approximated[0].starts_with("image 1 is P8 (not bump)"), "{:?}", pc.approximated);
+    let want = pc_bitmap::to_pc_with_bump_palette(&p8, &palette).unwrap();
+    let e = &tree(&pc.tag).nodes[1].bytes[0x74..0x74 * 2];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(want.format));
+    assert!(pc.made.iter().any(|(_, b)| pc_bitmap::unpack_vista(b).is_ok_and(|p| p == want.pixels)));
 }
 
 #[test]
