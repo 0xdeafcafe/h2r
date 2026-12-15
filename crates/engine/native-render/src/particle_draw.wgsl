@@ -17,6 +17,9 @@ struct View {
     depth: vec4<f32>,
     // The eye's world position (c[7]).
     eye: vec4<f32>,
+    // The viewport in target texels (x, y, width, height): where a soft
+    // draw finds a particle centre's pixel (`surface_side`).
+    viewport: vec4<f32>,
 }
 
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;
@@ -44,6 +47,10 @@ struct Out {
     // The soft draw's fade depth in W-buffer units (`soft_k`): a share
     // of the particle's radius. 0 for a strip.
     @location(6) soft: f32,
+    // 1 where the particle's centre is on the camera's side of the
+    // transparent surfaces at its pixel (`surface_side`): its fragments
+    // are hidden by them as by the opaque scene. 0 otherwise.
+    @location(7) @interpolate(flat) surface: f32,
 }
 
 // The share of a particle's radius over which a soft fragment fades in
@@ -149,6 +156,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
 // clip range cull the whole quad by sending every vertex outside.
 @vertex
 fn vs_early(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    return early_vertex(v, i);
+}
+
+fn early_vertex(v: u32, i: u32) -> Out {
     var out = particle_vertex(v, i);
     let d = w_depth(out.w);
     if (d.y == 0.0 || out.clip.z < 0.0 || out.clip.z > out.clip.w) {
@@ -589,6 +600,9 @@ struct ParticleLight {
 @group(0) @binding(15) var smoke_through: texture_2d<f32>;
 @group(0) @binding(16) var smoke_near: texture_2d<f32>;
 @group(0) @binding(17) var scene_depth: texture_depth_2d;
+// The transparent surfaces' depth (surface_depth.rs), read by the soft
+// draws where the view drew one (`View.depth.w` has SURFACES).
+@group(0) @binding(18) var surface_depth: texture_depth_2d;
 
 // particle_light::EDGE
 const SMOKE_EDGE: f32 = 1024.0;
@@ -738,18 +752,26 @@ fn fs_w_lit_tint_tested(in: Out) -> Stored {
 // Halo 2 had no such fade: Off draws `fs_w_*` and its hard test.
 //
 // Each `*_soft` entry is the non-W entry of the same name with the fade
-// last; the pipeline tests depth on the attachment only for a camera-facing
-// quad (`vs_early`, its W in the clip z), and otherwise tests nothing and
-// leaves it to the fade (particle_compute.rs `ParticleDraw::build`).
+// last, drawn by `vs_soft` or `vs_early_soft`; the pipeline tests depth on
+// the attachment only for a camera-facing quad (`vs_early_soft`, its W in
+// the clip z), and otherwise tests nothing and leaves it to the fade
+// (particle_compute.rs `ParticleDraw::build`).
 
 // The fade at the fragment: 0 behind the scene's surface, 1 at `soft` W
 // units in front of it, smooth between; 0 or 1 alone where `soft` is 0.
+// A particle on the camera's side of the transparent surfaces
+// (`in.surface`) takes the nearer of the opaque scene and the surfaces
+// as what hides it, for the cut and the fade alike.
 fn soft_k(in: Out) -> f32 {
     let d = w_depth(in.w);
     if (d.y == 0.0) {
         discard;
     }
-    let scene = textureLoad(scene_depth, vec2<i32>(in.clip.xy), 0);
+    let at = vec2<i32>(in.clip.xy);
+    var scene = textureLoad(scene_depth, at, 0);
+    if (in.surface > 0.5) {
+        scene = min(scene, textureLoad(surface_depth, at, 0));
+    }
     let gap = (scene - d.x) * view.depth.x;
     if (gap < 0.0) {
         discard;
@@ -758,6 +780,51 @@ fn soft_k(in: Out) -> f32 {
         return 1.0;
     }
     return smoothstep(0.0, 1.0, clamp(gap / in.soft, 0.0, 1.0));
+}
+
+// particle_system.rs `depth::SURFACES`.
+const SURFACES: u32 = 4u;
+
+// The side of the transparent surfaces a particle is on, one answer for
+// the whole particle (a per-pixel compare cannot tell: a floor is nearer
+// than the centre at the bottom of the screen): 1 where its centre is
+// nearer than the surfaces' depth at the centre's own pixel, with no
+// surface there, or off screen; 0 where the centre is behind a surface
+// (a particle seen through a window, which the opaque scene alone hides),
+// and 0 where the view drew no surfaces.
+fn surface_side(position: vec3<f32>) -> f32 {
+    if ((u32(view.depth.w) & SURFACES) == 0u) {
+        return 0.0;
+    }
+    let c = view.clip_from_world * vec4<f32>(position, 1.0);
+    let d = w_depth(dot(view.w_row, vec4<f32>(position, 1.0)));
+    if (c.w <= 0.0 || d.y == 0.0) {
+        return 1.0;
+    }
+    let ndc = c.xy / c.w;
+    if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) {
+        return 1.0;
+    }
+    let pixel = view.viewport.xy + vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * view.viewport.zw;
+    let size = vec2<i32>(textureDimensions(surface_depth));
+    let at = clamp(vec2<i32>(floor(pixel)), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+    return select(0.0, 1.0, d.x < textureLoad(surface_depth, at, 0));
+}
+
+// The soft draws' vertices: `vs` and `vs_early` with the particle's side
+// of the surfaces.
+@vertex
+fn vs_soft(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    var out = particle_vertex(v, i);
+    out.surface = surface_side(particles[i].position);
+    return out;
+}
+
+@vertex
+fn vs_early_soft(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    var out = early_vertex(v, i);
+    out.surface = surface_side(particles[i].position);
+    return out;
 }
 
 // A blend that weighs the colour by its alpha (SRCALPHA): the alpha fades.

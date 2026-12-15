@@ -543,6 +543,7 @@ fn the_draw_count_comes_from_the_gpu_buffer() {
         w_row: [0.0; 4],
         depth: [0.0; 4],
         eye: [0.0; 4],
+        viewport: [0.0; 4],
     };
     use wgpu::util::DeviceExt;
     let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -666,6 +667,7 @@ fn drawn_over(
         w_row: [0.0; 4],
         depth: [0.0; 4],
         eye: [eye[0], eye[1], eye[2], 1.0],
+        viewport: [0.0; 4],
     };
     use wgpu::util::DeviceExt;
     let view = ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -948,6 +950,7 @@ fn drawn_against_depth(blend: Blend, early: bool) -> Option<Picture> {
         w_row: [0.0, 0.0, 1.0, 0.0],
         depth: [1.0, 0.0, 1.0, 0.0],
         eye: [0.0, 0.0, -5.0, 1.0],
+        viewport: [0.0; 4],
     };
     assert!(native_render::particle_system::early_depth(blend, orientation::VIEW, &view));
     use wgpu::util::DeviceExt;

@@ -254,8 +254,14 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
 /// (docs/engine/native-render/objects/native-particles.md, "The frame
 /// graph's particle stage"): the list's maker puts it where the effects'
 /// class comes (`layer_sort::effects_place`), and the view's particle and
-/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing.
-pub struct EffectsPlace;
+/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing;
+/// it carries the transparent surfaces drawn before it, which the
+/// particle stage draws into the surfaces' depth
+/// ([`crate::surface_depth`]).
+#[derive(Default)]
+pub struct EffectsPlace {
+    pub surfaces: Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>>,
+}
 
 impl Stage for EffectsPlace {
     fn name(&self) -> &'static str {
@@ -264,6 +270,10 @@ impl Stage for EffectsPlace {
 
     fn effects_place(&self) -> bool {
         true
+    }
+
+    fn surfaces(&self) -> Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>> {
+        self.surfaces.clone()
     }
 
     fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
