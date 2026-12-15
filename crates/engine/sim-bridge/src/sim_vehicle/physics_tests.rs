@@ -2,7 +2,9 @@
 //! lifted bodies on one memory (`crate::lifted_diff`; needs `H2_XBE`, else
 //! each test passes without running). Every guest callee but the slide
 //! `2053c0` (a Rust leaf the typed side runs and the lifted side runs as
-//! the original) is a stub; what a callee would leave in the frame (the
+//! the original) and the contact solver `2056e0` (the kernel on the typed
+//! side, the lifted body on the other, its callees stubbed as in
+//! `solve_tests`) is a stub; what a callee would leave in the frame (the
 //! velocity, the matrices) is written into it first, on both sides. The
 //! body, the buffer and the frame are compared.
 //!
@@ -11,6 +13,7 @@
 //! branch), then the words the bodies branch on are set by the case.
 
 use super::*;
+use super::solve_tests::{SET, fill_stack, solve_stubs, solve_world};
 use crate::lifted_diff::{Case, STACK, Stub, check_masked};
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Regs, Ret};
@@ -149,17 +152,20 @@ mod f2360_case {
         let t = STACK - FRAME_BYTES;
         let mut w = world(seed, 0x300);
         let mut rng = Rng(seed ^ 0x9e37_79b9 | 1);
-        // The frame: whatever the callees leave there.
+        // The frame: whatever the callees leave there; below it, the
+        // solver's (`solve_tests`).
         fill(&mut w, t, FRAME_BYTES, &mut rng);
-        let stubs = [
+        solve_world(&mut w, &mut rng, SET, true, seed % 4);
+        fill_stack(&mut w, &mut rng, t);
+        let mut stubs = vec![
             Stub { xmm0: 0.7f32.to_bits(), ..Stub::new(a::UNIT_SCALE, 0, 0, 0) },
             Stub::new(a::ROOT_VELOCITY, 1, 4, 0),
             Stub::new(a::INVERT, 0, 0, 0),
             Stub::new(a::MULTIPLY, 1, 4, 0),
             Stub::new(a::TRACE, 0, 0, 0),
             Stub::new(a::ORIENT, 0, 0, 0),
-            Stub::new(a::SOLVE, 5, 0x14, 0),
         ];
+        stubs.extend(solve_stubs(seed));
         let case = Case {
             point: 0x000f_2360,
             writes: &w,
