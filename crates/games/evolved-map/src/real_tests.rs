@@ -94,6 +94,23 @@ fn shared_pool_lists_every_file() {
 }
 
 #[test]
+fn e10_scenario_package_parses() {
+    let Some(paks) = paks() else { return };
+    let mut c = open(&paks, "pakchunk510-Windows");
+    let bytes = c
+        .read_package("Tags/Levels/Halo1/Solo/Extra/E10/_Generated_/E10-scenario.uasset")
+        .unwrap();
+    let package = ZenPackage::read(&bytes).unwrap();
+    assert_eq!(package.exports.len(), 1);
+    assert_eq!(package.exports[0].name, "E10-scenario");
+    assert!(package.imports.len() > 200, "the scenario references the tag library");
+    assert!(package.names.iter().any(|n| n.contains("/Game/Tags/")));
+    let payload = package.export_payload(&bytes, 0).unwrap();
+    assert_eq!(payload.len() as u64, package.exports[0].serial_size);
+    assert!(!payload.is_empty());
+}
+
+#[test]
 fn level_pak_files_are_empty_stubs() {
     let Some(paks) = paks() else { return };
     let pak = Pak::open(&paks.join("pakchunk340-Windows.pak")).unwrap();

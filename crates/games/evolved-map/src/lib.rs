@@ -25,10 +25,13 @@
 #![warn(missing_docs)]
 
 mod directory;
+mod package;
 mod pak;
 mod ucas;
 mod utoc;
 
+#[cfg(test)]
+mod package_tests;
 #[cfg(test)]
 mod pak_tests;
 #[cfg(test)]
@@ -38,6 +41,7 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+pub use package::{ExportEntry, ObjectIndex, ObjectRef, ZenPackage};
 pub use pak::{Pak, PakEntry};
 pub use ucas::Ucas;
 pub use utoc::{Chunk, ChunkKind, ContainerHeader, Toc};

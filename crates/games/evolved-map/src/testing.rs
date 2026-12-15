@@ -135,6 +135,78 @@ pub fn build(dir: &Path, name: &str, chunks: &[ChunkSpec], files: &[(&str, u32)]
     utoc
 }
 
+/// Builds an invented Zen package: a name batch, one import, one export
+/// holding `payload`, its bundle entry and one imported package id.
+pub fn build_package(package_name: &str, export_name: &str, payload: &[u8]) -> Vec<u8> {
+    let mut b = Vec::new();
+    let names = [package_name.to_string(), export_name.to_string()];
+    // The layout after the summary: name batch, then padding up to the
+    // maps. Offsets are filled once the sizes are known; build the
+    // regions first.
+    let mut batch = Vec::new();
+    batch.extend_from_slice(&(names.len() as u32).to_le_bytes());
+    batch.extend_from_slice(&0u32.to_le_bytes()); // string byte count
+    batch.extend_from_slice(&0u64.to_le_bytes()); // hash version
+    for _ in &names {
+        batch.extend_from_slice(&0u64.to_le_bytes()); // hash
+    }
+    for n in &names {
+        batch.push((n.len() >> 8) as u8); // 2-byte big-endian header
+        batch.push(n.len() as u8);
+    }
+    for n in &names {
+        batch.extend_from_slice(n.as_bytes());
+    }
+    let hashes_offset = 0x34 + batch.len();
+    let import_offset = hashes_offset + 8; // one public export hash
+    let export_offset = import_offset + 8; // one import
+    let bundle_offset = export_offset + 72; // one export
+    let graph_offset = bundle_offset + 8; // one bundle entry
+    let header_size = graph_offset + 4 + 8 + 4; // count, one id, no bundles
+
+    b.extend_from_slice(&0u32.to_le_bytes()); // no versioning info
+    b.extend_from_slice(&(header_size as u32).to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes()); // name index: the package name
+    b.extend_from_slice(&0u32.to_le_bytes()); // name number
+    b.extend_from_slice(&0u32.to_le_bytes()); // package flags
+    b.extend_from_slice(&(header_size as u32).to_le_bytes()); // cooked header size
+    b.extend_from_slice(&(hashes_offset as u32).to_le_bytes());
+    b.extend_from_slice(&(import_offset as u32).to_le_bytes());
+    b.extend_from_slice(&(export_offset as u32).to_le_bytes());
+    b.extend_from_slice(&(bundle_offset as u32).to_le_bytes());
+    b.extend_from_slice(&(graph_offset as u32).to_le_bytes()); // dependency headers end
+    b.extend_from_slice(&(graph_offset as u32).to_le_bytes()); // dependency entries end
+    b.extend_from_slice(&(graph_offset as u32).to_le_bytes()); // graph data
+    b.extend_from_slice(&batch);
+    while b.len() < hashes_offset {
+        b.push(0xEE);
+    }
+    b.extend_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes()); // export hash
+    b.extend_from_slice(&((2u64 << 62) | 0).to_le_bytes()); // import: package 0, hash row 0
+    // Export map row.
+    b.extend_from_slice(&0u64.to_le_bytes()); // serial offset: right after the header
+    b.extend_from_slice(&(payload.len() as u64).to_le_bytes());
+    b.extend_from_slice(&1u32.to_le_bytes()); // object name: the export name
+    b.extend_from_slice(&0u32.to_le_bytes()); // name number
+    b.extend_from_slice(&u64::MAX.to_le_bytes()); // outer
+    b.extend_from_slice(&((1u64 << 62) | 0).to_le_bytes()); // class: script import 0
+    b.extend_from_slice(&u64::MAX.to_le_bytes()); // super
+    b.extend_from_slice(&u64::MAX.to_le_bytes()); // template
+    b.extend_from_slice(&0u64.to_le_bytes()); // public export hash
+    b.extend_from_slice(&0u32.to_le_bytes()); // object flags
+    b.push(0); // filter flags
+    b.extend_from_slice(&[0u8; 3]); // pad to 72
+    b.extend_from_slice(&0u32.to_le_bytes()); // bundle: local export 0
+    b.extend_from_slice(&3u32.to_le_bytes()); // command: serialize
+    // Graph data: one imported package id, no bundles.
+    b.extend_from_slice(&1u32.to_le_bytes());
+    b.extend_from_slice(&0xABCD_1234_5678_9DEFu64.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    assert_eq!(b.len(), header_size);
+    b.extend_from_slice(payload);
+    b
+}
+
 /// Builds a directory index: mount `/Content/`, one directory `Assets`, and
 /// the named files pointing at their chunks.
 fn directory_index(files: &[(&str, u32)]) -> Vec<u8> {
