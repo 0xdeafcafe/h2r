@@ -1,7 +1,7 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
 Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
+Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`), `crates/apps/ark-install/src/vista.rs` (the `halo2-vista` converter of `h2 import`). Tests: `crates/apps/ark-install/src/vista.rs`, `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -181,6 +181,27 @@ The report gives the own tags converted, the tags taken from the store,
 the sounds merged, the shaders refitted by `How`, the cursors dropped and
 each tag left out with the tag naming it.
 
+## In the product
+
+`h2 import` takes a folder of Vista maps (`Kind::Halo2Pc`) as the part
+Halo 2 Vista ([h2 import](../../apps/cli/import.md)). The package
+`content/halo2-vista` holds one `convert` item naming the `halo2-vista`
+converter (`crates/apps/ark-install/src/vista.rs`, `Vista`), which keeps
+each map as a level of the tag store as the Map Pack's maps are
+(`workspace::converted::store_converted`).
+
+| Step | What it does |
+|---|---|
+| Input | the first folder of Vista maps the scan found; its identity is the Vista shared caches' names, sizes and header checksums |
+| Units | one per campaign or multiplayer map (header cache type); its key is the map's name, size and header checksum; its output is `<store>/maps/<stem>.converted` |
+| Skipped | a stem the store holds from the Xbox disc's extract, or from another converter: one line says that map is used, and it is no unit |
+| Convert | `to_xbox_map_over_store` over the data root's store, with the folder's Vista shared caches; then `store_converted(store, stem, bytes, xbox caches, "halo2-vista")`, the Xbox shared caches read from the Halo 2 disc |
+| Line | `halo2 vista: <stem>: N converted, N from the store, N sounds, shaders <how> N, absent N (<group> N, ...)` |
+| Failure | the error of `to_xbox_map_over_store` or `store_converted` is the unit's; nothing falls back, and the unit waits for a changed key or `--force` |
+
+With no folder (`h2 package prepare`, which does not scan) the package
+keeps the levels it converted before, or is off and says why.
+
 ## Rules and limits
 
 - Locale tables are not placed (`from_repo` runs `tag_repo_build::locales::place`; this path does not).
@@ -217,6 +238,7 @@ closure grows when they convert.
 - Whether the Xbox store holds every `spas` and `stem` the maps' own shaders name: the closure does not reach them until the BSP converts.
 - Whether a refitted `shad` renders right on the Xbox engine, and the counts of `the_owners_shaders_refit` (not run yet).
 - Whether a settled own sound plays in the game.
+- Whether `h2 import` converts a real Vista folder end to end: the converter has not been run on the owner's maps.
 
 ## Related
 

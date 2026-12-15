@@ -139,6 +139,8 @@ def root_exports():
             "content/halo1/kits/campaign-cards.kit.yaml",
             "content/halo1/package.toml",
             "content/halo1/sandboxes/halo1.sandbox.yaml",
+            "content/halo2-vista/convert/halo2-vista.convert.toml",
+            "content/halo2-vista/package.toml",
             "content/halo3/convert/halo3.convert.toml",
             "content/halo3/levels/chill.toml",
             "content/halo3/levels/construct.toml",
