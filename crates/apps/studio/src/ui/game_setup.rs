@@ -193,24 +193,42 @@ fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<
 
 /// The question New or another saved set or campaign waits on while the
 /// open one has unsaved changes: Save, Discard or Cancel. Closing it is
-/// Cancel, which keeps the open one and its selection.
-fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool) -> Option<Resolve> {
+/// Cancel, which keeps the open one and its selection. While Save cannot
+/// work (`refusal`, the page's own reason: `App::setup_save_refusal`), the
+/// question says why, offers no Save, and its first choice is `fix`, which
+/// goes back to the page with the draft kept.
+fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool, refusal: Option<&str>, fix: &str) -> Option<Resolve> {
     let mut want = waiting;
     if !want && !ui.is_popup_open(popup) {
         return None;
     }
     let mut answer = None;
-    controls::dialog(ui, popup, &mut want, [380.0, 140.0], [540.0, 260.0], || {
-        ui.text_wrapped(format!("{name} has unsaved changes. Save them before it is replaced?"));
+    controls::dialog(ui, popup, &mut want, [380.0, 140.0], [540.0, 280.0], || {
+        match refusal {
+            None => ui.text_wrapped(format!("{name} has unsaved changes. Save them before it is replaced?")),
+            Some(why) => {
+                ui.text_wrapped(format!("{name} has unsaved changes, and it cannot be saved yet:"));
+                controls::note(ui, &format!("{} {why}", icon::ALERT), Some(theme::ERROR));
+            }
+        }
         ui.spacing();
         controls::action_group(ui, |row| {
-            if row.button(&format!("Save###{id}-save"), ButtonKind::Primary) {
-                answer = Some(Resolve::Save);
+            match refusal {
+                None => {
+                    if row.button(&format!("Save###{id}-save"), ButtonKind::Primary) {
+                        answer = Some(Resolve::Save);
+                    }
+                }
+                Some(_) => {
+                    if row.button(&format!("{fix}###{id}-fix"), ButtonKind::Primary) {
+                        answer = Some(Resolve::Cancel);
+                    }
+                }
             }
             if row.button(&format!("Discard###{id}-discard"), ButtonKind::Danger) {
                 answer = Some(Resolve::Discard);
             }
-            if row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
+            if refusal.is_none() && row.button(&format!("Cancel###{id}-cancel"), ButtonKind::Secondary) {
                 answer = Some(Resolve::Cancel);
             }
         });
@@ -229,7 +247,9 @@ const CAMPAIGN_REPLACE_POPUP: &str = "Unsaved campaign###campaign-replace";
 /// Save writes, and the sets the packages that are on hold.
 pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let page = &app.game_setup.skulls;
-    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some()) {
+    let refusal = app.setup_save_refusal(Saved::Skulls);
+    let fix = "Keep editing";
+    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveSkulls(answer));
     }
     page_heading(ui, "Skull set", page.dirty());
@@ -430,7 +450,9 @@ fn game_label(game: &str) -> &'static str {
 /// saved in the packages that are on.
 pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
-    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some()) {
+    let refusal = app.setup_save_refusal(Saved::Campaign);
+    let fix = if e.missions.is_empty() { "Return to add a mission" } else { "Keep editing" };
+    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveCampaign(answer));
     }
     page_heading(ui, "Campaign", e.dirty());

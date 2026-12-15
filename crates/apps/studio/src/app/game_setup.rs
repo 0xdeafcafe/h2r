@@ -491,6 +491,18 @@ impl super::App {
         }
     }
 
+    /// Why Save cannot work now for the open skull set or campaign, as its
+    /// page knows it: a campaign with no mission, or no package to save in.
+    /// The question New or another row waits on offers no Save then: it
+    /// says why and offers to go back and fix it.
+    pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
+        let page = match what {
+            Saved::Campaign => self.game_setup.campaign.refusal(),
+            _ => None,
+        };
+        page.or_else(|| self.edit_target().is_none().then(|| "choose a package to save in first (the edit target)".to_owned()))
+    }
+
     /// New or a saved campaign in the open one's place, as
     /// [`Self::skulls_replace`].
     fn campaign_replace(&mut self, next: Replace) -> Result<(), String> {
@@ -521,7 +533,8 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.campaign_replace_now(next),
-            Resolve::Save => match self.save_setup(Saved::Campaign) {
+            // The page's own reason, before a save is tried.
+            Resolve::Save => match self.setup_save_refusal(Saved::Campaign).map_or_else(|| self.save_setup(Saved::Campaign), Err) {
                 Ok(()) => self.campaign_replace_now(next),
                 Err(why) => {
                     self.game_setup.campaign.pending = Some(next);
@@ -653,6 +666,29 @@ mod tests {
         assert_eq!(app.game_setup.skulls.set.name, "Winter-Storm 2");
         app.skulls_open("ux", &first).unwrap();
         assert_eq!(app.game_setup.skulls.set.on, ["iron"], "Winter Storm is kept");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review #18: a renamed campaign with no mission, then New: the
+    /// question knows Save cannot work and says why, and Save there keeps
+    /// the campaign and the question without trying; with a mission it
+    /// saves.
+    #[test]
+    fn new_campaign_prompt_knows_save_needs_a_mission() {
+        let (mut app, dir) = with_package("prompt");
+        package_doc::edit_target(&app.data_root(), Some("ux"), false).unwrap();
+        app.packages_changed();
+        campaign(&mut app, CampaignEdit::Info(json!({"key": "empty", "name": "My campaignTest"})));
+        campaign(&mut app, CampaignEdit::New);
+        assert_eq!(app.game_setup.campaign.pending, Some(Replace::New));
+        let why = app.setup_save_refusal(Saved::Campaign).expect("Save cannot work");
+        assert!(why.contains("mission"), "{why}");
+        app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Save));
+        assert_eq!(app.game_setup.campaign.pending, Some(Replace::New), "still asking");
+        assert_eq!(app.game_setup.campaign.info.name, "My campaignTest", "the draft is kept");
+        app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
+        add(&mut app, "01a_tutorial");
+        assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
         let _ = std::fs::remove_dir_all(dir);
     }
 

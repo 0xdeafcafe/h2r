@@ -121,8 +121,12 @@ prompt of their own.
 
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
-`campaign.pending`). Cancel keeps the draft and its selection. Clicking
-the row that is open does nothing.
+`campaign.pending`). Cancel keeps the draft and its selection. While
+Save cannot work (a campaign with no mission, or no package to save in:
+`App::setup_save_refusal`, the page's own reason), the question says why
+and offers no Save: its first choice goes back to the page with the draft
+kept (**Return to add a mission**, else **Keep editing**), beside
+**Discard**. Clicking the row that is open does nothing.
 
 ### Game variants
 
