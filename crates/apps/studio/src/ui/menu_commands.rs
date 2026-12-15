@@ -21,7 +21,7 @@ impl Studio {
         match item {
             OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
             | ImportMesh | ReplaceStructure | ExportStructure
-                if !self.dialogs => Some("Open a Studio window to choose files"),
+                if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
             // Local packages open with no scenario; its own are listed when one is.

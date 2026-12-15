@@ -64,7 +64,7 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 | Starting | the start's steps and time; after 8 s what it waits on |
 | Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
 | Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
-| Connected on another level | **Open in Studio** opens the running game's level in the editor |
+| Connected on another level | **Open in ick** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
 | A Halo 1 map read from its source | a card naming the map and the way to its live view ([below](#a-halo-1-map-read-from-its-source)) |
 | No level the game can run, and no Halo 1 map | **No level to show**, no button |

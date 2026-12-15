@@ -614,7 +614,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
     // In Studio's renderer at once; the test's scene offers the renderer no
     // painted part, so the bodies are asked for and none is in force.
-    assert!(day_cycle::sky_3d() && sky_bodies::wanted_placed().len() == 3, "in Studio's renderer at once");
+    assert!(day_cycle::sky_3d() && sky_bodies::wanted_placed().len() == 3, "in ick's renderer at once");
     assert_eq!(app.pairing.engine.lighting, None, "the 3D sky draws under every Lighting: choosing it leaves the Lighting alone");
     let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
     assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");

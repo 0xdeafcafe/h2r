@@ -1213,7 +1213,7 @@ impl super::App {
     pub fn cinematic_look(&mut self, on: bool) -> Result<(), Refusal> {
         if on && !self.cinematic_can_look() {
             return Err(Refusal::refused(
-                "look-through draws in Studio's own game: start it from the Game panel",
+                "look-through draws in ick's own game: start it from the Game panel",
             ));
         }
         let was = std::mem::replace(&mut self.cinematics.look_through, on);
@@ -1692,7 +1692,7 @@ impl super::App {
         let level = self.cinematic_level()?;
         let Some(i) = level.point(point) else {
             return Err(Refusal::Params(format!(
-                "no camera point {point:?}: a shot cuts to a point the map has (a new point grows the camera point block, which Studio does not write)"
+                "no camera point {point:?}: a shot cuts to a point the map has (a new point grows the camera point block, which ick does not write)"
             )));
         };
         let point = level.points[i].name.clone();

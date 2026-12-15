@@ -341,7 +341,7 @@ fn maps(
     if super::content_home::draw(ui, app, &filter, actions, pictures, gpu) {
         return Some(HomeExit::Editor);
     }
-    theme::section(ui, "Open in Studio");
+    theme::section(ui, "Open in ick");
     draw_map_rows(ui, app, &filter, actions)
 }
 

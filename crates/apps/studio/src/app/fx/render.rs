@@ -67,8 +67,8 @@ pub const CAPACITY: u32 = if (preview::MAX_PARTICLES as u32) < MAX_CAPACITY {
 pub const WHITE: u32 = 0x00ff_ffff;
 
 /// What the picture does not take from the game, said under it.
-pub const APPROXIMATIONS: &str = "Placed by Studio's emitter model: no movement tag (gravity, drag, \
-collision), Studio's random draws, emitter tint and size 1, every location at the origin. \
+pub const APPROXIMATIONS: &str = "Placed by ick's emitter model: no movement tag (gravity, drag, \
+collision), ick's random draws, emitter tint and size 1, every location at the origin. \
 Unlit, on an empty stage.";
 
 /// A `prt3` ready to draw: all the frame graph's system holds but its

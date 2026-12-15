@@ -308,7 +308,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: 
     };
     let list = nodes(doc, id, &ask);
     if list.is_empty() {
-        ui.text_disabled("Studio has no field names for this tag.");
+        ui.text_disabled("ick has no field names for this tag.");
         return;
     }
     // The node the selected field is in, marked as the form's place.

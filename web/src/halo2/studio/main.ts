@@ -62,7 +62,7 @@ async function start() {
     // winit may throw to leave a callback; that is not a failure.
     if (!msg.includes("Using exceptions for control flow")) {
       console.error(document.title, e);
-      fail(`Studio could not start: ${msg}`);
+      fail(`ick could not start: ${msg}`);
     }
   }
 }

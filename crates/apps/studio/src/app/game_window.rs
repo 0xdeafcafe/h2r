@@ -66,7 +66,7 @@ pub const DEFAULT_SIZE: [f64; 2] = [1280.0, 720.0];
 pub const MIN_SIZE: [f64; 2] = [360.0, 240.0];
 
 /// Why a pop-out is refused without Studio's window.
-pub const NO_WINDOW: &str = "the Game window needs Studio's window: a window-less editor (h2studio --serve) has none";
+pub const NO_WINDOW: &str = "the Game window needs ick's window: a window-less editor (h2studio --serve) has none";
 
 impl Default for Rect {
     fn default() -> Self {

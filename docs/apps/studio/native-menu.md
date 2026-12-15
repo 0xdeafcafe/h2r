@@ -6,6 +6,8 @@ Switch: none.
 
 On macOS Studio's menus are the system menu bar's. Elsewhere, and in the
 headless screenshots, they are drawn in the window (`Studio::menu_bar`).
+The app menu is named for ick (the binary is `h2studio`, launched with
+`h2 studio`), from `brand::PRODUCT`.
 
 ## One command list
 
@@ -27,7 +29,7 @@ command bar and `shell.menus`.
 
 | Menu | Holds |
 |---|---|
-| the app menu (`brand::PRODUCT`) | About, Hide, Hide Others, Show All, Quit |
+| ick | About ick, Hide ick, Hide Others, Show All, Quit ick |
 | File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |

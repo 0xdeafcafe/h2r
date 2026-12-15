@@ -2023,7 +2023,7 @@ fn stop_returns_the_world_to_the_map() {
     play.request(Request::Stop);
     play.update(&mut app);
     assert_eq!(app.frame.world.asked, Source::Game, "the World stays the game's picture");
-    assert!(!app.pairing.input.captured(), "the input goes back to Studio");
+    assert!(!app.pairing.input.captured(), "the input goes back to ick");
 }
 
 /// Run mission and Start round start Studio's own game: with a game someone
@@ -2035,10 +2035,10 @@ fn run_mission_never_attaches_to_a_strangers_game() {
     let kept = app.pairing.resolver.current().cloned();
     play.request(Request::StartOwn);
     play.update(&mut app);
-    assert!(play.child.is_none(), "no game of Studio's was started");
+    assert!(play.child.is_none(), "no game of ick's was started");
     assert_eq!(play.endpoint(), Some(&stranger));
     assert_eq!(app.pairing.resolver.current(), kept.as_ref());
-    assert!(app.pairing.resolver.may_stop().is_err(), "Studio may not end a game it did not start");
+    assert!(app.pairing.resolver.may_stop().is_err(), "ick may not end a game it did not start");
 }
 
 /// The owner's report: the console filled with `game: input` every 50 ms

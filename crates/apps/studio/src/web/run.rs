@@ -61,7 +61,7 @@ impl Win {
                 ..Default::default()
             })
             .await
-            .map_err(|e| format!("Studio in the browser needs WebGPU, and this browser offers no adapter ({e})."))?;
+            .map_err(|e| format!("ick in the browser needs WebGPU, and this browser offers no adapter ({e})."))?;
         // Dear ImGui needs no compute or storage: WebGL2-sized limits with
         // the adapter's own texture sizes and alignment, as the
         // dear-imgui-rs web demo asks for.

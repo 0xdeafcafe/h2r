@@ -94,7 +94,7 @@ pub(super) fn draw(
     let picked = controls::rich_menu(ui, &label, "bar-writes", &tip, || {
         let target = app.edit_target();
         let mut rows = vec![
-            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Studio's own local package, made on the first edit")
+            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "ick's own local package, made on the first edit")
                 .current(target.is_none())
                 .row(),
         ];

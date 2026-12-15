@@ -62,7 +62,7 @@ so the element has room.
 ### The Jobs drawer
 
 The head counts every task running. Tasks with no Jobs entry are rows
-under **Running in Studio** above the jobs (`jobs::task_row`), each with
+under **Running in ick** above the jobs (`jobs::task_row`), each with
 its amount at the right and its bar along its foot. Picking one shows its
 name, step, a pane-wide bar and, for an opening, **Cancel**
 (`jobs::task_view`). A running job's row fills its foot bar to its share

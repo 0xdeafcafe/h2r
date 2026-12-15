@@ -170,7 +170,7 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 ## Studio
 
-[Studio](docs/README.md#studio) (Halo 2 Studio 2 (soon)) is the editor. It's a native Rust app (`h2studio`, built with Dear ImGui) and the level you're looking at in **World** is the actual game.
+[Studio](docs/README.md#studio) is ick (the binary is `h2studio`, launched with `h2 studio`), the editor. It's a native Rust app built with Dear ImGui, and the level you're looking at in **World** is the actual game.
 
 Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 

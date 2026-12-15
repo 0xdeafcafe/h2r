@@ -44,7 +44,7 @@ pub(super) fn outline(app: &mut App, p: &P) -> Reply {
     let ask = outline::Ask { own_first, flipped: &flipped, shown: &app.tag_fields.form };
     let all = outline::nodes(app.shown_tags(), id, &ask);
     if all.is_empty() {
-        return Err(err(code::REFUSED, "Studio has no field names for this tag"));
+        return Err(err(code::REFUSED, "ick has no field names for this tag"));
     }
     let level: Vec<&outline::Node> = match at {
         None => all.iter().filter(|n| n.depth == 0).collect(),

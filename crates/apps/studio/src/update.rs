@@ -206,7 +206,7 @@ impl Update {
     pub fn bar_items(&self) -> Vec<BarItem> {
         let mut items = Vec::new();
         if self.studio_ready {
-            let mut tip = "A newer Studio is on disk. Restart opens it on the same level and chain."
+            let mut tip = "A newer ick is on disk. Restart opens it on the same level and chain."
                 .to_owned();
             for reason in &self.restart_needed {
                 tip.push_str("\nAlso applies on restart: ");
@@ -224,7 +224,7 @@ impl Update {
             items.push(BarItem {
                 kind: Restart::Game,
                 label: "Game out of date · Restart game",
-                tip: "The game Studio started runs an h2 that has been rebuilt. Restart starts it again on the same level."
+                tip: "The game ick started runs an h2 that has been rebuilt. Restart starts it again on the same level."
                     .to_owned(),
             });
         }

@@ -105,7 +105,7 @@ fn confirm_watch(ui: &Ui, app: &mut App) {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 390.0));
     ui.text(format!("Watch {name}?"));
-    ui.text_disabled("Studio will stop the current game and start the film. You will lose the live session.");
+    ui.text_disabled("ick will stop the current game and start the film. You will lose the live session.");
     drop(wrap);
     let (cancel, watch) = controls::action_group(ui, |row| {
         (row.ghost("Cancel", "film-cancel"), row.button("Stop game and watch", theme::ButtonKind::Danger))

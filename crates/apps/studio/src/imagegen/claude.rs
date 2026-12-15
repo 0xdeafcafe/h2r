@@ -99,7 +99,7 @@ impl ImageSource for ClaudeCli {
 
 fn rasterize(answer: &str, w: u32, h: u32) -> Result<Vec<u8>, String> {
     if answer.len() > 256 * 1024 || !(1..=4096).contains(&w) || !(1..=4096).contains(&h) {
-        return Err("The drawing exceeds Studio's size limit.".into());
+        return Err("The drawing exceeds ick's size limit.".into());
     }
     let start = answer
         .find("<svg")

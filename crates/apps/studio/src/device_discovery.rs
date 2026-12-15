@@ -402,7 +402,7 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
     let dir = content::store::maps_dir(data).join(name);
     let manifest_path = dir.join(MANIFEST_FILE);
     let text = std::fs::read_to_string(&manifest_path)
-        .map_err(|_| "No manifest.toml: not a map package. Save it as a map in Studio to carry it".to_string())?;
+        .map_err(|_| "No manifest.toml: not a map package. Save it as a map in ick to carry it".to_string())?;
     let manifest = content::Manifest::from_toml(&text)
         .map_err(|e| format!("Its manifest does not read ({e}), so the device would refuse it"))?;
     let size = |path: &Path| -> Option<u64> {
@@ -419,12 +419,12 @@ pub fn custom_map(data: &Path, name: &str) -> Result<CustomMap, String> {
         }
         let path = dir.join(file);
         let bytes = size(&path)
-            .ok_or_else(|| format!("Missing {file}: build or save the map again in Studio"))?;
+            .ok_or_else(|| format!("Missing {file}: build or save the map again in ick"))?;
         if let Some(want) = want
             && file_sha256(&path).ok() != Some(want)
         {
             return Err(format!(
-                "Stale: {file} changed since its manifest was written. Build or save the map again in Studio"
+                "Stale: {file} changed since its manifest was written. Build or save the map again in ick"
             ));
         }
         files.push((file.to_owned(), bytes));
@@ -594,7 +594,7 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
                 Err(why) => (name.clone(), None, Some(why)),
             }
         } else {
-            let why = "A loose map file, not a map package: open it in Studio and save it as a map to carry it";
+            let why = "A loose map file, not a map package: open it in ick and save it as a map to carry it";
             (name.clone(), None, Some(why.to_string()))
         };
         out.push(Content {

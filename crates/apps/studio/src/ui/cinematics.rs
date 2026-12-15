@@ -1033,7 +1033,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
     let play = if playing {
         ToolItem::new(Mark::Drawn(ToolGlyph::Pause), "doc-play", "Pause (Space)").on(true)
     } else {
-        ToolItem::new(Mark::Font(icon::PLAY), "doc-play", "Play in Studio from the playhead (Space)")
+        ToolItem::new(Mark::Font(icon::PLAY), "doc-play", "Play in ick from the playhead (Space)")
     };
     let mut keys = vec![ToolItem::new(Mark::Drawn(ToolGlyph::ToStart), "doc-start", "Go to the start (Home)").off(off)];
     if tier <= 2 {
@@ -1044,7 +1044,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         keys.push(ToolItem::new(Mark::Drawn(ToolGlyph::NextKey), "doc-next-key", "Next key (Down)").off(off));
         keys.push(ToolItem::new(Mark::Drawn(ToolGlyph::ToEnd), "doc-end", "Go to the end (End)").off(off));
     }
-    let looping = [ToolItem::new(Mark::Drawn(ToolGlyph::Loop), "doc-loop", "Loop Studio's play (in the in and out range when it has one)")
+    let looping = [ToolItem::new(Mark::Drawn(ToolGlyph::Loop), "doc-loop", "Loop ick's play (in the in and out range when it has one)")
         .on(tool.loop_play)];
     let groups: Vec<&[ToolItem]> = if tier <= 2 { vec![keys.as_slice(), looping.as_slice()] } else { vec![keys.as_slice()] };
     if let Some((g, i)) = controls::icon_toolbar(ui, &groups) {
@@ -1071,7 +1071,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         if let Some((a, z)) = tool.view.range {
             ui.same_line_with_spacing(0.0, 14.0);
             ui.text_colored(theme::ACCENT, format!("In {} \u{2013} Out {}", tl::timecode(a), tl::timecode(z)));
-            ui.set_item_tooltip("Studio's play keeps to the in and out range (I and O set it at the playhead)");
+            ui.set_item_tooltip("ick's play keeps to the in and out range (I and O set it at the playhead)");
             ui.same_line_with_spacing(0.0, 2.0);
             let clear = ToolItem::new(Mark::Font(icon::CLOSE), "doc-range-clear", "Clear in and out (X)");
             if controls::icon_tool(ui, &clear) {

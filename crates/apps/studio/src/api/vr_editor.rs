@@ -88,7 +88,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VR_EDITOR_PAUSE_MENU,
-        "Open the game's own pause menu on the running game (`editor.pause_menu`): the headset has no debug menu and a game Studio holds hides Start from its guest, so this is the one Start press the game's pad gate lets through. The menu opens on the headset's picture as it does on a pad; open it again (or press B on a controller) to close it. `status.line` says what the game answered",
+        "Open the game's own pause menu on the running game (`editor.pause_menu`): the headset has no debug menu and a game ick holds hides Start from its guest, so this is the one Start press the game's pad gate lets through. The menu opens on the headset's picture as it does on a pad; open it again (or press B on a controller) to close it. `status.line` says what the game answered",
         "{}",
         r#"{"requested":"boolean"}"#,
         "{}",

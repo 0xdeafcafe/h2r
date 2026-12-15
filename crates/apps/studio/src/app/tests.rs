@@ -64,7 +64,7 @@ fn a_loose_map_opens_straight_into_the_scenario_tool() {
     assert_eq!(app.title(), crate::brand::title(Some("example")));
     assert!(matches!(app.status(), Some(Status::Info(m)) if m.starts_with("opened example")));
     move_flag(&mut app, 9.0);
-    assert_eq!(app.title(), crate::brand::title(Some("example *")));
+    assert_eq!(app.title(), crate::brand::title(Some("* example")));
 }
 
 #[test]
@@ -423,7 +423,7 @@ fn packages_save_and_open_through_actions() {
     move_flag(&mut app, 7.0);
     let mut form = app.session.form_defaults();
     assert_eq!(form.dir, "example-edit");
-    form.name = "Studio test".into();
+    form.name = "ick test".into();
     form.dir = "example-studio".into();
     app.save_map_package(&form);
     assert!(!app.is_dirty());

@@ -666,7 +666,7 @@ impl App {
             }
             P::Log => {
                 if self.log().is_empty() {
-                    State::empty("Nothing logged yet: what Studio does is listed here")
+                    State::empty("Nothing logged yet: what ick does is listed here")
                 } else {
                     State::Ready
                 }

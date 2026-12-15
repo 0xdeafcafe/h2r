@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(app.jobs.list()[0]["state"], "failed");
         let lines = app.jobs.log(id, 0).unwrap()["lines"].to_string();
         assert!(lines.contains(&format!("using the h2 at {}", old.display())), "{lines}");
-        assert!(lines.contains("is older than this Studio: it has no `h2 lighting lightmaps`"), "{lines}");
+        assert!(lines.contains("is older than this ick: it has no `h2 lighting lightmaps`"), "{lines}");
         assert!(!ran.exists());
         assert!(app.jobs.log_path(id).is_some_and(Path::is_file));
     }

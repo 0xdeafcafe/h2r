@@ -331,7 +331,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start Studio offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
@@ -541,7 +541,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_PLAY,
-        "Build the package for the selected map and launch the resulting map in Studio’s game. Read game.status for the launch. An external pairing loads the level by name and must share the package set. A build with errors or no applicable changes is refused.",
+        "Build the package for the selected map and launch the resulting map in ick’s game. Read game.status for the launch. An external pairing loads the level by name and must share the package set. A build with errors or no applicable changes is refused.",
         r#"{"id":"string","map":"string"}"#,
         r#"{"id":"string","map":"string","build":"object","game":"any"}"#,
         r#"{"id":"kit-test","map":"example"}"#,
@@ -1094,7 +1094,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::COMMAND_LIST,
-        "Search Studio's command bar. Use open mode for destinations. A prefix selects its own mode.",
+        "Search ick's command bar. Use open mode for destinations. A prefix selects its own mode.",
         r#"{"query":"string","mode?":"all|open","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields}]"}"#,
         r#"{"query":":level"}"#,
@@ -1129,14 +1129,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker Studio opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the Studio window draws",
+        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1228,7 +1228,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
+        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (ick's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
         r#"{"mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
         r#"{"mode":"flat"}"#,
@@ -1296,7 +1296,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHECK_SWEEP,
-        "Start a sweep: one content check over many items as a job (check.sweep.kinds lists the kinds). held-weapons draws the biped `subject` holding each weapon (`over`: weap by default, another group or a list of tags) through model.render's third_person view, `views` hold (its idle for the weapon's class and type, the default) and rest. tier: draft (Studio's renderer). Pictures and a contact sheet go to `out` (default the cache directory's studio/sweep/; never into a Git checkout). `workers` items are drawn each turn of Studio's loop; check.sweep.result waits and reads it",
+        "Start a sweep: one content check over many items as a job (check.sweep.kinds lists the kinds). held-weapons draws the biped `subject` holding each weapon (`over`: weap by default, another group or a list of tags) through model.render's third_person view, `views` hold (its idle for the weapon's class and type, the default) and rest. tier: draft (ick's renderer). Pictures and a contact sheet go to `out` (default the cache directory's studio/sweep/; never into a Git checkout). `workers` items are drawn each turn of ick's loop; check.sweep.result waits and reads it",
         r#"{"kind":"string","subject":"string","over?":"string (an object group) | [string] (tags)","tier":"draft","views?":"[string]","out?":"string (a directory)","workers?":"integer (1..16, default 1)","size?":"[w,h] (default [320,240])","map?":"string (a map of the source; default the scenario tool's)","pogo?":"boolean"}"#,
         r#"{"id":"integer","total":"integer","dir":"string"}"#,
         r#"{"kind":"held-weapons","subject":"chief","tier":"draft","map":"court","out":"$OUT/sweep"}"#,
@@ -1573,7 +1573,7 @@ impl Api {
         }
         // The Scenarios picker is a popup of the window.
         if id == "maps" && !self.window {
-            return Err(err(code::REFUSED, "the Scenarios picker needs the Studio window: shell.open {map} opens a scenario"));
+            return Err(err(code::REFUSED, "the Scenarios picker needs the ick window: shell.open {map} opens a scenario"));
         }
         match menu_bar::bar_target(app, &id) {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
@@ -1980,7 +1980,7 @@ fn safe_start(app: &mut App, p: &P) -> Reply {
     if app.frame.safe_start.is_none() {
         return Err(err(
             code::REFUSED,
-            "no safe start is on offer: Studio offers one only after a run that did not end",
+            "no safe start is on offer: ick offers one only after a run that did not end",
         ));
     }
     let restored = if choice == "safe" {
