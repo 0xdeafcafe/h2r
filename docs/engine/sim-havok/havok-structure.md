@@ -113,6 +113,14 @@ is held (`sim_collision::live_faces::any`).
 | The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box: hull faces, then the patch triangles under it | `sim_collision_bridge::mopp::live_keys` |
 | The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face or a live patch triangle is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the surface word, no tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
 
+On a wide map (a level installed with its collidables,
+[wide-geometry.md](../wide-geometry.md#physics-keys)) both entries answer
+every key whatever is held, and neither runs its lifted body: the pass
+keeps type 7 keys that name a collidable and live faces, dropping any
+other key as a gap; the getter writes a type 7 key's polygon as
+`structure::build_live_bits` writes it, with the collidable's ring and
+material (`sim_collision_bridge::mopp::wide_keys`).
+
 A hull face's key is `6 << 29 | generation << 16 | slot` (generation 12
 bits, slot 16, bit 28 clear). A terrain patch's triangle ([terrain
 patches](../sim-collision/terrain-patches.md)) is a type 6 key with bit 28

@@ -25,10 +25,16 @@
 //! with its tick, the record's next copy replaces it, a copy of a result
 //! with no wide hit drops it, and so does the owner's deletion
 //! ([`release_held`]).
+//!
+//! A level installed with its structure's collidables
+//! ([`WideLevel::set_physics`], a [`StructureGeo`]) answers Havok's type 7
+//! keys through [`structure_geo`] (docs/engine/wide-geometry.md, "Physics
+//! keys").
 use crate::bsp::{Bsp, Consts, WideEdge, WideVertex, decode_collision};
 use crate::Hit;
 use level_geo::ids::{LeafId, PlaneId, SurfaceId};
 use level_geo::{GeoLimits, Narrow};
+pub use level_geo::physics::{self, Collidable, StructureGeo};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -46,6 +52,10 @@ pub struct WideLevel {
     /// The id of each BSP the guest names, by the pointer of its empty
     /// header.
     names: HashMap<u32, u32>,
+    /// The structure's collidables and their polygons, which answer its
+    /// type 7 physics keys ([`physics`]); none for a level built without
+    /// them, whose physics keys are not answered.
+    physics: Option<Arc<StructureGeo>>,
 }
 
 /// A wide BSP's edges and vertices as the collision block holds them.
@@ -160,6 +170,17 @@ impl WideLevel {
         Some((id, &self.bsps[id as usize]))
     }
 
+    /// Sets the structure's collidables ([`StructureGeo`]), which answer
+    /// its type 7 physics keys once the level is installed.
+    pub fn set_physics(&mut self, geo: StructureGeo) {
+        self.physics = Some(Arc::new(geo));
+    }
+
+    /// The structure's collidables, if the level was given them.
+    pub fn physics(&self) -> Option<&Arc<StructureGeo>> {
+        self.physics.as_ref()
+    }
+
     pub fn len(&self) -> usize {
         self.bsps.len()
     }
@@ -197,6 +218,13 @@ pub fn level() -> Option<Arc<WideLevel>> {
 /// Whether a wide level is installed.
 pub fn installed() -> bool {
     INSTALLED.load(Ordering::Acquire)
+}
+
+/// The installed level's collidables ([`WideLevel::physics`]): on a
+/// wide map the physics entries answer every level key from them. None
+/// with no level installed, or one installed without them.
+pub fn structure_geo() -> Option<Arc<StructureGeo>> {
+    level()?.physics().cloned()
 }
 
 /// The installed BSP the guest names by the pointer `addr` of its empty

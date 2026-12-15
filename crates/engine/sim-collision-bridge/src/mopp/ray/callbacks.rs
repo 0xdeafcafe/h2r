@@ -14,7 +14,7 @@
 //! | collection `vt[+0x38]` (from the filter) | `0x0011ca70`, filter info 0 | [`group_filter`] |
 //! | collection `vt[+0x38]` (from the filter) | `0x002fc1e0`, a list collection's element info | [`group_filter`] |
 //! | collection `vt[+0x34]` | `0x002fc1d0`, a list collection's element (vtables `0x00455e00`, `0x00455fc0`) | [`list_child`] |
-//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]); 6, a live hull's face (not retail) |
+//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]); 6, a live hull's face (not retail); 7 on a wide map, a collidable's polygon ([`crate::mopp::wide_keys`]), every other type the empty shape |
 //! | collection `vt[+0x34]` | `0x001ee4d0`, an object BSP (vtable `0x00456194`) | [`bsp_child`] |
 //! | collection `vt[+0x34]` | `0x00244bb0`, instanced geometry (vtable `0x00459e0c`) | [`instance_child`] |
 //! | child `vt[+0x24]` | `0x002df110`, the convex ray with a collector | [`convex_ray`] |
@@ -57,6 +57,7 @@ use sim_collision::mopp::ray::Precision;
 use crate::preflight::CollisionMemory;
 use crate::queries::instance::{self, Query};
 use sim_collision::{Bail, CollisionWorld, LiveEvent, data_bail, layout};
+use sim_collision::wide_level::StructureGeo;
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
 use sim_core::det::{Fp, St, X87};
@@ -688,8 +689,21 @@ fn breakable_intact(g: &impl Memory, index: u32, instance: u32) -> Result<bool, 
 /// `0x001ef3e0` (edx the key): whether the level's key names something
 /// still there. Type 1 a structure surface, intact unless breakable and
 /// broken; 2 always; 3 and 4 an object key; 5 an instance surface; 6 (not
-/// retail) a face of a live hull that is still published.
+/// retail) a face of a live hull that is still published. On a wide map
+/// every key is answered from its collidables ([`level_key_in`]).
 pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
+    level_key_in(g, crate::mopp::wide_keys::active().as_deref(), key)
+}
+
+/// [`level_key`] on the map whose collidables are `wide` (none on a retail
+/// map). On a wide map a type 7 key that names a collidable with a polygon
+/// and a live face still published are kept, and every other key is
+/// dropped ([`crate::mopp::wide_keys::keeps`]): nothing of the guest's
+/// empty collision BSP is read.
+pub fn level_key_in(g: &impl Memory, wide: Option<&StructureGeo>, key: u32) -> Result<bool, Bail> {
+    if let Some(geo) = wide {
+        return Ok(crate::mopp::wide_keys::keeps(geo, key));
+    }
     let index = key & 0xffff;
     let part = (key >> 16) & 0x1fff;
     match key >> 29 {
@@ -890,12 +904,30 @@ fn level_child_counted(
 /// placement (`0x00181f80`); type 5 (`0x001ee500`) the definition
 /// surface's polygon under the instance's transform (flag 0, the
 /// collection's owner, tail the key); type 6 (not retail) the polygon of a
-/// live hull's face (no tail); any other type `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0 and 7 and a stale 6
-/// (so that is 3 and 4). The type 6 polygon is the one
+/// live hull's face (no tail); type 7 (a wide map's collidable) the
+/// polygon [`crate::mopp::wide_keys::write_child`] writes; any other type
+/// `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0, a
+/// stale 6 and on a retail map 7 (so that is 3 and 4). The type 6 polygon is the one
 /// [`crate::mopp::live_child::write_face`] writes for a box query's live key.
 /// `fp` carries the guest's MXCSR in and the flags raised out.
 pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: u32) -> Result<u32, Bail> {
-    if !level_key(&*g, key)? {
+    let wide = crate::mopp::wide_keys::active();
+    level_child_in(g, fp, wide.as_deref(), key, buffer)
+}
+
+/// [`level_child`] on the map whose collidables are `wide` (none on a
+/// retail map). On a wide map [`level_key_in`] keeps only type 7 keys that
+/// name a collidable and live faces still published, so every other key
+/// gets the empty shape; a type 7 key gets its collidable's polygon
+/// ([`crate::mopp::wide_keys::write_child`]).
+pub fn level_child_in(
+    g: &mut impl CollisionMemory,
+    fp: &mut Fp,
+    wide: Option<&StructureGeo>,
+    key: u32,
+    buffer: u32,
+) -> Result<u32, Bail> {
+    if !level_key_in(&*g, wide, key)? {
         return empty_shape(g, buffer);
     }
     let index = key & 0xffff;
@@ -923,6 +955,14 @@ pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: 
         }
         5 if buffer == 0 => Ok(0),
         6 if buffer == 0 => Ok(0),
+        7 if buffer == 0 => Ok(0),
+        7 => match wide {
+            Some(geo) => match crate::mopp::wide_keys::write_child(g, geo, key, buffer) {
+                Ok(()) => Ok(buffer),
+                Err(_) => Err(Bail::Fault),
+            },
+            None => Err(data_bail("level child 0x001ef950", format_args!("wide key {key:#010x} with no wide level"))),
+        },
         6 => match crate::mopp::live_child::write_face(g, key, buffer) {
             Ok(true) => Ok(buffer),
             Ok(false) => Err(data_bail("level child 0x001ef950", format_args!("live key {key:#010x}: its polygon could not be written to {buffer:#010x}"))),

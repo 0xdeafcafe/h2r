@@ -11,7 +11,7 @@
 //! defined; the other three references are reserved and none. [`Root::admit`]
 //! refuses a root that places a block the build has no reader for:
 //! [`GeoCaps::BUILT`] reads `render`, refuses `collision` until its hit
-//! readers are built, and no build reads a reserved one. The `collision`
+//! readers and its physics are on, and no build reads a reserved one. The `collision`
 //! block's codec is `sim_collision::bsp::wide` (`encode_collision`,
 //! `decode_collision`): `sim-collision` depends on this crate, not the
 //! other way round.
@@ -184,14 +184,15 @@ impl Root {
 
     /// Whether a build with `caps` reads every block this root places
     /// (docs/engine/wide-geometry.md, "Admission"): the `render` block needs
-    /// [`GeoCaps::render`], the `collision` block [`GeoCaps::collision`] and
-    /// [`GeoCaps::hit_readers`]; the three reserved references have no block
-    /// defined, so no build reads one that is not none.
+    /// [`GeoCaps::render`], the `collision` block [`GeoCaps::collision`],
+    /// [`GeoCaps::hit_readers`] and [`GeoCaps::physics`]; the three reserved
+    /// references have no block defined, so no build reads one that is not
+    /// none.
     pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
         if self.render != RawRef::NONE && !caps.render {
             return Err(Error::Unread("render"));
         }
-        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers) {
+        if self.collision != RawRef::NONE && !(caps.collision && caps.hit_readers && caps.physics) {
             return Err(Error::Unread("collision"));
         }
         match RAW[2..]
@@ -682,8 +683,8 @@ mod tests {
     }
 
     #[test]
-    fn a_collision_block_is_refused_until_its_hit_readers_are_built() {
-        assert!(GeoCaps::BUILT.collision && !GeoCaps::BUILT.hit_readers);
+    fn a_collision_block_is_refused_until_its_hit_readers_and_physics_are_on() {
+        assert!(GeoCaps::BUILT.collision && !GeoCaps::BUILT.hit_readers && !GeoCaps::BUILT.physics);
         let mut root = Root::new(GeoLimits::RETAIL, 1);
         root.render = RawRef {
             offset: 0x40,
@@ -699,17 +700,33 @@ mod tests {
             e.to_string(),
             "wgeo: the collision block has no reader in this build"
         );
-        // Readers without the queries, or the queries without the readers,
-        // are refused alike; both admit it.
+        // Readers without the queries, the queries and readers without the
+        // physics, or the physics alone are refused alike; all three admit it.
         let readers_only = GeoCaps {
             collision: false,
             hit_readers: true,
+            physics: true,
             ..GeoCaps::BUILT
         };
         assert_eq!(root.admit(&readers_only), Err(Error::Unread("collision")));
+        let no_physics = GeoCaps {
+            collision: true,
+            hit_readers: true,
+            physics: false,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&no_physics), Err(Error::Unread("collision")));
+        let physics_only = GeoCaps {
+            collision: true,
+            hit_readers: false,
+            physics: true,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&physics_only), Err(Error::Unread("collision")));
         let with = GeoCaps {
             collision: true,
             hit_readers: true,
+            physics: true,
             ..GeoCaps::BUILT
         };
         assert_eq!(root.admit(&with), Ok(()));
