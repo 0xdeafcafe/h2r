@@ -328,3 +328,36 @@ fn contrast_rewards_a_change_of_scale_and_respects_forced_tasks() {
     assert_eq!(plan.sequence, Sequence::Relay);
     assert_eq!(receipt["previous_task"], "relay");
 }
+
+#[test]
+fn passage_ranking_responds_to_the_previous_exit_and_mode_of_travel() {
+    let throat = Design {
+        scale: Scale::Wide,
+        shape: Some([128; 8]),
+        section: Some([255, 255, 0]),
+        ..Design::default()
+    };
+    let roomy = Design {
+        section: Some([0, 0, 255]),
+        ..throat
+    };
+    let open = Design {
+        section: None,
+        exit: Exit::Pass,
+        ..roomy
+    };
+    let small = Design {
+        scale: Scale::Compact,
+        ..open
+    };
+    let drive = [0.5, 1., 0., 0., 0., 0.];
+    let explore = [0.5, 0., 1., 0., 0., 1.];
+    let score = |design, signals| passage_response(&design, &[open], signals);
+    assert!(score(roomy, drive) > score(throat, drive));
+    assert!(score(roomy, explore) < score(throat, explore));
+    assert!(score(small, NEUTRAL) > score(open, NEUTRAL));
+    assert!(
+        passage_response(&open, &[throat], NEUTRAL) > passage_response(&small, &[throat], NEUTRAL)
+    );
+    assert_eq!(passage_response(&throat, &[], explore), 0.);
+}

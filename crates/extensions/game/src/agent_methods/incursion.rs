@@ -25,9 +25,11 @@ use serde_json::{Value, json};
 
 use crate::{agent_glue, editor_bots, hud_kit};
 
+mod adviser;
 mod announcer;
 mod native;
 mod objective;
+mod score;
 use objective::{Objective, Sequence};
 
 const METHOD: &str = "incursion.encounter";
@@ -571,6 +573,8 @@ impl Pilot {
 }
 
 struct Encounter {
+    advice: Option<adviser::Cue>,
+    merit: score::Expedition,
     plan: Plan,
     #[cfg(feature = "gpu")]
     music: crate::sound_feed::incursion::Score,
@@ -585,6 +589,8 @@ struct Encounter {
 impl Encounter {
     fn new(plan: Plan, start: u64, team: i8) -> Self {
         Self {
+            advice: None,
+            merit: Default::default(),
             objective: Objective::new(if plan.native.is_some() && plan.sequence == Sequence::Single {
                 Zone::Deck
             } else {
@@ -656,19 +662,36 @@ impl Encounter {
                 .set_shield(m, state::SHIELD_MAX as f32)
                 .map_err(|_| "could not grant overshield".to_owned())
         };
+        let carrying = !self.objective.secured.is_empty() && !self.complete();
         let secured = match &defenders {
             Some(alive) => self.objective.advance_native(&self.plan, player, alive, award),
             None => self.objective.advance(&self.plan, player, award),
         }?;
-        if let Some(id) = announcer::line(native_started, local.is_some(), secured) {
+        let complete = self.complete();
+        let final_win = complete && self.plan.index == 4 && self.native.is_some();
+        if let Some(alive) = &defenders {
+            self.advise(tick, native_started, alive.is_empty(), carrying, secured.is_some());
+        }
+        if let Some(id) = announcer::line(&self.plan, native_started, local.is_some(), secured, complete, final_win) {
             crate::medal_announcer::announce_id(id);
         }
         #[cfg(feature = "gpu")]
         if self.native.is_some() || self.pilot.is_some() {
-            self.music.update(m, !self.objective.secured.is_empty(), self.objective.complete());
+            self.music.update(m, local.map(|b| b.at),
+                defenders.as_deref().unwrap_or(&[self.plan.point(self.plan.target)]),
+                !self.objective.secured.is_empty(), complete);
         }
         if let Some(zone) = secured {
-            hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
+            if let (Some(n), true, Some(body)) = (&self.native, complete, local) {
+                let delta = self.merit.finish(self.plan.index, self.plan.sequence,
+                    self.plan.squad_size, n.marine_alive());
+                #[cfg(feature = "rules")]
+                crate::rules::feature::bank_merit(body.player as u8, delta);
+                let title = if final_win { "Incursion complete" } else { "Site secured" };
+                hud_kit::notify(0, &format!("{title} +{delta}  Total {} Merit", self.merit.total));
+            } else {
+                hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
+            }
         }
         #[cfg(feature = "rules")]
         {
@@ -678,12 +701,15 @@ impl Encounter {
                 .and_then(|ptr| m.u8(ptr.checked_add(HUD_SHOWN)?).ok()) == Some(0);
             let pos = local.map(|b| b.at);
             hud_kit::set_incursion((!hidden).then(|| match &defenders {
-                Some(alive) => self.objective.native_guidance(&self.plan, pos, alive),
+                Some(alive) => {
+                    let mut cue = self.objective.native_guidance(&self.plan, pos, alive);
+                    cue.merit = Some(self.merit.total);
+                    cue
+                }
                 None => self.objective.guidance(&self.plan, pos),
             }));
         }
 
-        let complete = self.complete();
         if let Some(pilot) = &mut self.pilot {
             // A capture on the release tick wins. Already deployed defenders
             // retain their last order until the host hands off this place.
@@ -738,6 +764,9 @@ impl Encounter {
         if let Some(n) = &self.native {
             let native = n.view();
             status["mode"] = json!("native");
+            status["adviser"] = json!(self.advice);
+            status["merit"] = json!({"total": self.merit.total, "last": self.merit.last,
+                "marine_streak": self.merit.streak});
             status["traversal"] = json!(false);
             status["phase"] = native["phase"].clone();
             status["error"] = native["error"].clone();
@@ -845,6 +874,12 @@ fn apply(
             };
             hud_kit::notify(0, cue);
             let mut next = Encounter::new(plan, tick, team);
+            if native.is_some()
+                && let Some(prev) = current.as_ref()
+                && prev.plan.epoch == epoch && prev.native.is_some()
+            {
+                next.merit = prev.merit;
+            }
             next.native = native;
             *current = Some(next);
         }

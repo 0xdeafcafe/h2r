@@ -386,6 +386,15 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     let alternate = world.path(alternative, true)?;
     if !place.gate.is_empty() {
         check_webs(place, &world)?;
+        // Sweep every chord of the five variable bays. Midpoint sampling
+        // alone can miss the edge of a knee inside a tight turn.
+        if place.shape.is_some() {
+            for pair in place.waypoints.windows(2).filter(|pair| {
+                pair[0][0] >= place.exit[0] - 56. && pair[1][0] <= place.exit[0] - 16.
+            }) {
+                world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
+            }
+        }
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
         for s in [-1., 1.] {
@@ -636,6 +645,76 @@ pub(in crate::director::live) fn sweep(
 mod tests {
     use super::super::{Design, MAX_INDEX, Scale, Side, build, canyon};
     use super::*;
+
+    #[test]
+    fn tunnel_closes_between_skylights_then_reveals_the_same_gate() {
+        for side in [Side::North, Side::South] {
+            let solve = |section| {
+                build(
+                    1,
+                    &Design {
+                        side,
+                        shape: Some([128; 8]),
+                        section: Some(section),
+                        ..Design::default()
+                    },
+                )
+                .unwrap()
+            };
+            let high = solve([0, 0, 128]);
+            let low = solve([255, 255, 128]);
+            let at = |p: &Place, back: usize| p.waypoints[p.waypoints.len() - 1 - back / 4];
+            assert!((at(&high, 48)[1] - at(&low, 48)[1]).abs() > 5.);
+            for back in (0..=32).step_by(4) {
+                assert_eq!(at(&high, back), at(&low, back));
+            }
+            // The bay is sheared along its chord, so use the centre of
+            // that chord for exact lateral and headroom measurements.
+            let inside = |p: &Place, dy: f32, dz: f32| {
+                let [x, y, z] = at(p, 32);
+                let centre = (y + at(p, 40)[1]) / 2.;
+                p.instances
+                    .iter()
+                    .flat_map(|i| &i.hulls)
+                    .any(|h| intersects(h, [x - 4., centre + dy, z + dz], 0., 0.))
+            };
+            for (dy, dz) in [(0., 4.), (-5., 1.), (5., 1.)] {
+                assert!(!inside(&high, dy, dz));
+                assert!(inside(&low, dy, dz));
+            }
+            assert!(!inside(&low, 0., 3.5));
+            assert_eq!(low.reveal_x, high.reveal_x);
+            assert_eq!(low.webs, high.webs);
+            for p in [&low, &high] {
+                let world = World {
+                    cells: BTreeMap::new(),
+                    solids: p
+                        .instances
+                        .iter()
+                        .filter(|item| item.id.contains(".cut.") || item.id.contains(".vault."))
+                        .flat_map(|item| &item.hulls)
+                        .collect(),
+                    gate: vec![],
+                };
+                let sight = |back| {
+                    let mut eye = at(p, back);
+                    let mut end = p.exit;
+                    eye[2] += 1.;
+                    end[2] += 1.;
+                    world.sweep_clear(eye, end, 0.25, 0.5)
+                };
+                assert!(sight(64).is_err());
+                sight(24).unwrap();
+                let mut road: Vec<_> = p.waypoints.iter().rev().take(17).copied().collect();
+                for _ in 0..2 {
+                    for pair in road.windows(2) {
+                        world.sweep_clear(pair[0], pair[1], 1.5, 2.5).unwrap();
+                    }
+                    road.reverse();
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_web_seals_the_bore_independently_of_the_other_layers() {

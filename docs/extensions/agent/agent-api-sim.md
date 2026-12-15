@@ -192,6 +192,21 @@ the dispatch window three units west and six toward the road at deck height.
 The host checks both legs and holds the patrol at that window. Routes
 ending at the control retain the centre post. Capture stays at the control.
 
+**Merit** is banked once when the objective completes. Sweep pays 200,
+Extract 250 and Recover 300. Add 25 per verified defender and 50 times
+the number of consecutive sites finished with the Marine alive. A lost
+Marine or skipped site breaks the streak. A pickup alone pays nothing.
+
+Native status exposes `merit.total`, `merit.last` and `merit.marine_streak`.
+The host carries the total across native destinations in the same edit
+epoch and queues the award for the Incursion scoreboard.
+
+Native status also exposes the latest `adviser` cue or null. Deduplicate
+by epoch, index and simulation tick. Each cue gives the objective zone,
+sequence and event (`roster_ready`, `area_clear`, `intel_taken`, `intel_lost`,
+`site_complete` or `expedition_complete`). Completion takes priority over
+clearance on the same tick.
+
 **Native objectives** require the host to verify every defender's death.
 The HUD tracks the nearest living defender until the squad is clear.
 After clearance, a living player completes the following task without a timer.
@@ -225,10 +240,16 @@ from the living player. A target outside the view gets a directional
 arrow at the edge. The native overlay projects the encounter points
 through the game camera in `game-render/src/hud_overlay/incursion.rs`.
 
-With game audio enabled, an active native crew or bot patrol starts a
-music cue. The first relay capture selects the alternate segment and
-the final capture selects the ending. Each segment plays once. The
-game streams the `10retro` track from the local `05a_deltaapproach` map
+With game audio enabled, the approach stays quiet until the player comes
+within 20 world units of a live defender or the bot patrol's target.
+Combat music continues out to 30 units. A drop in defender count with
+survivors also cues combat for 150 ticks, even at range. These are
+proximity and roster cues. They do not measure actual gunfire.
+Clearing the site silences combat. Recovering intel or securing the
+first relay control starts a quieter alternate segment. Losing the intel
+stops that segment. Objective completion plays the ending once.
+
+The game streams the `10retro` track from the local `05a_deltaapproach` map
 through the music class fader and master volume. A missing track leaves
 the encounter playable. Stopping the encounter or changing maps releases
 its stream (`game-core/src/sound_feed/incursion.rs`).

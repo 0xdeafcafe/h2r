@@ -33,8 +33,9 @@ pub(crate) fn private_loaded() {
 pub fn unavailable(reason: &'static str) {
     let _ = BLOCKED.set(reason);
 }
-type Preflight = dyn Fn(bool) -> Result<(), String> + Send + Sync;
+type Preflight = dyn Fn(bool) -> Result<bool, String> + Send + Sync;
 static PREFLIGHT: OnceLock<Box<Preflight>> = OnceLock::new();
+static QUEUED: Mutex<Option<Options>> = Mutex::new(None);
 
 pub fn private_loading() -> bool {
     crate::editor_bots::requested().is_some_and(|r| r.count == 0)
@@ -50,8 +51,9 @@ pub fn install_launch(callback: impl Fn(Options) -> Result<(), String> + Send + 
     );
 }
 
-/// Queue a nonblocking check of the editor only once Incursion is selected.
-pub fn install_preflight(callback: impl Fn(bool) -> Result<(), String> + Send + Sync + 'static) {
+/// Prepare the Director and local map without blocking the lobby. False
+/// means work is pending. Only an explicit Start retries after a failure.
+pub fn install_preflight(callback: impl Fn(bool) -> Result<bool, String> + Send + Sync + 'static) {
     assert!(
         PREFLIGHT.set(Box::new(callback)).is_ok(),
         "Incursion preflight already installed"
@@ -199,10 +201,19 @@ pub(crate) fn status(m: &dyn GuestMemory) -> Option<String> {
     if let Err(why) = ready(m) {
         return Some(why.into());
     }
-    if let Some(check) = PREFLIGHT.get()
-        && let Err(why) = check(false)
-    {
-        return Some(why);
+    if let Some(check) = PREFLIGHT.get() {
+        match check(false) {
+            Err(why) => return Some(why),
+            Ok(false) => {
+                let queued = QUEUED.lock().unwrap_or_else(|e| e.into_inner());
+                return Some(if queued.as_ref() == Some(&options) {
+                    "Preparing Incursion. Leave the lobby to cancel."
+                } else {
+                    "Preparing Incursion. Press Start to launch when ready."
+                }.into());
+            }
+            Ok(true) => {}
+        }
     }
     let last = LAST.lock().unwrap_or_else(|e| e.into_inner());
     Some(match last.as_ref() {
@@ -254,13 +265,68 @@ pub(crate) fn start(c: &mut Call, row: bool) -> Result<Flow, GuestFault> {
         }
         (options, port == 0 && ready(&*mem).is_ok())
     };
-    if allowed && PREFLIGHT.get().is_none_or(|check| check(true).is_ok())
-        && let Some(launch) = LAUNCH.get() {
-        request(&LAST, options, launch.as_ref());
+    if allowed && let Some(launch) = LAUNCH.get() {
+        let ready = PREFLIGHT.get().map_or(Ok(true), |check| check(true));
+        *QUEUED.lock().unwrap_or_else(|e| e.into_inner()) =
+            matches!(ready, Ok(false)).then_some(options);
+        if matches!(ready, Ok(true)) {
+            request(&LAST, options, launch.as_ref());
+        }
     }
     // Consume a refused Start too. No guest countdown, including on failure.
     c.cpu.eax = 1;
     Ok(Flow::Return(c.ret(if row { 8 } else { 4 })?))
+}
+
+pub(crate) fn cancel_start() {
+    *QUEUED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn take_prepared(
+    queued: &mut Option<Options>,
+    current: Option<Options>,
+    check: impl FnOnce() -> Result<bool, String>,
+) -> Option<Options> {
+    if current.is_none() || current != *queued {
+        *queued = None;
+        return None;
+    }
+    match check() {
+        Ok(false) => None,
+        Ok(true) => queued.take(),
+        Err(_) => {
+            *queued = None;
+            None
+        }
+    }
+}
+
+// A Start during preparation belongs to this exact selection and a solo
+// lobby. Recheck both on every tick, including the tick that launches.
+pub(crate) fn advance(o: &hooks::Obs) {
+    if QUEUED.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return;
+    }
+    let current = {
+        let mem = o.guest();
+        let ui = crate::ui_watch::read(&crate::layout_glue::ReadGm(&*mem));
+        if ui.dialog.is_none()
+            && ui.top.is_some_and(|s| s.id == crate::lobby_options::SCREEN)
+            && ready(&*mem).is_ok()
+        {
+            crate::pause_change_map::lobby_variant(&*mem).and_then(|v| selected(&v))
+        } else {
+            None
+        }
+    };
+    let options = take_prepared(
+        &mut QUEUED.lock().unwrap_or_else(|e| e.into_inner()),
+        current,
+        || PREFLIGHT.get().map_or(Ok(true), |check| check(false)),
+    );
+    if let (Some(options), Some(launch)) = (options, LAUNCH.get()) {
+        request(&LAST, options, launch.as_ref());
+    }
 }
 
 fn request(last: &Mutex<Attempt>, options: Options, launch: &Launch) {
@@ -397,6 +463,23 @@ mod tests {
         m.put_u32(event + 4, 1)
             .put_u32(event + 8, Input::Start.event().1);
         assert_eq!(pressed(&m, esp, false), None);
+    }
+
+    #[test]
+    fn a_queued_start_requires_the_same_eligible_lobby_until_completion() {
+        let selected = Some([5; RECORD_SIZE]);
+        let mut queued = selected;
+        assert_eq!(take_prepared(&mut queued, selected, || Ok(false)), None);
+        assert_eq!(take_prepared(&mut queued, selected, || Ok(true)), selected);
+        assert_eq!(take_prepared(&mut queued, selected, || panic!("duplicate")), None);
+        for current in [None, Some([6; RECORD_SIZE])] {
+            let mut queued = selected;
+            assert_eq!(take_prepared(&mut queued, current, || panic!("cancelled")), None);
+            assert!(queued.is_none());
+        }
+        let mut queued = selected;
+        assert_eq!(take_prepared(&mut queued, selected, || Err("failed".into())), None);
+        assert!(queued.is_none());
     }
 
     #[test]

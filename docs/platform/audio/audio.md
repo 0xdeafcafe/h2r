@@ -15,7 +15,7 @@ write on a Rust struct, and a software mixer renders the result.
 | `adpcm` | Xbox ADPCM decoder and encoder (`encode`, for Studio's `import.sound`), pure functions. |
 | `format` | `WaveFormat`/`Codec`; decodes PCM8, PCM16, Xbox ADPCM to interleaved `f32`. |
 | `resample` | Linear resampling (whole clip, streaming) and `resample_sinc`, a band-limited whole-clip path for clips converted once. |
-| `dsound` | `SoundBuffer` (Lock/Unlock, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
+| `dsound` | `SoundBuffer` (`Lock`/`Unlock`, Play/Stop, loop region, position), `Stream` (packets), `MixIn` (an FX-send bus), `Listener`/`Source3d`/`Spatial`. |
 | `route` | Xbox mix bins folded to stereo (`dest`, `channel_of`); the table is below. |
 | `mixer` | `Mixer::render(&mut [f32])`: stereo f32 at the host rate; `render_wide` adds the object slots. No device knowledge. |
 | `objects` | Positioned mix-ins as spatial objects: the slot assignment, the wide frame, its stereo fold ([spatial-output.md](spatial-output.md)). |
@@ -487,12 +487,14 @@ The build renders two synthetic voice clips from
 corresponding generated clip. Studio's Sound tool can measure the
 embedded clips as `announcer/firefight` and `announcer/siege`.
 
-Incursion uses the recorded `attack` and `site-captured` clips already
-in the local queue's catalog. The host calls “Attack” once when the
-native roster becomes active with the local player alive. A committed
-control calls “Site captured” once, including each leg of a relay.
-The last capture waits for the overshield grant. Status reads, failed
-placements and partial holds produce no cue
+Incursion calls `attack` when the roster activates with a living player.
+Sweep uses `wave-complete`, delivery and extraction use `round-complete`,
+and the final objective uses `set-complete`. A Recover pickup has a HUD
+prompt only.
+
+Traversal and the bot pilot use `site-captured`. The last
+capture waits for the overshield grant. Status reads and failed placements
+produce no cue
 (`crates/extensions/game/src/agent_methods/incursion/announcer.rs`).
 
 - **Taking turns with the game.** Our clips have no sound tag, so they

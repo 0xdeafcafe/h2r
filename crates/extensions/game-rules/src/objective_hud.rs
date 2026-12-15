@@ -49,6 +49,7 @@ pub fn incursion(
     meter: Option<(i32, i32)>,
 ) -> hud_kit::IncursionObjective {
     hud_kit::IncursionObjective {
+        merit: None,
         text,
         targets: [Some(at), alternative].map(|target| {
             target.map(|(label, at)| hud_kit::IncursionTarget {
