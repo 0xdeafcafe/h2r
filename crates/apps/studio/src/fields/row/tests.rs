@@ -267,6 +267,7 @@ fn field(offset: u32, kind: Kind) -> Field {
         reserved: false,
         axes: Vec::new(),
         view: None,
+        range: None,
     }
 }
 

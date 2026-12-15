@@ -90,9 +90,9 @@ group mode 0x84 align 4
   0x44 u32 node_list_checksum -- V zero on retail and in converted models
   0x48 block nodes 0x60 align 4 -- V (schema.rs:365); an hlmt node is this element's first 0x5c bytes with +0xa zero (V, halo1/objects.md:214-218)
     0x0 string name -- V: node name (crates/formats/tags/schema.rs:446)
-    0x4 i16 parent_index -- V: -1 or a node in range (schema.rs:447; model.rs checks)
-    0x6 i16 first_child_index -- V: -1 or in range (schema.rs:448)
-    0x8 i16 next_sibling_index -- V: -1 or in range (schema.rs:449)
+    0x4 i16 parent_index min=-1 -- V: -1 or a node in range (schema.rs:447; model.rs checks)
+    0x6 i16 first_child_index min=-1 -- V: -1 or in range (schema.rs:448)
+    0x8 i16 next_sibling_index min=-1 -- V: -1 or in range (schema.rs:449)
     0xa i16 import_node_index
     0xc f32[3] translation -- V: default translation relative to the parent (schema.rs:450; h1models mode.rs:277)
     0x18 f32[4] orientation -- V: default rotation quaternion relative to the parent (schema.rs:451; mode.rs:278)
@@ -101,7 +101,7 @@ group mode 0x84 align 4
     0x38 f32[3] inverse_left -- V2: second inverse basis vector (halo1/models.md:315)
     0x44 f32[3] inverse_up -- V2: third inverse basis vector (halo1/models.md:315)
     0x50 f32[3] inverse_position -- V2: -R^T p of the model-space default pose (docs/games/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:280,286)
-    0x5c f32 distance_from_parent -- V translation length for every non-root node, zero for roots (map-format-records.md)
+    0x5c f32 distance_from_parent min=0 -- V translation length for every non-root node, zero for roots (map-format-records.md)
   0x50 pad 0x8
   0x58 block marker_groups 0xc align 4 -- V2: every lockout marker sits in a named group here (halo1/models.md:316; mode.rs:157-180)
     0x0 string name -- V2: the marker name (halo1/models.md:316)
@@ -156,7 +156,7 @@ group mode 0x84 align 4
     0x0 block node_render_leaves 0x10 align 4
       0x0 block collision_leaves 0x8 align 4
         0x0 i16 cluster
-        0x2 i16 surface_reference_count
+        0x2 i16 surface_reference_count min=0
         0x4 i32 first_surface_reference_index
       0x8 block surface_references 0x8 align 4
         0x0 i16 strip_index

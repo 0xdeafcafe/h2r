@@ -38,8 +38,8 @@ const READ: MethodDef = MethodDef {
 };
 const SET: MethodDef = MethodDef {
     name: m::TAG_SET,
-    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners)",
-    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean"}"#,
+    summary: "Set a field by its path from the tag's root (`parts[1].speed`, or `+0x14` for an unnamed one) to the JSON tag.read shows for it: numbers or arrays, enum names, flag-name lists, strings for string IDs, \"group:name\" or null for references. One undo step. The scenario's placements: <block>[<i>].<field>. `<field>#data` sets a data reference's payload (hex, any length). A write into data another tag holds is refused naming it until `shared: \"both\"` answers Edit both for the tab (tag.owners). A number outside the field's definition range (`range` in tag.fields: degrees for an angle) is refused REFUSED, naming the range, unless `force: true`; nothing is clamped",
+    params: r#"{"tag":"string","path":"string","value":"any","shared?":"\"both\"","raw?":"boolean","force?":"boolean (write a value outside the field's range)"}"#,
     result: r#"{"value":"any","raw?":"any","unit?":"string","raw_unit?":"string"}"#,
     example: r#"{"tag":"itmc","path":"+0x8","value":7}"#,
     planned: None,
@@ -47,9 +47,9 @@ const SET: MethodDef = MethodDef {
 
 const FIELDS: MethodDef = def(
     m::TAG_FIELDS,
-    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
+    "The field panel's rows for a tag or one block element, as the Tags tool and the inspector draw them (fields::rows): the named rows, then the Unnamed fields group's (padding last). Each row has the label in words, the type in words, the unit, whether the field is named, editable (else read_only says why), edited (file_value is the file's value), when a change takes effect, the chip the row shows (only with a game connected) and the tag.set path. `unnamed: false` leaves the unnamed rows out. `view` is the field's definition `view=` word (a colour form or `function`), else null. `range` is the definition's `min=`/`max=`/`step=` in the shown unit (degrees for an angle), null without one; `out_of_range` flags a value outside it (it is never clamped). `mark` is the row's change bar: unsaved, edited (a package changes it), unknown (a choice value nothing names) or null. An angle's value and file_value are degrees, its stored radians in raw (raw_unit radians)",
     r#"{"tag":"string|integer","path?":"string (block element, e.g. parts[0])","unnamed?":"boolean (default true)"}"#,
-    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
+    r#"{"fields":"[{name,offset,kind,size,value,description,evidence,section,label,named,type,unit,axes?:[string],editable,read_only,edited,file_value,effect:{id,text,why},chip,live:{kind,text}|null,path,summary,view:string|null,range:{min,max,step,unit,words}|null,out_of_range:boolean,mark:string|null,raw?,raw_unit?,choices?:[{value,name}],bits?:[{bit,name}],groups?:[string],count?,capacity?,show_as?}]"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -1212,6 +1212,14 @@ impl TagFields {
                     Some(other) => {
                         return Err(err(code::INVALID_PARAMS, format!("shared: \"both\" edits the data with the tags that share it, not {other:?}")));
                     }
+                }
+                // A number out of the field's definition range is refused,
+                // with the range, unless forced (app/field_range.rs).
+                if !p.bool("force")?
+                    && let Ok((_, _, f)) = tag_api::resolve(app.shown_tags(), id, path)
+                    && let Some(why) = crate::app::field_range::refusal(&f, &crate::app::field_range::numbers(&value))
+                {
+                    return Err(err(code::REFUSED, why));
                 }
                 let action = tag_api::set_field(app.shown_tags(), id, path, &value)
                     .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))?;

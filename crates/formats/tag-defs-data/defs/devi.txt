@@ -32,7 +32,7 @@ struct devi 0x11c
   0x104 tagref repowered groups=effe|snd! -- V (objects.md): an effe reference where set
   0x10c f32 delay_time -- V: seconds; set (0.4, 0.5) only on retail doors that also have delay_effect
   0x110 tagref delay_effect groups=effe|snd! -- V (objects.md): an effe or snd! reference where set
-  0x118 f32 activation_radius -- V: world units, set only on retail doors (1.2 to 2.6): the distance a door opens at for a nearby unit
+  0x118 f32 activation_radius min=0 -- V: world units, set only on retail doors (1.2 to 2.6): the distance a door opens at for a nearby unit
 group mach 0x178 retail=0x134
   0x0 struct devi devi -- the device layer
   0x11c enum16 machine_type values=door|platform|gear -- E 0x001153ee: type 2 wraps the position at 1.0 (0x00115475..0x00115494); 0x0011557e: type 0 runs the door timer. V: retail doors hold 0, lifts and rails 1, flywheels and hinges 2

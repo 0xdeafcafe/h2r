@@ -22,11 +22,11 @@ group PRTM 0xdc align 4
     0x12 enum16 camera_filter doc="Selects the camera mode for the child system." values=independent_of_camera_mode|only_in_first_person|only_in_third_person|both_first_and_third
     0x14 i16 sort_bias doc="Adjusts the draw order of the child system."
     0x16 flags16 system_flags doc="Switches specific to the attached system." bits=glow|cinematics|looping_particle|disabled_for_debugging|inherit_effect_velocity|don_t_render_system|render_when_zoomed|spread_between_ticks|persistent_particle|expensive_visibility
-    0x18 f32 near_lod_distance doc="Distance for the near detail transition."
-    0x1c f32 near_fade_width doc="Width of the transition at the near detail threshold."
+    0x18 f32 near_lod_distance min=0 doc="Distance for the near detail transition."
+    0x1c f32 near_fade_width min=0 doc="Width of the transition at the near detail threshold."
     0x20 f32 near_fade_reciprocal reserved=1 -- V reciprocal of the preceding fade width
-    0x24 f32 far_lod_distance doc="Distance for the far detail transition."
-    0x28 f32 far_fade_width doc="Width of the transition at the far detail threshold."
+    0x24 f32 far_lod_distance min=0 doc="Distance for the far detail transition."
+    0x28 f32 far_fade_width min=0 doc="Width of the transition at the far detail threshold."
     0x2c f32 far_fade_reciprocal reserved=1 -- V reciprocal of the preceding fade width
     0x30 block emitters 0xb8 align 4 doc="Emitters belonging to the attached system."
       0x0 u8[8] particle_physics reserved=1 -- V inactive descriptor in Xbox caches

@@ -46,6 +46,7 @@ pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
 pub mod field_clip;
+pub mod field_range;
 pub mod interact;
 mod editing;
 mod library;
