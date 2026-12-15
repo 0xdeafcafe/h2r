@@ -1988,3 +1988,42 @@ fn timberland_water_preserves_mask_scrolling_and_sorted_blend() {
         }
     }
 }
+
+/// Hang 'Em High's one emitter (`cargo xtask probe h1-emitters
+/// hangemhigh`): `hangemhigh blue light`, a `sotr` with radiosity power
+/// 100. Its converted `shad`, through the store's route (`read_h1`,
+/// `bindings`, `Library::build_with`), carries the emission in its
+/// parameter element (h1-shaders.md, "Radiosity emitters").
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn hangemhighs_blue_light_carries_its_radiosity_emission() {
+    let h1_iso = std::env::var("H1_ISO").expect("set H1_ISO");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
+    let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let e = disc.map("hangemhigh").cloned().unwrap();
+    let h1 = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
+    let tag = h1.tags().iter().find(|t| t.name == r"levels\test\hangemhigh\shaders\hangemhigh blue light").unwrap();
+    assert!(!h1_convert::sky_shaders::draws_nothing(&h1, tag));
+    let s = shad::read_h1(&h1, tag).unwrap();
+    let (_, extras) = shad::bindings(&h1, tag, &s);
+    eprintln!("layout {} emission {:?}", s.layout.stem, extras.emission);
+    let emission = extras.emission.expect("power 100 emits");
+    assert!((emission.power - 50.0).abs() < 1e-4);
+    let stems: Vec<(&'static str, TagId)> =
+        shad::LAYOUTS.iter().enumerate().map(|(k, l)| (l.stem, TagId(0xe100_0000 + k as u32))).collect();
+    let fixed: Vec<(shad::Fixed, Bound)> = shad::Fixed::ALL
+        .iter()
+        .enumerate()
+        .map(|(k, &f)| (f, Bound { id: TagId(0xe200_0000 + k as u32), scale: [1.0; 2], lod_offset: 0.0 }))
+        .collect();
+    let lib = shad::Library::new(&stems, &fixed);
+    let maps: HashMap<Role, Bound> = s
+        .maps
+        .iter()
+        .enumerate()
+        .map(|(k, (r, m))| (*r, Bound { id: TagId(0xe300_0000 + k as u32), scale: m.scale, lod_offset: 0.0 }))
+        .collect();
+    let rec = lib.record_with(s.layout, &maps, &extras).unwrap();
+    assert_eq!(rec.at("parameters[0].lightmap_emission"), Some(&Val::Float(emission.power)));
+    assert_eq!(rec.at("parameters[0].self_illum_color"), Some(&Val::floats(&emission.colour)));
+}
