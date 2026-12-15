@@ -14,9 +14,9 @@ impl Provider for JobApi {
         vec![
             def(
                 m::DEVICE_BUILD,
-                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","id?":"integer, required to cancel"}"#,
-                r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
+                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data stages Apple discs and maps for an external (ISO in Files, Separate ISO) build, or copies the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","custom?":"[string]: custom map package names devices.list found (carried_as custom); sent as custom= with this data root as customdata=","installed?":"bundled|external: how the app on the device was built, for an Apple data start when this Studio did not install it (an install from here is known); data to a bundled or unknown app is REFUSED: it ignores transferred files","id?":"integer, required to cancel"}"#,
+                r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines","outcome?":"staged (a finished Apple data job: the files are in the app's Incoming folder, accepted only when the app next opens)"}"#,
                 r#"{"op":"status"}"#,
             ),
             def(
@@ -126,7 +126,7 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
 }
 
 fn device(app: &mut App, p: &P<'_>) -> Reply {
-    use crate::device_build::{Action, Options, Target, checkout};
+    use crate::device_build::{Action, ContentMode, Options, State, Target, checkout, data_refusal};
     use crate::device_discovery::{Destination, custom_picks, destination};
     let invalid = |why| err(code::INVALID_PARAMS, why);
     let refused = |why| err(code::REFUSED, why);
@@ -135,7 +135,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     let allowed: &[&str] = match op {
         "preview" | "start" => &[
             "op", "target", "action", "device", "iso", "mappack", "halo1", "halo3", "team",
-            "external", "screen", "carry", "custom",
+            "external", "screen", "carry", "custom", "installed",
         ],
         "open" => &["op", "target"],
         "cancel" => &["op", "id"],
@@ -204,6 +204,15 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 return Err(invalid(
                     "Use Apple data transfer for extra discs with an external build.",
                 ));
+            }
+            let installed = match p.opt_str("installed")? {
+                None => None,
+                Some("bundled") => Some(ContentMode::Bundled),
+                Some("external") => Some(ContentMode::External),
+                Some(_) => return Err(invalid("installed must be bundled or external")),
+            };
+            if installed.is_some() && !(target.apple() && action == Action::Data) {
+                return Err(invalid("Only Apple data takes installed."));
             }
             let custom: Vec<String> = match p.get("custom") {
                 None => Vec::new(),
@@ -280,6 +289,15 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     "Use the Xbox address configured by H2_XBOX when starting Studio.",
                 ));
             }
+            // Data stages files only an external build reads: the mode is
+            // what this Studio installed on the device, else the caller's
+            // `installed`, and a Bundled or unknown app is refused.
+            if target.apple() && action == Action::Data {
+                let mode = job.installed_mode(target, &opts.device).or(installed);
+                if let Some(why) = data_refusal(target, mode) {
+                    return Err(refused(why));
+                }
+            }
             if action == Action::Reload {
                 check_reload(&checkout().map_err(refused)?, opts.screen.trim()).map_err(refused)?;
             }
@@ -298,6 +316,10 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
         "command": job.command, "id": job.id, "state": job.state.name(),
         "action": job.action.map(Action::name), "target": job.action.map(|_| job.target.name()),
         "elapsed_s": job.elapsed_s(), "log": job.log,
+        // A finished Apple data job staged files in the app's Incoming
+        // folder; the app accepts them when it next opens.
+        "outcome": (job.state == State::Succeeded && job.action == Some(Action::Data) && job.target.apple())
+            .then_some("staged"),
     }))
 }
 

@@ -3,11 +3,16 @@
 //! A row that cannot be used says why. See docs/apps/studio/home.md#device-builds.
 use super::Panel;
 use crate::app::App;
+use crate::app::commands::menu_bar::WindowItem;
 use crate::device_build::{Action, Target};
 use crate::device_discovery::{self, Slot};
 use crate::theme;
 use crate::ui::controls;
 use dear_imgui_rs::Ui;
+
+/// Said when the last look found no custom map: what Install and Data can
+/// send, and how to make one (`device_discovery::content`).
+pub(super) const NO_CUSTOM_MAPS: &str = "No custom maps to send. A custom map is a map package in this data root's maps folder: make one with New scenario or a block-out build, then press Refresh. A loose .map file does not go.";
 
 impl Panel {
     /// The devices the last lookup found for `target`; picking one fills
@@ -98,10 +103,18 @@ impl Panel {
     /// image fills its field; imported levels go through the carry step
     /// (`device_build::Options::carry`); a custom map is picked by name
     /// (`custom=`); anything else says why it stays.
-    pub(super) fn detected_content(&mut self, ui: &Ui, app: &App, action: Action) {
+    pub(super) fn detected_content(&mut self, ui: &Ui, app: &mut App, action: Action) {
         // The picks first, whatever the look found: a pick it no longer
         // offers keeps its way out even when the look found nothing.
         self.custom_selection(ui, app);
+        // A look with no custom map at all: what makes one, and the way there.
+        let maps = app.device_build.scan.found.as_ref().map(|f| f.content.iter().any(|c| c.origin == "map"));
+        if maps == Some(false) {
+            controls::note(ui, NO_CUSTOM_MAPS, None);
+            if controls::action(ui, "New scenario…", "device-new-scenario") {
+                app.window_menus.queued.push(WindowItem::NewMap);
+            }
+        }
         let Some(found) = &app.device_build.scan.found else {
             return;
         };

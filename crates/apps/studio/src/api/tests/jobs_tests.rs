@@ -626,3 +626,68 @@ fn device_build_sends_custom_maps_the_last_lookup_found_and_refuses_stale_or_mis
         code::INVALID_PARAMS
     );
 }
+
+#[test]
+fn device_build_apple_data_needs_an_external_app_and_reports_staged_files() {
+    use std::time::{Duration, Instant};
+    let temp = Temp::new("device-data");
+    let mut app = App::new();
+    app.device_build.program = Some(program(
+        &temp,
+        r#"
+        case "$1" in
+          ios-install|ios-data) exit 0 ;;
+          *) exit 1 ;;
+        esac
+    "#,
+    ));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let finish = |api: &mut Api, app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.device_build.busy() {
+            app.poll_jobs();
+            assert!(Instant::now() < deadline, "job never finished");
+            std::thread::yield_now();
+        }
+        call(api, app, method, json!({"op":"status"}))
+    };
+    let data = json!({"op":"start","target":"ios","action":"data","device":"Pad","iso":"disc.iso"});
+    let with = |mode: &str| {
+        let mut p = data.clone();
+        p["installed"] = json!(mode);
+        p
+    };
+    // Studio did not install the app: the caller says how it was built.
+    let why = api.call(&mut app, method, data.clone()).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.contains("ISO in Files"), "{}", why.message);
+    // A Bundled app ignores transferred files: refused, not a success.
+    let why = api.call(&mut app, method, with("bundled")).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.contains("ignores transferred files"), "{}", why.message);
+    for bad in [
+        with("maybe"),
+        json!({"op":"preview","target":"ios","action":"install","installed":"external"}),
+        json!({"op":"preview","target":"quest","action":"data","installed":"external"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, bad)), code::INVALID_PARAMS);
+    }
+    // An external app: the job stages the files, which is not acceptance.
+    assert_eq!(call(&mut api, &mut app, method, with("external"))["state"], "running");
+    let done = finish(&mut api, &mut app);
+    assert_eq!(done["state"], "succeeded");
+    assert_eq!(done["outcome"], "staged");
+    // A Bundled install from this Studio answers for the device, over the caller.
+    let install = json!({"op":"start","target":"ios","action":"install","device":"Pad"});
+    call(&mut api, &mut app, method, install.clone());
+    assert_eq!(finish(&mut api, &mut app)["outcome"], Value::Null);
+    assert_eq!(code_of(api.call(&mut app, method, with("external"))), code::REFUSED);
+    // An external install from here: data needs no word from the caller.
+    let mut external = install;
+    external["external"] = json!(true);
+    call(&mut api, &mut app, method, external);
+    finish(&mut api, &mut app);
+    call(&mut api, &mut app, method, data);
+    assert_eq!(finish(&mut api, &mut app)["outcome"], "staged");
+}

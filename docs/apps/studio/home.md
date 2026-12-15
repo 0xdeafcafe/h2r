@@ -151,6 +151,9 @@ the look still stops the build. Levels whose disc image is not in the disc
 folder, folders of maps, loose `.map` files and content packages
 (`<data>/packages`) are listed with why they stay on the Mac. A Separate
 ISO build carries no levels or custom maps; use Data after installing.
+When the look finds no custom map, Install and Data say what makes one
+(a map package from **New scenario** or a block-out build, then
+**Refresh**) with a **New scenario…** button.
 The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
@@ -177,7 +180,7 @@ For Xbox, set up Device Portal in Developer Mode.
 | Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. Keep the headset awake while Standalone checks for a first frame. |
 | Run | Launches the installed app without rebuilding. |
 | Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
-| Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |
+| Data | Stages Apple disc images and maps for an external build, or copies the standalone Quest pack. The installed app stays in place. |
 | Reload | Sends a UI screen to a running Apple or Xbox development build. The change appears the next time the screen opens. |
 
 **Apple signing.** Choose an Apple Development identity’s team, use the
@@ -194,9 +197,27 @@ Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
 `maps=external` and need the game disc to generate code. **Install**
 launches the app without transferring the images.
 
-Close the app, choose **Data** and transfer the game disc and optional
-Map Pack. Choose **Run** to launch again. On iPhone and iPad you can also
-open the ISO from Files.
+Close the app, choose **Data** and send the game disc, the optional Map
+Pack and the custom maps picked. On iPhone and iPad you can also open the
+ISO from Files.
+
+Data copies files into the app's Incoming folder
+(`ship/platform/apple/data.sh`), which only an external build reads: a
+Bundled app reads its own bundle and skips Incoming
+(`crates/apps/h2host/src/layout.rs`). Studio checks the mode before it
+sends (`device_build::data_refusal`):
+
+| Installed app | Data |
+|---|---|
+| Installed by this Studio (a successful **Install** to that device) | Uses the mode it was built with. |
+| Not installed from here | Asks **How was the installed app built?** (**Not sure**, **Bundled**, **ISO in Files** or **Separate ISO**). Off until answered. |
+| Bundled | Off: the app ignores transferred files. **Install with these maps** switches to a Bundled **Install** with the disc and maps picked kept. |
+| External | Shows what it sends and the total, each part with its size (`device_build::payload`); a part sized only by the pack step (an auto-detected Map Pack, imported levels) makes the total "at least". |
+
+A finished transfer reads **Staged on the device**: the files are in
+Incoming, and the app accepts them only when it next opens. Choose
+**Run**, then look for the maps in the game; **Debug** shows the app's
+console.
 
 On **Quest**, close H2 Standalone and choose **Data** to copy the existing
 pack over USB. Use the pack built with the installed APK. To change the
