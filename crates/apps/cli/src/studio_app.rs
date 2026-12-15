@@ -2,8 +2,8 @@
 //! (docs/apps/cli/building.md, "ick in the Dock").
 //!
 //! `h2 update` writes it to `~/Applications/ick.app` (`--app-dir` picks
-//! another folder): an Info.plist, a launcher script, and an icon drawn
-//! from the product's wordmark in Inter SemiBold, the editor's title font.
+//! another folder): an Info.plist, a launcher script, and ick's mark
+//! (`app_icon::ick`) as its icon.
 //! The launcher execs the installed `h2 studio`, which execs `h2studio`,
 //! so the editor runs in the process Launch Services started for the
 //! bundle: one Dock tile, under the bundle's name and icon. A reinstall
@@ -14,7 +14,6 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ab_glyph::{Font, FontRef, Glyph, PxScale, ScaleFont, point};
 use anyhow::{Context, Result, bail, ensure};
 
 /// The bundle's folder name, and so the Dock's label.
@@ -32,8 +31,6 @@ pub(crate) const APP_ENV: &str = "H2_STUDIO_APP";
 /// `h2 play` and `h2 update` built, and where the disc and data are.
 const RECORDED_ENV: &[&str] =
     &["H2_OPT", "H2_DEBUG", "H2_CPU", "H2_TIER", "H2_DISC", "H2_IMAGE", "H2_DATA", "H2_OBJ_CACHE"];
-/// The title font (crates/apps/studio/src/theme.rs).
-const FONT: &[u8] = include_bytes!("../../studio/assets/fonts/Inter-SemiBold.ttf");
 /// The iconset's PNGs: `iconutil` names each representation by file name.
 const ICONSET: &[(&str, u32)] = &[
     ("icon_16x16", 16),
@@ -203,7 +200,9 @@ fn build(stage: &Path, h2: &Path, app: &Path, env: &[(String, String)]) -> Resul
     Ok(())
 }
 
-/// The iconset rendered into a temporary folder, then `iconutil`.
+/// ick's mark (`app_icon::ick`, the one Studio's About window and its
+/// unbundled Dock tile show) rendered at each iconset size into a temporary
+/// folder, then `iconutil`.
 fn write_icns(out: &Path) -> Result<()> {
     let tmp = std::env::temp_dir().join(format!("ick-icon-{}", std::process::id()));
     let set = tmp.join("AppIcon.iconset");
@@ -211,7 +210,7 @@ fn write_icns(out: &Path) -> Result<()> {
     std::fs::create_dir_all(&set)?;
     let result = (|| {
         for &(name, px) in ICONSET {
-            std::fs::write(set.join(format!("{name}.png")), encode_png(px, &render_icon(px))?)?;
+            std::fs::write(set.join(format!("{name}.png")), app_icon::ick::png(px).map_err(anyhow::Error::msg)?)?;
         }
         let status = Command::new("iconutil")
             .args(["-c", "icns"])
@@ -252,94 +251,6 @@ fn swap_in(stage: &Path, app: &Path) -> Result<()> {
         std::fs::rename(&old, stage)?;
     }
     remove_if_present(stage)
-}
-
-/// The icon at `size` px square, straight RGBA8: the wordmark on a dark
-/// plate, on Apple's icon grid (an 824 plate on a 1024 canvas, corner
-/// radius 185), in Studio's colours (theme.rs `BG`, `TEXT`).
-pub(crate) fn render_icon(size: u32) -> Vec<u8> {
-    let s = size as f32 / 1024.0;
-    let (c, half, radius) = (size as f32 / 2.0, 412.0 * s, 185.0 * s);
-    let (top, bottom) = ([32.0, 37.0, 46.0], [18.0, 21.0, 26.0]);
-    let mut px = vec![0u8; (size * size * 4) as usize];
-    for y in 0..size {
-        let t = (y as f32 + 0.5) / size as f32;
-        let plate: [f32; 3] = std::array::from_fn(|i| top[i] + (bottom[i] - top[i]) * t);
-        for x in 0..size {
-            // Signed distance to the rounded square, for an antialiased edge.
-            let (qx, qy) = ((x as f32 + 0.5 - c).abs() - half + radius, (y as f32 + 0.5 - c).abs() - half + radius);
-            let d = (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - radius;
-            let cover = (0.5 - d).clamp(0.0, 1.0);
-            let o = ((y * size + x) * 4) as usize;
-            for i in 0..3 {
-                px[o + i] = plate[i].round() as u8;
-            }
-            px[o + 3] = (cover * 255.0).round() as u8;
-        }
-    }
-    let font = FontRef::try_from_slice(FONT).expect("Inter SemiBold parses");
-    // The wordmark fills 56% of the plate's width, centred on its ink.
-    for glyph in wordmark(&font, 824.0 * s * 0.56, (c, c)) {
-        let Some(outline) = font.outline_glyph(glyph) else { continue };
-        let b = outline.px_bounds();
-        outline.draw(|gx, gy, cover| {
-            let (x, y) = (b.min.x as i64 + gx as i64, b.min.y as i64 + gy as i64);
-            if x < 0 || y < 0 || x >= size as i64 || y >= size as i64 {
-                return;
-            }
-            let o = ((y as u32 * size + x as u32) * 4) as usize;
-            let cover = cover.clamp(0.0, 1.0);
-            for i in 0..3 {
-                px[o + i] = (px[o + i] as f32 + (236.0 - px[o + i] as f32) * cover).round() as u8;
-            }
-        });
-    }
-    px
-}
-
-/// The product's glyphs, kerned, scaled so their ink is `width` px wide and
-/// centred on `centre`.
-fn wordmark(font: &FontRef<'_>, width: f32, centre: (f32, f32)) -> Vec<Glyph> {
-    let layout = |px: f32, origin: (f32, f32)| -> Vec<Glyph> {
-        let scale = PxScale::from(px);
-        let sf = font.as_scaled(scale);
-        let (mut x, mut prev) = (origin.0, None);
-        let mut out = Vec::new();
-        for ch in PRODUCT.chars() {
-            let id = sf.glyph_id(ch);
-            if let Some(p) = prev {
-                x += sf.kern(p, id);
-            }
-            out.push(id.with_scale_and_position(scale, point(x, origin.1)));
-            x += sf.h_advance(id);
-            prev = Some(id);
-        }
-        out
-    };
-    // Measure the ink at a large size, where pixel rounding is negligible.
-    const REF: f32 = 1000.0;
-    let (mut lo, mut hi) = ((f32::MAX, f32::MAX), (f32::MIN, f32::MIN));
-    for g in layout(REF, (0.0, 0.0)) {
-        if let Some(o) = font.outline_glyph(g) {
-            let b = o.px_bounds();
-            lo = (lo.0.min(b.min.x), lo.1.min(b.min.y));
-            hi = (hi.0.max(b.max.x), hi.1.max(b.max.y));
-        }
-    }
-    let k = width / (hi.0 - lo.0);
-    let origin = (centre.0 - (lo.0 + hi.0) / 2.0 * k, centre.1 - (lo.1 + hi.1) / 2.0 * k);
-    layout(REF * k, origin)
-}
-
-fn encode_png(size: u32, rgba: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut enc = png::Encoder::new(&mut out, size, size);
-    enc.set_color(png::ColorType::Rgba);
-    enc.set_depth(png::BitDepth::Eight);
-    let mut w = enc.write_header()?;
-    w.write_image_data(rgba)?;
-    w.finish()?;
-    Ok(out)
 }
 
 /// `file:///…/ick.app/`, as the Dock stores a tile's location.
@@ -549,20 +460,5 @@ mod tests {
         // How `defaults read` prints that tile back.
         let read = format!("\"_CFURLString\" = \"{}\";", file_url(app));
         assert!(dock_has(&read, app));
-    }
-
-    #[test]
-    fn the_icon_is_a_plate_with_the_wordmark_and_a_clear_margin() {
-        for size in [16, 64, 256] {
-            let px = render_icon(size);
-            assert_eq!(px.len(), (size * size * 4) as usize);
-            let at = |x: u32, y: u32| &px[((y * size + x) * 4) as usize..][..4];
-            assert_eq!(at(0, 0)[3], 0, "corner outside the plate at {size}");
-            assert_eq!(at(size / 2, size / 4)[3], 255, "plate at {size}");
-            let lit = px.chunks(4).filter(|p| p[0] > 80 && p[3] == 255).count();
-            assert!(lit > 0, "the wordmark is drawn at {size}");
-        }
-        let png = encode_png(32, &render_icon(32)).unwrap();
-        assert!(png.starts_with(b"\x89PNG"));
     }
 }

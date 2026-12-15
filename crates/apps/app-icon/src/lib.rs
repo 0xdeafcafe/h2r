@@ -1,8 +1,11 @@
-//! The app icon where there is no bundle to carry it (content/app-icon).
+//! The app icons where there is no bundle to carry one.
 //!
 //! `h2 play` and `h2studio` run as bare executables, so macOS has no
-//! `.icns` to show; [`set_dock_icon`] gives the running app the plated Mac
-//! icon instead.
+//! `.icns` to show. [`set_dock_icon`] gives the running app the game's
+//! plated Mac icon (content/app-icon); [`set_dock_icon_png`] another, as
+//! the editor does with its own mark ([`ick`]).
+
+pub mod ick;
 
 /// The Mac icon, plate drawn in: content/app-icon's macos/AppIcon-512.png.
 pub const DOCK_PNG: &[u8] = include_bytes!("../assets/AppIcon-512.png");
@@ -38,12 +41,31 @@ pub fn decode(bytes: &[u8]) -> Result<Rgba, String> {
     })
 }
 
+/// Encodes straight RGBA8 as a PNG.
+pub fn encode(image: &Rgba) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, image.width, image.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut w = enc.write_header().map_err(|e| e.to_string())?;
+    w.write_image_data(&image.pixels).map_err(|e| e.to_string())?;
+    w.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 /// Sets the Dock (and app switcher) icon of this process to [`DOCK_PNG`].
 /// Call it on the main thread once the event loop exists; elsewhere it
 /// does nothing, as it does on other platforms.
 pub fn set_dock_icon() {
+    set_dock_icon_png(DOCK_PNG);
+}
+
+/// [`set_dock_icon`] with another icon, a PNG.
+pub fn set_dock_icon_png(png: &[u8]) {
     #[cfg(target_os = "macos")]
-    mac::set_dock_icon();
+    mac::set_dock_icon(png);
+    #[cfg(not(target_os = "macos"))]
+    let _ = png;
 }
 
 #[cfg(target_os = "macos")]
@@ -52,11 +74,11 @@ mod mac {
     use objc2_app_kit::{NSApplication, NSImage};
     use objc2_foundation::NSData;
 
-    pub fn set_dock_icon() {
+    pub fn set_dock_icon(png: &[u8]) {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
-        let data = NSData::with_bytes(super::DOCK_PNG);
+        let data = NSData::with_bytes(png);
         let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
             return;
         };

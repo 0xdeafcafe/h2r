@@ -18,9 +18,11 @@ wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
 Studio.
 
 **About.** The app menu's About ick opens ick's own About window on every
-host: the wordmark, what ick is, the build's commit and date, the credits,
-and a framed ".ASS Error!" photo after the Halo 2 Editing Kit's Error
-Report ([native-menu.md](native-menu.md#about)).
+host: ick's mark (the icon `ick.app` and the Dock tile carry), what ick
+is, the build's version, commit and date with **Copy version info**, the
+H2EK homage, where things are, the credits, and a photo card after the
+Halo 2 Editing Kit's ".ASS Error!" Error Report, captioned "Not this .ASS
+again" ([native-menu.md](native-menu.md#about)).
 
 The editor reads game data from your own disc at run time.
 

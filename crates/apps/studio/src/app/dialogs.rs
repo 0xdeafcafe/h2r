@@ -32,7 +32,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
     DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
-    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "The version, the credits and the .ASS Error! photo", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
 /// The New scenario dialog's fields.
