@@ -1848,7 +1848,7 @@ fn load_objects(
     // meanwhile (docs/engine/native-render/objects/native-objects.md,
     // "Shared program resources"). Uploads keep the definitions' order.
     let skipped = ready.len();
-    let mut ahead = LoadAhead::start(name, &opened, &definitions[skipped..], &sky_models, Some(generation), &device);
+    let mut ahead = LoadAhead::start(name, &opened, &definitions[skipped..], &sky_models, Some(generation), (&device, &queue));
     for (n, &definition) in definitions.iter().enumerate() {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
@@ -2086,7 +2086,7 @@ pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
         let _memo = MemoGuard;
         let definitions = definition_order(&name, &opened, None);
         let mut loaded = Loaded::default();
-        let mut ahead = LoadAhead::start(&name, &opened, &definitions, &[], None, &device);
+        let mut ahead = LoadAhead::start(&name, &opened, &definitions, &[], None, (&device, &queue));
         let mut results = Vec::with_capacity(definitions.len());
         for (n, &definition) in definitions.iter().enumerate() {
             if !active() {
@@ -2690,7 +2690,7 @@ impl LoadAhead {
     /// Starts the reader over `definitions` and then `skies` of the map
     /// `opened` is open on, under `name`, for map load `generation`.
     fn start(
-        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: Option<u64>, device: &wgpu::Device,
+        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: Option<u64>, (device, queue): (&wgpu::Device, &wgpu::Queue),
     ) -> Self {
         let threads = native_render::shader_cache::threads();
         if threads == 0 {
@@ -2716,12 +2716,13 @@ impl LoadAhead {
         let prewarm = Arc::new(Mutex::new(native_render::shader_cache::Prewarm::start(
             device, "native object program", threads,
         )));
+        let textures = Arc::new(native_render::object_program_gpu::StageTextures::default());
         let mut readers = Vec::new();
         for _ in 0..count {
             let reader = Reader {
                 name: name.to_owned(), ctx: opened.ctx.clone(),
                 palettes: opened.decoder.palettes().clone(), formats: opened.formats.clone(),
-                live_cubes: opened.live_cubes, generation, device: device.clone(),
+                live_cubes: opened.live_cubes, generation, device: device.clone(), queue: queue.clone(), textures: Arc::clone(&textures),
                 plan: Arc::clone(&plan), prewarm: Arc::clone(&prewarm),
                 shared: opened.decoder.shared().cloned(),
             };
@@ -2811,6 +2812,10 @@ struct Reader {
     plan: Arc<Mutex<ReadPlan>>,
     generation: Option<u64>,
     device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// The stage textures the readers make once between them
+    /// ([`native_render::object_program_gpu::StageTextures`]).
+    textures: Arc<native_render::object_program_gpu::StageTextures>,
     prewarm: Arc<Mutex<native_render::shader_cache::Prewarm>>,
     shared: Option<Arc<native_render::stage_images::SharedDecodes>>,
 }
@@ -2856,9 +2861,12 @@ impl Reader {
                 break;
             }
             let read = mode.map(|mode| {
-                let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
-                if let Ok((cpu, _, geo)) = &read {
+                let mut read = load_model(&mut opened, mode).map_err(|error| error.to_string());
+                if let Ok((cpu, _, geo)) = &mut read {
                     cpu.lit.prewarm(&self.device, &mut self.prewarm.lock().unwrap_or_else(|e| e.into_inner()));
+                    // The stage textures are made here, beside the parsing the
+                    // prewarm's workers do, not on the loader thread.
+                    cpu.lit.upload_textures(&self.device, &self.queue, &self.textures);
                     if let Some(Ok(Some(resolved))) = &mut definition {
                         resolved.cutouts = Some(caster_cutouts(&mut opened, geo));
                     }
