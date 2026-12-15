@@ -439,7 +439,7 @@ arena; the game carves its other state down from the high end, and after the
 load `0x12c1e0` gives every page left between the two cursors to one pool
 (`0x13d8b0`, a page cache with no fixed size). So tag growth and that pool
 share the arena, and a bigger arena is more room for both. Our runtime grows
-it by `map::arena::GROWTH` (32 MiB) at the high end, and guest RAM by the
+it by `map::arena::GROWTH` (32 MiB, ["One setting"](#one-setting)) at the high end, and guest RAM by the
 same, so nothing a map names moves and what lies after the arena keeps
 retail's room (E, `h2 disasm 0x12b400`, `0x12c1e0`, `0x13d8b0`).
 
@@ -467,13 +467,44 @@ makes the two patches at run time:
 
 The size patch goes through the kernel, so it maps and books every page of
 the grown arena (XPhysicalProtect on a carved piece needs that). Joined campaign
-structures, navigation and sandbox tags share the enlarged budget. The
-runtime and generated code agree on the physical page count through ABI v4.
-A change in that count moves fields after the dirty bitmap and changes the
-flat-memory plane stride. The image stamp includes the ABI version.
+structures, navigation and sandbox tags share the enlarged budget.
 
-**Test:** `crates/formats/map/src/arena.rs` (layout: page alignment, fixed
-base, room after the arena), `crates/extensions/game-core/src/tag_arena.rs`
+#### One setting
+
+`map::arena::GROWTH` is the only place the growth is set. Everything sized by
+the arena or by guest RAM derives from it (`arena_for`, `ram_for`):
+
+```text
+map::arena::GROWTH ─┬─ ARENA ── tag-arena patches, hot-tags window, h3-convert blob cap
+                    ├─ RAM ──┬─ runtime::guest::RAM_SIZE ── kernel physical memory, bounce ring
+                    │        └─ lowering::fastmem::RAM_SIZE ─┬─ Cranelift and wasm recipes
+                    │                                        └─ emit: -DH2_RAM_SIZE (C tier)
+                    └─ writer::max_metadata_size ──── level sandbox, scenario editor, kits
+```
+
+| Rule | Where |
+|---|---|
+| A growth is a whole number of 256 KiB steps (one dirty-bitmap word) and keeps guest RAM inside the contiguous window (at most 448 MiB) | `arena::growth_refusal`, a compile-time assert on `GROWTH` |
+| The generated C takes the size as `-DH2_RAM_SIZE` when it differs from `h2fastmem.h`'s own value, so the build stamp changes with it and a module built for another size is rebuilt, not loaded | `emit::compile::ram_size_flag` |
+| The fast tier's stamp and shard cache hash `arena.rs` | `crates/runtime/recomp/build.rs` |
+
+The dirty bitmap and the flat-memory plane stride follow guest RAM (ABI v4
+sizes them by `H2_RAM_SIZE`). Changing `GROWTH` rebuilds the game image, and
+every guest copy grows by the difference (the bounce ring keeps
+`variants + 1` whole RAMs). The tests run the layout and the bounds at
+`GROWTH` and at `RAISED_GROWTH` (96 MiB, guest RAM 160 MiB).
+
+What to raise it to is read from a running game with
+[`memory.tags`](../../extensions/agent/agent-api-world.md#memorytags) after a
+play-through of the heaviest maps: `pool.refused` (requests the pool turned
+away), `pool.pages` against `pool.peak_resident_pages` (how much of the pool
+was in use at once) and `high_side.unnamed_bytes` (carves off the high end no
+field names). A map type needs its tag growth plus the pool pages it uses
+beyond retail's worst case.
+
+**Test:** `crates/formats/map/src/arena.rs` (layout at `GROWTH` and
+`RAISED_GROWTH`: page alignment, fixed base, room after the arena, the
+refused growths), `emit::compile` (`the_ram_size_flag_follows_the_arena_growth`), `crates/extensions/game-core/src/tag_arena.rs`
 (only the retail request and cursors are patched).
 
 ### Growing the metadata

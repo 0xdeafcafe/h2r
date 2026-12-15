@@ -6555,6 +6555,7 @@ name = "lowering"
 version = "0.1.0"
 dependencies = [
  "ir",
+ "map",
 ]
 
 [[package]]

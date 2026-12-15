@@ -20,6 +20,12 @@ pub const RETAIL_RAM: u32 = 0x0400_0000;
 pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 
 /// What our runtime adds to the arena's high end and to guest RAM: 32 MiB.
+/// This is the one setting; everything sized by the arena or by guest RAM
+/// follows it ([`arena_for`], [`ram_for`]): `runtime::guest::RAM_SIZE`,
+/// the kernel's physical memory, `lowering::fastmem::RAM_SIZE` and the
+/// generated code's `H2_RAM_SIZE` (emit passes it with the build flags, so
+/// the build stamp changes with it), the bounce ring, the hot-tags window
+/// and the writer's metadata bounds. Changing it rebuilds the game image.
 ///
 /// Every map's tag growth comes out of the pool that takes the arena's
 /// free pages after the load, so growing the arena by this much lets a
@@ -28,14 +34,52 @@ pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 /// after the arena (the XBE image, stacks, the kernel's and our own
 /// physical allocations) keeps the room it had on a retail console.
 /// Joined structures, navigation and mixed sandbox dependencies must fit
-/// together. The generated fast-memory layout also depends on this size.
+/// together. What to raise it to is read from `memory.tags`
+/// (docs/formats/map/map-format.md, "The tag arena").
 pub const GROWTH: u32 = 0x0200_0000;
 
+/// The raise the tests exercise beside [`GROWTH`]: 96 MiB, guest RAM 160 MiB.
+pub const RAISED_GROWTH: u32 = 0x0600_0000;
+
+/// The end of the contiguous window: guest RAM must fit below it at
+/// [`ALIAS`].
+pub const ALIAS_END: u32 = 0xa000_0000;
+
+/// The largest growth: guest RAM fills the window (448 MiB).
+pub const GROWTH_MAX: u32 = ALIAS_END - ALIAS - RETAIL_RAM;
+
+/// Growth comes in steps of one dirty-bitmap word: 64 pages of 4 KiB
+/// (`lowering::fastmem::DIRTY_WORDS` is `RAM >> 18`).
+pub const GROWTH_STEP: u32 = 0x0004_0000;
+
+/// Why `growth` cannot be the arena's growth, or `None` when it can.
+pub const fn growth_refusal(growth: u32) -> Option<&'static str> {
+    if growth % GROWTH_STEP != 0 {
+        Some("the arena's growth is not a whole number of 256 KiB steps")
+    } else if growth > GROWTH_MAX {
+        Some("the arena's growth puts guest RAM past the contiguous window")
+    } else {
+        None
+    }
+}
+
+const _: () = assert!(growth_refusal(GROWTH).is_none() && growth_refusal(RAISED_GROWTH).is_none());
+
+/// The arena grown by `growth` (physical, end exclusive).
+pub const fn arena_for(growth: u32) -> Range<u32> {
+    RETAIL_ARENA.start..RETAIL_ARENA.end + growth
+}
+
+/// Guest RAM with the arena grown by `growth`.
+pub const fn ram_for(growth: u32) -> u32 {
+    RETAIL_RAM + growth
+}
+
 /// The arena our runtime reserves (physical, end exclusive).
-pub const ARENA: Range<u32> = RETAIL_ARENA.start..RETAIL_ARENA.end + GROWTH;
+pub const ARENA: Range<u32> = arena_for(GROWTH);
 
 /// Guest RAM in our runtime: retail's plus [`GROWTH`].
-pub const RAM: u32 = RETAIL_RAM + GROWTH;
+pub const RAM: u32 = ram_for(GROWTH);
 
 /// The contiguous alias base: physical `p` is visible at `ALIAS + p`.
 pub const ALIAS: u32 = 0x8000_0000;
@@ -64,17 +108,34 @@ mod tests {
 
     #[test]
     fn the_grown_arena_keeps_its_base_and_fits_page_aligned_in_ram() {
-        assert_eq!(ARENA.start, RETAIL_ARENA.start, "tag addresses stay put");
+        assert_eq!(ARENA, arena_for(GROWTH));
+        assert_eq!(RAM, ram_for(GROWTH));
         assert_eq!(TAG_CACHE_BASE, 0x8006_1000);
-        for v in [ARENA.start, ARENA.end, GROWTH, RAM] {
-            assert_eq!(v % PAGE, 0, "{v:#x} is not page aligned");
+        for growth in [GROWTH, RAISED_GROWTH] {
+            let (arena, ram) = (arena_for(growth), ram_for(growth));
+            assert_eq!(arena.start, RETAIL_ARENA.start, "tag addresses stay put");
+            for v in [arena.start, arena.end, growth, ram] {
+                assert_eq!(v % PAGE, 0, "{v:#x} is not page aligned");
+            }
+            // The XBE image, stacks and kernel pages keep retail's room after it.
+            assert_eq!(ram - arena.end, RETAIL_RAM - RETAIL_ARENA.end);
+            assert!(arena.end <= ram);
+            // No overlap with the window above the alias.
+            assert!(u64::from(ALIAS) + u64::from(ram) <= u64::from(ALIAS_END));
+            assert_eq!(arena.end - arena.start, 0x030e_4000 + growth);
+            // The dirty bitmap holds whole words.
+            assert_eq!(ram % (64 * PAGE), 0);
         }
-        // The XBE image, stacks and kernel pages keep retail's room after it.
-        assert_eq!(RAM - ARENA.end, RETAIL_RAM - RETAIL_ARENA.end);
-        assert!(ARENA.end <= RAM);
-        // No overlap with the window above the alias.
-        assert!(u64::from(ALIAS) + u64::from(RAM) <= 0xa000_0000);
-        assert_eq!(ARENA.end - ARENA.start, 0x030e_4000 + GROWTH);
+        assert_eq!(ram_for(RAISED_GROWTH), 0x0a00_0000);
+    }
+
+    #[test]
+    fn a_growth_off_the_step_or_past_the_window_is_refused() {
+        assert_eq!(growth_refusal(0), None);
+        assert_eq!(growth_refusal(GROWTH_MAX), None);
+        assert!(growth_refusal(GROWTH_MAX + GROWTH_STEP).is_some());
+        assert!(growth_refusal(GROWTH + PAGE).is_some());
+        assert_eq!(u64::from(ALIAS) + u64::from(ram_for(GROWTH_MAX)), u64::from(ALIAS_END));
     }
 
     #[test]
