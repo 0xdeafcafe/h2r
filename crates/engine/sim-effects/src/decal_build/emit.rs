@@ -497,7 +497,8 @@ pub fn rgb_to_hsv(s: &mut Fp, c: [u32; 3]) -> [u32; 3] {
         s.add(t, FOUR)
     };
     let h = s.mul(h, SIXTH);
-    if above(s.comiss(tuning::ZERO, h)) { s.add(h, tuning::UNIT) } else { h }
+    let h = if above(s.comiss(tuning::ZERO, h)) { s.add(h, tuning::UNIT) } else { h };
+    [h, sat, max]
 }
 
 /// `0x131a00` (`edx` in, `ecx` out): hue, saturation, value back to red,
