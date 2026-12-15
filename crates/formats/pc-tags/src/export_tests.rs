@@ -172,6 +172,7 @@ fn opts<'a>(kind: PcKind, donors: &'a [&'a PcMap], shared: Vec<(TagKey, TagId)>)
         strings: vec![Some(String::new())],
         donors,
         shared,
+        bump_palette: None,
     }
 }
 

@@ -101,6 +101,25 @@ fn shared_slots(donors: &[(PathBuf, PcMap)]) -> Result<Vec<(TagKey, TagId)>> {
     Ok(seen.into_iter().map(|(k, (id, _))| (k, id)).collect())
 }
 
+/// The game's bump palette, which P8 bump images widen through: the
+/// scene palette of the Xbox disc's `default.xbe`
+/// (`tags::lighting::scene_palette`), from `disc` (an image or the XBE),
+/// else the default disc. A `disc` given that does not give one is an
+/// error; with no default disc there is none, and each P8 bump image is
+/// refused saying to pass `--disc`.
+fn bump_palette(disc: Option<&Path>) -> Result<Option<[u32; 256]>> {
+    let read = |path: &Path| -> Result<[u32; 256]> {
+        let bytes = crate::load_xbe(path)?;
+        let xbe = xbe::Xbe::parse(&bytes).with_context(|| format!("reading the XBE of {}", path.display()))?;
+        tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok())
+            .map_err(|e| anyhow!("{}: {e}", path.display()))
+    };
+    match disc {
+        Some(path) => read(path).map(Some).context("--disc gives no bump palette"),
+        None => Ok(crate::default_disc().ok().and_then(|path| read(&path).ok())),
+    }
+}
+
 /// The export of `args.map`, and its report; nothing is written.
 fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
     let kind = kind_of(args.target);
@@ -172,6 +191,7 @@ fn build(args: &Args) -> Result<(Vec<u8>, ExportReport)> {
         strings,
         donors: &maps,
         shared,
+        bump_palette: bump_palette(args.disc.as_deref())?,
     };
     to_pc_map(&mut src, &roots, &opts).map_err(|e| anyhow!("{e}"))
 }

@@ -3,8 +3,9 @@
 //!
 //! * [`to_pc`] takes one Xbox LOD chain (as stored: swizzled or linear
 //!   with a 64-byte pitch, cube faces padded to 128 bytes) and gives the PC
-//!   chain: row-major, tightly packed, the 16-bit and palettised formats
-//!   widened to `A8R8G8B8`, `AY8` widened to `A8Y8`.
+//!   chain: row-major, tightly packed, the 16-bit formats widened to
+//!   `A8R8G8B8`, P8 bump to `X8R8G8B8` or `A8R8G8B8` through the game's
+//!   bump palette ([`to_pc_with_bump_palette`]), `AY8` widened to `A8Y8`.
 //! * [`from_pc`] goes the other way for loading a PC map in this engine:
 //!   the format is kept and the pixels laid out as the Xbox decoders read
 //!   them (`assets::bitmap`).
@@ -378,8 +379,12 @@ pub fn to_pc(xbox: &Image) -> Result<Image> {
     convert_to_pc(xbox, None)
 }
 
-/// [`to_pc`], with P8 bump widened to `A8R8G8B8` through `palette` (the
-/// game's bump colour table, `A8R8G8B8` entries).
+/// [`to_pc`], with P8 bump widened through `palette` (the game's bump
+/// colour table, `A8R8G8B8` entries: the scene palette of the disc's
+/// `default.xbe`, `crate::lighting::scene_palette`). The result is
+/// `X8R8G8B8` when every texel of the chain takes an opaque entry and
+/// `A8R8G8B8` otherwise, as the Vista maps store the same-named bitmaps
+/// (docs/formats/tags/pc-bitmaps.md).
 pub fn to_pc_with_bump_palette(xbox: &Image, palette: &[u32; 256]) -> Result<Image> {
     convert_to_pc(xbox, Some(palette))
 }
@@ -401,7 +406,7 @@ fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
     if linear && (s.levels != 1 || s.faces != 1 || s.d != 1) {
         return Err(Error::Invalid("linear Xbox image with levels, faces or slices"));
     }
-    let (format, widen) = match x.format {
+    let (mut format, widen) = match x.format {
         F::Argb4444 => (F::Argb8888, Widen::Argb4444),
         F::Argb1555 => (F::Argb8888, Widen::Argb1555),
         F::Rgb565 => (F::Argb8888, Widen::Rgb565),
@@ -442,6 +447,11 @@ fn convert_to_pc(x: &Image, palette: Option<&[u32; 256]>) -> Result<Image> {
     let mut flags = (x.flags & !FLAG_SWIZZLED) | FLAG_PC;
     if matches!(widen, Widen::Palette(_)) {
         flags &= !FLAG_PALETTIZED;
+        // Bump palette entries are opaque or clear; a chain that takes no
+        // clear entry has no alpha to keep.
+        if out.as_chunks::<4>().0.iter().all(|t| t[3] == 0xff) {
+            format = F::Xrgb8888;
+        }
     }
     Ok(x.reshaped(format, levels, flags, out))
 }
