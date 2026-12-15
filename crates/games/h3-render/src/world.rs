@@ -618,11 +618,6 @@ impl MapCache {
         Self::default()
     }
 
-    /// The textures held (a map the pack lacks is not one).
-    pub(crate) fn textures(&self) -> u64 {
-        self.textures
-    }
-
     /// Drops the maps of another device: its textures are of no use here.
     pub(crate) fn for_device(&mut self, device: &wgpu::Device) {
         if self.device.as_ref() != Some(device) {
