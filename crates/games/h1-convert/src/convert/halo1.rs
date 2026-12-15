@@ -1275,9 +1275,17 @@ pub fn merge_scenery_collision(
     scenery: &mut Scenery,
     _unresolved: &mut Vec<String>,
 ) -> Result<()> {
-    use crate::scenery_collision::{Pose, merge_materials, transformed};
+    use crate::collision::LevelBsp;
+    use crate::scenery_collision::{Pose, merge_wide, narrow, transformed};
     type Read = (Vec<tags::collision::Bsp>, ([f32; 3], f32));
     let mut collisions: std::collections::HashMap<String, Read> = std::collections::HashMap::new();
+    // The merge runs over the wide form: a retail level is widened here and
+    // narrowed back to Halo 2's u16 form after its last piece.
+    let retail_word = p.collision.retail().map(|b| b.unknown_00);
+    let mut level = match &p.collision {
+        LevelBsp::Retail(b) => level_geo::wide_bsp::from_tags(b),
+        LevelBsp::Wide(w) => w.clone(),
+    };
     let mut spheres = Vec::new();
     for placed in scenery.placed.iter().filter(|s| s.at_start) {
         let name = &placed.name;
@@ -1319,19 +1327,9 @@ pub fn merge_scenery_collision(
         let centre = pose.point(sphere.0).map(|v| v as f32);
         spheres.push((name.clone(), placed.position, centre, sphere.1));
         let mut joined = false;
-        // The merge is written over Halo 2's `u16` form: a wide level with
-        // solid scenery is refused by name.
-        let crate::collision::LevelBsp::Retail(level) = &mut p.collision else {
-            return Err(Error::no_rebuild(
-                &p.h1_name,
-                name,
-                "scenery collision on a level past a u16 collision field: the scenery merge 
-                 (scenery_collision::merge) reads Halo 2's u16 form",
-            ));
-        };
         for bsp in bsps.iter() {
             match transformed(bsp, &pose).and_then(|world| {
-                merge_materials(level, &world, |index| index, Some(centre))
+                merge_wide(&mut level, &world, |index| index, Some(centre))
             }) {
                 Ok(m) => {
                     for l in m.stand_ins {
@@ -1347,6 +1345,12 @@ pub fn merge_scenery_collision(
         }
         scenery.solid += usize::from(joined);
     }
+    p.collision = match retail_word {
+        Some(word) => LevelBsp::Retail(
+            narrow(&level, word).map_err(|e| Error::no_rebuild(&p.h1_name, "scenery collision", e.to_string()))?,
+        ),
+        None => LevelBsp::Wide(level),
+    };
     // The merged level as a whole, once: each piece was checked as it joined.
     crate::collision::check_bounds(p.collision.tree())
         .map_err(|e| Error::no_rebuild(&p.h1_name, "scenery collision", e.to_string()))?;

@@ -90,6 +90,9 @@ pub trait PaneGeometry {
     fn plane(&self, plane: u32) -> Result<[u32; 4], Unread>;
     fn edge(&self, edge: u32) -> Result<PaneEdge, Unread>;
     fn vertex(&self, vertex: u32) -> Result<[u32; 3], Unread>;
+    /// How many surfaces the BSP has (retail: the surface block's count,
+    /// the word before its pointer).
+    fn surface_count(&self) -> Result<u32, Unread>;
 }
 
 /// A retail BSP header in guest memory, read at retail's addresses with no
@@ -144,6 +147,10 @@ impl PaneGeometry for GuestBsp<'_> {
 
     fn vertex(&self, vertex: u32) -> Result<[u32; 3], Unread> {
         Ok(self.words(self.row(VERTICES, vertex, 16)?)?)
+    }
+
+    fn surface_count(&self) -> Result<u32, Unread> {
+        Ok(self.mem.u32(self.header.wrapping_add(SURFACES - 4))?)
     }
 }
 
@@ -235,6 +242,10 @@ impl PaneGeometry for WideView<'_> {
     fn vertex(&self, vertex: u32) -> Result<[u32; 3], Unread> {
         self.vertices.get(vertex as usize).map(|v| v.point).ok_or(Unread::Wide { what: "vertex", index: vertex })
     }
+
+    fn surface_count(&self) -> Result<u32, Unread> {
+        u32::try_from(self.surfaces.len()).map_err(|_| Unread::Wide { what: "the surface count", index: u32::MAX })
+    }
 }
 
 /// The reader for the BSP whose header the guest names.
@@ -279,6 +290,13 @@ impl PaneGeometry for Geometry<'_> {
             Geometry::Wide(w) => w.view().vertex(vertex),
         }
     }
+
+    fn surface_count(&self) -> Result<u32, Unread> {
+        match self {
+            Geometry::Guest(g) => g.surface_count(),
+            Geometry::Wide(w) => w.view().surface_count(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -297,6 +315,7 @@ mod tests {
         for (block, at) in [(PLANES, BLOCKS), (SURFACES, BLOCKS + 0x100), (EDGES, BLOCKS + 0x200), (VERTICES, BLOCKS + 0x300)] {
             g.put_u32(HEADER + block, at);
         }
+        g.put_u32(HEADER + SURFACES - 4, 2);
         let s = BLOCKS + 0x100 + 8;
         g.put_u16(s, 0x8002).put_u16(s + 2, 0xfffe).put_u8(s + 4, 8).put_u8(s + 5, 7).put_u16(s + 6, 0xffff);
         for i in 0..4 {
@@ -329,6 +348,7 @@ mod tests {
             "the vertices zero-extended, the surfaces sign-extended"
         );
         assert_eq!(bsp.vertex(4).unwrap(), [0x200, 0x201, 0x202]);
+        assert_eq!(bsp.surface_count().unwrap(), 2, "the word before the surfaces' pointer");
         assert!(matches!(GuestBsp { mem: &g, header: 0x0020_0000 }.surface(0), Err(Unread::Guest(_))));
     }
 
@@ -356,6 +376,7 @@ mod tests {
         assert_eq!(geo.plane(2).unwrap(), [0x100, 0x101, 0x102, 0x103]);
         assert_eq!(geo.edge(80_000).unwrap().surface, [69_999, NONE]);
         assert_eq!(geo.vertex(4).unwrap(), [0x200, 0x201, 0x202]);
+        assert_eq!(geo.surface_count().unwrap(), 70_000);
         assert_eq!(geo.surface(70_000), Err(Unread::Wide { what: "surface", index: 70_000 }));
         assert_eq!(geo.vertex(5), Err(Unread::Wide { what: "vertex", index: 5 }));
         // With no hit to seed it, the pane's first surface does.

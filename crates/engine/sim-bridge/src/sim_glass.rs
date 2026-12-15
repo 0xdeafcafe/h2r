@@ -1,5 +1,7 @@
-//! The pane break `0x184060` (`PANE_BREAK`) and its shatter `0x184440`,
-//! typed (docs/engine/wide-geometry.md, "Glass").
+//! The pane break `0x184060` (`PANE_BREAK`), its shatter `0x184440` and
+//! area damage on glass `0x184250` (`PANE_AREA`), typed, with the panes'
+//! sync numbering `0x185630` ([`numbers`])
+//! (docs/engine/wide-geometry.md, "Glass", "Area damage", "Pane numbers").
 //!
 //! Both read the BSP through `sim_collision_bridge::glass::PaneGeometry`:
 //! a retail header at retail's addresses, a wide map's empty header as the
@@ -37,6 +39,7 @@
 //! surfaces would overrun retail's frame: the shatter stops there, a gap.
 //! A wide BSP's index past its block is a gap and no shatter.
 
+pub mod numbers;
 #[cfg(test)]
 mod tests;
 
@@ -44,7 +47,7 @@ use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret, f80_from
 use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use hooks::Builder;
-use sim_collision_bridge::glass::{Geometry, NONE, PaneGeometry, Unread};
+use sim_collision_bridge::glass::{Geometry, NONE, PaneGeometry, Unread, WideGeo};
 use sim_collision_bridge::mopp::ray::callbacks::inside;
 use sim_core::det::Fp;
 use sim_objects::projectile_hit::fpu::Fpu;
@@ -109,11 +112,32 @@ pub const PARTICLE: u32 = 0x0017_5430;
 pub const POW: u32 = 0x0037_2d48;
 pub const SOUND_PICK: u32 = 0x0018_8dd0;
 pub const SOUND: u32 = 0x0018_95f0;
+pub const FPU_SAVE: u32 = 0x0005_3f50;
+pub const FPU_RESTORE: u32 = 0x0005_3f80;
+
+/// The structure's second collision shape, which area damage queries
+/// (none on a wide map), and the allocator object that frees its list.
+pub const AREA_SHAPE: u32 = 0x004f_55b0;
+pub const ALLOCATOR: u32 = 0x0048_0118;
 
 /// Every guest function the entry calls at a fixed address (a particle
 /// tag's object is also called through its table, `+0x50`).
 pub const GUEST_CALLS: &[u32] =
-    &[MATERIAL, DAMAGE_SCALE, MESSAGE, NOTIFY, KEY_ROW, SYSTEM_NEW, SYSTEM_PLACE, PARTICLE, POW, SOUND_PICK, SOUND];
+    &[
+    MATERIAL,
+    DAMAGE_SCALE,
+    MESSAGE,
+    NOTIFY,
+    KEY_ROW,
+    SYSTEM_NEW,
+    SYSTEM_PLACE,
+    PARTICLE,
+    POW,
+    SOUND_PICK,
+    SOUND,
+    FPU_SAVE,
+    FPU_RESTORE,
+];
 
 /// The break's frame: five registers pushed below the entry `ESP`.
 const BREAK_FRAME: u32 = 20;
@@ -126,16 +150,35 @@ const SOUND_RECORD: u32 = 0x138;
 /// What retail's frame holds: eight vertices, 1021 flooded surfaces.
 const MAX_VERTICES: usize = 8;
 const MAX_FLOOD: usize = ((SHATTER_LOCALS - 0x1d8) / 4) as usize;
+/// Area damage's frame: `and esp, -16`, `0x834` bytes, three registers.
+const AREA_LOCALS: u32 = 0x834;
+/// Its slots: the sphere (centre, radius), the hits' array (pointer,
+/// count, capacity word) and the array's inline store.
+const SPHERE: u32 = 0x20;
+const HITS: u32 = 0x30;
+const HITS_STORE: u32 = 0x3c;
+/// A surface's breakable flag (`sim_collision::bsp::SURFACE_BREAKABLE`).
+const BREAKABLE_FLAG: u8 = sim_collision::bsp::SURFACE_BREAKABLE;
+/// A wide ring longer than this is a gap.
+const MAX_RING: usize = 4096;
 
 pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
-    entries: &[(LABEL, &[&points::PANE_BREAK])],
-    calls: &[GUEST_CALLS],
+    entries: &[(LABEL, &[&points::PANE_BREAK, &points::PANE_AREA, &points::PANE_NUMBERS])],
+    calls: &[GUEST_CALLS, numbers::CALLS],
     install,
 };
 
 pub(crate) fn install(b: &mut Builder) {
     b.raw()
         .implement_async(&points::PANE_BREAK, LABEL, |cx| -> EntryFuture { Box::pin(pane_break_entry(cx)) })
+        .optional()
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::PANE_AREA, LABEL, |cx| -> EntryFuture { Box::pin(pane_area_entry(cx)) })
+        .optional()
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::PANE_NUMBERS, LABEL, |cx| -> EntryFuture { Box::pin(numbers::pane_numbers_entry(cx)) })
         .optional()
         .replaces_guest();
 }
@@ -280,14 +323,28 @@ fn seed_surface(cx: &Cx, header: u32, breakable: u32, seed: u32) -> Option<(u32,
 /// `0x184060 (instance: eax; breakable, packet, seed: stack; ret 0xc)`.
 pub async fn pane_break_entry(cx: Cx) -> EntryResult {
     let entry = cx.entry();
-    let instance = entry.eax;
-    let breakable = cx.arg(0)?;
-    let packet = cx.arg(1)?;
-    let seed = cx.arg(2)?;
+    let call = Break { instance: entry.eax, breakable: cx.arg(0)?, packet: cx.arg(1)?, seed: cx.arg(2)? };
+    pane_break(&cx, entry.esp, call).await;
     // Callers read no register back.
-    let done = || Ok(Ret::new(0, 12));
+    Ok(Ret::new(0, 12))
+}
+
+/// One call of the break: `0x184060`'s arguments.
+#[derive(Clone, Copy, Debug)]
+pub struct Break {
+    pub instance: u32,
+    pub breakable: u32,
+    pub packet: u32,
+    pub seed: u32,
+}
+
+/// `0x184060`, entered at `esp` (its return address) from an entry whose
+/// `ESP` is `cx`'s. Whether the pane broke.
+pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
+    let Break { instance, breakable, packet, seed } = call;
+    let done = || false;
     let g = G(&cx);
-    let frame = Frame { entry: entry.esp, base: entry.esp.wrapping_sub(BREAK_FRAME) };
+    let frame = Frame { entry: cx.entry().esp, base: esp.wrapping_sub(BREAK_FRAME) };
 
     let table = g.u32(GLASS);
     if g.u8(table) == 0 {
@@ -364,7 +421,7 @@ pub async fn pane_break_entry(cx: Cx) -> EntryResult {
     let shatter_esp = frame.base.wrapping_sub(16 + 4);
     shatter(&cx, shatter_esp, Shatter { instance, breakable, packet, seed }).await;
     g.put_u8(MONITOR_BYTE, 0);
-    let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, cx.arg(2)?]);
+    let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, seed]);
     callouts::call(&cx, "pane break a87a0", frame.below(call)).await;
     callouts::call(&cx, "pane break a8ee0", frame.below(GuestCall::new(NOTIFY).edx(breakable).esi(instance))).await;
 
@@ -379,7 +436,201 @@ pub async fn pane_break_entry(cx: Cx) -> EntryResult {
             break;
         }
     }
-    done()
+    true
+}
+
+/// `0x184250 (packet: stack; ret 4)`: area damage on glass.
+pub async fn pane_area_entry(cx: Cx) -> EntryResult {
+    let packet = cx.arg(0)?;
+    pane_area(&cx, packet).await;
+    // Callers read no register back.
+    Ok(Ret::new(0, 4))
+}
+
+/// `0x184250`'s body. Retail's frame: `and esp, -16`, the locals, three
+/// registers; the sphere and the hits' array are written where retail
+/// writes them, as the shape's query reads them there.
+async fn pane_area(cx: &Cx, packet: u32) {
+    let g = G(cx);
+    let entry = cx.entry().esp;
+    let frame = Frame { entry, base: (entry.wrapping_sub(4) & !15).wrapping_sub(AREA_LOCALS + 12) };
+    if g.u8(g.u32(GLASS)) == 0 {
+        return;
+    }
+    let damage = g.tag_data(g.u32(packet));
+    // `ucomiss; lahf; test ah, 0x44; jp`: on unless both are ordered zero.
+    if g.f(damage + 0x20) == 0.0 && g.f(damage + 0x24) == 0.0 {
+        return;
+    }
+    let shape = g.u32(AREA_SHAPE);
+    let radius = g.u32(damage + 4);
+    g.put(frame.at(0x18), &[radius]);
+    g.put_u8(frame.at(0x17), 0);
+    let broke = if shape == 0 {
+        wide_area(cx, &frame, packet, f32::from_bits(radius)).await
+    } else {
+        retail_area(cx, &frame, packet, shape, f32::from_bits(radius)).await
+    };
+    if broke {
+        // `0x2e90a0(0)`.
+        g.put_u8(MONITOR_BYTE, 0);
+    }
+}
+
+/// The retail path: the shape's query (`[[shape] + 0x28]`) lists the key
+/// rows the sphere meets, each whole pane of them takes the break, and the
+/// list is freed if the query grew it.
+async fn retail_area(cx: &Cx, frame: &Frame, packet: u32, shape: u32, radius: f32) -> bool {
+    let g = G(cx);
+    let at = |o: u32| g.u32(packet + o);
+    g.put(frame.at(SPHERE), &[at(0x30), at(0x34), at(0x38), 0]);
+    g.put(frame.at(HITS), &[frame.at(HITS_STORE), 0, 0x8000_0200]);
+    callouts::call(cx, "pane area 53f50", frame.below(GuestCall::new(FPU_SAVE))).await;
+    // `comiss 0, r; jbe`: a negative radius is 0, a NaN kept.
+    let radius = if above(0.0, radius) { 0.0 } else { radius };
+    g.put(frame.at(SPHERE + 12), &[radius.to_bits()]);
+    let query = GuestCall::new(g.u32(g.u32(shape).wrapping_add(0x28))).ecx(shape).args([frame.at(SPHERE), frame.at(HITS)]);
+    callouts::call(cx, "pane area shape query (virtual 28)", frame.below(query)).await;
+    callouts::call(cx, "pane area 53f80", frame.below(GuestCall::new(FPU_RESTORE))).await;
+
+    let mut broke = false;
+    if g.u32(frame.at(HITS + 4)) as i32 > 0 {
+        let rows = g.u32(STRUCTURE).wrapping_add(0x210);
+        g.put(frame.at(0x18), &[0, rows]);
+        loop {
+            let i = g.u32(frame.at(0x18));
+            let item = g.u32(g.u32(frame.at(HITS)).wrapping_add(i.wrapping_mul(4)));
+            let row = g.u32(rows).wrapping_add(item << 5);
+            let breakable = g.u16(row.wrapping_add(2)) as i16 as i32 as u32;
+            let instance = g.u16(row) as i16 as i32 as u32;
+            if whole(&g, breakable, instance) {
+                let seed = g.u32(row.wrapping_add(4));
+                // Three arguments and the return address below the frame.
+                pane_break(cx, frame.base.wrapping_sub(16), Break { instance, breakable, packet, seed }).await;
+                g.put_u8(frame.at(0x17), 1);
+                broke = true;
+            }
+            let next = i.wrapping_add(1);
+            g.put(frame.at(0x18), &[next]);
+            if next as i32 >= g.u32(frame.at(HITS + 4)) as i32 {
+                break;
+            }
+        }
+    }
+    let capacity = g.u32(frame.at(HITS + 8));
+    if capacity as i32 >= 0 {
+        let allocator = g.u32(ALLOCATOR);
+        let free = GuestCall::new(g.u32(g.u32(allocator).wrapping_add(0x14))).ecx(allocator).args([
+            g.u32(frame.at(HITS)),
+            (capacity & 0x7fff_ffff) << 2,
+            0x12,
+        ]);
+        callouts::call(cx, "pane area free (virtual 14)", frame.below(free)).await;
+    }
+    broke
+}
+
+/// A wide map has no second shape: the panes the sphere meets are found on
+/// the wide structure BSP and each instance's BSP, structure first, then
+/// the instances in order; per pane, its first breakable surface whose
+/// ring's box the sphere meets is the seed. Each whole one takes the break.
+/// On a retail map with no shape, nothing breaks, as retail.
+async fn wide_area(cx: &Cx, frame: &Frame, packet: u32, radius: f32) -> bool {
+    let g = G(cx);
+    let s = g.u32(STRUCTURE);
+    let header = g.u32(s + 0x18);
+    match WideGeo::named(header) {
+        Ok(Some(_)) => {}
+        Ok(None) => return false,
+        Err(e) => {
+            unread("the BSP", e);
+            return false;
+        }
+    }
+    let centre = [g.f(packet + 0x30), g.f(packet + 0x34), g.f(packet + 0x38)];
+    let radius = if radius > 0.0 { radius } else { 0.0 };
+    let mut bsps = vec![(NONE, header, 0)];
+    for i in 0..(g.u32(s + 0x140) as i32).max(0) as u32 {
+        let (h, p) = header_of(&g, header, i);
+        bsps.push((i, h, p));
+    }
+    let mut panes = Vec::new();
+    for (instance, header, placement) in bsps {
+        let placement = if placement == 0 {
+            None
+        } else {
+            match cx.read(|m| Placement::read(m, placement)) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    unread("a placement", e);
+                    continue;
+                }
+            }
+        };
+        let found = cx.read(|m| -> Result<Vec<(u32, u32)>, Stop> {
+            let geo = Geometry::of(m, header).map_err(|e| Stop::Unread("the BSP", e))?;
+            panes_near(&geo, placement.as_ref(), centre, radius)
+        });
+        match found {
+            Ok(v) => panes.extend(v.into_iter().map(|(breakable, seed)| (instance, breakable, seed))),
+            Err(Stop::Unread(what, e)) => unread(what, e),
+            Err(Stop::Overrun(what)) => {
+                logging::gap!((), "pane area: {what}; instance {instance:#x}'s panes take no area damage");
+            }
+        }
+    }
+    let mut broke = false;
+    for (instance, breakable, seed) in panes {
+        if whole(&g, breakable, instance) {
+            pane_break(cx, frame.base.wrapping_sub(16), Break { instance, breakable, packet, seed }).await;
+            broke = true;
+        }
+    }
+    broke
+}
+
+/// The panes of `geo` a sphere meets, as `(breakable index, seed)`: per
+/// pane, the first breakable surface whose ring's box (placed) is within
+/// `radius` of `centre`.
+fn panes_near(geo: &dyn PaneGeometry, placement: Option<&Placement>, centre: [f32; 3], radius: f32) -> Result<Vec<(u32, u32)>, Stop> {
+    let read = |what| move |e| Stop::Unread(what, e);
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    for surface in 0..geo.surface_count().map_err(read("the surface count"))? {
+        let s = geo.surface(surface).map_err(read("a surface"))?;
+        let breakable = u32::from(s.breakable);
+        if s.flags & BREAKABLE_FLAG == 0 || out.iter().any(|&(b, _)| b == breakable) {
+            continue;
+        }
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        let mut e = s.first_edge;
+        for step in 0.. {
+            if step == MAX_RING {
+                return Err(Stop::Overrun("a ring of more than 4096 edges"));
+            }
+            let edge = geo.edge(e).map_err(read("an edge"))?;
+            let side = usize::from(edge.surface[1] == surface);
+            let p = geo.vertex(edge.vertex[side]).map_err(read("a vertex"))?.map(f32::from_bits);
+            let p = placement.map_or(p, |t| t.point(p));
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+            e = edge.edge[side];
+            if e == s.first_edge {
+                break;
+            }
+        }
+        let mut d2 = 0.0f32;
+        for k in 0..3 {
+            let d = centre[k] - centre[k].max(lo[k]).min(hi[k]);
+            d2 += d * d;
+        }
+        if d2 <= radius * radius {
+            out.push((breakable, surface));
+        }
+    }
+    Ok(out)
 }
 
 /// The shatter's arguments.

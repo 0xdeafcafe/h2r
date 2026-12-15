@@ -744,3 +744,31 @@ fn the_location_searches_of_solid_centres_are_refused_by_name_over_the_budget() 
     merge_materials(&mut open, &rock, |i| i, Some(centre)).unwrap();
     check_placement_searches(&open, &spheres, 0).unwrap();
 }
+
+/// The merge runs over the wide form; on a retail level it is narrowed
+/// back, and the two agree.
+#[test]
+fn the_wide_merge_narrowed_back_is_the_retail_merge() {
+    let (rock, _) = rock();
+    let mut b = level();
+    let mut w = level_geo::wide_bsp::from_tags(&b);
+    let retail = merge(&mut b, &rock, 0).unwrap();
+    let wide = merge_wide(&mut w, &rock, |_| 0, None).unwrap();
+    assert!(retail.slots > 0);
+    assert_eq!(wide, retail);
+    assert_eq!(narrow(&w, b.unknown_00).unwrap(), b);
+}
+
+/// A level past a `u16` field merges in the wide form; narrowing it back
+/// refuses the field by name.
+#[test]
+fn a_level_past_a_u16_field_merges_wide_and_does_not_narrow() {
+    let mut b = level();
+    b.planes.resize(MAX_FLAGGED - 4, Plane([0.0, 0.0, 1.0, -100.0]));
+    let (rock, _) = rock();
+    let mut w = level_geo::wide_bsp::from_tags(&b);
+    let m = merge_wide(&mut w, &rock, |_| 0, None).unwrap();
+    assert!(m.slots > 0);
+    assert!(w.nodes.iter().any(|n| n.plane > MAX_FLAGGED as u32), "a gate past the flagged u16");
+    assert!(matches!(narrow(&w, 0), Err(Error::TooBig { what: "plane", .. })));
+}

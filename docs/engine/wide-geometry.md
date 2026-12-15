@@ -214,7 +214,7 @@ What could read those bytes, read from the lifted C of the image
 | The freed arrays (the type 7 program sits in them) | none by address: a tag block's array is reached only through its block field, and the twin zeroes every field that named one; the BSP store keys its cache by the blocks' bytes (`bsp::store`), so no decode of a retail header is served for an empty one | unread |
 | The MOPP (`+0x1e0`, `+0x1e4`) | `0x1c3b20` reads `+0x1e4` (`0x1c3b3e`) for the level shape `0x2df760`; `+0x1e0` is never read. Of the 70 lifted functions that load at `0x1e0`..`0x208`, only `0x1c2910` and `0x1c3b20` load the structure; neither `0x122af0` nor `0x12ddd0`, the two that look an `sbsp` up by group, reads those offsets | the type 7 program |
 | The second program (`+0x204`, `+0x208`) | `0x1c2910` reads the count (`0x1c2932`) and the pointer (`0x1c2986`) only past `jle 0x1c293a`; its Rust form `engine::havok_level_body` reads the count first as well | count 0: the pointer and the bytes are unread |
-| The headers (`[0x4e033c]`, `[0x4e0340]`, a definition's `+0x70`) | the guest's collision entries A to J, the volume search and the plane fetch take the header and answer the installed wide BSP; the shape set `0x1eed40` (vertices, `jle 0x1eedbc`), `0x1ef6d0` and `0x185630` (surfaces) loop over a count, so read nothing at count 0 | an empty header whose address names the wide BSP |
+| The headers (`[0x4e033c]`, `[0x4e0340]`, a definition's `+0x70`) | the guest's collision entries A to J, the volume search and the plane fetch take the header and answer the installed wide BSP; the shape set `0x1eed40` (vertices, `jle 0x1eedbc`) and `0x1ef6d0` (surfaces) loop over a count, so read nothing at count 0; the pane numbering `0x185630` reads the wide BSP ([Pane numbers](#pane-numbers)) | an empty header whose address names the wide BSP |
 
 The readers that walk a header's arrays themselves, not through an entry:
 
@@ -417,9 +417,9 @@ a wide map:
 | A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`), so the projectile and melee call the break `0x184060` (`PANE_BREAK`) with the hit's seed word, none. The break and its shatter `0x184440` are Rust (`sim_bridge::sim_glass`, [The pane break](#the-pane-break)): they read the wide BSP the empty header names through `sim_collision_bridge::glass::PaneGeometry`, the seed being the tick's wide hit on the pane (`WideHits::latest_pane`), else the pane's first surface; a pane with no surface in the BSP is a gap and stays whole. A type 7 polygon has no flags, so a contact breaks nothing |
 | The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test (C, D, J) and the volume search (`PaneMask`) read the mask the caller passes, as on a guest BSP |
 | Havok skips a broken pane | the key filter `0x1ef451` on a type 1 or 5 key (`0x184000` on the surface's byte) | the key pass, the ray's `level_key` and the native level agents drop a type 7 key whose collidable's pane is broken (`KeyAnswer::Broken`, [Physics keys](#physics-keys)) |
-| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null and `0x184250` returns at once: an explosion breaks no pane. A program over the wide panes would hand `0x184060` a wide seed, which it reads as a guest surface |
+| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null. Area damage is Rust (`PANE_AREA`, [Area damage](#area-damage)): with no shape on a wide map it finds the panes the sphere meets on the wide structure BSP and each instance's BSP and hands each whole one to the break with its seed surface |
 | Map reset makes every pane whole | `0x183ec0`, the glass entry of the game-state table (xbe offset `0x43cd88`), sets every bit of the mask (`0x1080` words and a byte from `[0x4ed280]`) and reads no surface | the same fill: every reader above reads the mask, so each pane is whole again |
-| Network peers learn a broken pane | `0x185630` (at game start, `0x6af30`, and from `0x183ee0`) walks the guest surfaces with the flag and numbers each pane into groups of 32 (`0x4ea960` the structure's, `0x4eaa60` an instance's, the pairs at `0x4eca80`); the break's message `0xa87a0` and the apply around `0x9d000` and `0x183f50` read them | the guest surfaces are empty, so no pane is numbered: a wide pane's break would not reach a peer |
+| Network peers learn a broken pane | `0x185630` (at game start, `0x6af30`, and from `0x183ee0`) walks the guest surfaces with the flag and numbers each pane into groups of 32 (`0x4ea960` the structure's, `0x4eaa60` an instance's, the pairs at `0x4eca80`); the break's message `0xa87a0` and the apply around `0x9d000` and `0x183f50` read them | the numbering is Rust (`PANE_NUMBERS`, [Pane numbers](#pane-numbers)) and reads the surfaces through `PaneGeometry`: a wide structure's panes are numbered from the wide BSP, as a guest one's are |
 
 ### The pane break
 
@@ -456,6 +456,69 @@ Tests (`sim_glass/tests.rs`): against the lifted bodies on retail data,
 every call's registers, arguments and the blocks it reads, the mask, the
 random stream and the monitor byte; and on a wide map, the same pane
 widened, whose calls and mask match the guest BSP's.
+
+### Area damage
+
+`sim_glass` replaces `0x184250` (`PANE_AREA`) whole, a `replaces_guest`
+entry on every map. Its frame is retail's (`and esp, -16`, `0x834` bytes):
+the sphere and the hits' array are written where the shape's query reads
+them.
+
+```text
+184250  glass on? damage +0x20 or +0x24 not zero?
+        radius = damage +4; [0x4f55b0] shape?
+  shape: sphere (packet +0x30, radius >= 0), 0x53f50, [[shape]+0x28] query, 0x53f80
+         per row listed: key row [[0x4e0348]+0x210] + 32 * item;
+           pane whole (0x184000)? -> 0x184060 (instance, breakable, packet, row +4)
+         list grown? -> allocator [[0x480118]] virtual +0x14 frees it
+  none, wide header: per BSP (structure, then each instance placed),
+         per pane: the first breakable surface whose ring box the sphere meets
+           pane whole? -> the break (Rust), that surface the seed
+  none, retail header: nothing, as retail
+        any break -> [0x461f08] = 0
+```
+
+The wide path is not retail's second program: it tests the sphere
+against each surface's box of ring vertices (placed for an instance),
+not the pane's MOPP leaves, so a sphere near a box corner may break a
+pane retail's query would not list. A ring of more than 4096 edges is a
+gap and that BSP's panes take no area damage.
+
+Tests (`sim_glass/tests.rs`): against the lifted `0x184250` on retail
+data, the query's rows (one not whole), a grown list, a negative radius,
+no area, no shape; on a wide map, the sphere's break matches the direct
+break of the same pane, a sphere away from the panes breaks nothing, and
+a placed pane is met where its placement puts it.
+
+### Pane numbers
+
+`sim_glass::numbers` replaces `0x185630` (`PANE_NUMBERS`) whole, a
+`replaces_guest` entry on every map, retail's calls and writes in order.
+The surfaces come through `PaneGeometry` (`surface_count`, then each
+surface's flags and breakable byte), so a wide header numbers the wide
+BSP's panes.
+
+| Table | Holds |
+|---|---|
+| `0x4ea960 + b` | the structure's pane `b`'s number (`u8`) |
+| `0x4eaa60 + 8 * i + b` | instance `i`'s pane `b`'s number |
+| `0x4eca80 + 8 * n` | number `n`'s instance (none: the structure) and pane |
+| `0x4eca60` | the eight groups' sync handles (none: not live) |
+| `0x4ea95c`, `0x4ea958` | the groups made; the numbers given |
+
+A pane takes a new number when its group is not live; a pane with no
+number (`0xff`) reads group 7, as retail does. A group's first number
+makes it: `0xa8e90` (`edi` the group) for the structure, and for an
+instance on a mode 5 host in network state 4 a sync record (`0x8a110`,
+virtual `+0x48`, `+0x4c`, `+0x10`). Game mode 4 marks each group live as
+it goes and clears the groups at the end. The pairs' table holds 256
+numbers: a 257th would overrun into the glass mask's pointer, so on a
+wide map it is a gap and later panes take no number.
+
+Tests (`sim_glass/numbers/tests.rs`): against the lifted `0x185630` on
+retail data in modes 1, 4 and 5 (a sync record, none, state 3), a live
+group 0 and group 7, forty panes; on a wide map, the structure's panes
+numbered as the same surfaces on a guest BSP.
 
 ### The readers of a hit's surface
 
@@ -753,7 +816,7 @@ refused. No slice can ship a map that half works.
 | **W4** physics on wide surfaces | built (W4a): `level_geo::physics` (the type 7 key, `StructureGeo`), the collidables built at install, and type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`) and the ray's level callbacks, the polygon written as `sim_havok::structure::build_live_bits` writes one; the cap `physics`, off. Built (W4b-1): the builder `0x1edd00` whole, on every map, its lifted body pruned. Built: the reversed agents `0x2eb990`, `0x2faa60`, `0x2fb910` and the child-list update `0x2e96a0`, the BV-tree agent `0x2ea410` (inline in the pair pass too) and the sphere welding agent `0x2fb150` as typed entries ([havok-level-agents.md](sim-havok/havok-level-agents.md)). On a wide map the agents read `StructureGeo` and walk the program themselves, with no guest call for a type 7 child. The weld pass `0x2fa2f0` is a structural port (`engine::sim_physics::weld`), not yet run over a type 7 child | on a wide map the lifted key filter and getter are never reached; the five agents leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
 | **W5** decals | built: the `Decals` store and the builder, its world over the installed wide level on a wide map with the copied placement's probe, the flood over the wide planes and the cluster placement by entry A in Rust ([Decals](#decals)), and the shade's lightmap on a wide map through the `lit` block ([Lightmap leaf runs](#lightmap-leaf-runs)); the caps `decals` and `lit`, off | the island under `0x17ee20` (18 functions), the vertex pool in the game-state arena, the lifecycle's guest calls to `0x14a280` and `0x23aa70`; the texture cache `0x12ccf0`, `0x12ce00` stays | decal differential; on synthetic BSPs, the wide and guest runs of the builder, the flood and the placement give the same bytes |
 | **W6** clusters past 512 | visible-set rows and flood pools sized from the map; object marks in Rust | the guest's 512-entry mark array | left out until a map needs it |
-| **W7** writers | the twin writer carries every block a wide map needs from a retail map (W7a, built: [The twin](#the-twin)): the render block with opaque-vertex counts, the collision block, the path refs block and the type 7 MOPP. The neutral entry, one writer for the twin and the converters (built: [The neutral entry](#the-neutral-entry)). `h1-convert` writes a render-only `wgeo` for a multiplayer level or a campaign BSP with a cluster past one section's `u16` indices, carried to the store and the build as its BSP's companion (built). Its collision: a multiplayer level whose collision BSP is past a `u16` field converts to the neutral form (`collision::convert_level`): the tree checks, leaf triangles and placement searches read either form (`collision::Tree`), the `wgeo` tag carries the collision block, the `sbsp` the empty header and the type 7 MOPP (built); solid scenery merged into such a level and a campaign BSP past a `u16` field are refused by name (`collision::past_u16`: the scenery merge, the campaign's pathfinding and instanced geometry MOPP read the `u16` form); admission refuses a `wgeo` collision block until the caps are on, and `h3-convert` writes `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold. With W4: the `sbsp`'s MOPP over the collidables, keyed type 7 in `level_geo::physics::order` | none | the twin tests (`the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program`, `every_disc_structure_twins_its_collision`); the neutral entry's (`the_neutral_path_writes_the_guest_decode_s_bytes`, `a_level_past_every_retail_cap_writes`, `a_level_past_a_retail_cap_writes_under_covering_limits`, `a_level_past_one_section_takes_the_wide_path_and_says_why`, `a_cluster_past_65535_vertices_reads_back_from_the_built_map`, `a_bsp_past_a_u16_field_converts_wide_and_writes`, `a_leaf_first_reference_past_23_bits_is_refused`, `a_structure_brings_its_wgeo_and_a_missing_one_is_no_gap`, `the_wide_geometry_goes_with_its_bsp`); each converted level's render census and query sweep |
+| **W7** writers | the twin writer carries every block a wide map needs from a retail map (W7a, built: [The twin](#the-twin)): the render block with opaque-vertex counts, the collision block, the path refs block and the type 7 MOPP. The neutral entry, one writer for the twin and the converters (built: [The neutral entry](#the-neutral-entry)). `h1-convert` writes a render-only `wgeo` for a multiplayer level or a campaign BSP with a cluster past one section's `u16` indices, carried to the store and the build as its BSP's companion (built). Its collision: a multiplayer level whose collision BSP is past a `u16` field converts to the neutral form (`collision::convert_level`): the tree checks, leaf triangles and placement searches read either form (`collision::Tree`), the `wgeo` tag carries the collision block, the `sbsp` the empty header and the type 7 MOPP (built); solid scenery merges into such a level in the wide form (`scenery_collision::merge_wide`; a retail level is widened for the merge and narrowed back), and a campaign BSP past a `u16` field is refused by name (`collision::past_u16`: the campaign's pathfinding and instanced geometry MOPP read the `u16` form); admission refuses a `wgeo` collision block until the caps are on, and `h3-convert` writes `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold. With W4: the `sbsp`'s MOPP over the collidables, keyed type 7 in `level_geo::physics::order` | none | the twin tests (`the_twin_carries_the_collision_block_the_path_refs_and_the_type_7_program`, `every_disc_structure_twins_its_collision`); the neutral entry's (`the_neutral_path_writes_the_guest_decode_s_bytes`, `a_level_past_every_retail_cap_writes`, `a_level_past_a_retail_cap_writes_under_covering_limits`, `a_level_past_one_section_takes_the_wide_path_and_says_why`, `a_cluster_past_65535_vertices_reads_back_from_the_built_map`, `a_bsp_past_a_u16_field_converts_wide_and_writes`, `a_leaf_first_reference_past_23_bits_is_refused`, `a_structure_brings_its_wgeo_and_a_missing_one_is_no_gap`, `the_wide_geometry_goes_with_its_bsp`); each converted level's render census and query sweep |
 
 W1 and W2 start together. W3 follows W2; W4 and W5 follow W3. W7 lands
 per block as its slice does. A level inside every retail cap is still
@@ -852,6 +915,8 @@ The rest of the builder on a wide map:
 | lifted `DECAL_CREATE` `0x17e670`, four sites | `0x17ee20` | a new point, replaced whole; on a wide map the seed surface is `WideHit`'s `SurfaceId`, or for a copied placement the surface `Wide::probe` meets |
 | lifted Havok agents | the key pass `0x1eece0` and the child getter `0x1ef950`, as for a live face ([havok-structure.md](sim-havok/havok-structure.md), "Live hull faces") | keys of type 7 on a wide map; the getter answers from `StructureGeo` with no tail ([Physics keys](#physics-keys)) |
 | the projectile `0xfb2b9`, melee `0xcfe25`, area damage `0x184397`, Havok contacts `0x1da4f5` | the pane break `0x184060` (`PANE_BREAK`, a new point) | Rust on every map, the shatter `0x184440` with it (`sim_bridge::sim_glass`); a wide map's reads go to the wide BSP ([The pane break](#the-pane-break)) |
+| the area damage applier (`sim_damage_appliers::area`, after its objects) | area damage `0x184250` (`PANE_AREA`, a new point) | Rust on every map (`sim_bridge::sim_glass`); a wide map's panes are found on the wide BSPs ([Area damage](#area-damage)) |
+| game start `0x6af30`, `0x183ee0` | the pane numbering `0x185630` (`PANE_NUMBERS`, a new point) | Rust on every map (`sim_bridge::sim_glass::numbers`); a wide map's panes from the wide BSP ([Pane numbers](#pane-numbers)) |
 | converters | `h1_convert::structure::Structure::write` | adds the `wgeo` tag and its raw blocks |
 
 ## Rules and limits
@@ -1007,9 +1072,10 @@ The rest of the builder on a wide map:
   filter's `GuestPanes`) are tested against invented masks laid out as
   `0x184000` reads them, not against the lifted test. The break and its
   shatter are tested against the lifted bodies on invented retail data
-  and on that pane widened, not in a game. An explosion finds no wide
-  pane (`[0x4f55b0]` null), a contact none (no polygon flags), and
-  `0x185630` numbers no wide pane for peers.
+  and on that pane widened, not in a game; area damage likewise, its wide
+  path by box and not retail's query, and the numbering, tested against
+  the lifted body and on a wide BSP; no peer has applied a wide pane's
+  break. A contact breaks no wide pane (no polygon flags).
 
 ## Related
 
