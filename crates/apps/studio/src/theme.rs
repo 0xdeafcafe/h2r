@@ -37,6 +37,10 @@ pub const TITLE_SIZE: f32 = 16.0;
 pub const HERO_SIZE: f32 = 22.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
+/// Code being edited (the rules and scripts editors): the body size, so
+/// the source never reads smaller than the toolbar over it; its line
+/// interval is about 17 points.
+pub const EDITOR_CODE_SIZE: f32 = 13.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
 /// and the Agent's conversation.
 pub const TERMINAL_SIZE: f32 = 13.0;
