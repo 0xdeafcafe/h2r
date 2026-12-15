@@ -663,6 +663,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::RECORDING_LIST
         | m::RECORDING_READ
         | m::RECORDING_PLAY
+        | m::RECORDING_CHECK
         | m::RECORDING_WRITE
         | m::RECORDING_REMOVE
         | m::RECORDING_UNDO
@@ -1953,6 +1954,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::PACKAGE_PLAY
                         | m::PROJECT_PLAY
                         | m::RECORDING_PLAY
+                        | m::RECORDING_CHECK
                         | m::CINEMATIC_PLAY
                         | m::CINEMATIC_STOP
                         | m::SCRIPT_EVAL
