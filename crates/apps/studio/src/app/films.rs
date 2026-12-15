@@ -402,15 +402,18 @@ pub enum Kind {
     All,
     Films,
     Shots,
+    /// The films that have saved clips (Content > Clips).
+    Clips,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::All, Kind::Films, Kind::Shots];
+    pub const ALL: [Kind; 4] = [Kind::All, Kind::Films, Kind::Shots, Kind::Clips];
     pub fn name(self) -> &'static str {
         match self {
             Kind::All => "All",
             Kind::Films => "Films",
             Kind::Shots => "Screenshots",
+            Kind::Clips => "Clips",
         }
     }
 }
@@ -1324,11 +1327,14 @@ impl Films {
     /// The rows the browser shows: the kind, the search, then the order.
     pub fn items(&self) -> Vec<Item<'_>> {
         let mut items: Vec<Item<'_>> = Vec::new();
-        if self.kind != Kind::Shots {
-            items.extend(self.films.iter().map(Item::Film));
-        }
-        if self.kind != Kind::Films {
-            items.extend(self.shots.iter().map(Item::Shot));
+        match self.kind {
+            Kind::All => {
+                items.extend(self.films.iter().map(Item::Film));
+                items.extend(self.shots.iter().map(Item::Shot));
+            }
+            Kind::Films => items.extend(self.films.iter().map(Item::Film)),
+            Kind::Shots => items.extend(self.shots.iter().map(Item::Shot)),
+            Kind::Clips => items.extend(self.films.iter().filter(|f| !self.clips_of(f).is_empty()).map(Item::Film)),
         }
         let terms: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
         if !terms.is_empty() {

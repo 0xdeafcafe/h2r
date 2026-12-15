@@ -579,6 +579,8 @@ pub enum Action {
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// Content > Clips: the browser showing the films with saved clips.
+    OpenClips,
     /// A Content or Engine menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
@@ -1831,7 +1833,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2209,6 +2211,10 @@ impl App {
                 }
             }
             Action::OpenFilms => self.open_films(),
+            Action::OpenClips => {
+                self.open_films();
+                self.films.kind = films::Kind::Clips;
+            }
             Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),

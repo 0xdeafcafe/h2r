@@ -58,7 +58,11 @@ pub(crate) fn run(app: &mut App, row: Row) {
             // The window opens its picker on its next frame.
             let _ = app.dialog_set("scenarios", true, &Value::Null, true);
         }
-        Row::Games => app.frame.home = true,
+        // Home on its maps listing, the page the row names.
+        Row::Games => {
+            app.frame.home = true;
+            app.frame.home_maps = true;
+        }
         Row::All => {
             frame::show_repository(app);
             app.frame.tags_show_all = true;

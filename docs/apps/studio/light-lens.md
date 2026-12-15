@@ -439,10 +439,12 @@ The Bake section's **Lightmaps** group shows how the World shades and each
 BSP's lightmap (`ui/light_bake.rs`, `app/lightmaps_view.rs`,
 `app/lightmap_status.rs`). It has no window of its own: **Content >
 Lightmaps** and `lighting.view {open: true}` bring the World forward with the
-Environment tool on its Bake section, and show the side panel even when the
-session kept it hidden (`App::show_lightmaps`). On a map that is not custom
-the tool shows and the status line says why there is nothing to bake; the
-shading views stay in the World toolbar's View menu.
+Environment tool on the open map's lightmaps section, and show the side panel
+even when the session kept it hidden (`App::show_lightmaps`,
+`App::lightmaps_section`). On a map that is not custom, which has no Bake
+section, that is the **Lightmaps** section (its baked light's brightness and
+set), and the status line says why there is nothing to bake; the shading
+views stay in the World toolbar's View menu.
 
 ```text
 +-- Bake ---------------------------------------------------+

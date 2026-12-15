@@ -115,6 +115,9 @@ pub(super) fn first_start(
     if std::mem::take(&mut app.frame.home_extract) {
         st.page = Page::Extract;
     }
+    if std::mem::take(&mut app.frame.home_maps) {
+        st.page = Page::Maps;
+    }
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();

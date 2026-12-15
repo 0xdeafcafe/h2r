@@ -257,7 +257,7 @@ fn game_content(_: &App) -> Action {
 }
 
 fn clips(_: &App) -> Action {
-    Action::OpenPage("films".to_owned())
+    Action::OpenClips
 }
 
 fn close_page(_: &App) -> Action {
@@ -690,7 +690,7 @@ mod tests {
         assert_eq!(off(&app, get("games")), None);
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
         assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
-        assert_eq!(action(&app, get("clips")), Some(Action::OpenPage("films".into())));
+        assert_eq!(action(&app, get("clips")), Some(Action::OpenClips));
         // A window item with no window is off and says so.
         assert!(off(&app, get("open-source")).is_some());
     }
