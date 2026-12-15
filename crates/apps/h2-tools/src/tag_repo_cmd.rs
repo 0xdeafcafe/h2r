@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use cli_help::Help;
-use map::{FourCC, Map, ResourceFile};
+use map::{FourCC, Map};
 use tag_repo_build::catalogue::{self, Variants};
 use tag_repo_build::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};

@@ -176,7 +176,7 @@ pub struct PcStream {
 
 /// Rewrite an Xbox section's vertex streams in Vista's form.
 pub fn to_pc(block: &EncodedSection) -> Result<EncodedSection> {
-    convert(block, |t, s, bytes| xbox_to_pc(t, s, bytes))
+    convert(block, xbox_to_pc)
 }
 
 /// Rewrite a Vista section's vertex streams in the Xbox form. `packing` is

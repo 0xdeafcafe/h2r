@@ -63,6 +63,8 @@ fn bad_files_say_the_line_and_why() {
 }
 
 #[test]
+// The retail track's quaternions as stored, not the std constant.
+#[allow(clippy::approx_constant)]
 fn the_retail_pitch_form_matches_the_warthog_driver_track() {
     // V: camera\warthog_d_camera's second point, (0, -0.5, 0, -0.866) at -60.
     let q = pitch_orientation((-60.0f32).to_radians());
@@ -117,6 +119,8 @@ fn import_refuses_an_unnamed_camera_among_many_nodes() {
 
 /// Halo 2's `globals\default_unit_camera_track` as stored (V: the tag
 /// repository's copy; positions rounded): its pitch falls from +90 to -90.
+// The track as the retail tag stores it, digits and all.
+#[allow(clippy::approx_constant)]
 fn default_track() -> Vec<Point> {
     let rows: [([f32; 3], [f32; 4]); 3] = [
         ([0.239, -0.006, 3.886], [0.0, -0.7071068, 0.0, 0.7071068]),

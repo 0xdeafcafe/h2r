@@ -137,7 +137,7 @@ fn the_measure_door_takes_only_what_the_card_names() {
     let c = Card::parse(&card("gate", "assembly", "proposed", &["base"], "plate").to_string()).unwrap();
     let ok = row(json!({"key": "elevation.opening_share", "value": 0.4, "unit": "share", "source": "measured", "method": "geometry.survey"}));
     let put = measure::put(&c, &[], ok.clone()).unwrap();
-    assert_eq!(put, [ok.clone()]);
+    assert_eq!(put, std::slice::from_ref(&ok));
     // The same key again replaces its row; rows stay sorted by key.
     let other = row(json!({"key": "context.accent_share", "value": 0.05, "unit": "share", "source": "estimated", "method": "reference.sample", "capture": "context"}));
     let both = measure::put(&c, &put, other).unwrap();

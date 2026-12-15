@@ -85,7 +85,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
         match arg.as_str() {
             "--target" => {
                 let word = it.next().context("--target needs xbox, port, vista or mcc")?;
-                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(&e.to_string()))?);
+                target = Some(word.parse::<CacheTarget>().map_err(|e| HELP.error(e.to_string()))?);
             }
             "--out" | "-o" => out = Some(PathBuf::from(it.next().context("--out needs a file")?)),
             "--json" => json = true,

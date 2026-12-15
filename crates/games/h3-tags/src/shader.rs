@@ -1794,7 +1794,7 @@ mod tests {
                 family: Family::Halogram,
                 blend_mode: BlendMode(mode),
                 fresnel: (mode == 5).then_some([0.1, 10.0, 0.15]),
-                edge_fade: (mode == 1).then(|| EdgeFade { edge_tint: [0.0, 0.0, 0.0], center_tint: [1.0, 0.5, 1.0], power: 2.0 }),
+                edge_fade: (mode == 1).then_some(EdgeFade { edge_tint: [0.0, 0.0, 0.0], center_tint: [1.0, 0.5, 1.0], power: 2.0 }),
                 ..Default::default()
             };
             let back = Halo3Shader::parse(&s.to_bytes()).unwrap();

@@ -247,7 +247,7 @@ fn a_shared_reference_lands_on_its_slot() {
         assert_eq!(entry.group, four("bitm"), "{kind}");
         assert_eq!(word(&root(&map, id(1)), 4), shared.0, "{kind}");
         let mut src = PcSource::with_schema(&map, schema()).unwrap();
-        assert_eq!(src.shared_keys(), [bitmap.clone()], "{kind}");
+        assert_eq!(src.shared_keys(), std::slice::from_ref(&bitmap), "{kind}");
         let got = src.read(&scenario_key()).unwrap().unwrap();
         assert_eq!(got, tags[1], "{kind}");
     }

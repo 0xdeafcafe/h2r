@@ -326,6 +326,35 @@ pub fn read_features(
     })
 }
 
+/// The places the scenario's netgame blocks put things: flags (spawns,
+/// teleporters, bases) and equipment, the evidence of where a multiplayer
+/// level is played (`live_geometry::playable_box`).
+pub fn netgame_points(map: &mut MapReader) -> Result<Vec<[f32; 3]>> {
+    let scenario = map.scenario().context("no scenario")?.clone();
+    let location = scenario.location.context("scenario has no payload")?;
+    let bytes = map.read_tag_bytes(scenario.id)?;
+    let view = TagView::new(&bytes, location.address);
+    let root = view.at(0, 0x400)?;
+    let mut points: Vec<[f32; 3]> = view
+        .block(root, NETGAME_FLAGS, NETGAME_FLAG_STRIDE)?
+        .into_iter()
+        .filter_map(Flag::parse)
+        .map(|f| f.pos)
+        .collect();
+    points.extend(
+        view.block(
+            root,
+            crate::live_scenario::NETGAME_EQUIPMENT,
+            crate::live_scenario::NETGAME_EQUIPMENT_STRIDE,
+        )?
+        .into_iter()
+        .filter_map(crate::live_scenario::NetgameEntry::parse)
+        .map(|e| e.at.position),
+    );
+    points.retain(|p| p.iter().all(|v| v.is_finite()));
+    Ok(points)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,33 +592,4 @@ mod tests {
         );
         assert!(Features::default().is_empty());
     }
-}
-
-/// The places the scenario's netgame blocks put things: flags (spawns,
-/// teleporters, bases) and equipment, the evidence of where a multiplayer
-/// level is played (`live_geometry::playable_box`).
-pub fn netgame_points(map: &mut MapReader) -> Result<Vec<[f32; 3]>> {
-    let scenario = map.scenario().context("no scenario")?.clone();
-    let location = scenario.location.context("scenario has no payload")?;
-    let bytes = map.read_tag_bytes(scenario.id)?;
-    let view = TagView::new(&bytes, location.address);
-    let root = view.at(0, 0x400)?;
-    let mut points: Vec<[f32; 3]> = view
-        .block(root, NETGAME_FLAGS, NETGAME_FLAG_STRIDE)?
-        .into_iter()
-        .filter_map(Flag::parse)
-        .map(|f| f.pos)
-        .collect();
-    points.extend(
-        view.block(
-            root,
-            crate::live_scenario::NETGAME_EQUIPMENT,
-            crate::live_scenario::NETGAME_EQUIPMENT_STRIDE,
-        )?
-        .into_iter()
-        .filter_map(crate::live_scenario::NetgameEntry::parse)
-        .map(|e| e.at.position),
-    );
-    points.retain(|p| p.iter().all(|v| v.is_finite()));
-    Ok(points)
 }

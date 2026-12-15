@@ -168,7 +168,7 @@ pub fn installed(data: &Path) -> Found {
             },
             info: Halo1Map {
                 name: display_name(&entry),
-                preview: preview(data, &store, game, &entry.stem),
+                preview: preview(data, store, game, &entry.stem),
                 game: Some(game_of(game).to_string()),
                 packs: texture_packs(data, &entry.stem),
             },

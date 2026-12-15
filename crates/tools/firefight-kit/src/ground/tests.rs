@@ -402,10 +402,10 @@ fn stands_belong_to_the_probe_and_are_at_most_sixteen() {
     let base = testkit::court();
     let mut labels = placed();
     labels.stands = vec![stand_at(14., 14.)];
-    let e = build(&base, NAME, &labels, &recipe()).err().expect("the kit takes no stands");
+    let e = build(&base, NAME, &labels, &recipe()).expect_err("the kit takes no stands");
     assert!(format!("{e:#}").contains("ff_stand"), "{e:#}");
     labels.stands = vec![stand_at(14., 14.); MAX_STANDS + 1];
-    let e = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).err().expect("too many");
+    let e = build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).expect_err("too many");
     assert!(format!("{e:#}").contains("at most"), "{e:#}");
     labels.stands = vec![stand_at(f32::NAN, 14.)];
     assert!(build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).is_err());
