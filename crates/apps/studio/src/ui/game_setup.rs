@@ -1002,7 +1002,7 @@ fn ff_map_page(
             theme::cell_right(ui, &flag.to_string());
         }
     }
-    ui.text_colored(theme::DIM, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it");
+    controls::note(ui, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it", None);
     theme::section(ui, "Crates");
     let pick = t.item.clone().or_else(|| items.first().cloned());
     let width = ui.content_region_avail()[0];
@@ -1072,7 +1072,7 @@ fn ff_rules_page(ui: &Ui, t: &ff::FirefightTool, actions: &mut Vec<Action>) {
         if controls::count_bar(ui, "ff-scale", "Growth a set, %", &mut scale, 0, 50, width) {
             firefight(actions, FirefightEdit::SetRules { endless: None, scale: Some((scale * 10) as u16) });
         }
-        ui.text_colored(theme::DIM, "Skulls arriving in sets 2, 3 and 4");
+        controls::note(ui, "Skulls arriving in sets 2, 3 and 4", None);
         if let Some(next) = skull_chips(ui, "ff-set-skull", &t.waves.set.skulls) {
             firefight(actions, FirefightEdit::SetSkulls(next));
         }
@@ -1136,7 +1136,7 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
     });
     let Some(round) = def.rounds.get(t.round) else { return };
     let r = t.round;
-    ui.text_colored(theme::DIM, "Skulls turning on this round");
+    controls::note(ui, "Skulls turning on this round", None);
     if let Some(next) = skull_chips(ui, "ff-round-skull", &round.skulls_on) {
         firefight(actions, FirefightEdit::RoundSkulls { round: r, skulls: next });
     }
@@ -1329,7 +1329,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let site_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 < last).cloned().collect();
     if phase > last {
         theme::section(ui, format!("New phase {}", last + 1));
-        ui.text_colored(theme::DIM, "Take a flag as its site: the final stand moves after it");
+        controls::note(ui, "Take a flag as its site: the final stand moves after it", None);
         if site_chips(ui, l, flags, last, actions) {
             siege(actions, SiegeEdit::Phase(last));
         }
@@ -1340,7 +1340,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let flag_select = |f: u32| Some(Action::Select(Some((BlockKind::NetgameFlags, f as usize))));
     let is_picked = |kind: BlockKind, i: u32| picked == Some((kind, i as usize));
     if final_stand {
-        ui.text_colored(theme::DIM, "Goal: the flag the final assault takes");
+        controls::note(ui, "Goal: the flag the final assault takes", None);
         if let Some(_c) = theme::combo(ui, "##siege-goal", &l.goal.map_or("None".into(), |g| format!("Flag {g}")), width) {
             if ui.selectable("None") {
                 siege(actions, SiegeEdit::Goal(None));
@@ -1357,7 +1357,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             actions.push(Action::Select(Some((BlockKind::NetgameFlags, g as usize))));
         }
     } else {
-        ui.text_colored(theme::DIM, "Sites: the flags the attackers take in this phase");
+        controls::note(ui, "Sites: the flags the attackers take in this phase", None);
         for &(f, p) in l.sites.iter().filter(|s| s.1 == phase) {
             if let Some(to) = siege_entry(ui, &format!("siege-site-{f}"), &format!("Flag {f}"), is_picked(BlockKind::NetgameFlags, f), p, &site_phases, flag_select(f), actions) {
                 siege(actions, SiegeEdit::Site { flag: f, phase: to });
@@ -1384,7 +1384,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
         }
     }
-    ui.text_colored(theme::DIM, "Gates: solid objects that open as this phase starts");
+    controls::note(ui, "Gates: solid objects that open as this phase starts", None);
     let gate_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 > 0).cloned().collect();
     for b in l.barriers.iter().filter(|b| b.phase == phase) {
         let id = format!("siege-gate-{}-{}", b.block.name(), b.index);
@@ -1414,7 +1414,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// the script said. Marked out of date once the layout changes.
 fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &siege::Layout) {
     let Some(walk) = walk else {
-        ui.text_colored(theme::DIM, "Not walked yet: Walk phases runs the siege script over this layout");
+        controls::note(ui, "Not walked yet: Walk phases runs the siege script over this layout", None);
         return;
     };
     let w = match walk {
@@ -1479,7 +1479,7 @@ fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &si
 fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mut Vec<Action>) -> bool {
     let free: Vec<u32> = (0..flags as u32).filter(|f| !l.sites.iter().any(|s| s.0 == *f) && l.goal != Some(*f)).collect();
     if free.is_empty() {
-        ui.text_colored(theme::DIM, "Every flag is taken: add a flag on the map for another site");
+        controls::note(ui, "Every flag is taken: add a flag on the map for another site", None);
         return false;
     }
     let mut took = false;
