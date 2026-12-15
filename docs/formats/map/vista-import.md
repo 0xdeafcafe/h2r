@@ -156,13 +156,17 @@ A main menu has no gameplay view and is refused.
 | the map's own | only the map's own sounds | not a root; `settle` appends its rows to the one gestalt |
 
 A `snd!` is 20 bytes of indices into its map's one gestalt. Between
-`from_source` and `TagSet::build`, `to_xbox_map_from` calls
+`to_tag_set` and `TagSet::build`, `to_xbox_map_from` calls
 `import_sounds::settle` with the map's own gestalt and every own `snd!`
-the built set holds. For each sound it appends the rows the sound names
-(playback, scale, pitch ranges, permutations, chunks, custom playback,
-extra info, promotion, import names) to the set's gestalt, copies the
-chunks' resources into the set and rewrites the sound's indices. The
-merge is `tag_writers::sounds::repo::RepoSounds` over `merge_sound`
+the built set holds.
+
+| Per sound, `settle` | With |
+|---|---|
+| appends the rows it names to the set's gestalt | playback, scale, pitch ranges, permutations, chunks, custom playback, extra info, promotion, import names |
+| copies resources into the set | the chunks' |
+| rewrites the sound's 20 bytes | the new indices |
+
+The merge is `tag_writers::sounds::repo::RepoSounds` over `merge_sound`
 ([sound.md](../tags/sound.md)); playbacks, scales, parameters and import
 names are deduplicated against the base's rows. With no gestalt in the
 set (a main menu), the own sounds make a new one.
