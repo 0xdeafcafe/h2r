@@ -1233,6 +1233,8 @@ name = "campaign-evolved-view"
 version = "0.1.0"
 dependencies = [
  "campaign-evolved-map",
+ "campaign-evolved-tags",
+ "serde",
 ]
 
 [[package]]
