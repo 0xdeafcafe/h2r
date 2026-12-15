@@ -251,8 +251,8 @@ fn a_sphere_over_one_quad_gets_its_polygon_and_one_contact_point() {
 #[test]
 fn the_pass_keeps_the_floor_keys() {
     let geo = floor();
-    assert!(keeps(&geo, 0xe000_0000));
-    assert!(keeps(&geo, 0xe000_0001));
+    assert!(keeps(&geo, 0xe000_0000, &wide_level::Whole));
+    assert!(keeps(&geo, 0xe000_0001, &wide_level::Whole));
 }
 
 /// With no wide level the query and the getter are the guest calls.

@@ -416,7 +416,8 @@ a wide map:
 |---|---|---|
 | A shot or contact breaks a pane | J's record `+0x58` (the surface's flags) and `+0x59` (its breakable byte), and `0x1da550` for a contact whose polygon has flag `0x08` (the surface's `+5` byte through `[bsp + 0x2c]`) | J writes both for a wide hit, as for a guest one (`Record::structure_hit`, `InstanceHit::writes`); a type 7 polygon has no flags |
 | The queries skip a broken pane | the mask `0x4ed280` by the surface's byte, under the breakable count and mask the caller passes | the vector test (C, D, J) and the volume search (`PaneMask`) read the mask the caller passes, as on a guest BSP |
-| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 key; the second program (`+0x204`, the breakable surfaces' MOPP) | the key pass keeps every type 7 key; the twin orphans the second program |
+| Havok skips a broken pane | the key filter `0x1ef451` on a type 1 or 5 key (`0x184000` on the surface's byte) | the key pass, the ray's `level_key` and the native level agents drop a type 7 key whose collidable's pane is broken (`KeyAnswer::Broken`, [Physics keys](#physics-keys)) |
+| An explosion breaks the panes near it | the second program: at structure load `0x1c2910` builds a MOPP shape over `sbsp+0x204`/`+0x208` into `[0x4f55b0]` (not added to the world); area damage `0x184250` queries it with a sphere and hands each whole pane's key table row to the break `0x184060` | the twin's reference is none, so `[0x4f55b0]` stays null and `0x184250` returns at once: an explosion breaks no pane. A program over the wide panes would hand `0x184060` a wide seed, which it reads as a guest surface |
 | Map reset makes every pane whole | `0x183ec0` fills the mask; `0x185630` and `0x1ef6d0` loop over the guest surfaces | the guest surfaces are empty |
 
 ### The readers of a hit's surface
@@ -577,8 +578,10 @@ the gap a dropped key is):
 
 | Key | Key pass `0x1eece0`, the ray's `level_key` | Child getter `0x1ef950`, the ray's `level_child` |
 |---|---|---|
-| type 7 naming a collidable with a polygon | kept | `structure::build_live_bits`: the live face's layout (vtable, one reference, the radius word, the key as the surface word, no tail, flag 1, surface flags 0, owner -1), the collidable's material row and ring |
+| type 7 naming a collidable with a polygon, no pane or a whole one | kept | `structure::build_live_bits`: the live face's layout (vtable, one reference, the radius word, the key as the surface word, no tail, flag 1, surface flags 0, owner -1), the collidable's material row and ring |
 | type 6 | kept while the face is published | the live face's polygon; stale: the empty shape |
+| type 7 naming a broken pane (`KeyAnswer::Broken`: its bit clear in the guest's mask, read as `0x184000` reads it through `wide_level::GuestPanes`) | dropped, as retail's filter drops a broken type 1 or 5 key | its polygon, should a caller ask |
+| type 7 naming a pane whose mask word does not read | dropped, a gap logged once | its polygon, should a caller ask |
 | type 7 naming nothing, types 0 to 5 | dropped, a gap logged once | the empty shape, a gap logged once |
 
 The pass never hands back to the lifted filter, whose jump table has no

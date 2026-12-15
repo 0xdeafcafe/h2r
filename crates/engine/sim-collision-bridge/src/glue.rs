@@ -204,6 +204,16 @@ pub fn at(base: u32, offset: u32) -> u32 {
     base.wrapping_add(offset)
 }
 
+/// Guest memory as `sim_collision`'s readers take it ([`sim_collision::GuestRead`]):
+/// the wide searches and key filters read a pane's mask word through it.
+pub struct Words<'a, M: ?Sized>(pub &'a M);
+
+impl<M: Memory + ?Sized> sim_collision::GuestRead for Words<'_, M> {
+    fn read(&self, addr: u32, dst: &mut [u8]) -> std::result::Result<(), sim_collision::Fault> {
+        self.0.read_bytes(addr, dst, 1).map_err(|_| sim_collision::Fault { addr })
+    }
+}
+
 pub fn push(c: &mut CpuAbi, g: &mut impl Memory, value: u32) -> std::result::Result<(), GuestFault> {
     let addr = c.esp.wrapping_sub(4);
     g.set_u32(addr, value)?;

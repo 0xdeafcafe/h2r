@@ -70,9 +70,9 @@ fn is(m: &dyn GuestMemory, this: u32, slot: u32, target: u32) -> R<bool> {
 
 /// Whether the level's filter keeps `key` on a wide map: the one answer
 /// (`sim_collision::wide_level::keeps`, which the hooked pass uses too), a
-/// dropped key that is a gap logged once.
-pub fn keeps(geo: &StructureGeo, key: u32) -> bool {
-    wide_level::keeps(geo, key).unwrap_or_else(|reason| logging::gap!(false, "physics.level_agents: {reason}"))
+/// pane's state read from `panes`, a dropped key that is a gap logged once.
+pub fn keeps(geo: &StructureGeo, key: u32, panes: &dyn wide_level::Panes) -> bool {
+    wide_level::keeps(geo, key, panes).unwrap_or_else(|reason| logging::gap!(false, "physics.level_agents: {reason}"))
 }
 
 /// The guest's bytes, for the MOPP reader.
@@ -179,9 +179,11 @@ async fn box_query(cx: &Cx, f: Frame, geo: &Arc<StructureGeo>, tree: u32, aabb: 
         let data = m.u32(array)?;
         let size = m.u32(array.wrapping_add(SIZE))?;
         let mut v = (0..size).map(|i| m.u32(data.wrapping_add(i.wrapping_mul(4)))).collect::<R<Vec<u32>>>()?;
+        let bytes = Bytes(&*m);
+        let panes = wide_level::GuestPanes(&bytes);
         let (mut i, mut n) = (0usize, v.len());
         while i < n {
-            if keeps(geo, v[i]) {
+            if keeps(geo, v[i], &panes) {
                 i += 1;
             } else {
                 n -= 1;

@@ -697,12 +697,13 @@ pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
 
 /// [`level_key`] on the map whose collidables are `wide` (none on a retail
 /// map). On a wide map a type 7 key that names a collidable with a polygon
-/// and a live face still published are kept, and every other key is
+/// (no pane, or a pane whose bit in the guest's mask is set) and a live
+/// face still published are kept, and every other key is
 /// dropped ([`crate::mopp::wide_keys::keeps`]): nothing of the guest's
 /// empty collision BSP is read.
 pub fn level_key_in(g: &impl Memory, wide: Option<&StructureGeo>, key: u32) -> Result<bool, Bail> {
     if let Some(geo) = wide {
-        return Ok(crate::mopp::wide_keys::keeps(geo, key));
+        return Ok(crate::mopp::wide_keys::keeps(g, geo, key));
     }
     let index = key & 0xffff;
     let part = (key >> 16) & 0x1fff;

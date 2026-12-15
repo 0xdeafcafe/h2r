@@ -11,13 +11,12 @@
 //! resumed at the retail site after it. Object location needs the first
 //! leaf. A volume query excluding the base structure needs the entire
 //! leaf list but none of its surfaces.
-use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
+use crate::glue::{Memory, Result, Words, add_flags, call, pop, push, ret};
 use crate::queries::regs::{lo, load};
 use crate::queries::volume_query::{self, records};
 use runtime::CpuAbi;
 use sim_collision::bsp::Bsp;
 use sim_collision::bsp::volume::{Found, Mode, PaneMask};
-use sim_collision::{Fault, GuestRead};
 use sim_collision::wide_level::WideEdges;
 use sim_core::det::Fp;
 
@@ -170,13 +169,4 @@ fn after_tree(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     add_flags(c, c.esp, FRAME);
     c.esp = w(c.esp, FRAME);
     ret(g, c, 8)
-}
-
-/// Guest memory as the wide search reads a breakable mask word.
-struct Words<'a, M>(&'a M);
-
-impl<M: Memory> GuestRead for Words<'_, M> {
-    fn read(&self, addr: u32, dst: &mut [u8]) -> std::result::Result<(), Fault> {
-        self.0.read_bytes(addr, dst, 1).map_err(|_| Fault { addr })
-    }
 }
