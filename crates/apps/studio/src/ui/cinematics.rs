@@ -1234,6 +1234,12 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
         if ui.menu_item_enabled_selected_no_shortcut("Step out of the shot camera##doc-step-out", tool.step_out, row.is_some()) {
             actions.push(Action::Cinematic(CinematicAction::StepOut(!tool.step_out)));
         }
+        if ui.menu_item_enabled_selected_no_shortcut("Skim the game##doc-skim-game", tool.skim_game, true) {
+            actions.push(Action::Cinematic(CinematicAction::SkimGame(!tool.skim_game)));
+        }
+        if ui.is_item_hovered() {
+            ui.set_tooltip("Hovering the timeline seeks Studio's own game too, not only the World and the stage");
+        }
         ui.separator();
         if ui.menu_item_enabled_selected_no_shortcut("Add a marker at the playhead (M)##doc-marker", false, row.is_some()) {
             actions.push(Action::Cinematic(CinematicAction::MarkerAdd { tick: at, name: None }));

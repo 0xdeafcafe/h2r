@@ -267,6 +267,9 @@ pub enum CinematicAction {
     /// The pointer skims the timeline at a tick (`None`: it left): the
     /// viewport and the own game show that instant, the playhead stays.
     Skim(Option<u32>),
+    /// Skims seek Studio's own game too (off: they move only the World and
+    /// the stage).
+    SkimGame(bool),
     /// The Cinematics stage looks through the shot camera (`false`) or
     /// steps out to a free camera over every camera setup (`true`).
     StepOut(bool),
@@ -458,6 +461,9 @@ pub struct CinematicsTool {
     /// The tick the pointer skims the timeline at: the viewport and the
     /// own game show it while the playhead stays ([`CinematicsTool::shown_tick`]).
     pub skim: Option<u32>,
+    /// Skims seek Studio's own game too; off by default, kept for the
+    /// session.
+    pub skim_game: bool,
     /// The Cinematics stage shows a free camera over every camera setup,
     /// not the shot camera.
     pub step_out: bool,
@@ -962,6 +968,7 @@ impl super::App {
         }
         let markers_map = map.clone();
         let step_out = self.cinematics.step_out;
+        let skim_game = self.cinematics.skim_game;
         if curves.map != map {
             curves = crate::app::cinematics::curves::CurveState::default();
             curves.map = map;
@@ -989,6 +996,7 @@ impl super::App {
             markers,
             markers_map,
             step_out,
+            skim_game,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -1252,7 +1260,9 @@ impl super::App {
             .point
             .and_then(|i| tool.level()?.points.get(i))
             .map(Placed::of);
-        picked.or_else(|| tool.camera_at_tick(tool.shown_tick()))
+        // The game's view follows a skim only with Skim the game on.
+        let tick = if tool.skim_game { tool.shown_tick() } else { tool.playhead };
+        picked.or_else(|| tool.camera_at_tick(tick))
     }
 
     /// Whether Studio's own game is there to look through.
@@ -1445,6 +1455,10 @@ impl super::App {
             }
             CinematicAction::Skim(tick) => {
                 self.cinematic_skim(tick);
+                Ok(())
+            }
+            CinematicAction::SkimGame(on) => {
+                self.cinematics.skim_game = on;
                 Ok(())
             }
             CinematicAction::StepOut(on) => {

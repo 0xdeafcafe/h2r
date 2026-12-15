@@ -802,9 +802,10 @@ impl crate::app::App {
     }
 
     /// The pointer skims the timeline at `tick`, or left it (`None`): the
-    /// viewport shows that instant ([`super::CinematicsTool::shown_tick`])
-    /// and the own game seeks to it at the drag's rate; leaving lands the
-    /// game back on the playhead. The playhead does not move.
+    /// viewport and the stage show that instant
+    /// ([`super::CinematicsTool::shown_tick`]); the playhead does not move.
+    /// Only with **Skim the game** on (`skim_game`) does the own game seek
+    /// to it, at the drag's rate, and land back on the playhead after.
     pub fn cinematic_skim(&mut self, tick: Option<u32>) {
         let ticks = self.cinematics.row().map_or(0, |r| r.timeline.ticks).max(self.cinematics.observed_end);
         let tick = tick.map(|t| t.min(ticks));
@@ -813,6 +814,9 @@ impl crate::app::App {
             return;
         }
         self.cinematic_show();
+        if !self.cinematics.skim_game {
+            return;
+        }
         match tick {
             Some(t) => self.cinematic_seek_to(t, true),
             None if self.cinematics.scrubbing => self.cinematic_seek_follow(false),

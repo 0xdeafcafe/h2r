@@ -1193,6 +1193,58 @@ fn a_skim_shows_a_tick_and_leaves_the_playhead() {
     assert_eq!(app.cinematics.skim, None);
 }
 
+/// A skim is Studio's alone until **Skim the game** is on: off (the
+/// default), Studio's own running game is never asked; on, the skim seeks
+/// it at the live rate. `game` alone sets the switch and leaves the skim.
+#[test]
+#[cfg(unix)]
+fn a_skim_seeks_the_game_only_with_skim_the_game_on() {
+    let t = Temp::new("cinematics-skim-game");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"name": "intro", "tick": 0}));
+    let (game, asked) = game("cine-skim-game", true);
+    pair(&mut app, &game, false);
+    if let Some(p) = app.pairing.published.as_mut() {
+        p["stance"] = json!("edit");
+    }
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.own = Some(crate::play::OwnGame {
+        level: "example".into(),
+        socket: game.path.display().to_string(),
+        editor: true,
+        forge: false,
+        running: true,
+    });
+    app.pairing.link = Some(Arc::new(view));
+    assert!(app.cinematic_seek_gate().is_ok(), "the gate is open: only the switch holds the skim back");
+
+    // Off by default: the World and the stage move, the game does not.
+    assert!(!app.cinematics.skim_game);
+    let v = call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"tick": 60}));
+    assert_eq!((v["skim"].as_u64(), v["game"].as_bool()), (Some(60), Some(false)));
+    assert_eq!(app.cinematics.shown_tick(), 60);
+    assert!(!app.cinematics.scrubbing, "no seek was queued");
+    call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({}));
+    assert!(!app.cinematics.scrubbing);
+    assert!(asked.lock().unwrap().is_empty(), "no call reached the game");
+
+    // `game` alone turns it on and leaves the skim where it was.
+    let v = call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"game": true}));
+    assert_eq!((v["skim"].is_null(), v["game"].as_bool()), (true, Some(true)));
+    assert!(!app.cinematics.scrubbing);
+    let e = api.call(&mut app, m::CINEMATIC_SKIM, json!({"game": "yes"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+
+    // On: the skim seeks the game, the playhead stays.
+    let v = call(&mut api, &mut app, m::CINEMATIC_SKIM, json!({"tick": 90}));
+    assert_eq!((v["skim"].as_u64(), v["playhead"].as_u64()), (Some(90), Some(0)));
+    assert!(app.cinematics.scrubbing, "the skim queued a seek");
+    // The View menu's item turns it back off.
+    app.dispatch(Action::Cinematic(CinematicAction::SkimGame(false)));
+    assert!(!app.cinematics.skim_game);
+}
+
 #[test]
 fn markers_are_added_moved_renamed_and_removed() {
     let t = Temp::new("cinematics-markers");

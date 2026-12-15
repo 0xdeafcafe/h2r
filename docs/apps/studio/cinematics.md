@@ -468,7 +468,7 @@ The main menu's flythrough and its props are in the transport's **View** menu
 | Fit (F) | the whole cutscene across the panel |
 | **Play in game** / **Start game** | plays the scene in the running game from its start (`CinematicAction::Play`); with no game, **Start game** starts one |
 | **Stop scene** | stops it and puts the game back (`CinematicAction::Stop`) |
-| **View** | what the strip had no room for, the range's verbs, Undo and Redo, Look through, Follow camera, camera points in the viewport, Step out, a marker at the playhead, how times are written, the main menu's flythrough and its props |
+| **View** | what the strip had no room for, the range's verbs, Undo and Redo, Look through, Follow camera, camera points in the viewport, Step out, Skim the game, a marker at the playhead, how times are written, the main menu's flythrough and its props |
 
 The strip gives up parts to **View** as it narrows (`transport_tier`):
 
@@ -618,13 +618,20 @@ outside it the tracks are shaded. Showing another cutscene clears it.
 
 The pointer over the ruler or the tracks, with no button held, skims: a ghost
 playhead follows it (`cinematic_marks::skim`, `ghost`) and the tick under it is
-what the viewport, the stage's shot camera, Follow camera and look-through show
-(`CinematicAction::Skim`, `CinematicsTool::shown_tick`). Studio's own game,
-when attached, seeks to it through the scrub's path at the drag's rate, about
-three seeks a second (`App::cinematic_skim`, `cinematic_seek_to`,
-`seek::LIVE_EVERY`). The playhead stays. Leaving the timeline ends the skim
-and lands the game back on the playhead; a click commits the tick as a scrub.
-`cinematic.skim` does the same for agents.
+what the viewport, the stage's shot camera and Follow camera show
+(`CinematicAction::Skim`, `CinematicsTool::shown_tick`). The playhead stays,
+and the running game is left alone: a skim is Studio's only.
+
+**Skim the game** (**View**, `doc-skim-game`; `CinematicsTool::skim_game`,
+`CinematicAction::SkimGame`) lets the skim reach Studio's own game too. It is
+off by default and kept for the session. With it on, the game seeks to the
+skimmed tick through the scrub's path at the drag's rate, about three seeks a
+second (`App::cinematic_skim`, `cinematic_seek_to`, `seek::LIVE_EVERY`), with
+the scrub's snapshot and **Stop**; look-through follows the skim
+(`App::cinematic_view`); leaving the timeline lands the game back on the
+playhead. Either way, a click commits the tick as a scrub, and that seeks the
+game. `cinematic.skim` does the same for agents, and its `game` sets the
+switch.
 
 ### Markers
 
@@ -871,7 +878,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: `started: {capture, played}`, the game capturing the player's unit and playing the recording on it; stop: `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}`, the capture against the open map's stream (`app::recording_check::compare`; throttle 0.01, directions 0.5 degrees, flags and weapons exact) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
-| `cinematic.skim` | `{tick?}` | `{skim, playhead, camera}`: the viewport, the stage and the own game show `tick` while the playhead stays; no `tick` ends it ([Skim](#skim)) |
+| `cinematic.skim` | `{tick?, game?}` | `{skim, game, playhead, camera}`: the viewport and the stage show `tick` while the playhead stays; no `tick` ends it; `game` sets **Skim the game**, which lets a skim seek the own game (off by default; `game` alone leaves the skim) ([Skim](#skim)) |
 | `cinematic.markers` | none | `{name, markers: [{index, tick, name}]}` ([Markers](#markers)) |
 | `cinematic.marker.add` | `{tick?, name?}` | `{index, marker, markers}`; at the playhead by default, named `Marker N` |
 | `cinematic.marker.set` | `{index, tick?, name?}` | `{index, markers}`; the list stays in tick order |

@@ -17,9 +17,9 @@ use crate::app::cinematics::timeline::{self, TimeDisplay};
 
 const SKIM: MethodDef = def(
     m::CINEMATIC_SKIM,
-    "Skim the shown cutscene at a tick, as the pointer over the timeline does: the viewport, the stage's shot camera and Studio's own game (when attached, at the drag's rate of about three seeks a second) show that instant while the playhead stays. No tick ends the skim: the game lands back on the playhead. A cinematic.scrub commits a tick",
-    r#"{"tick?":"integer (none ends the skim)"}"#,
-    r#"{"skim":"integer|null","playhead":"integer","camera":"{position,orientation}|null (at the skim, else the playhead)"}"#,
+    "Skim the shown cutscene at a tick, as the pointer over the timeline does: the viewport and the stage's shot camera show that instant while the playhead stays. Studio's own game seeks to it only with Skim the game on (game: true, kept for the session; off by default), at the drag's rate of about three seeks a second, and lands back on the playhead when the skim ends. No tick ends the skim, unless only game is given (that sets the switch alone). A cinematic.scrub commits a tick and seeks the game as always",
+    r#"{"tick?":"integer (none ends the skim)","game?":"boolean (Skim the game)"}"#,
+    r#"{"skim":"integer|null","game":"boolean","playhead":"integer","camera":"{position,orientation}|null (at the skim, else the playhead)"}"#,
     r#"{"tick":45}"#,
 );
 
@@ -99,12 +99,20 @@ fn listed(list: &[Marker]) -> Value {
 
 fn skim(app: &mut App, p: &P) -> Reply {
     let tick = tick_of(p, "tick")?;
+    let game = p.get("game").map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "game is true or false"))).transpose()?;
     shown(app)?;
-    app.cinematic_skim(tick);
+    if let Some(on) = game {
+        app.cinematics.skim_game = on;
+    }
+    // Only the switch given: the skim stays as it is.
+    if tick.is_some() || game.is_none() {
+        app.cinematic_skim(tick);
+    }
     let tool = &app.cinematics;
     let camera = tool.camera_at_tick(tool.shown_tick());
     Ok(json!({
         "skim": tool.skim,
+        "game": tool.skim_game,
         "playhead": tool.playhead,
         "camera": camera.map(|c| json!({"position": c.position, "orientation": c.orientation})),
     }))
