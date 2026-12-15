@@ -50,19 +50,32 @@ pub struct Segment {
     pub plane: u32,
 }
 
-/// The surface a hit accepted, as R `+0..+0x18` records it.
+/// The surface a hit accepted, as R `+0..+0x18` records it, with its ids
+/// at 32 bits (docs/engine/wide-geometry.md, "Ids at the guest boundary").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     /// `+0`: the entry fraction of the leaf segment.
     pub fraction: u32,
-    /// `+4`: the guest address of the crossed plane.
+    /// `+4`: the guest address of the crossed plane. A wide BSP has no
+    /// guest planes: read [`Hit::crossed`] from [`Bsp::planes`].
     pub plane_addr: u32,
+    /// The crossed plane's index, sign-extended as the context's `+0x24`
+    /// holds it ([`Outcome::plane`] at the hit).
+    pub crossed: u32,
     /// `+8`: the leaf the surface was looked up in.
     pub leaf: u32,
     /// `+0xc`: the surface index.
     pub surface: u32,
-    /// `+0x10`: the surface's plane word, sign-extended (bit 15 flips).
+    /// `+0x10`: the surface's plane word, sign-extended (bit 15 flips),
+    /// packed by [`boundary::plane_word`]. On a wide BSP ([`Bsp::is_wide`])
+    /// it is 0, the word a live hull's hit leaves: the guest gets no
+    /// surface plane word there, and the ids are [`Hit::surface_plane`]
+    /// and [`Hit::flip`].
     pub plane: u32,
+    /// The surface's plane index.
+    pub surface_plane: u32,
+    /// The surface lies on its plane flipped (the guest's bit 15).
+    pub flip: bool,
     /// `+0x14`, `+0x15`, `+0x16`.
     pub flags: u8,
     pub breakable: u8,
@@ -475,12 +488,22 @@ impl<G: GuestRead> Walk<'_, G> {
                 let skip = (surface.flags & 2 != 0 && bits & 8 != 0)
                     || (surface.flags & 8 != 0 && bits & 0x10 != 0);
                 if !skip {
+                    // The guest's 15-bit word exists only for a guest BSP,
+                    // whose planes it was widened from, so it always fits.
+                    let plane = if self.bsp.is_wide() {
+                        0
+                    } else {
+                        boundary::plane_word(surface.plane, surface.flipped())?
+                    };
                     self.out.hit = Some(Hit {
                         fraction: t0,
                         plane_addr: self.bsp.plane_addr(self.out.plane),
+                        crossed: self.out.plane,
                         leaf: lookup,
                         surface: s,
-                        plane: boundary::plane_word(surface.plane, surface.flipped())?,
+                        plane,
+                        surface_plane: surface.plane,
+                        flip: surface.flipped(),
                         flags: surface.flags,
                         breakable: surface.breakable,
                         material: surface.material,

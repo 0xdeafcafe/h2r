@@ -189,6 +189,30 @@ result's plane word), bailing with `narrow` when the id does not fit
 mapped cache file's magic, `H2BSP002`, names this layout; the `wgeo`
 collision block (`bsp::wide`) holds the same columns under the same magic.
 
+`Bsp::from_wide` builds a queryable `Bsp` from a block's record with no
+guest bytes behind it (`Origin::Wide`). It checks the record as
+`decode_collision` does and makes what a guest decode reads from the
+guest:
+
+| Guest decode | Wide BSP |
+|---|---|
+| address the engine passes | the name given (the guest pointer of its empty header), 0 for none |
+| header | all zero: no block pointers, so nothing reads guest edges or vertices |
+| source hash over the guest bytes, `verify` | FNV-1a over the record's columns (`WideBsp::source_hash`); `verify` is always true, `sources` empty |
+| reference row and pick flags, from the plane under the image's zero | recomputed the same way under the `Consts` passed in, whatever the record holds |
+| projection table | `Consts::projection` |
+| ring cache, within the map budget | every ring cached; short rings packed within `MAP_BUDGET`, as a guest decode packs |
+
+A hit (`Hit`) carries its ids at 32 bits: the crossed plane (`crossed`),
+leaf, surface, the surface's plane (`surface_plane`) and `flip`. Its
+guest plane word (`plane`, R `+0x10`) is packed for a guest BSP and is 0
+on a wide one, which also has no guest plane address. The wide level's
+BSPs are installed by `wide_level::install` and found by the guest
+pointer naming each (`WideLevel::named`); a wide hit's ids go in a
+`WideHit` (`wide_level::WideHits`, at most `MAX_WIDE_HITS`), keyed by the
+result record and the tick
+([wide-geometry.md](../wide-geometry.md#ids-at-the-guest-boundary)).
+
 The scalar matcher uses the cached vertex pairs for longer rings and reads
 the guest edge and vertex blocks when the ring cache is out of budget.
 

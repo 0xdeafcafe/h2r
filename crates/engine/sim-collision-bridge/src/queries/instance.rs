@@ -301,7 +301,7 @@ pub(crate) fn placement(
         let row = record(&m, structure.wrapping_add(0xc), surface.material.into(), 20)?;
         m.u16(row.wrapping_add(8))?
     };
-    let plane = matrix.plane_with(fp, four(&m, surface.plane_addr)?, surface.plane & 0x8000 != 0);
+    let plane = matrix.plane_with(fp, four(&m, surface.plane_addr)?, surface.flip);
     Ok(Some(InstanceHit {
         key,
         surface,

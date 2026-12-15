@@ -3,9 +3,11 @@
 //! geometry definition's BSP, decoded from the structure's tag bytes
 //! (`Bsp::decode`), written as `Bsp::wide` gives it, then as one collision
 //! block per structure and read back under `GeoLimits::RETAIL`, gives back
-//! every array, and the arrays are the guest decode's. No XBE: the
-//! projection constants are `synth::CONSTS`, as the round trip compares
-//! arrays and runs no query.
+//! every array, and the arrays are the guest decode's. Each BSP read back and
+//! built with no guest behind it (`Bsp::from_wide`) answers rays and points
+//! as the guest decode does, its hit ids narrowing to the guest's words. No
+//! XBE: the projection constants are `synth::CONSTS` for both, so the twin
+//! compares the kernels on the disc's geometry, not the image's table.
 //!
 //! ```sh
 //! H2_DISC=/abs/path/halo2.iso cargo xtask test -p engine --features differential \
@@ -14,8 +16,9 @@
 use super::{SBSP, bsp_headers, for_each_tag};
 use sim_collision::bsp::wide::GeoLimits;
 use sim_collision::bsp::{NONE, WideBsp, WideEdge, WideVertex, block, decode_collision, encode_collision};
-use sim_collision::synth::{CONSTS, Image};
-use sim_collision::{Bsp, GuestRead};
+use sim_collision::bsp::boundary;
+use sim_collision::synth::{CONSTS, Image, Rng};
+use sim_collision::{Bsp, GuestRead, Outcome, Segment};
 use std::fmt::Debug;
 use tags::geometry::TagView;
 use tags::structure::{InstancedGeometryDefinition, instance_definitions};
@@ -98,10 +101,80 @@ fn reads_back(name: &str, want: &WideBsp, got: &WideBsp) {
     same(name, "vertices", &got.vertices, &want.vertices);
 }
 
+/// Rays and points per BSP the twin asks both builds.
+const TWIN_QUERIES: u32 = 96;
+
+/// `wide`, read back from the block and built with no guest, answers as
+/// `bsp`, the guest decode: every outcome equal once the guest's plane word
+/// and plane address are set aside, the word checked to be the narrowed
+/// ids. Rays and points lie in the box of the BSP's vertices. The number
+/// answered.
+fn answers_alike(name: &str, memory: &Image, bsp: &Bsp, record: &WideBsp, at: u32) -> u64 {
+    let wide = Bsp::from_wide(record, &CONSTS, Some(at)).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let none = Image::new(0, 0);
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for v in &record.vertices {
+        for axis in 0..3 {
+            let x = f32::from_bits(v.point[axis]);
+            if x.is_finite() {
+                low[axis] = low[axis].min(x);
+                high[axis] = high[axis].max(x);
+            }
+        }
+    }
+    if !(0..3).all(|axis| low[axis] <= high[axis]) {
+        (low, high) = ([-1.0; 3], [1.0; 3]);
+    }
+    let mut rng = Rng(u64::from(at) << 1 | 1);
+    let point = |rng: &mut Rng| -> [f32; 3] {
+        std::array::from_fn(|axis| low[axis] + (high[axis] - low[axis]) * rng.below(1025) as f32 / 1024.0)
+    };
+    let retail = |mut o: Outcome| {
+        if let Some(h) = &mut o.hit {
+            assert_eq!(boundary::plane_word(h.surface_plane, h.flip), Ok(h.plane), "{name}");
+            (h.plane_addr, h.plane) = (0, 0);
+        }
+        o
+    };
+    let built = |mut o: Outcome| {
+        if let Some(h) = &mut o.hit {
+            assert_eq!(h.plane, 0, "{name}: a wide hit has no guest plane word");
+            h.plane_addr = 0;
+        }
+        o
+    };
+    let mut answered = 0;
+    for n in 0..TWIN_QUERIES {
+        let start = point(&mut rng);
+        let end = point(&mut rng);
+        let q = Segment {
+            flags: [1, 2, 3, 0, 4][n as usize % 5],
+            breakable_count: 0,
+            mask: 0,
+            start: start.map(f32::to_bits),
+            delta: std::array::from_fn(|k| (end[k] - start[k]).to_bits()),
+            fraction: 1.0f32.to_bits(),
+            listed: 0,
+            prev_leaf: NONE,
+            prev_kind: 0,
+            plane: NONE,
+        };
+        let t1 = 1.0f32.to_bits();
+        let want = bsp.vector_test_under(0x1f80, 0x027f, memory, &q, 0, 0, t1).map(retail);
+        let got = wide.vector_test_under(0x1f80, 0x027f, &none, &q, 0, 0, t1).map(built);
+        assert_eq!(got, want, "{name}: {q:?}");
+        answered += u64::from(got.is_ok());
+        let leaf = |b: &Bsp| b.point_result(0, q.start).map(|p| (p.leaf, p.distance, p.x_product));
+        assert_eq!(leaf(&wide), leaf(bsp), "{name}: {start:?}");
+    }
+    answered
+}
+
 #[test]
 #[ignore = "reads the owner's Halo 2 ISO (H2_DISC)"]
 fn every_disc_bsp_survives_the_wide_block() {
-    let (mut structures, mut bsps, mut refused, mut bytes) = (0u64, 0u64, 0u64, 0u64);
+    let (mut structures, mut bsps, mut refused, mut bytes, mut answered) = (0u64, 0u64, 0u64, 0u64, 0u64);
     for_each_tag(&[SBSP], |label, _, view, root| {
         assert_eq!(root, view.address(), "{label}: the structure's payload starts at its root");
         let memory = Image {
@@ -133,15 +206,16 @@ fn every_disc_bsp_survives_the_wide_block() {
             };
             let wide = bsp.wide(&memory).unwrap_or_else(|why| panic!("{name}: {why:?}"));
             is_the_guest_decode(&name, &memory, &bsp, &wide);
-            set.push((name, wide));
+            set.push((name, at, bsp, wide));
         }
-        let wides: Vec<WideBsp> = set.iter().map(|(_, w)| w.clone()).collect();
+        let wides: Vec<WideBsp> = set.iter().map(|(.., w)| w.clone()).collect();
         let block = encode_collision(&wides);
         let back = decode_collision(&block, &GeoLimits::RETAIL)
             .unwrap_or_else(|e| panic!("{label}: the collision block reads back: {e}"));
         assert_eq!(back.len(), set.len(), "{label}: BSPs read back");
-        for ((name, want), got) in set.iter().zip(&back) {
+        for ((name, at, bsp, want), got) in set.iter().zip(&back) {
             reads_back(name, want, got);
+            answered += answers_alike(name, &memory, bsp, got, *at);
         }
         structures += 1;
         bsps += set.len() as u64;
@@ -149,7 +223,7 @@ fn every_disc_bsp_survives_the_wide_block() {
     });
     eprintln!(
         "{structures} structures, {bsps} BSPs round-tripped, {refused} refused by the guest decode, \
-         largest block {bytes} bytes"
+         largest block {bytes} bytes, {answered} twin queries answered alike"
     );
     assert!(bsps > 0, "no BSP on the disc was decoded");
 }

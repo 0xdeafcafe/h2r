@@ -206,7 +206,7 @@ impl Record {
         self.put(0, 1);
         self.put(4, h.fraction);
         self.store(0x24, &g.u16(material)?.to_le_bytes());
-        self.put_plane(env, plane_at(g, h.plane_addr)?, h.plane & 0x8000 != 0)?;
+        self.put_plane(env, plane_at(g, h.plane_addr)?, h.flip)?;
         self.put(0x4c, h.leaf);
         self.put(0x50, h.surface);
         self.put(0x54, h.plane);
