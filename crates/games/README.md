@@ -9,6 +9,7 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 | [`h1-contract`](h1-contract/) | Names shared by the Halo 1 converters and the in-game Halo 1 hooks. |
 | [`h1-convert`](h1-convert/) | Halo 1 multiplayer maps converted to Halo 2 tags. |
 | [`h1-map`](h1-map/) | Halo 1 Xbox cache file reader. |
+| [`evolved-convert`](evolved-convert/) | Campaign Evolved scenario geometry conversion. |
 | [`evolved-import`](evolved-import/) | Campaign Evolved level geometry into the tag store. |
 | [`evolved-map`](evolved-map/) | Halo: Campaign Evolved (UE5) container reader: the IoStore `.utoc`/`.ucas` pairs and legacy `.pak`s (docs/games/evolved/containers.md). |
 | [`evolved-tags`](evolved-tags/) | Campaign Evolved tag definitions and typed payload trees ([tags.md](../../docs/games/evolved/tags.md)). |

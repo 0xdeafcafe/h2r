@@ -3203,6 +3203,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "evolved-convert"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "evolved-map",
+ "evolved-tags",
+ "h1-convert",
+ "h3-convert",
+ "level-geo",
+ "map",
+ "tags",
+]
+
+[[package]]
 name = "evolved-import"
 version = "0.1.0"
 dependencies = [
