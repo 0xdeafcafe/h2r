@@ -424,13 +424,10 @@ mod tests {
 
     #[test]
     fn ports_at_owned_points_stand_down() {
-        for point in [
-            &points::OBJECT_PRE_UPDATE,
-            &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_TYPE_POSE,
-            &points::OBJECT_TYPE_AFTER_ROOT,
-        ] {
-            assert!(owns(point.base), "{}", point.name);
+        assert!(owns(points::OBJECT_FUNCTION_VALUE.base));
+        // A typed entry owns its point, not the body table.
+        for point in [&points::OBJECT_PRE_UPDATE, &points::OBJECT_TYPE_POSE, &points::OBJECT_TYPE_AFTER_ROOT] {
+            assert!(!owns(point.base), "{}", point.name);
         }
         // The aim update is the animation subsystem's.
         assert!(!owns(points::UNIT_AIM_UPDATE.base));
@@ -513,18 +510,12 @@ mod tests {
     }
 
     #[test]
-    fn damage_functions_lights_and_the_pose_dispatchers_are_rust_bodies() {
+    fn function_values_are_a_rust_body_and_typed_rows_carry_their_labels() {
         let mut registry = Registry::new(Switches::defaults());
         registry.add(&SimNative::for_tests()).unwrap();
         let plan = registry.build(&Base).unwrap();
-        for point in [
-            &points::OBJECT_FUNCTION_VALUE,
-            &points::OBJECT_TYPE_POSE,
-            &points::OBJECT_TYPE_AFTER_ROOT,
-        ] {
-            let implement = plan.chains[&point.base].implement.as_ref().unwrap();
-            assert_eq!(implement.label, OBJECTS, "{}", point.name);
-        }
+        let value = plan.chains[&points::OBJECT_FUNCTION_VALUE.base].implement.as_ref().unwrap();
+        assert_eq!(value.label, OBJECTS);
         // Every point a registry row replaces is that row's typed entry,
         // under the row's label.
         for (label, point) in crate::typed_entries::replaced() {

@@ -29,6 +29,7 @@ pub mod object_new;
 pub mod phmo_floats;
 pub mod object_delete;
 pub mod object_walks;
+pub mod object_update;
 pub mod damage;
 pub mod damage_steps;
 pub mod damage_update;

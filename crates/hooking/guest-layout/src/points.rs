@@ -3057,6 +3057,10 @@ points! { ALL;
     OBJECT_MOTION_POSITION @ 0x000a_98b0: [fn(object: ecx, out: esi) -> al ret 0], Hot; "docs/engine/engine/pose-callees.md";
     /// The object's motion basis (`al` 1 when it gave one).
     OBJECT_MOTION_BASIS @ 0x000a_9940: [fn(object: ecx, up: esi, forward: edi) -> al ret 0], Hot; "docs/engine/engine/pose-callees.md";
+    /// The animation block's two interpolator timers (`OBJECT_PRE_UPDATE`'s call, `esi` the block at body `+[+12a]`); `al` whether either ran.
+    OBJECT_ANIMATION_TICK @ 0x001c_d4e0: [fn(block: esi) -> al ret 0], Hot; "docs/engine/sim-objects/object-update.md";
+    /// The physics component's pre-physics step (`OBJECT_PRE_UPDATE`'s call, body `+c0` bit 6), `edi` the record `[[51e9b8]+44] + index * a0`.
+    PHYSICS_COMPONENT_PRE_UPDATE @ 0x001c_ed00: [fn(record: edi) ret 0], Hot; "docs/engine/sim-objects/object-update.md";
     /// Set position, forward and up (any may be null); `al` 0 when a position was outside the world.
     OBJECT_SET_TRANSFORM @ 0x000b_7430: [fn(object: stack 0, position: stack 1, forward: stack 2, up: stack 3, connect: stack 4, refresh: stack 5, notify: stack 6, value: stack 7, keep: stack 8) -> al ret 36], Hot; "docs/engine/sim-objects/object-update.md";
     /// Set linear and angular velocity (either may be null); `quiet` skips the replication mark.
