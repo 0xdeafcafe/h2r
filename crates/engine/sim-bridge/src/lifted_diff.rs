@@ -214,37 +214,6 @@ pub fn check_image(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> b
     run(name, case, entry, mask, false, None, true).is_some()
 }
 
-/// Memory writes for a case dressed in a copy of the image's RAM
-/// (`dress`): every byte below [`IMAGE_SPAN`] it changed, and all of
-/// `window` (scratch memory the case lays out, zeroes included, so the
-/// typed side has it mapped). Empty without the image.
-pub fn dressed(window: (u32, u32), dress: impl FnOnce(&mut ir::interp::FlatMemory)) -> Writes {
-    let Some(image) = Image::get() else { return Vec::new() };
-    let mut ram = image.ram.clone();
-    dress(&mut ram);
-    let base = ram.base as usize;
-    let mut w = Writes::new();
-    {
-        let (from, to) = (0, (IMAGE_SPAN as usize - base).min(ram.bytes.len()));
-        let mut i = from;
-        while i < to {
-            if ram.bytes[i] == image.ram.bytes[i] {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            while i < to && ram.bytes[i] != image.ram.bytes[i] {
-                i += 1;
-            }
-            w.push(((start + base) as u32, ram.bytes[start..i].to_vec()));
-        }
-    }
-    let (at, len) = window;
-    let from = at as usize - base;
-    w.push((at, ram.bytes[from..from + len as usize].to_vec()));
-    w
-}
-
 /// [`check_masked`] with [`Typed`]'s memory and comparison.
 pub fn check_typed(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32, typed: &Typed<'_>) -> bool {
     run(name, case, entry, mask, false, Some(typed), false).is_some()
