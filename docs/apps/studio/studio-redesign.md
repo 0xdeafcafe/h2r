@@ -478,7 +478,7 @@ tag whose maps differ is followed by one line per variant, named by its
 maps as words (`07a_highcharity` is Gravemind); the variant's hash is in
 the tooltip. The list is read again when a filter changes, on **Read the
 tree and the packages again** and when the first-start page comes or
-goes. The **...** menu holds **Open disc or scenario...**, **Open folder of
+goes. The **...** menu holds **Open disc or map...**, **Open folder of
 maps...**, **Import sound...**, **Add model...** and the reload; its
 tooltip shows the source the maps are read from. While no map is open the
 viewport shows the source's map grid (`ui/map_list.rs`), which also

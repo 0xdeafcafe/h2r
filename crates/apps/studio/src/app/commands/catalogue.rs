@@ -324,7 +324,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-playlist", M::File, "New", i::PLUS, "New playlist file", "An empty playlist file in the Playlists editor", R::Command(MenuCommand::NewPlaylist)),
     def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
-    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or scenario...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "The packages made for the open scenario", R::Window(W::OpenPackage)),
     def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),

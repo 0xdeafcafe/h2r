@@ -253,7 +253,7 @@ The window is made of panels that dock together:
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the
   packages and Live as their own roots, and **Scene** and **Tags** share
-  the column with it. Its **...** menu has **Open disc or scenario...** and
+  the column with it. Its **...** menu has **Open disc or map...** and
   **Open folder of maps...**; the source path is the menu's tooltip.
   Double-click a row to open it in its editor; a scenario row opens the
   map. A badge marks a tag an edit line touches. **Problems** lists what

@@ -36,7 +36,7 @@ cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <ma
 The package is `studio`; its binary is `h2-editor`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists
 (`editor_core::default_disc`); with none, it starts empty and **File >
-Open disc or scenario...** opens one later. A disc image lists every
+Open disc or map...** opens one later. A disc image lists every
 `/maps/*.map`; a loose `.map` lists itself, and its directory's
 `mainmenu.map`, `shared.map` and `single_player_shared.map` serve as the
 shared caches. The source is read-only.

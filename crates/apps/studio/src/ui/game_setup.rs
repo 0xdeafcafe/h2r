@@ -503,11 +503,13 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     // With no level to add, Add mission could do nothing: the pane asks
     // for a source instead, the one action that fills it.
     if levels.is_empty() && e.missions.is_empty() && e.removed.is_empty() {
+        // A disc or map, or a folder of maps: both choosers, side by side,
+        // named as File > Open names them.
         let state = crate::app::panel_state::State::empty_with(
-            "No campaign level is installed: open a disc or a folder of maps",
+            "No campaign level is installed: open a disc, a map or a folder of maps",
             crate::app::panel_state::Fix::OpenSource,
         );
-        states::draw(ui, &state, false);
+        states::draw_with_also(ui, &state, crate::app::panel_state::Fix::OpenFolder);
         return;
     }
     let width = ui.content_region_avail()[0];

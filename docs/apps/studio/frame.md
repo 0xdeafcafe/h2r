@@ -91,7 +91,7 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | Menu | Holds |
 |---|---|
 | Studio | About, Hide, Hide Others, Show All, Quit |
-| File | New ▸ (picture, scenario from mesh, playlist files), Open ▸ (disc or scenario, maps folder, package, playlist file), Save, Close scenario, Import ▸, Export ▸ |
+| File | New ▸ (picture, scenario from mesh, playlist files), Open ▸ (disc or map, maps folder, package, playlist file), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules. Edit follows the panel with the keys |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
 | Go | Command bar, Quick open, Get Started (Cmd+1), World, Back, Forward, Next and Previous tab |

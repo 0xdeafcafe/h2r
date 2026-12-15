@@ -45,6 +45,9 @@ impl Kind {
 pub enum Fix {
     /// File > Open disc or map.
     OpenSource,
+    /// File > Open maps folder: offered beside [`Fix::OpenSource`] where a
+    /// folder of maps fills the page as well.
+    OpenFolder,
     /// Show Project, where the levels are picked.
     ShowLevels,
     /// The Problems panel's Check.
@@ -61,6 +64,7 @@ impl Fix {
     pub fn id(self) -> &'static str {
         match self {
             Fix::OpenSource => "open_source",
+            Fix::OpenFolder => "open_folder",
             Fix::ShowLevels => "show_levels",
             Fix::CheckProblems => "check_problems",
             Fix::NewPlaylist => "new_playlist",
@@ -72,7 +76,8 @@ impl Fix {
     /// The button's label: sentence case, no full stop.
     pub fn label(self) -> &'static str {
         match self {
-            Fix::OpenSource => "Open a disc or scenario...",
+            Fix::OpenSource => "Open disc or map...",
+            Fix::OpenFolder => "Open maps folder...",
             Fix::ShowLevels => "Show the levels",
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
@@ -883,6 +888,7 @@ mod tests {
     fn every_fix_and_panel_has_its_own_id_and_a_sentence_case_label() {
         let fixes = [
             Fix::OpenSource,
+            Fix::OpenFolder,
             Fix::ShowLevels,
             Fix::CheckProblems,
             Fix::NewPlaylist,
