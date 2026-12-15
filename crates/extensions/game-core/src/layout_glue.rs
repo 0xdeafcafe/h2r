@@ -121,8 +121,8 @@ const SETTINGS_EXTRA_SIZE: u32 = 0x1000;
 /// The game type list's (Select Game, screens 60 and 207) added item
 /// widgets, one slot per open screen: the list handler (vtable
 /// `0x45cad8`, constructor `0x2c55f8`) embeds nine, and the retail edit
-/// `game_engine_category_listing*.yaml` lays out ten rows for the
-/// retail seven, Party Games, Firefight and Siege.
+/// `game_engine_category_listing*.yaml` lays out eleven rows for the
+/// retail seven, Party Games, Firefight, Siege and Incursion.
 const GAME_TYPE_EXTRA_BASE: u32 = 0xa2f5_0000;
 const GAME_TYPE_EXTRA_SIZE: u32 = 0x1000;
 /// The game type list handler's vtable.
@@ -130,7 +130,8 @@ const GAME_TYPE_VTABLE: u32 = 0x0045_cad8;
 /// Item widgets the game type list handler embeds (`0x2c55f8`: `push 9`).
 const GAME_TYPE_EMBEDDED: u32 = 9;
 /// Rows its retail edit lays out (`content/ui/retail-edits/`).
-const GAME_TYPE_ROWS: u32 = 10;
+const GAME_TYPE_ROWS: u32 =
+    (crate::tweakers::GAME_TYPE_WORDS.len() + crate::community_variants::Row::ALL.len()) as u32;
 
 pub const ADDED: [Layout; 3] = [Layout::BumperJumper, Layout::Recon, Layout::WalkieTalkie];
 
@@ -1330,7 +1331,7 @@ pub fn install(
                         };
                         (0..settings_items).map(|i| slot + i * speaker_row::ITEM_SIZE).collect()
                     } else if vtable == GAME_TYPE_VTABLE {
-                        // Select Game's tenth row: the list lays out ten, the
+                        // Select Game needs two extra widgets because the
                         // handler embeds nine.
                         let n = GAME_TYPE_ROWS - GAME_TYPE_EMBEDDED;
                         let slot = {

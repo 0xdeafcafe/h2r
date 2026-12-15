@@ -731,6 +731,22 @@ fn the_header_has_its_own_panel_hook_inside_lobby_options() {
     assert!(!off.contains("lobby-options:"), "{off}");
 }
 
+#[test]
+fn split_screen_takes_the_local_path_with_or_without_a_live_account() {
+    for signed_in in [0, 1] {
+        let local = runtime::CpuAbi {
+            eax: 0x1234_5600,
+            edx: 1,
+            esi: 0x410000,
+            ..Default::default()
+        };
+        let mut cpu = local;
+        cpu.eax |= signed_in;
+        skip_split_screen_sign_out(&mut cpu);
+        assert_eq!(cpu, local, "preserve the controller and menu arguments");
+    }
+}
+
 /// The hooks come after every other Game Setup row's on the plan.
 #[test]
 fn the_rows_go_after_the_other_rows_on_the_plan() {
@@ -768,6 +784,7 @@ fn the_rows_go_after_the_other_rows_on_the_plan() {
         );
         assert!(h1 < ours && firefight < ours, "{line}");
     }
+    assert!(text.contains("0x00230a22 SPLIT_SCREEN_SIGN_OUT"), "{text}");
     assert!(text.contains("LOBBY_START_STATE"), "{text}");
     assert!(text.contains("PARTY_LEAVE"), "{text}");
 }

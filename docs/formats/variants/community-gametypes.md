@@ -336,21 +336,23 @@ disc (`#[ignore]`, `$H2_DISC`):
 
 ## Tweakers
 
-Three rows follow Territories in the lobby and Settings game type pickers.
-The list shows all ten rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
+Four rows follow Territories in the lobby and Settings game type pickers.
+The list shows all eleven rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
 and `game_engine_category_listing_lobby.yaml` set the lists of screens 60 and
-207 to ten rows ([ui-in-maps.md](../../extensions/game/ui-in-maps.md#retail-edits-as-data)). The
+207 to eleven rows ([ui-in-maps.md](../../extensions/game/ui-in-maps.md#retail-edits-as-data)). The
 list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
-has more rows than item widgets, so the "add items" hook (`0x24bb60`) links a
-tenth of ours (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
+has more rows than item widgets, so the "add items" hook (`0x24bb60`) links
+two extra widgets (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
+
 Both pickers show each row's picture from the UI package's images appended to
-`mp_games`. The pause menu lists each type that has a variant, in the same order.
+`mp_games`. Incursion uses the Firefight picture and requires a lobby launch. The pause menu omits it.
 
 | Type | Row | Examples |
 |---|---|---|
 | `party` | Party Games | Zombies, Gun Game, Hide and Seek, Bounce Practice, Glitch Hunt, Superbounce |
 | `firefight` | Firefight | Director wave sets, including map-specific variants such as Basin on Beaver Creek |
 | `siege` | Siege | Siege |
+| `incursion` | Incursion | Solo expedition with a generated map |
 
 `community_variants::filed_type` reads the type of the script named by
 the record's hash prefix. A renamed save stays in the same row. During
@@ -368,10 +370,10 @@ Hooks, all on retail's own screens (static reading of the XBE, 2026-11-21):
 
 | Address | What it is | Ours |
 |---|---|---|
-| `0x2b1ab3` | the game type screen's constructor (screens 207, Change Rules, and 60, Settings, Game Variants); its list at `+0x614` holds one datum per row, the row's word at `+2` | `after`: reserve room in the list allocator and append words 9 through 11, except in the create mode (`+0xb39`) |
-| `0x2c5823` | a row's text, by word | `before`: words 9 through 11 draw their row's label |
-| `0x2c5897` | a row chosen | `before`: words 9 through 11 run retail's press with a private press record containing Slayer's row handle, with the row set to mark the variant list it opens |
-| `0x2c9ddb` | the variant list's constructor | `after`: write the mark at `+0x4fde` (a spare byte no code reads): the row's number (`Row::mark`, 1 Party Games, 2 Firefight, 3 Siege) while its press runs, else 0 |
+| `0x2b1ab3` | the game type screen's constructor (screens 207, Change Rules, and 60, Settings, Game Variants); its list at `+0x614` holds one datum per row, the row's word at `+2` | `after`: reserve room in the list allocator and append words 9 through 12, except in the create mode (`+0xb39`) |
+| `0x2c5823` | a row's text, by word | `before`: words 9 through 12 draw their row's label |
+| `0x2c5897` | a row chosen | `before`: words 9 through 12 run retail's press with a private press record containing Slayer's row handle, with the row set to mark the variant list it opens |
+| `0x2c9ddb` | the variant list's constructor | `after`: write the mark at `+0x4fde` (a spare byte no code reads): the row's number (`Row::mark`, 1 Party Games, 2 Firefight, 3 Siege, 4 Incursion) while its press runs, else 0 |
 | `0x215900` | a content category's variants, called by the list's fill at `0x2ca113` | `before`, from that caller only, for a game type list, enumerate its category then the other six, load each handle with `0x212bc0` and retain matches to the selected type. A marked list hides Create New. |
 | `0x2cad45` | the variant list's per-frame update | `before` on a marked list: the row's title and description in the texts retail sets for Slayer's |
 | `0x2cac1a` | the loader a screen stack reopens the variant list with | `before` on a marked list: an entry of ours wrapping Slayer's loader for the same mode and row, which opens it marked |
@@ -388,8 +390,8 @@ against the declared type.
 
 Not verified in a game run:
 
-- the three rows and their labels on both screens, their panes with their
-  texts, and all ten rows showing at once above the footer;
+- the four rows and their labels on both screens, their panes with their
+  texts, and all eleven rows showing at once above the footer;
 - the variant lists: Slayer's without the rows' variants, each row's with
   its own and no Create New, and the row's title and description;
 - a Superbounce game started from Party Games having the mode on through
