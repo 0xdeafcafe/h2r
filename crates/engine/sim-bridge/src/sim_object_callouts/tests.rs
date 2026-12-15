@@ -911,7 +911,8 @@ fn players_bsp_switch_fn(cx: Cx) -> EntryFuture {
 /// other points, and the player rows (`0x21c` each).
 const SWITCH_GLOBALS: u32 = 0x0060_e000;
 const SCENARIO_AT: u32 = 0x0060_e100;
-const SWITCHES: u32 = 0x0060_e200;
+// Past the scenario's words the pass reads (`+10c`, `+134`, `+1e4`).
+const SWITCHES: u32 = 0x0060_e300;
 const SWITCH_POINTS: u32 = 0x0060_e400;
 const OTHER_POINTS: u32 = 0x0060_e600;
 const SWITCH_ROWS: u32 = 0x0062_0000;
@@ -974,7 +975,15 @@ fn the_typed_players_bsp_switch_matches_14b6a0() {
         junk(&mut w, SWITCH_T + 0x10, 0x3c, &mut r);
         let t = SWITCH_T;
         let world_position = Stub { effect: Some((t + 0x20, r.float().to_bits())), second: Some((t + 0x24, r.float().to_bits())), ..Stub::new(mark_walks::WORLD_POSITION, 0, 0, r.next()) };
-        let tests = leak((0..6).map(|_| Answer { eax: r.pick(&[0, 0, 1, 0x100, 0x101]), effect: Some((t + 0x30, r.float().to_bits())) }).collect());
+        // The nudge tests until `al` is 0, and the script repeats its last answer: the last is 0.
+        let tests = leak(
+            (0..6)
+                .map(|i| {
+                    let eax = r.pick(&[0, 0, 1, 0x100, 0x101]);
+                    Answer { eax: if i < 5 { eax } else { 0 }, effect: Some((t + 0x30, r.float().to_bits())) }
+                })
+                .collect(),
+        );
         let nexts = leak(
             (0..4)
                 .map(|i| Answer { eax: if i < 3 && r.next() % 4 != 0 { 1 } else { 0x200 }, effect: Some((t + 0x34, (0xec00 << 16) | r.pick(&[0, 1, 2]))) })
