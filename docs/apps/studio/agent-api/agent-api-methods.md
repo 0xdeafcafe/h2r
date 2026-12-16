@@ -620,7 +620,7 @@ Notes on some:
   their real `index`; `from` and `count` (default 50) page the matched
   rows. Each row is `{index, title, changed, cells}`. `opens` is
   `empty`, `element`, `chips` or `table` by the count; `head` is the
-  count line ("893 elements · 0–892 of 2,048"); `destination` is
+  count and room (`893 of 2,048`, or `2,049 elements` after growth); `destination` is
   `package` or `export_map`; `full` is whether the list is at its
   capacity with no room to grow; `commands` is each list command's
   refusal or null (`{add, insert, duplicate, delete}`, the last three

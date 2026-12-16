@@ -267,7 +267,7 @@ fn a_full_list_disables_add_with_its_reason_and_changes_nothing() {
     );
     assert_eq!(
         structure::count_words(l.count, l.capacity),
-        "2 elements \u{b7} 0\u{2013}1"
+        "2 of 2"
     );
     let before = doc.read(first, l.address, l.count * l.child.size).unwrap();
     let steps = doc.undo_len();
