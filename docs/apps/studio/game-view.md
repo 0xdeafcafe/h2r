@@ -1091,18 +1091,19 @@ the camera in the newest shared frame against the last 64 sent poses.
 It averages the delay of displayed moves, ignoring stalls of 500 ms or
 more.
 
-The recent turn rate times that delay gives an angle to cover.
-Flight adds its angular displacement at the grid's 16 wu depth.
+Studio smooths the turn rate over 100 ms and multiplies it by up to
+100 ms of the measured delay. Straight flight uses the base margin.
+The grid still accounts for travel at its assumed depth of 16 wu.
 
 For half-field h and angle a, the margin factor is tan(h + a) / tan(h).
 Studio takes the larger of the two axes and scales both the frame and
-the tangent of the lens half-angle in tenths from 1.10× to 1.60×.
+the tangent of the lens half-angle in tenths from 1.10× to 1.30×.
 A turn beyond the margin can still stretch the outermost pixels.
 
-Changes are at least three seconds apart. Growth needs 0.04 more than
-the current factor. Shrinkage needs 0.12 less for three seconds, or
-three seconds at rest to return to 1.10×. Resizes also follow the
-pane's 300 ms settling rule.
+Studio widens the margin when demand exceeds the current factor by
+more than 0.04. It narrows the margin when a smaller size covers a
+full second of motion or rest. Changes are at least three seconds
+apart and follow the pane's 300 ms settling rule.
 
 `pane_size::crop` centres the editor view inside the aspect crop using
 the lens carried by the displayed frame, even during a resize.
@@ -1127,20 +1128,47 @@ projection and local pick rays. Only the calls to `world.pick` and
 
 #### Measure a moving World
 
-On macOS, with a matching `h2` and clang image, run this from the checkout.
-The test checks for another game, disables discovery and lets headless
-Studio launch its own hidden Lockout editor game. It closes the game after
-the sweep.
+On a quiet Mac, build the host and the Studio tests in the same checkout
+with Cargo's [release profile](../../dev/build-speed.md#playing-a-fix-quickly).
+The `play` profile splits the work into 256 units for quick rebuilds.
+The `xtask` profile sets nextest's time limits and reports.
+
+Run the test executable directly for player timings. `cargo xtask test`
+sets `H2_GAPS=panic`, which can stop a load at a material that uses baked
+vertex colour under Dynamic lighting. With `H2_GAPS` unset the game logs
+the gap and draws that material with its vertex light.
+
+From the checkout root, with `jq` and a matching clang image, use the
+disc image and the release host below. The test creates a fresh data
+root under the temporary directory and passes it to the child with
+`--data`. It checks for another game, disables discovery and closes its
+own hidden editor game after the sweep.
 
 ```sh
-export H2_DISC=/path/to/halo2.iso H2_BIN="$(command -v h2)"
+set -eo pipefail
+unset H2_GAPS H2_DATA
+export H2_DISC=/path/to/halo2.iso H2_BIN="$PWD/target/release/h2"
 export H2_IMAGE=/Volumes/Builds/h2recomp/image H2_TIER=clang H2_OPT=2
 export H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj"
 export CARGO_INCREMENTAL=0 RUST_MIN_STACK=33554432
-export H2_BENCH_WORLD="$(mktemp -d "$TMPDIR/world.XXXXXX")"
-scripts/agent-build cargo xtask test -p studio -E 'test(world_camera_latency)'
-cat "$H2_BENCH_WORLD/timings.txt"
+scripts/agent-build --status
+scripts/agent-build cargo build --locked --release -p cli --bin h2
+studio_test=$(scripts/agent-build cargo build --locked --release -p studio --tests \
+  --message-format=json-render-diagnostics | jq -er '
+  select(.target.name == "studio" and .profile.test and .executable) | .executable')
+export H2_BENCH_WORLD_MAP=lockout
+out=$(mktemp -d "${RUSH_KEEP:-$TMPDIR}/world.XXXXXX")
+for run in fixes-1 capped-1 capped-2 fixes-2 fixes-3 capped-3; do
+  export H2_BENCH_WORLD="$out/$run" H2_BENCH_WORLD_VARIANT="${run%-*}"
+  "$studio_test" --exact headless::world_latency::world_camera_latency --nocapture
+  cat "$H2_BENCH_WORLD/timings.txt"
+done
 ```
+
+The `fixes` runs use the ordinary pane and lens. The `capped` runs use
+adaptive overscan in the same binary. Lockout is the default. To use
+another retail map, set `H2_BENCH_WORLD_MAP` to its file stem, such as
+`beavercreek`, and repeat all six runs.
 
 `headless/world_latency.rs` draws a 1280 × 800 Studio at up to 120 Hz.
 After 180 warm frames, 360 `view.camera` calls turn the eye at up to
@@ -1148,8 +1176,14 @@ After 180 warm frames, 360 `view.camera` calls turn the eye at up to
 Studio frame during the turn. `status.json` holds the final `game.status`.
 
 The clip count tests the projected grid before clamping. One point
-outside the source counts the draw once. The test records changes of
-frame size and the mean source pixel count weighted by Studio draws.
+outside the source counts the draw once. For each variant divide the
+sum of clipped draws by the sum of predicted draws. The mean source
+pixel count weights each frame by the number of draws that show it.
+
+For each interval compare the median of the three run p50s and the
+median of the three p95s, in milliseconds. Keep the sample counts
+alongside them. Check the map, variant, host path and draws by size in
+each `timings.txt`.
 
 | Interval in `timings.txt` | Endpoints |
 |---|---|
