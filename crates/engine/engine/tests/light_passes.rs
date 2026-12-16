@@ -229,3 +229,30 @@ fn a_gelled_first_person_light_takes_the_gel_implementation_as_a_spot() {
     assert_eq!(lp::spot_implementation(12, 0, 0, 0, true), Some(3));
     assert_eq!(lp::spot_implementation(12, flag::SHADOW, 0, 0, true), Some(2));
 }
+
+/// Dynamic draw a vehicle's headlight as a beam
+/// (docs/engine/native-render/lighting/headlights.md): an unshadowed,
+/// third-person frustum whose parent object is a vehicle. Its layer 12
+/// takes the gel implementation once the beam binds a gel (the tag's, or
+/// the renderer's soft disc), over retail's 0 for a bright colour B too.
+#[test]
+fn an_unshadowed_frustum_on_a_vehicle_takes_the_headlight_beam() {
+    let fp = DEFINITION_BIT_5;
+    // A vehicle's lamp: a frustum (no context-zero bit), no shadow.
+    assert!(lp::takes_headlight(0, 0, true));
+    assert!(lp::takes_headlight(flag::SPECULAR, 0, true), "a bright colour B is still a headlight");
+    // Not on a vehicle: a lamp on a biped, a weapon or a placed light.
+    assert!(!lp::takes_headlight(0, 0, false));
+    // A sphere (a muzzle flash on a vehicle's gun) and a shadowed cone keep retail's.
+    assert!(!lp::takes_headlight(flag::CONTEXT_ZERO, 0, true));
+    assert!(!lp::takes_headlight(flag::SHADOW, 0, true));
+    // A first-person light is the flashlight's spot, never a headlight.
+    assert!(!lp::takes_headlight(0, fp, true));
+    // The beam's layer 12 is the gel program once a gel binds.
+    assert_eq!(lp::spot_implementation(12, 0, 0, 0, true), Some(lp::SPOT_IMPLEMENTATION));
+    assert_eq!(implementation(12, flag::SPECULAR, 0, 1), Some(0), "retail: the specular program");
+    assert_eq!(lp::spot_implementation(12, flag::SPECULAR, 0, 1, true), Some(3));
+    // Layer 13 stays retail's; with no gel layer 12 does too.
+    assert_eq!(lp::spot_implementation(13, flag::SPECULAR, 0, 1, true), implementation(13, flag::SPECULAR, 0, 1));
+    assert_eq!(lp::spot_implementation(12, flag::SPECULAR, 0, 1, false), Some(0));
+}

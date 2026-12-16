@@ -110,6 +110,8 @@ pub mod head_present;
 #[cfg(feature = "gpu")]
 pub mod frame_owner;
 pub mod gels;
+// Vehicle headlights as soft beams under Dynamic (headlights.md).
+pub mod headlights;
 #[cfg(feature = "gpu")]
 pub mod glow;
 #[cfg(feature = "gpu")]
