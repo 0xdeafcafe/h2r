@@ -680,7 +680,8 @@ impl GameLink for Game {
                     ]);
                     let landing: [f32; 3] =
                         serde_json::from_value(plan["native"]["deck"].clone()).unwrap();
-                    let posts = pathfind::incursion::defenders(landing);
+                    let layout = serde_json::from_value(plan["native"]["formation"].clone()).unwrap();
+                    let posts = pathfind::incursion::formation(landing, layout).unwrap();
                     for j in 0..defenders {
                         let class_row = if matches!(j, 0 | 4 | 7) { 2 } else { 3 };
                         actors.as_array_mut().unwrap().push(json!({
@@ -799,7 +800,7 @@ fn delayed_start_recovery_keeps_verified_movement_and_loss_but_refuses_substitut
         assert_eq!(game.starts.len(), 2);
         assert!(rows.iter().any(|row| {
             let n = &row["obs"]["encounter"]["native"];
-            n["placement"][0]["position"][0].as_f64() == Some(323.5)
+            n["placement"][0]["position"][0].as_f64() == Some(287.)
                 && n["actors"][0]["position"][0].as_f64() == Some(321.)
                 && n["placement"][1]["alive"] == true
                 && n["actors"][1]["alive"] == false

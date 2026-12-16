@@ -8,8 +8,8 @@ pub const OFFSETS: [i32; 4] = [23, -23, 34, -34];
 const COUNT: usize = 4 * OFFSETS.len();
 
 /// Keep the seam and control as navigation witnesses. Their connecting
-/// eye line hits the ramp crest. Put the ally high enough on the ramp
-/// to see the lead defender inside the control radius on the landing.
+/// eye line hits the ramp crest. The upper witness checks the landing
+/// independently of the Marine's staging position at the seam.
 pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
     let [x, _, z] = q[2][0];
     let [end, _, top] = q[2][1];
@@ -23,22 +23,51 @@ pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
 pub const LANDING_GUARDS: usize = 4;
 pub const STORES_OFFSETS: [f32; 3] = [-4.5, 5., 0.];
 pub const RAMP_START: usize = LANDING_GUARDS + STORES_OFFSETS.len();
-// Spread the first sentries along the whole approach. Reinforce the gaps.
-const RAMP_DEPTHS: [f32; 6] = [12., 21., 30., 15., 24., 33.];
+// Depth below the crest. Each row orders the first three sentries and
+// the additional posts for larger garrisons. Keep the same physical
+// squad bank and surface for each ordinal, including after a retry.
+const RAMP_DEPTHS: [[f32; 6]; 4] = [
+    [12., 21., 30., 15., 24., 33.],
+    [27., 33., 21., 30., 18., 24.],
+    [9., 15., 21., 12., 18., 27.],
+    [18., 30., 9., 27., 12., 21.],
+];
+pub const FORMATIONS: u8 = RAMP_DEPTHS.len() as u8;
 pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS.len();
 pub const KIT_SLOTS: usize = 2 * (MAX_DEFENDERS + 1);
 
 pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
-    std::array::from_fn(|i| {
+    formation([x, y, z], 0).unwrap()
+}
+
+pub fn formation([x, y, z]: [f32; 3], layout: u8) -> Option<[[f32; 3]; MAX_DEFENDERS]> {
+    let depths = RAMP_DEPTHS.get(usize::from(layout))?;
+    Some(std::array::from_fn(|i| {
         if i < LANDING_GUARDS {
             [x - 3. * i as f32, y, z]
         } else if i < RAMP_START {
-            [x + 2. + STORES_OFFSETS[i - LANDING_GUARDS], y, 4.03]
+            // Move the stores leader between the doorways and the middle.
+            let slot = (i - LANDING_GUARDS + usize::from(layout)) % STORES_OFFSETS.len();
+            [x + 2. + STORES_OFFSETS[slot], y, 4.03]
         } else {
-            let down = RAMP_DEPTHS[i - RAMP_START];
+            let down = depths[i - RAMP_START];
             [x - 10. - down, y, z - down * (3.5 / 36.)]
         }
-    })
+    }))
+}
+
+/// Check every selectable post when binding the walk, before the Director
+/// activates a crew. Repeated sites only need one live floor cast.
+pub fn checked_posts(landing: [f32; 3]) -> impl Iterator<Item = (usize, [f32; 3])> {
+    let mut sites = Vec::new();
+    for layout in 0..FORMATIONS {
+        for (i, p) in formation(landing, layout).unwrap().into_iter().enumerate() {
+            if !sites.iter().any(|&(_, site)| site == p) {
+                sites.push((i, p));
+            }
+        }
+    }
+    sites.into_iter()
 }
 
 pub fn defender_surface(i: usize) -> usize {
@@ -212,6 +241,38 @@ pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_formation_uses_separated_bound_posts_on_its_assigned_floor() {
+        for index in 1..=4 {
+            for y in OFFSETS {
+                let q = quads(index, y).unwrap();
+                let [_, anchor] = posts(&q);
+                let verified: Vec<_> = checked_posts(anchor).collect();
+                assert!(formation(anchor, FORMATIONS).is_none());
+                for layout in 0..FORMATIONS {
+                    let row = formation(anchor, layout).unwrap();
+                    assert_eq!(row[0], anchor);
+                    for other in 0..layout {
+                        let previous = formation(anchor, other).unwrap();
+                        assert_ne!(row[RAMP_START], previous[RAMP_START]);
+                    }
+                    for (i, p) in row.iter().enumerate() {
+                        let face = defender_surface(i);
+                        assert!(verified.iter().any(|(j, site)| {
+                            defender_surface(*j) == face && site == p
+                        }));
+                        let [[a, _, lo], [b, _, hi], ..] = q[face];
+                        assert!(a < p[0] && p[0] < b && p[1] == y as f32);
+                        assert!((p[2] - lo - (p[0] - a) * (hi - lo) / (b - a)).abs() < 0.001);
+                        for prior in &row[..i] {
+                            assert!((p[0] - prior[0]).hypot(p[2] - prior[2]) >= 3.);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn posts_straddle_the_crest_and_detect_a_thin_obstruction_in_both_directions() {

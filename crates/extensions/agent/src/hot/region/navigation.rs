@@ -277,18 +277,17 @@ fn bind(
     let below = sample(4, below)?;
     let [ramp, landing] = incursion::posts(&q);
     let crew = sample(2, ramp)?;
-    let mut posts = incursion::defenders(landing);
-    for (i, post) in posts.iter_mut().enumerate() {
-        *post = sample(incursion::defender_surface(i), *post)?;
+    let defender = sample(3, landing)?;
+    for (i, point) in incursion::checked_posts(landing) {
+        let post = sample(incursion::defender_surface(i), point)?;
         let from = if incursion::defender_surface(i) == 4 { below } else { crew };
         if hulls
             .iter()
-            .any(|h| incursion::obscures_posts(&h.planes, [from, *post]))
+            .any(|h| incursion::obscures_posts(&h.planes, [from, post]))
         {
             return Err("blocked native post sightline".into());
         }
     }
-    let defender = posts[0];
     Ok((
         Walk {
             index: req.index,

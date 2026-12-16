@@ -190,7 +190,7 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let stores = bind(4, below)?;
     let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
     bind(2, crew)?;
-    for (i, post) in incursion::defenders(defender).into_iter().enumerate() {
+    for (i, post) in incursion::checked_posts(defender) {
         let at = floor(place, post);
         let surface = incursion::defender_surface(i);
         bind(surface, at)?;

@@ -87,10 +87,8 @@ fn orders(zones: &[Zone]) -> Result<Vec<Order>> {
 
 fn zone(i: usize, flight: &Flight) -> Zone {
     let opts = Options::default();
-    let [crest, _, top] = flight.quads[3][0];
+    let crest = flight.quads[3][0][0];
     let y = (flight.quads[3][0][1] + flight.quads[3][3][1]) * 0.5;
-    let [foot, _, low] = flight.quads[2][0];
-    let grade = (top - low) / (crest - foot);
     let mut zone = Zone {
         name: format!("ff_drop_{i:02}"),
         flags: opts.zone_flags,
@@ -99,7 +97,7 @@ fn zone(i: usize, flight: &Flight) -> Zone {
         areas: vec![],
     };
     for (area, (name, offsets)) in [
-        ("crest", &[-2.5f32, -1.0][..]),
+        ("approach", &[0.5f32, 1.5][..]),
         ("landing", &[1.5, 4.5, 7.5, 10.5][..]),
         ("stores", &incursion::STORES_OFFSETS[..]),
     ]
@@ -108,25 +106,16 @@ fn zone(i: usize, flight: &Flight) -> Zone {
     {
         let first = zone.firing_positions.len();
         for &dx in offsets {
-            let stores = area == 2;
-            let uphill = !stores && dx < 0.;
-            let pitch = if uphill {
-                std::f32::consts::FRAC_PI_2 - libm::atanf(grade)
-            } else {
-                std::f32::consts::FRAC_PI_2
-            };
+            let sector = [0, 3, 4][area];
+            let [origin, _, floor] = flight.quads[sector][0];
             zone.firing_positions.push(FiringPosition {
-                position: if stores {
-                    [crest + 12. + dx, y, flight.quads[4][0][2]]
-                } else {
-                    [crest + dx, y, top + dx.min(0.) * grade]
-                },
+                position: [if area == 2 { crest + 12. } else { origin } + dx, y, floor],
                 reference_frame: -1,
                 flags: opts.firing_position_flags,
                 area: area as i16,
                 cluster: 0,
-                sector: u32::from(flight.sectors[area + 2]),
-                normal: [if uphill { std::f32::consts::PI } else { 0. }, pitch],
+                sector: u32::from(flight.sectors[sector]),
+                normal: [0., std::f32::consts::FRAC_PI_2],
             });
         }
         let points = &zone.firing_positions[first..];
@@ -172,7 +161,7 @@ mod tests {
                 };
                 let z = zone(zones.len(), &flight);
                 for point in &z.firing_positions {
-                    let sector = point.area as usize + 2;
+                    let sector = [0, 3, 4][point.area as usize];
                     let q = flight.quads[sector];
                     assert_eq!(point.sector, u32::from(flight.sectors[sector]));
                     let [x, py, h] = point.position;
