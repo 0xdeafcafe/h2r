@@ -379,7 +379,12 @@ the level turns with the camera.
 Both frames keep the game's W-buffer depth (view depth over the far
 plane) from the same eye and lens, so the backdrop pass compares them
 as view depths: the level hides the character where it stands in
-front, and the character's glows and edges stay over the level.
+front, and the character's glows and edges stay over the level. Where
+the world crosses the line from the character's middle to the eye (the
+camera behind a wall), the level's near plane moves just past the
+crossing nearest the character (`PoseLevel::between`,
+`pose_level::cut_near`): the wall is cut away, not drawn over the
+whole frame.
 
 | Spot | From |
 |---|---|
@@ -395,7 +400,9 @@ character on the ground beneath it. The light there is the lightmap texel
 of the highest lightmapped part under the spot (`NativeLoad::light_at`,
 as the editor's scene reads it, `Scene::light_at`); **Lit by the level**
 makes it the character's rig (`Rig::level`: the colour from everywhere,
-a little more from above, a soft key from above the front). With no
+a little more from above, a key from above the front, their strengths
+as the square root of the floor's light, since the floor's texel is
+darker than what reaches a standing figure under an overhang). With no
 lightmapped floor there the page's own rig lights the character.
 
 The level draws no objects (scenery, weapons, vehicles) and casts no
