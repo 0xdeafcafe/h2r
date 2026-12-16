@@ -495,7 +495,7 @@ fn by_type(
                 Line::Group(g, open) => {
                     let title = group_title(&crate::fields::row::kind_name(doc, g.group), g.group);
                     let kind = plural_title(&title);
-                    let code = crate::app::kinds::group_id(g.group);
+                    let code = crate::app::kinds::group_code_text(g.group);
                     let named = crate::app::kinds::group_word(g.group).is_some();
                     let count = super::library::grouped(g.tags.len());
                     let bytes: u64 = g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| u64::from(t.size)).sum();
@@ -503,7 +503,7 @@ fn by_type(
                     // A named type carries its code faintly beside its
                     // plural name, then the count; hover gives the code.
                     let beside = if named { format!("{code}  {count}") } else { count };
-                    let id = format!("{kind}###sidebar-tags-{}", crate::app::kinds::group_id(g.group));
+                    let id = format!("{kind}###sidebar-tags-{code}");
                     let (shape, tone) = muted(theme::type_glyph::tag(g.group));
                     let hit = drawer::Row::new(&id, &kind)
                         .fold(*open)
@@ -718,8 +718,8 @@ mod tests {
             format: Default::default(),
         };
         let tags = [
-            entry(1, b"bipd", "characters\\elite"),
-            entry(2, b"BIPD", "characters\\grunt"),
+            entry(1, b"BIPD", "characters\\elite"),
+            entry(2, b"bipd", "characters\\grunt"),
             entry(3, b"bipd", "characters\\marine"),
             entry(4, b"zz  ", "misc\\thing"),
         ];
@@ -728,12 +728,13 @@ mod tests {
         let label = |g: map::FourCC| group_title(&tags::defs::fourcc_text(g), g);
         let groups = map_tags::groups(&tags, &MapTags::default(), None, label);
         assert_eq!(groups.len(), 2);
-        let biped = groups.iter().find(|g| g.group.0 == *b"bipd").expect("one biped group");
+        // The first tag's raw group is upper-case; the header still shows `bipd`.
+        let biped = groups.iter().find(|g| g.group.0 == *b"BIPD").expect("one biped group");
         assert_eq!(biped.tags, vec![0, 1, 2]);
         let header = |g: &map_tags::Group| {
             let title = group_title(&crate::fields::row::kind_name(&TagDoc::new(tags::registry::Registry::builtin()), g.group), g.group);
             let plural = plural_title(&title);
-            let code = crate::app::kinds::group_id(g.group);
+            let code = crate::app::kinds::group_code_text(g.group);
             if crate::app::kinds::group_word(g.group).is_some() { format!("{plural}  {code}  {}", g.tags.len()) } else { format!("{plural}  {}", g.tags.len()) }
         };
         assert_eq!(header(biped), "Bipeds  bipd  3");
