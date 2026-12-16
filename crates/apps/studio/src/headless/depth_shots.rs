@@ -72,8 +72,17 @@ impl Shots {
     }
 
     fn tag(&mut self, h: &mut Headless, t: &Temp) {
-        let mut app = tag_fixes_shots::tag_data(h, &t.0);
-        self.save(h, &mut app, "tag-data", &["win:##tag-form", "win:##bench-status"]);
+        // Include a block so there is an outline where the page fits it.
+        let (mut app, ..) = crate::app::tag_tests::app(&t.0);
+        app.frame.aside_folded = false;
+        if let Err(e) = tag_fixes_shots::tag_data(h, &mut app) {
+            self.problems.push(format!("{} {:?}: {e}", self.look, h.size));
+        }
+        let mut targets = vec!["win:##tag-form", "win:##bench-status"];
+        if app.tag_views.live.drawn.outline.is_some() {
+            targets.extend(["win:##tag-outline", "##tag-aside-fold"]);
+        }
+        self.save(h, &mut app, "tag-data", &targets);
     }
 
     fn world(&mut self, h: &mut Headless, t: &Temp) {

@@ -80,24 +80,18 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The weapon's page in front on `lens`, alone, as a hop from Here.
-fn open(h: &mut Headless, app: &mut App, lens: &str) {
+/// The weapon's page in front on Tag data, alone, as a hop from Here.
+pub(super) fn tag_data(h: &mut Headless, app: &mut App) -> Result<()> {
+    h.frames(app, 4)?;
     app.frame.world_beside = Some(false);
     let address = app.tag_address(weap()).expect("the weapon");
     app.frame.chain.restore(None);
-    app.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope: Scope::Everywhere });
-    h.frames(app, 2).unwrap();
+    app.frame.chain.hop(Link { address, lens: "data".into(), selection: None, scope: Scope::Everywhere });
+    h.frames(app, 2)?;
     if app.front_doc() != Some(Doc::Tag(weap())) {
         app.dispatch(Action::OpenDoc(Doc::Tag(weap())));
     }
-    h.frames(app, 4).unwrap();
-}
-
-pub(super) fn tag_data(h: &mut Headless, dir: &Path) -> App {
-    let (mut app, ..) = crate::app::tag_tests::app_with_registry(dir, source(), registry());
-    h.frames(&mut app, 4).unwrap();
-    open(h, &mut app, "data");
-    app
+    h.frames(app, 4)
 }
 
 /// A screenshot `name` at `size`, or why not in `missing`.
@@ -177,7 +171,8 @@ fn the_tag_page_fixes_at_two_windows() {
         };
         // The weapon: its Tag data, the peek, the status bar.
         let dir = temp(&format!("weapon-{}", size[0]));
-        let mut app = tag_data(&mut h, &dir);
+        let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source(), registry());
+        tag_data(&mut h, &mut app).unwrap();
         expect(&h, "##bench-status", "the page", size, &mut missing);
         shot(&mut h, &mut app, "name-text", size, &mut missing);
         shot(&mut h, &mut app, "weapon-types", size, &mut missing);

@@ -391,7 +391,8 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel on a medium page"));
     assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
     let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
-    assert!((fold[1] - aside[1]).abs() < 0.5, "the fold stands on the panel's top edge: {fold:?} {aside:?}");
+    let offset = crate::ui::tags::grid::head_inset(fold[3] - fold[1]);
+    assert!((fold[1] - aside[1] - offset).abs() < 0.5, "the fold follows the preview head: {fold:?} {aside:?}");
     assert!(fold[2] <= aside[2] + 0.5 && fold[0] >= aside[0], "inside the panel: {fold:?} {aside:?}");
 
     h.step(&mut app, &Step::Click("##tag-aside-fold".into(), crate::script::Button::Left)).unwrap();
