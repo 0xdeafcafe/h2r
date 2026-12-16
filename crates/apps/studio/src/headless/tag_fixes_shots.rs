@@ -9,7 +9,7 @@
 //! - `weapon-types`: the weapon's `weapon_type` and
 //!   `multiplayer_weapon_type` rows by their names;
 //! - `search-list`, `search-folders`: the tag tree's `sniper` search,
-//!   flat (the default) and as Folders;
+//!   flat (the default) and by Path;
 //! - `hover-card`: the hover card on `sr_casing_par`.
 //!
 //! The tags are invented (no game data): a weapon whose layout carries the
@@ -204,7 +204,7 @@ fn the_tag_page_fixes_at_two_windows() {
         expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The repository: the sniper search, flat and as Folders, and the
+        // The repository: the sniper search, flat and by Path, and the
         // hover card on a result.
         let dir = temp(&format!("repo-{}", size[0]));
         let data = dir.join("data");
@@ -237,7 +237,7 @@ fn the_tag_page_fixes_at_two_windows() {
         app.frame.tags_home.search_tree = true;
         h.mouse([size[0] - 4.0, size[1] - 4.0], false);
         h.frames(&mut app, 4).unwrap();
-        expect(&h, "##lib-here-dir-objects", "the results as Folders", size, &mut missing);
+        expect(&h, "##lib-here-dir-objects", "the results by Path", size, &mut missing);
         shot(&mut h, &mut app, "search-folders", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
     }

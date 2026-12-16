@@ -129,6 +129,39 @@ fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
     assert!(missing.is_empty(), "{missing:?}");
 }
 
+#[test]
+fn both_library_scopes_use_path_and_type() {
+    use crate::app::frame::LibraryScope;
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-arrangement-labels");
+    let mut missing = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let mut app = opened_level(&t);
+        app.start_index();
+        app.wait_index();
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 4).unwrap();
+        for (scope, shot, options) in [
+            (LibraryScope::Everything, "everything", ["Path###library-by-here-0", "Type###library-by-here-1"]),
+            (LibraryScope::Scenario, "scenario", ["Path###sidebar-tags-view-1", "Type###sidebar-tags-view-0"]),
+        ] {
+            app.show_library(Some(scope));
+            let [w, height] = size;
+            h.screenshot(&mut app, 6, &dir().join(format!("library-arrangements-{shot}-{w}x{height}.png"))).unwrap();
+            for label in options {
+                if !h.controls.iter().any(|c| c.label == label && c.window.contains("tag-library")) {
+                    missing.push(format!("{shot} at {size:?}: {label}"));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 /// Home stays first with a level open, even when the user tries to close
 /// it. Closing the last other tab returns to Home.
 #[test]

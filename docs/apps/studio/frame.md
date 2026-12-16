@@ -793,7 +793,7 @@ It is no tab and no page: showing it never changes the page in front.
 | Rule | Behaviour |
 |---|---|
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
-| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
+| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open. **Everything** lists the library's tree (`ui/library.rs`). Both offer **Path** and **Type** |
 | Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside Home, World, Scripts, Cinematics, a tag's tab and the link pages alike |

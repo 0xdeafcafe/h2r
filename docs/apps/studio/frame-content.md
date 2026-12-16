@@ -168,7 +168,7 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The tag library lays out from the top left: the heading, the search and its
+The tag library lays out from the top left: the tag count when available, the search and its
 filters, then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
@@ -188,7 +188,7 @@ reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
-**View by** (Folders or Type) groups the rows by the tag path's folders, or
+**View by** (Path or Type) groups the rows by the tag path's folders, or
 under each tag type's folder. A named type's folder shows its word with its
 code as a faint caption beside it (**Biped  bipd**), and its tooltip gives
 the code; a type with no word shows its lower-case code alone. Both the
@@ -200,12 +200,12 @@ Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads the group code in any case (`BIPD`), the type word
 (`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
 (`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, **View by**
-gives way to **Results** (List or Folders, `TagsHome::search_tree`, the
+gives way to **Results** (List or Path, `TagsHome::search_tree`, the
 API's `results`), and List is the default:
 
 | Results | While words are typed |
 |---|---|
-| Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
+| Path | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
 | List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its type word beside the name and its normalised code and folder under it. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
 
 A click, double-click or Enter opens a tag in its editor
