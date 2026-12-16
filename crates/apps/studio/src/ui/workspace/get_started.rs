@@ -53,7 +53,6 @@ struct Level {
     game: Game,
     mode: Mode,
     glyph: &'static str,
-    current: bool,
     open: OpenWith,
 }
 
@@ -70,7 +69,6 @@ impl Level {
             game,
             mode: e.mode,
             glyph: entry_glyph(e).0,
-            current: e.current,
             open: open.clone(),
         }
     }
@@ -190,10 +188,11 @@ pub(super) fn draw(
     if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
         install_state(ui, app, st, &summary);
     }
+    let compact = can_resume && !held && ui.window_size()[1] < welcome::HOME_TALL[0];
     let exit = if held {
         continue_hero(ui, app, st, can_resume, tall, level.as_ref(), art).flatten()
     } else if can_resume {
-        return_hero(ui, app, tall, level.as_ref(), art)
+        return_hero(ui, app, tall, level.as_ref(), art, compact)
     } else {
         welcome_hero(ui, app, level.as_ref(), actions, tall, art, &summary)
     };
@@ -201,8 +200,10 @@ pub(super) fn draw(
         return exit;
     }
     before_safe_start(ui, app);
-    gap(ui, tall);
-    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu) {
+    if !compact {
+        gap(ui, tall);
+    }
+    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu, compact) {
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
@@ -454,6 +455,7 @@ fn welcome_hero(
             about: &about,
             lines: &[],
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -476,7 +478,7 @@ fn welcome_hero(
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
-fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt) -> Option<HomeExit> {
+fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt, compact: bool) -> Option<HomeExit> {
     let title = match &level {
         Some(l) => l.title.clone(),
         None => app.loaded_map().map_or_else(|| "Pick up where you were".to_owned(), str::to_owned),
@@ -492,9 +494,10 @@ fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcom
             glyph: level.map_or(icon::FOLDER_OPEN, |l| l.glyph),
             eyebrow: &eyebrow,
             title: &title,
-            about: &about,
-            lines: &lines,
+            about: if compact { "" } else { &about },
+            lines: if compact { &[] } else { &lines },
             tall,
+            compact,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -551,6 +554,7 @@ fn continue_hero(
             about: &about,
             lines: &shown,
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -590,7 +594,7 @@ fn continue_hero(
 
 /// The levels last opened, as a gallery of cards: each its picture, or a
 /// poster in its game's and mode's tone with its name; when it was opened
-/// on a pill, the open one marked.
+/// on a pill. The open level already has the banner.
 fn recent(
     ui: &Ui,
     app: &mut App,
@@ -598,18 +602,20 @@ fn recent(
     tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
+    compact: bool,
 ) -> Option<HomeExit> {
     let list = app.recent_levels();
     let cards: Vec<(Level, u64)> = {
         let catalog = app.level_catalog("");
         recents::resolve(&list, &catalog)
             .into_iter()
+            .filter(|s| !s.entry.current)
             .take(RECENT_MAX)
             .map(|s| (Level::of(s.entry, &s.with), s.recent.at))
             .collect()
     };
     if cards.is_empty() {
-        if app.continue_check().is_none() {
+        if app.continue_check().is_none() && !app.session.is_open() {
             welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
             gap(ui, tall);
@@ -627,13 +633,13 @@ fn recent(
     let cw = welcome::column_w(w, cols, step);
     let ch = welcome::card_h(ui, cw);
     // Whole rows only: no card alone on a row; the rest are in the picker.
-    let cards = &cards[..welcome::whole_rows(cards.len(), cols, welcome::CARD_MAX_ROWS)];
+    let max_rows = if compact { 1 } else { welcome::CARD_MAX_ROWS };
+    let cards = &cards[..welcome::whole_rows(cards.len(), cols, max_rows)];
     let mut open = None;
     for (i, (card, at)) in cards.iter().enumerate() {
         let (col, row) = ((i % cols) as f32, (i / cols) as f32);
         ui.set_cursor_screen_pos([x + col * (cw + step), y + row * (ch + step)]);
         let ago = recents::opened_ago(now, *at);
-        let badge = if card.current { "Open now".to_owned() } else { ago.clone() };
         let look = CardLook {
             picture: texture(card, pictures, gpu),
             poster: card.poster(),
@@ -641,8 +647,7 @@ fn recent(
             glyph: card.glyph,
             title: &card.title,
             line: &card.line,
-            badge: &badge,
-            current: card.current,
+            badge: &ago,
         };
         if welcome::level_card(ui, &format!("{}###get-started-recent-{}", card.title, card.id), cw, &look) {
             open = Some(card.open.clone());

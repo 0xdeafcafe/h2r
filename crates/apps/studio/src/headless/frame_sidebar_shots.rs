@@ -199,6 +199,58 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
 }
 
 #[test]
+fn home_keeps_the_open_level_out_of_recents_and_start_in_view() {
+    use crate::app::content_sources::Found;
+    use crate::app::tags_side::{Opened, resolve};
+    use cmd_import::{Kind, Scan, Source};
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("home-recent");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut app = opened_level(&t);
+        let path = app.source().unwrap().path().to_owned();
+        let kind = Kind::Halo2Xbox;
+        let maps = ["lockout", "ascension"];
+        let source = Source {
+            kind, path: path.clone(), maps: maps.map(String::from).to_vec(), bytes: 42, mtime: 1,
+        };
+        let levels = level_sources::Found {
+            game: kind.game().key(), slug: kind.slug(), edition: "Xbox", path: path.clone(),
+            levels: maps.map(|stem| level_sources::Level {
+                stem: stem.into(), mode: level_sources::Mode::Multiplayer,
+            }).to_vec(),
+        };
+        let scan = Scan { sources: vec![source], unknown: vec![] };
+        app.set_content_for_shot(Found::for_test(t.0.clone(), scan, vec![levels]));
+        app.set_loaded_map("lockout");
+        for map in ["ascension", "lockout"] {
+            app.remember_level(Opened::Content {
+                slug: kind.slug().into(), path: path.display().to_string(), map: map.into(),
+            });
+        }
+        let recent = app.recent_levels();
+        let catalog = app.level_catalog("");
+        let both = resolve(&recent, &catalog);
+        assert_eq!(both.len(), 2);
+        assert!(both[0].entry.current && !both[1].entry.current);
+        app.dispatch(Action::ShowHome);
+        snap(&mut h, &mut app, &mut found, "home-open-and-recent");
+        h.scene.find("###workspace-resume").unwrap();
+        h.scene.find("###home-conversions").expect("the conversion notice takes its normal space");
+        let cards: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###get-started-recent-")).collect();
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert!(cards[0].label.ends_with("-ascension"));
+        let page = h.scene.windows.iter().find(|w| w.name.contains("##home-content")).unwrap();
+        for id in ["###get-started-open", "###get-started-new", "###home-devices"] {
+            let tile = h.scene.find(id).unwrap().0;
+            assert!(tile[1] >= page.inner[1] && tile[3] <= page.inner[3], "{id} {tile:?} outside {:?}", page.inner);
+        }
+    }
+    found.done();
+}
+
+#[test]
 fn home_names_unconverted_sources_and_opens_just_those_in_games() {
     use crate::app::content_sources::{Found, source_id};
     use cmd_import::{Install, Kind, Scan, Source};

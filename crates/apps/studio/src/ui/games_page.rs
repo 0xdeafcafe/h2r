@@ -1025,7 +1025,6 @@ fn card_look(item: &Item, picture: Option<(dear_imgui_rs::TextureId, [u32; 2])>)
         title: &item.title,
         line: &item.detail,
         badge: badge_of(item),
-        current: false,
     }
 }
 
