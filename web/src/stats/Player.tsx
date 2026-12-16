@@ -36,7 +36,7 @@ import PlayerFilms from "../theater/PlayerFilms";
 import { hms, longDate, num, ratio, usDate, usDateTime } from "./fmt";
 import { parseCommendations, type Commendations } from "../admin/bans";
 import { STATS_ROOT, gameHref, statsPath } from "../routes";
-import { fetchVariants, variantHref, type Variant } from "../lib/variants";
+import { fetchGameTypes, gameTypeHref, presetFileUrl, variantFileName, type GameTypeSummary } from "../lib/gameTypes";
 
 function useAccount() {
   const params = useParams<{ tag: string }>();
@@ -261,23 +261,31 @@ export function ServiceRecordPage() {
   );
 }
 
-/** The game variants they've published (GET /v1/variants?author=), the
- *  public ones; hidden when there are none or the server has no route. */
+/** The game types they've published (GET /v1/game-types?author=), the
+ *  public ones, each with its presets' files; hidden when there are none
+ *  or the server has no route. */
 function GameTypesPanel(props: { account: AccountState }) {
-  const [list, setList] = createSignal<Variant[]>([]);
+  const [list, setList] = createSignal<GameTypeSummary[]>([]);
   createEffect(on(() => [props.account.xuid, live.server().api] as const, ([xuid, api]) => {
     setList([]);
-    fetchVariants(api, xuid).then((items) => { if (props.account.xuid === xuid) setList(items.filter((v) => v.visibility === "public")); }, () => {});
+    fetchGameTypes(api, xuid).then((items) => { if (props.account.xuid === xuid) setList(items.filter((g) => g.visibility === "public")); }, () => {});
   }));
   return (
     <Show when={list().length}>
-      <Panel title="Game Types" sub="game variants they've published">
-        <ul class="s-mini-list">
+      <Panel title="Game Types" sub="game types they've published, with their presets">
+        <ul class="s-mini-list s-gametype-list">
           <For each={list()}>
-            {(v) => (
+            {(g) => (
               <li>
-                <A href={variantHref(v.id)}>{v.name}</A>
-                <span class="s-dim">{v.game_type}{v.script_name ? ` · scripted: ${v.script_name}` : ""} · {usDate(v.created)}</span>
+                <A href={gameTypeHref(g.hash)}>{g.name}</A>
+                <span class="s-dim">{g.presets.length ? `${g.presets.length} ${g.presets.length === 1 ? "preset" : "presets"}` : "no presets"} · {usDate(g.saved_at)}</span>
+                <Show when={g.presets.length}>
+                  <span class="s-gametype-presets">
+                    <For each={g.presets}>
+                      {(p) => <a href={presetFileUrl(live.server().api, g.hash, p)} download={variantFileName(p)} title={`Download the preset ${p}'s .h2variant`}>{p}</a>}
+                    </For>
+                  </span>
+                </Show>
               </li>
             )}
           </For>
