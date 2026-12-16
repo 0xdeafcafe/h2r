@@ -13,6 +13,8 @@ Stack: TypeScript, SolidJS, @solidjs/router, Vite, plain CSS, three.js for the
 
 ## Running
 
+The [Incursion facility lab](incursion/README.md) builds a separate local BSP layout viewer.
+
 ```sh
 cd web
 bun install
