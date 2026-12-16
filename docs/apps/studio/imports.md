@@ -39,7 +39,9 @@ share and the installer's latest line.
 The head runs across the page ([Page head](design-standards.md#page-head)):
 **Imports**, then the game filter, search and **Problems only**. The
 converted counts are the stat line under it, so the head holds still as
-they change. The running band sits under that. The maps by group fill the
+they change. The running band sits under that.
+
+The maps by group fill the
 list column on the left (a third of the page, 300 to 480 pt; 42 % under
 640 pt); a hairline parts it from the picked map's view on the right
 (`drawer::beside`). The list's first row, **Overview**, is picked until a
@@ -50,7 +52,9 @@ dot: a green dot for converted, amber for out of date or converted with
 errors, red for failed, accent while converting, a ring for not converted.
 Its status text (only for a problem, with the gap counts) and its stem sit at
 the right. In a narrow list (under 22 lines wide) the stem and status move
-below the title. Hover a shortened row to see its full text. A group opens
+below the title. Hover a shortened row to see its full text.
+
+A group opens
 when the search or **Problems only** changes, so a match is never behind a
 closed group; with no match the list says so and offers **Clear filters**.
 
