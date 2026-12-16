@@ -1822,6 +1822,8 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
+        // The next level's game is a first start, not the old one's reload.
+        self.reload_why = None;
     }
 
     /// A warm game's upkeep, once a frame: it goes when the map changes, the
