@@ -86,6 +86,7 @@ use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKi
 use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
+use crate::theme::tag_look::{self, Look};
 use crate::ui::controls;
 use crate::ui::controls::sheet;
 
@@ -1148,7 +1149,7 @@ impl<'a> Cx<'a, '_> {
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
-            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::FAINT } else { theme::TEXT };
+            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { tag_look::active().unset() } else { theme::TEXT };
             ui.text_colored(ink, controls::fit_text(ui, summary, room));
             self.hover(at, layout, r);
         }
@@ -1309,7 +1310,7 @@ impl Cx<'_, '_> {
             && !named.iter().any(|r| empty_list(r) && self.st.focus_target == Some((self.tag, r.address)));
         let mut section = String::new();
         // Lists and folds read as labels: dim, under the section titles.
-        let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
+        let _ink = theme::tree_label_ink(if tag_look::active() == Look::Dense { theme::TEXT } else { theme::DIM });
         let mut i = 0;
         while i < named.len() {
             let r = named[i];
@@ -1412,6 +1413,10 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
+        let _selected = tag_look::row(self.is_selected(r));
+        if tag_look::active() == Look::Dense && self.st.drawn.len() % 2 == 1 {
+            hierarchy::stripe(ui, self.grid().stacked);
+        }
         self.st.drawn.push(r.drawn());
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
         self.field(at, layout, r);
@@ -1512,7 +1517,8 @@ impl Cx<'_, '_> {
             let k = k as f32;
             place.w = place.w.min(k * 88.0 + (k - 1.0) * RUN_GAP);
         }
-        let ink = if selected || r.edited || r.saved_edited { theme::TEXT } else { theme::DIM };
+        let bright = selected || r.edited || r.saved_edited || tag_look::active() == Look::Dense;
+        let ink = if bright { theme::TEXT } else { theme::DIM };
         // A selectable's rectangle takes half the item spacing above it:
         // a label over its control starts that much down, so it stays in
         // its own row (beside, the frame padding keeps it there).
@@ -2036,7 +2042,7 @@ impl Cx<'_, '_> {
             let more = if b.len() > 8 { " …" } else { "" };
             let _mono = theme::push_code(ui);
             let text = controls::fit_text(ui, &format!("{hex}{more}"), self.value_width(r));
-            ui.text_colored(theme::FAINT, text);
+            ui.text_colored(tag_look::active().unset(), text);
             ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
             self.tail(r);
             return;
@@ -2098,11 +2104,12 @@ impl Cx<'_, '_> {
                     .map(|i| format!("{:#010x}", le(&b, 4 * i, 4)))
                     .collect();
                 let _mono = theme::push_code(ui);
-                ui.text_colored(if b.iter().all(|v| *v == 0) { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, &words.join(" "), value_width));
+                let ink = if b.iter().all(|v| *v == 0) { tag_look::active().unset() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, &words.join(" "), value_width));
             }
             Kind::Pad { .. } => {
                 let _mono = theme::push_code(ui);
-                ui.text_colored(theme::FAINT, controls::fit_text(ui, &hex(&b), value_width));
+                ui.text_colored(tag_look::active().unset(), controls::fit_text(ui, &hex(&b), value_width));
             }
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data => unreachable!(),
@@ -2356,8 +2363,8 @@ impl Cx<'_, '_> {
         let current = row::fixed_text(&f.kind, b).unwrap_or_default();
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
         ui.set_next_item_width(width.max(1.0));
-        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::FAINT);
-        let entered = ui.input_text("##v", text).hint("None").enter_returns_true(true).build();
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, tag_look::active().unset());
+        let entered = tag_look::input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
         let typed = text.clone();
         let refused = row::fixed_text_bytes(&typed, count).err();

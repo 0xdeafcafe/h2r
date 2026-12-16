@@ -324,10 +324,14 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     cx.label(at, layout, r);
     let width = cx.value_width(r);
     let origin = ui.cursor_screen_pos();
-    ui.dummy(ROW_PLOT);
+    let mut size = ROW_PLOT;
+    if theme::tag_look::active() != theme::tag_look::Look::Cards {
+        size[1] = theme::control_h();
+    }
+    ui.dummy(size);
     let on_plot = ui.is_item_clicked();
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-    plot(ui, origin, ROW_PLOT, &f, blend, ROW_COLUMNS);
+    plot(ui, origin, size, &f, blend, ROW_COLUMNS);
     cx.hover(at, layout, r);
     ui.same_line_with_spacing(0.0, 8.0);
     let words = well_words(&f);

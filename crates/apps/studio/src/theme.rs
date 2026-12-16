@@ -1718,7 +1718,7 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
     // SAFETY: as above.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
-    push_colour(StyleColor::Text, FAINT);
+    push_colour(StyleColor::Text, if tag_look::active() == tag_look::Look::Cards { FAINT } else { TEXT });
     push_colour(StyleColor::FrameBg, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::FrameBgHovered, rgba(0, 0, 0, 0.0));
     READ_ONLY.with(|d| d.set(d.get() + 1));
@@ -3223,16 +3223,19 @@ fn field_button_inked(
     // Read only: no face and no trail, the text faint (`ReadOnly`).
     let locked = read_only_now();
     let trail = if locked { Trail::None } else { trail };
-    if !locked {
+    let look = tag_look::active();
+    if look != tag_look::Look::Cards {
+        tag_look::button(&dl, [x, y], [x + w, y + control_h()], hovered || held);
+    } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
     }
-    let faint = faint || locked;
+    let faint = faint || (locked && look == tag_look::Look::Cards);
     let ty = text_top(ui, y, control_h());
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }
     let tx = x + 8.0 + lead;
-    dl.add_text([tx, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
+    dl.add_text([tx, ty], ink(if faint { look.unset() } else { TEXT }), &shown_text);
     if let Some(note) = note {
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
@@ -3243,7 +3246,10 @@ fn field_button_inked(
     }
     match trail {
         Trail::None => {}
-        Trail::Chevron => chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, DIM),
+        Trail::Chevron => {
+            let ink = if look == tag_look::Look::Cards { DIM } else { FAINT };
+            chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
+        }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
@@ -3348,7 +3354,7 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let inset = FOCUS_RING_W * 0.5;
     paint()
         .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(CONTROL_R)
+        .rounding(tag_look::active().radius())
         .thickness(FOCUS_RING_W)
         .build();
 }
@@ -3702,7 +3708,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
-    ui.input_text(&label, &mut text).auto_select_all(true).build();
+    tag_look::input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
     drop(hidden_text);
     pop_vars(1);
     if let Some(style) = sheet && !editing {
@@ -3720,7 +3726,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         }
         let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
         let shown = fit(ui, &value, (right - left).max(0.0));
-        let colour = if n.value == 0.0 || style.default == Some(n.value) { FAINT } else { TEXT };
+        let colour = if n.value == 0.0 || style.default == Some(n.value) { tag_look::active().unset() } else { TEXT };
         dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
         if shown != value && ui.is_item_hovered() {
             ui.set_item_tooltip(&n.rest);

@@ -100,7 +100,8 @@ impl<'a> Cx<'a, '_> {
         }
         ui.set_next_item_open(open);
         // Brighter than the field labels around it.
-        let _ink = theme::tree_label_ink(if empty { theme::DIM } else { theme::TEXT });
+        let dim = empty && theme::tag_look::active() != theme::tag_look::Look::Dense;
+        let _ink = theme::tree_label_ink(if dim { theme::DIM } else { theme::TEXT });
         crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
@@ -208,7 +209,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_pos_x(x0 + DOT);
         }
         ui.align_text_to_frame_padding();
-        ui.text_colored(if n == 0 { theme::FAINT } else { theme::TEXT }, &count);
+        ui.text_colored(if n == 0 { theme::tag_look::active().unset() } else { theme::TEXT }, &count);
         if n > 0 {
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
