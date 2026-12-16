@@ -86,6 +86,8 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         match class {
             Class::Narrow => {
                 assert!(view.drawn.outline.is_none() && view.drawn.aside.is_none(), "{size:?}: {view:?}");
+                // This weapon has a section and a list to jump between.
+                h.scene.find("###tag-path-sections").expect("Jump to replaces the outline");
                 // The aside's parts are buttons with counts that open the
                 // drawer, clear of the tabs; the tag's changes are its
                 // Changes tab alone.
@@ -290,6 +292,7 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     h.screenshot(&mut app, 4, &shots.join("tag-page-flat-1280x800.png")).unwrap();
     let view = app.tag_views.live.clone();
     assert!(view.drawn.outline.is_none(), "no outline for one section: {:?}", view.drawn);
+    assert!(h.scene.find("###tag-path-sections").is_err(), "no jump menu for a single destination");
     assert_eq!(view.path_bar.len(), 1, "the kind name alone: {:?}", view.path_bar);
     let at = h.scene.find("Speed##label").expect("Speed is drawn").1;
     h.mouse(at, false);

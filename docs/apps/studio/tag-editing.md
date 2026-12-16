@@ -797,8 +797,9 @@ carries a tab's underline. A list's crumb goes to the list; an element's
 opens that list's element picker. Too long, the middle crumbs fold to
 `…`, whose menu lists them; the first and the last two always show.
 
-On a narrow page **Jump to** leads it: the outline's sections and lists
-as a menu hung from it.
+On a narrow page **Jump to** leads the bar when the outline has at least
+two destinations. A single section without lists starts at the same edge
+as its card.
 
 ### The designed panel
 
