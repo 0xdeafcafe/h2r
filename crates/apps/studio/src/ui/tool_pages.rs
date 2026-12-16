@@ -7,7 +7,7 @@
 //! state, are the app's (`app::shell::tool_pages`).
 //!
 //! ```text
-//! ┌ strip ─ World │ Tags │ History × ───────────────────────────────┐
+//! ┌ strip ─ Home │ World │ History × ───────────────────────────────┐
 //! │ ◆ History  tool                                                  │
 //! │ ──────────────────────────────────────────────────────────────── │
 //! │ the tool's controls and body                                     │
@@ -87,9 +87,10 @@ mod tests {
             assert!(h.scene.find(&format!("##document-tabs>###page-{id}")).is_ok(), "{id} is in the strip");
 
             // Another page in front, then a second open: the same tab.
-            app.open_page("tags").unwrap();
+            app.open_page("home").unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();
-            assert_ne!(app.front_page(), Page::Link(page), "{id}");
+            assert!(app.home_front(), "{id}");
+            assert!(app.link_page_open(page), "{id} stays open behind Home");
             app.open_page(id).unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();
             assert_eq!(app.front_page(), Page::Link(page), "{id}");
@@ -126,7 +127,8 @@ mod tests {
             app.sync_tool_pages();
             assert_eq!(app.front_page(), Page::Link(page), "{page:?}");
             // A second open brings the same tab forward.
-            app.open_page("tags").unwrap();
+            app.open_page("home").unwrap();
+            assert!(app.home_front());
             open(&mut app);
             app.sync_tool_pages();
             app.open_page(page.key()).unwrap();

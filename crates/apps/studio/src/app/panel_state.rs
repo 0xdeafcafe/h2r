@@ -503,6 +503,9 @@ impl App {
     /// the order `ui::Studio::frame` builds them.
     pub fn panels_shown(&self) -> Vec<Panel> {
         use Panel as P;
+        if self.textures_in_front() {
+            return vec![P::TextureList, P::TextureCanvas, P::TextureInspector];
+        }
         let surface = self.surface();
         let mut out = match self.scope() {
             Scope::Project => vec![P::Browser, P::Levels],
