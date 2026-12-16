@@ -1282,7 +1282,7 @@ impl Cx<'_, '_> {
                 || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
-        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty());
         let section = sheet::Section {
             fields: named.len(),
             changed,
