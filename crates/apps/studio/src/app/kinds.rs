@@ -657,6 +657,7 @@ mod tests {
             assert!(!word.is_empty() && !word.contains('_'), "{code:?}: {word:?}");
             assert!(words.insert(word.to_ascii_lowercase()), "{word} is shared");
             assert_eq!(group_word(FourCC(*code)), Some(*word));
+            assert_eq!(group_label(FourCC(*code)), *word);
             assert_eq!(group_word(FourCC(code.map(|b| b.to_ascii_uppercase()))), Some(*word));
         }
         // The definitions and schema (82 groups) plus the extension table's
