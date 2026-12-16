@@ -94,8 +94,12 @@ fn open_map(dir: &std::path::Path) -> App {
         set.build().unwrap().0,
         Registry::builtin(),
     );
-    // Opening a loose map loads it on a worker; land it before reading tags.
+    // Opening a loose map loads it on a worker; land it, then read its tags
+    // on the UI thread (`adopt_tags` can leave the document to `sync_tags`).
     app.wait_loads();
+    app.sync_tags();
+    assert!(app.session.is_open(), "the fixture map opens");
+    assert!(app.tags.is_open(), "the fixture map's tags load: {:?}", app.tags.error);
     app.session.set_allow_growth(false);
     app.tags.allow_growth = false;
     app
