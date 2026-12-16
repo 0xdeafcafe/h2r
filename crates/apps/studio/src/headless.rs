@@ -2691,6 +2691,20 @@ mod tests {
         app: &mut App,
         tag: &str,
     ) -> (crate::play::testing::fake::Game, crate::play::testing::Temp, agent_proto::picture::Ring) {
+        let picture = publish_world_picture(h, app, tag);
+        h.frames(app, 3).unwrap();
+        assert!(h.studio.level_shows_game(), "the World shows the game's picture");
+        assert!(h.studio.viewport.shown().is_some(), "the World draws over the game's picture");
+        picture
+    }
+
+    /// The comparison checks the viewport after saving its PNG.
+    #[cfg(unix)]
+    pub(super) fn publish_world_picture(
+        h: &mut Headless,
+        app: &mut App,
+        tag: &str,
+    ) -> (crate::play::testing::fake::Game, crate::play::testing::Temp, agent_proto::picture::Ring) {
         use crate::play::picture::Picture;
         use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
         let game = crate::play::testing::fake::own_at_rest(&mut h.studio.play.play, app, tag);
@@ -2703,9 +2717,6 @@ mod tests {
         writer.publish(SlotMeta { camera: None, frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
         app.pairing.picture = Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, std::time::Instant::now()));
         app.preview.focus_game = true;
-        h.frames(app, 3).unwrap();
-        assert!(h.studio.level_shows_game(), "the World shows the game's picture");
-        assert!(h.studio.viewport.shown().is_some(), "the World draws over the game's picture");
         (game, temp, writer)
     }
 

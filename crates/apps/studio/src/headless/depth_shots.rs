@@ -87,9 +87,17 @@ impl Shots {
 
     fn world(&mut self, h: &mut Headless, t: &Temp) {
         let mut app = frame_sidebar_shots::opened_level(t);
-        let _picture = tests::world_picture(h, &mut app, "depth");
+        let _picture = tests::publish_world_picture(h, &mut app, "depth");
+        if let Err(e) = h.frames(&mut app, 3) {
+            self.problems.push(format!("{} {:?}: {e}", self.look, h.size));
+        }
+        app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.dispatch(Action::Select(Some((scenario_edit::BlockKind::NetgameFlags, 0))));
-        self.save(h, &mut app, "world", &["win:viewport", "win:##outliner-properties"]);
+        app.dispatch(Action::FocusSelected);
+        self.save(h, &mut app, "world", &["win:viewport", "win:##outliner-properties", "props-copy"]);
+        if !h.studio.level_shows_game() || h.studio.viewport.shown().is_none() {
+            self.problems.push(format!("{} {:?}: missing World picture", self.look, h.size));
+        }
     }
 }
 
