@@ -207,7 +207,8 @@ fn pose_light_picks_edits_saves_and_resets_the_stage_rig() {
     let saved = call(&mut api, &mut app, m::POSE_LIGHT, json!({"save_as": "Blue dusk"}));
     assert_eq!(saved["name"], "Blue dusk", "{saved}");
     let file = t.path("data").join(crate::app::stage_light::LIGHTS_FILE);
-    assert!(saved["saved"].as_str().is_some_and(|p| std::path::Path::new(p).is_file()), "{saved} ({})", file.display());
+    assert_eq!(saved["saved"].as_str().map(std::path::PathBuf::from), Some(file.clone()), "the rig is saved under the test's data root: {saved}");
+    assert!(file.is_file(), "{}", file.display());
     let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
     assert_eq!(listed["saved"][0]["name"], "Blue dusk", "{listed}");
 
