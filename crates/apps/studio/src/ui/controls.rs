@@ -1424,10 +1424,12 @@ mod tests {
                     let font = ui.current_font();
                     let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
                     assert_eq!(ui.current_font(), font);
-                    assert_eq!(dialog_width(ui, 760.0), 436.0);
+                    // Inside the 16 pt work area margin, each dialog has
+                    // a 12 by 8 pt inset below its 56 pt head.
+                    assert_eq!(dialog_width(ui, 760.0), 444.0);
                     assert_eq!(dialog_width(ui, 300.0), 300.0);
                     let origin = ui.cursor_pos();
-                    assert_eq!(origin, [16.0, 54.0]);
+                    assert_eq!(origin, [12.0, 64.0]);
                     ui.dummy([310.0, 30.0]);
                     let next = ui.cursor_pos();
                     if frame == 0 {
