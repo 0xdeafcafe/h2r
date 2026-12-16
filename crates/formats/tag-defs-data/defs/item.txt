@@ -92,10 +92,10 @@ group weap 0x3a0 retail=0x31c
   0x27c f32 active_camo_ding
   0x280 f32 active_camo_regrowth_rate
   0x284 u32 handle_node_id reserved=1 -- node name, zero on Xbox without a string relocation
-  0x288 string weapon_class
-  0x28c string weapon_name
-  0x290 i16 multiplayer_weapon_type -- E/V: 0 ordinary, 1 flag or bomb, 2 ball, 4 juggernaut powerup (0x101280, Zanzibar)
-  0x292 i16 weapon_type -- E/V: shotgun 1 (shell reload at 0x10271d), needler 2, plasma pistol 3, plasma rifle 4
+  0x288 string weapon_class label="Animation class" doc="Names the animation class a holder uses for this weapon, such as rifle or pistol."
+  0x28c string weapon_name label="Animation name" doc="Names this weapon's own animations inside its class in the holder's animation graph, such as sr for the sniper rifle."
+  0x290 enum16 multiplayer_weapon_type values=none|ctf_flag|oddball_ball|_|juggernaut_powerup -- E/V: 0 ordinary, 1 flag or bomb, 2 ball, 4 juggernaut powerup (0x101280, Zanzibar)
+  0x292 enum16 weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher -- E/V: shotgun 1 (shell reload at 0x10271d), needler 2, plasma pistol 3, plasma rifle 4
   0x294 enum16 tracking_type values=no_tracking|human_tracking|plasma_tracking
   0x296 pad 0x2
   0x298 pad 0x10 -- zero on Xbox, shared interface padding

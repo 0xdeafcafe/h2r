@@ -686,6 +686,9 @@ impl Studio {
         if std::mem::take(&mut app.preview.focus_game) {
             self.play.focus_level_game(app);
         }
+        // What the pointer was on last frame, before the bar and the strip
+        // clear it: an open peek closes when it moves to another row.
+        app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
         let level = bar::LevelMenu {
             open_menu: self.want_menu.take(),

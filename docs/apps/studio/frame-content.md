@@ -195,13 +195,14 @@ search.
 
 Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads group codes, type words, pasted paths (`path.vehicle`,
-`tag:vehi:path`) and ignores `halo 2`/`h2`. What the matches look like
-follows **View by**:
+`tag:vehi:path`) and ignores `halo 2`/`h2`. While words are typed, **View by**
+gives way to **Results** (List or Folders, `TagsHome::search_tree`, the
+API's `results`), and List is the default:
 
-| View by | While words are typed |
+| Results | While words are typed |
 |---|---|
 | Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
-| Type | A ranked list: exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder |
+| List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;
@@ -382,8 +383,13 @@ bench shows; none is Here alone.
 `node.peek` reads what a click would open without moving the chain: type,
 path, destination, reach and variants, whether the open level holds the node
 (`here`), who changes it, the actions (`place` only for placeable groups),
-and the edit strip. A hover on a chain link shows the same card
-(`peek_text`).
+and the edit strip. Space shows it as a card under the bar
+(`chain_row::peek_card`): the type's glyph and the name with its type in
+words, the path, then two columns of label and value (`frame::peek_rows`:
+Opens in, In, Here, Changed by, An edit goes to). Space or Esc closes it,
+and so do any click and the pointer reaching another row or chip
+(`frame::peek_stays`). A hover on a chain link shows the same facts as one
+block of text (`peek_text`).
 
 The edit strip marks level-only edits with a leading dot
 (`This level: lockout  1 of 23`). A tag reached from the repository edits
@@ -404,7 +410,7 @@ the full chain.
 
 | Key | Does (`shortcuts::TABLE`, everywhere) |
 |---|---|
-| Space | peek: the card of the chip the mouse is over (the bench in front's when none is); Space again or Esc closes it. The chain does not move |
+| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).
@@ -444,7 +450,7 @@ goes to the Agent panel's conversation
 | Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
 | Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. With more than one word, a row other than a field or a tag lists only when each word starts a word of its label, detail or shortcut (`app::commands::bar::starts_words`). When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`), unless the Ask row is there; no section count claims more than it lists |
 | Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
-| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with `Open the tag to preview it` (opening it shows one of its maps) |
 | Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
 | Ask row | **Ask the agent** with the query dim after it and an `Agent` chip (`Needs you`, off, while the agent waits on a question in Rush view), under its own **Agent** header, in All mode with a query (Go to has none). It comes first, so Enter sends, when the first row does not name the query or the bar was opened from the Agent panel; else it follows the results (`palette::ask_at` over `api::command::route`, [studio-chat.md](studio-chat.md#one-bar)). Its preview says where the text goes (the session's short id, or a new session) and what stands in the way (no sign-in, no Rush, the Agent panel's failure); its one action, **Send to agent** (`palette-ask`), sits at the preview's foot, under the heading and the text. With the Ask row first, the API's methods wait behind one **Show N API methods** row |
 | Sending | After the Ask row sends (`App::send_to_agent`), the bar, sized to fit (`palette::sending_height`), shows the message (the first 280 bytes), how its send stands (`palette::send_line`: starting the session, sending, waiting for a sign-in, or not sent with Rush's words) and that the reply opens in the Agent panel, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |

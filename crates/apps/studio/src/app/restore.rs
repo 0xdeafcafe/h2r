@@ -251,6 +251,7 @@ impl App {
                 "maps": self.frame.tags_home.maps,
                 "shared": self.frame.tags_home.shared,
                 "by_type": self.frame.tags_home.by_type,
+                "search_tree": self.frame.tags_home.search_tree,
             },
             "home": self.frame.home,
             "repository": self.frame.repository,
@@ -618,6 +619,7 @@ impl App {
             maps: home["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect(),
             shared: home["shared"].as_bool().unwrap_or_default(),
             by_type: home["by_type"].as_bool().unwrap_or_default(),
+            search_tree: home["search_tree"].as_bool().unwrap_or_default(),
         };
         // A session from before the tool panel had a width of its own kept
         // the World's share from a divider click: the panel's default stands.

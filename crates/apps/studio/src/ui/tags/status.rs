@@ -1,7 +1,8 @@
 //! The tag page's status bar, band F (docs/apps/studio/design-standards.md,
 //! "The tag document grid"): one row of Meta text on `CHROME`, its parts on
 //! one centre line inset the grid's edge from both ends. At the left the
-//! selection's facts (`path · +0x4C · 8 bytes`); in the middle the tag's
+//! selected field in words (`Parts 0 › Value`; on the Bytes tab with its
+//! offset and size, `· +0x4C · 8 bytes`); in the middle the tag's
 //! problems; pinned right, how edits reach a game (a click shows the Live
 //! tab), the tag's format, its size and the maps that hold it. A narrow
 //! document drops the size and the format first; the order never changes.
@@ -42,8 +43,9 @@ enum Live {
 /// The facts the bar says, gathered from the app.
 #[derive(Clone, Debug, PartialEq)]
 struct Facts {
-    /// The selected field: its path, offset and size.
-    selected: Option<(String, u32, u32)>,
+    /// The selected field: its path in words, and on the Bytes tab its
+    /// offset and size (`None` elsewhere: offsets are the Bytes tab's).
+    selected: Option<(String, Option<(u32, u32)>)>,
     problems: usize,
     live: Live,
     game: &'static str,
@@ -76,9 +78,15 @@ const NARROW: f32 = 720.0;
 fn parts(f: &Facts, w: f32) -> Vec<Part> {
     let part = |id, text: String, ink, side, click| Part { id, text, ink, side, click, dot: None };
     let mut out = Vec::new();
-    if let Some((path, at, len)) = &f.selected {
-        let bytes = if *len == 1 { "1 byte".to_owned() } else { format!("{len} bytes") };
-        out.push(part("##tag-status-selection", format!("{path} \u{b7} +{at:#x} \u{b7} {bytes}"), theme::FAINT, Side::Left, None));
+    if let Some((path, place)) = &f.selected {
+        let text = match place {
+            Some((at, len)) => {
+                let bytes = if *len == 1 { "1 byte".to_owned() } else { format!("{len} bytes") };
+                format!("{path} \u{b7} +{at:#x} \u{b7} {bytes}")
+            }
+            None => path.clone(),
+        };
+        out.push(part("##tag-status-selection", text, theme::FAINT, Side::Left, None));
     }
     if f.problems > 0 {
         let words = crate::app::frame::plural(f.problems, "problem", "problems");
@@ -114,13 +122,14 @@ fn facts(app: &mut App, a: &Address) -> Facts {
     };
     let tag = ::workspace::edits::key_text(key);
     let id = crate::app::tag_api::find_tag(app.shown_tags(), &tag);
+    let bytes_tab = app.frame.chain.current().is_some_and(|l| l.lens == "bytes");
     let selected = app
         .tag_views
         .live
         .selected
         .as_ref()
         .filter(|s| Some(s.tag) == id)
-        .map(|s| (s.path.as_str().to_owned(), s.at, s.len));
+        .map(|s| (s.path.words(), bytes_tab.then_some((s.at, s.len))));
     let issue = id.and_then(|id| crate::ui::frame::issue_of(app, id));
     let live = match (app.live.target(), issue) {
         (_, Some(Kind::Mismatch | Kind::Refused)) => Live::Blocked,
@@ -215,7 +224,7 @@ mod tests {
 
     fn facts() -> Facts {
         Facts {
-            selected: Some(("parts[0].value".into(), 0x4c, 8)),
+            selected: Some(("Parts 0 \u{203a} Value".into(), None)),
             problems: 1,
             live: Live::Linked("lockout".into()),
             game: "Halo 2",
@@ -233,7 +242,10 @@ mod tests {
             ids,
             ["##tag-status-selection", "##tag-status-problems", "##tag-status-live", "##tag-status-format", "##tag-status-size", "##tag-status-maps"]
         );
-        assert_eq!(list[0].text, "parts[0].value \u{b7} +0x4c \u{b7} 8 bytes");
+        // The selection in words; its offset and size only on the Bytes tab.
+        assert_eq!(list[0].text, "Parts 0 \u{203a} Value");
+        let bytes = Facts { selected: Some(("Parts 0 \u{203a} Value".into(), Some((0x4c, 8)))), ..facts() };
+        assert_eq!(parts(&bytes, 1440.0)[0].text, "Parts 0 \u{203a} Value \u{b7} +0x4c \u{b7} 8 bytes");
         assert_eq!(list[1].text, "! 1 problem");
         assert_eq!(list[2].text, "Live \u{b7} lockout");
         assert_eq!(list[2].dot, Some(true));
