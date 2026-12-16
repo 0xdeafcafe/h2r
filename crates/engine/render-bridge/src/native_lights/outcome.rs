@@ -41,6 +41,10 @@ pub struct Stage {
     /// `loading: <why>` (kept for a later frame) or `gap: <why>`.
     pub result: String,
     pub parts: Option<Parts>,
+    /// How many times the stage draws over its parts: a headlight's beam
+    /// splits its colour over several (`native_render::headlights::Beam`),
+    /// every other stage draws once.
+    pub passes: u32,
     /// What the pushed stage's record did on the GPU, the last time it
     /// ran: `drawn <n>` packets, `pending: <why>`, `skipped` (a Lighting
     /// that does not draw it) or `gap: <why>`.
@@ -108,6 +112,7 @@ mod tests {
             gel: None,
             result: "drawn".into(),
             parts: Some(Parts { met: 2, planned: 1, ..Parts::default() }),
+            passes: 1,
             record: None,
         };
         let o = Outcome {

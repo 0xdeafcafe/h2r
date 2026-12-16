@@ -24,11 +24,14 @@ pub const GEL_CORE: f32 = 0.35;
 /// strength").
 pub const DEFAULT_RANGE: f32 = 2.5;
 pub const MAX_RANGE: f32 = 4.0;
-/// `headlights.scale`'s default: a lamp at brightness 0.5 lights at about
-/// its full colour, still under 1, so the colour scale mode stays 0
-/// (headlights.md, "Reach and strength").
-pub const DEFAULT_SCALE: f32 = 2.0;
-pub const MAX_SCALE: f32 = 8.0;
+/// `headlights.scale`'s default: the lamp's colour A times 6, in three
+/// draws for a lamp at 0.5. A dark interior keeps the day's exposure band
+/// (adaptive-exposure.md), and the road meets the beam at a grazing angle
+/// (N·L about 0.2 at 5 units ahead of a lamp 1 unit up), so the floor
+/// needs several times the tag's colour to read (headlights.md, "Reach
+/// and strength").
+pub const DEFAULT_SCALE: f32 = 6.0;
+pub const MAX_SCALE: f32 = 16.0;
 
 /// The disc's strength at `r`, the distance from its centre over its
 /// radius: 1 inside [`GEL_CORE`], a smoothstep down to 0 at the rim and
@@ -67,19 +70,36 @@ pub fn gel_image() -> crate::gpu::Image {
     crate::gpu::Image::from_rgba(GEL_SIZE, GEL_SIZE, gel_level(GEL_SIZE), mips)
 }
 
-/// The constants of `light`'s beam:
+/// A headlight's beam: its constants and how many times its stage draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    pub constants: LightConstants,
+    /// The beam's stage draws this many times over the same parts. The
+    /// gel program blends `ONE, ONE`, so `n` draws light `n` times as
+    /// much, with no colour word over 1 and no change of mode.
+    pub passes: u32,
+}
+
+/// The most draws one beam takes: [`MAX_SCALE`] times a lamp at full
+/// colour 0.5.
+pub const MAX_PASSES: u32 = 8;
+
+/// The beam of `light`:
 ///
 /// - Its gel, or the soft disc ([`GEL`]) where the tag has none.
 /// - Its reach times `range`: the gel rows `c[33]`, `c[34]` and the depth
 ///   row `c[35]` (frame words 8 to 19) over `range`. The fog word
-///   (`oFog = dph(c[32] - v, c[35])`) then reaches a depth `range` times
-///   as far, and the gel's projective coordinates (`c[33]`, `c[34]` over
+///   (`oFog = dph(c[32] - v, c[35])`, which implementation 3 lights by as
+///   `1 - fog`) is 0 at the same depth and reaches 1 `range` times as
+///   far, and the gel's projective coordinates (`c[33]`, `c[34]` over
 ///   `c[35]`) are unchanged, so is the cone. The front test `c[36]` and
 ///   the origin `c[32]` stay.
-/// - Its colours A and B times `scale`, encoded again as `0x000497a0`
-///   encodes them: over 2 quartered (mode 2), over 1 halved (mode 1),
-///   clamped to `[0, 1]`.
-pub fn beam(mut light: LightConstants, range: f32, scale: f32) -> LightConstants {
+/// - Its colour A times `scale` in the light's own mode
+///   (`[0x00485a2c]`, which picks the program variant: the beam never
+///   changes it), split over [`Beam::passes`] draws so that no word is
+///   over 1. The draws together light as `0x000497a0` would encode the
+///   scaled colour. Colour B is the tag's: implementation 3 reads none.
+pub fn beam(mut light: LightConstants, range: f32, scale: f32) -> Beam {
     if light.gel.is_none() {
         light.gel = Some(GEL);
     }
@@ -88,26 +108,16 @@ pub fn beam(mut light: LightConstants, range: f32, scale: f32) -> LightConstants
             *w = (f32::from_bits(*w) / range).to_bits();
         }
     }
+    let mut passes = 1;
     if scale.is_finite() && scale >= 0.0 && scale != 1.0 {
-        let unit = [1.0, 2.0, 4.0][light.mode.min(2) as usize];
-        let linear = |c: [u32; 3]| c.map(|w| f32::from_bits(w) * unit * scale);
-        let (a, b) = (linear(light.colour_a), linear(light.colour_b));
-        let max = a.into_iter().chain(b).fold(0.0_f32, f32::max);
-        let (mode, quantum) = if max > 2.0 {
-            (2, 0.25)
-        } else if max > 1.0 {
-            (1, 0.5)
-        } else {
-            (0, 1.0)
-        };
-        let encode = |c: [f32; 3]| c.map(|v| (v * quantum).clamp(0.0, 1.0).to_bits());
-        light.mode = mode;
-        light.colour_a = encode(a);
-        light.colour_b = encode(b);
+        let scaled = light.colour_a.map(|w| f32::from_bits(w) * scale);
+        let max = scaled.into_iter().fold(0.0_f32, f32::max);
+        passes = (max.ceil() as u32).clamp(1, MAX_PASSES);
+        let n = passes as f32;
+        light.colour_a = scaled.map(|v| (v / n).clamp(0.0, 1.0).to_bits());
         light.frame[24..27].copy_from_slice(&light.colour_a);
-        light.frame[28..31].copy_from_slice(&light.colour_b);
     }
-    light
+    Beam { constants: light, passes }
 }
 
 /// The sphere a beam's parts are picked by, from the light's posed
@@ -198,43 +208,93 @@ mod tests {
     fn a_beam_takes_the_disc_and_reaches_further_with_the_same_cone() {
         let c = light();
         let b = beam(c, 1.0, 1.0);
+        assert_eq!(b.passes, 1);
+        let b = b.constants;
         assert_eq!(b.gel, Some(GEL), "no gel of its own: the disc");
         assert_eq!(b.frame, c.frame, "range 1 and scale 1 keep the rest");
         let own = LightConstants { gel: Some(0xe100_0906), ..c };
-        assert_eq!(beam(own, 1.0, 1.0).gel, Some(0xe100_0906), "its own gel is kept");
+        assert_eq!(beam(own, 1.0, 1.0).constants.gel, Some(0xe100_0906), "its own gel is kept");
 
-        let b = beam(c, 2.0, 1.0);
+        let b = beam(c, 2.0, 1.0).constants;
         let f = |l: &LightConstants, i: usize| f32::from_bits(l.frame[i]);
         for i in 8..20 {
             assert_eq!(f(&b, i), f(&c, i) / 2.0, "word {i} of c[33]..c[35]");
         }
         // The gel's projective coordinate along the beam is unchanged.
         let p = [3.0_f32, -1.0, 2.0];
-        let dph = |l: &LightConstants, row: usize| {
-            (0..3).map(|k| p[k] * f(l, row + k)).sum::<f32>() + f(l, row + 3)
+        let dph = |l: &LightConstants, row: usize, v: [f32; 3]| {
+            (0..3).map(|k| v[k] * f(l, row + k)).sum::<f32>() + f(l, row + 3)
         };
-        assert!((dph(&b, 8) / dph(&b, 16) - dph(&c, 8) / dph(&c, 16)).abs() < 1e-6);
+        assert!((dph(&b, 8, p) / dph(&b, 16, p) - dph(&c, 8, p) / dph(&c, 16, p)).abs() < 1e-6);
+        // The fog word `dph(c[32] - v, c[35])`, which the program lights
+        // by as `1 - fog`: half the tag's everywhere, so it is 0 where the
+        // tag's is (full light up to there) and reaches 1 (dark) twice as
+        // far past it.
+        let lamp = [4, 5, 6].map(|i| f(&c, i));
+        let fog = |l: &LightConstants, v: [f32; 3]| dph(l, 16, [0, 1, 2].map(|k| lamp[k] - v[k]));
+        for v in [p, [10.0, 4.0, -3.0], lamp] {
+            assert!((fog(&b, v) - fog(&c, v) / 2.0).abs() <= 1e-5 * fog(&c, v).abs().max(1.0), "{v:?}");
+        }
         for i in (0..8).chain(20..36) {
             assert_eq!(b.frame[i], c.frame[i], "word {i}: origin, front test and colours stay");
         }
     }
 
-    #[test]
-    fn a_beam_scales_its_colour_and_encodes_it_as_retail_does() {
-        let c = light();
-        let b = beam(c, 1.0, 2.0);
-        assert_eq!(b.mode, 0, "0.96 at most: mode 0 kept");
-        assert_eq!(b.colour_a.map(f32::from_bits), [0.8, 0.82, 0.96]);
-        assert_eq!(b.frame[24..27], b.colour_a);
-        let b = beam(c, 1.0, 4.0);
-        assert_eq!(b.mode, 1, "over 1: halved");
-        assert_eq!(b.colour_a.map(f32::from_bits), [0.8, 0.82, 0.96]);
-        let b = beam(b, 1.0, 2.0);
-        assert_eq!(b.mode, 2, "from mode 1, over 2: quartered");
-        assert_eq!(b.colour_a.map(f32::from_bits), [0.8, 0.82, 0.96]);
-        assert_eq!(beam(c, 1.0, 0.0).colour_a, [0; 3], "0 is dark");
+    /// What `0x000497a0` writes for a linear colour
+    /// (`engine::light_constants`, the colour block of `light_frame`):
+    /// over 2 quartered (mode 2), over 1 halved (mode 1), clamped.
+    fn retail_encode(linear: [f32; 3]) -> ([f32; 3], u32) {
+        let max = linear.into_iter().fold(0.0_f32, f32::max);
+        let (q, mode) = if max > 2.0 {
+            (0.25, 2)
+        } else if max > 1.0 {
+            (0.5, 1)
+        } else {
+            (1.0, 0)
+        };
+        (linear.map(|v| (v * q).clamp(0.0, 1.0)), mode)
     }
 
+    /// What a mode's words light at: the program variant of mode 1 doubles
+    /// them, of mode 2 quadruples them.
+    fn lit(words: [f32; 3], mode: u32) -> [f32; 3] {
+        words.map(|w| w * [1.0, 2.0, 4.0][mode as usize])
+    }
+
+    #[test]
+    fn a_beam_scales_its_colour_as_retail_would_encode_it_and_keeps_its_mode() {
+        let c = light();
+        let tag = c.colour_a.map(f32::from_bits);
+        let words = |b: &Beam| b.constants.colour_a.map(f32::from_bits);
+        for (scale, passes, pass_words, retail_words, retail_mode) in [
+            (1.0, 1, [0.4, 0.41, 0.48], [0.4, 0.41, 0.48], 0),
+            (2.0, 1, [0.8, 0.82, 0.96], [0.8, 0.82, 0.96], 0),
+            (4.0, 2, [0.8, 0.82, 0.96], [0.8, 0.82, 0.96], 1),
+        ] {
+            let b = beam(c, 1.0, scale);
+            let (want, mode) = retail_encode(tag.map(|v| v * scale));
+            assert_eq!((want, mode), (retail_words, retail_mode), "0x000497a0 at scale {scale}");
+            assert_eq!(b.constants.mode, 0, "scale {scale}: the light's own mode, never re-encoded");
+            assert_eq!(b.passes, passes, "scale {scale}");
+            assert_eq!(words(&b), pass_words, "scale {scale}");
+            assert_eq!(b.constants.frame[24..27], b.constants.colour_a);
+            let total = words(&b).map(|w| w * passes as f32);
+            assert_eq!(total, lit(want, mode), "scale {scale}: the draws together light as retail's words would");
+        }
+        // A lamp in mode 1 keeps mode 1: its words are halves.
+        let bright = LightConstants { mode: 1, ..c };
+        let b = beam(bright, 1.0, 4.0);
+        assert_eq!((b.constants.mode, b.passes), (1, 2));
+        assert_eq!(lit(words(&b).map(|w| w * 2.0), 1), lit(retail_encode(tag.map(|v| v * 2.0 * 4.0)).0, 2));
+        // Colour B is the tag's; 0 is dark; the draws are capped.
+        assert_eq!(beam(c, 1.0, 4.0).constants.colour_b, c.colour_b);
+        assert_eq!(beam(c, 1.0, 0.0).constants.colour_a, [0; 3], "0 is dark");
+        let b = beam(c, 1.0, 100.0);
+        assert_eq!(b.passes, MAX_PASSES);
+        assert!(words(&b).iter().all(|&w| w <= 1.0));
+        let b = beam(c, 1.0, DEFAULT_SCALE);
+        assert_eq!(b.passes, 3, "the default: 2.88 in three draws");
+    }
     #[test]
     fn the_frustum_reach_holds_the_deeper_frustum() {
         // A lamp at x = 1 pointing along +x, its apex half a unit behind,

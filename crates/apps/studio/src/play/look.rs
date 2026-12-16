@@ -146,7 +146,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("atmo.rayleigh" | "atmo.mie", _) => (0.0, 8.0),
         ("atmo.scale", _) => (0.001, 2.0),
         ("headlights.range", _) => (1.0, 4.0),
-        ("headlights.scale", _) => (0.0, 8.0),
+        ("headlights.scale", _) => (0.0, 16.0),
         ("moon.strength", _) => (0.0, 0.1),
         ("moon.colour", _) => (0.0, 2.0),
         ("moon.offset", _) => (-180.0, 180.0),

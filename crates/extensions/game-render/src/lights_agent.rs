@@ -330,6 +330,7 @@ pub fn host_json(handle: u32) -> Value {
                 "implementation": s.implementation,
                 "gel": s.gel.map(|g| format!("{g:#010x}")),
                 "result": s.result,
+                "passes": s.passes,
                 "parts": s.parts.map(|p| json!({
                     "met": p.met,
                     "planned": p.planned,
@@ -538,6 +539,7 @@ mod tests {
             gel: Some(0xfffe_fffe),
             result: "drawn".into(),
             parts: Some(Parts { met: 4, planned: 2, refused: 1, pending: 0, objects: 3 }),
+            passes: 3,
             record: None,
         };
         outcome::record(handle, Outcome {
@@ -557,6 +559,7 @@ mod tests {
         assert_eq!(host["vehicle"], true);
         assert_eq!(host["stages"][0]["gel"], "0xfffefffe");
         assert_eq!(host["stages"][0]["parts"]["met"], 4);
+        assert_eq!(host["stages"][0]["passes"], 3);
         assert_eq!(host["stages"][0]["record"], "drawn 6");
         outcome::clear();
     }

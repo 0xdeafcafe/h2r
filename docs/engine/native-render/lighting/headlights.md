@@ -13,7 +13,7 @@ retail's program with the light's own constants, unchanged.
 | Program (layer 12) | retail's choice: 3, or 0 for a bright colour B | 3, `lightaccum_frustum_no_specular_gel_tex` |
 | Gel (texture 10) | the tag's; none for a gel-less tag | the tag's, else the renderer's soft disc |
 | Reach | the tag's falloff and cutoff | times `headlights.range` (2.5) |
-| Colour | the tag's | times `headlights.scale` (2) |
+| Colour | the tag's | colour A times `headlights.scale` (6), over several draws |
 
 ## Which lights
 
@@ -46,9 +46,9 @@ headlight.
 |---|---|---|
 | Gel | the tag's gel bitmap, else the soft disc under datum `0xfffe_fffe` (no tag has index `0xfffe`); the world's gels hold it from load | `native_render::headlights::{GEL, gel_image}`, `native_lights_glue::gels` |
 | Program | an unshadowed frustum with a gel bound takes implementation 3 in layer 12 when drawn as a beam; layer 13 is retail's | `light_passes::spot_implementation` |
-| Reach | `c[33]`, `c[34]` and `c[35]` (frame words 8 to 19) divided by the range. The fog word `dph(c[32] - v, c[35])` then reaches that much further, and the gel's projective coordinates (rows `c[33]`, `c[34]` over `c[35]`) are unchanged, so the cone keeps the tag's angles | `headlights::beam` |
+| Reach | `c[33]`, `c[34]` and `c[35]` (frame words 8 to 19) divided by the range. Implementation 3 lights by `1 - fog` (its final combiner), and the fog word `dph(c[32] - v, c[35])` is then 0 at the same depth and reaches 1 that much further, and the gel's projective coordinates (rows `c[33]`, `c[34]` over `c[35]`) are unchanged, so the cone keeps the tag's angles | `headlights::beam` |
 | Parts | the posed frustum (the candidate's `LightVolume::Projected`: apex, axis, far depth and far half-extents) made `range` times as deep, in one sphere from apex to far face: the structure parts and the open view's objects it meets. The record's bounds (`+0x18`, `+0x24`) are not read; with no posed volume, those bounds scaled about the lamp (`c[32]`) | `headlights::frustum_reach`, `headlights::reach`, `host::parts`, `first_person::wanted` |
-| Colour | colours A and B times the scale, encoded again as `0x000497a0` does: over 2 quartered (mode 2), over 1 halved (mode 1), clamped to `[0, 1]` | `headlights::beam` |
+| Colour | colour A times the scale in the light's own mode (`[0x00485a2c]`), split evenly over `ceil` of its largest channel draws (at most 8) so no word is over 1; the stage is pushed that many times over the same prepared parts, and the gel program's `ONE, ONE` blend adds them up. The draws together light as `0x000497a0`'s encoding of the scaled colour would. The mode is never changed: it picks the program variant (integers 0 and 1), and re-encoding into mode 1 or 2 drew the beam darker and tinted (**E**, 03a). Colour B is the tag's: implementation 3 reads none | `headlights::beam`, `host::host_light_passes` |
 | Switch | `headlights.beam` 0 draws the one retail stage under every Lighting | `glow_lights::headlights_active` (the param, and the last walk drew Dynamic) |
 
 ### The soft disc
@@ -64,7 +64,7 @@ of view and height stretch.
 | Value | Default | Range | Why |
 |---|---|---|---|
 | `headlights.range` | 2.5 | 1 to 4 | A lamp of falloff 3 and cutoff 6 world units fades from 7.5 and ends near 15. At a Warthog's road speed that is one to two seconds of road ahead. 1 is the tag's reach. (**Design**) |
-| `headlights.scale` | 2 | 0 to 8 | A lamp at brightness 0.5 lights at about its full colour (at most 0.96), so the colour scale mode stays 0 and the lit materials keep the program variants retail made for it. (**Design**) |
+| `headlights.scale` | 6 | 0 to 16 | A dark interior keeps the day's exposure band ([adaptive-exposure.md](adaptive-exposure.md)), so the beam gets no lift from the eye. The road meets it at a grazing angle: 5 units ahead of a lamp 1 unit up, N·L is about 0.2, and an albedo of 0.4 leaves 0.08 of the light's colour. The tag's colour (about 0.5) then reads near black, as retail's does; 6 gives the floor about 0.25 at full beam. A lamp at 0.5 draws in 3 passes, at 16 in 8. (**Design**: settle on the lab) |
 
 The fog is the only distance falloff of implementation 3 (no
 attenuation volume), so the light at a given share of the reach is the
@@ -91,8 +91,13 @@ leaves the headlights dark at night, beam or not (**S** for 03a: see
   named once as a gap (`not drawn, lights: host: samples an unloaded
   gel`); the beam binds the disc.
 - A shadowed vehicle lamp keeps the shadowed path and its own reach.
-- Implementation 3 has no specular term: the beam is diffuse with the
+- Implementation 3 has no specular term and reads no colour B: the beam is diffuse with the
   bump's N·L.
+- No specular for a headlight under any Lighting: layer 13 draws only
+  for a light with pass flag bits 0 and 1 (`render_light_passes`,
+  [native-lights-constants.md](native-lights-constants.md)), and a
+  frustum has no bit 0. A bright colour B only sets bit 1, which picks
+  retail's layer-12 program 0; the beam takes 3 over it.
 - Incursion's built ground and quick instances light by their own pass,
   `game-render/src/instance_draw/lamp.rs`, which keeps the tag's reach
   ([flashlight-spot.md](flashlight-spot.md), "Incursion surfaces").

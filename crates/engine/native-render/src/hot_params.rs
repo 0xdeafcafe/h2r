@@ -167,7 +167,7 @@ pub fn declare_lightmap_params(hub: &Hub) {
     hub.declare_param_with(
         "headlights.scale",
         crate::headlights::DEFAULT_SCALE,
-        "Dynamic headlight strength, times the tag's colour (0 to 8)",
+        "Dynamic headlight strength, times the tag's colour (0 to 16)",
         crate::glow_lights::set_headlights_scale,
     );
     hub.declare_param_with(

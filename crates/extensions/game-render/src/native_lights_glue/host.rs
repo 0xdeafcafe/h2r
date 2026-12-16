@@ -76,9 +76,9 @@ fn headlight_beam(
     frame: Option<(&frame_scene::LightVolume, [f32; 3])>,
     range: f32,
     scale: f32,
-) -> (LightConstants, [f32; 3], f32) {
+) -> (native_render::headlights::Beam, [f32; 3], f32) {
     use native_render::headlights::{beam, frustum_reach, reach};
-    let constants = beam(*light.constants, range, scale);
+    let made = beam(*light.constants, range, scale);
     let posed = match frame {
         Some((&frame_scene::LightVolume::Projected { origin, axis, far, far_extent, .. }, position)) => {
             frustum_reach(origin, axis, position, far, far_extent, range)
@@ -86,7 +86,7 @@ fn headlight_beam(
         _ => None,
     };
     let (origin, radius) = posed.unwrap_or_else(|| reach(light.constants, light.origin, light.radius, range));
-    (constants, origin, radius)
+    (made, origin, radius)
 }
 
 /// The posed volume and lamp position of `light`'s candidate.
@@ -123,6 +123,7 @@ impl Trace {
             gel: light.constants.gel,
             result,
             parts: None,
+            passes: 1,
             record: None,
         });
     }
@@ -405,10 +406,10 @@ impl Glue {
             if sphere.takes_headlight(vehicle) {
                 use native_render::glow_lights::{headlights_range, headlights_scale};
                 let retail = self.traced(mem, ready, sphere, view, Draws::Replaced, light.handle, trace);
-                let (constants, origin, radius) =
+                let (made, origin, radius) =
                     headlight_beam(sphere, posed_frame(light), headlights_range(), headlights_scale());
-                let beam = Sphere { origin, radius, constants: &constants, spot: true };
-                let drawn = self.traced(mem, ready, beam, view, Draws::Spot, light.handle, trace);
+                let beam = Sphere { origin, radius, constants: &made.constants, spot: true };
+                let drawn = self.traced_passes(mem, ready, beam, view, Draws::Spot, light.handle, trace, made.passes);
                 if retail == Some(false) && drawn == Some(false) {
                     no_part(light.handle);
                     return ("headlight", Some("meets no lit part in the view".into()));
@@ -436,8 +437,25 @@ impl Glue {
         handle: u32,
         trace: &mut Trace,
     ) -> Option<bool> {
+        self.traced_passes(mem, ready, light, view, draws, handle, trace, 1)
+    }
+
+    /// [`Self::traced`] for a stage drawn `passes` times over the same
+    /// parts (a headlight's beam, `native_render::headlights::Beam`).
+    #[allow(clippy::too_many_arguments)]
+    fn traced_passes(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: Sphere<'_>,
+        view: (&[u16], &[u16]),
+        draws: Draws,
+        handle: u32,
+        trace: &mut Trace,
+        passes: u32,
+    ) -> Option<bool> {
         LAST_PARTS.with(|p| p.set(None));
-        let result = self.host_light(mem, ready, light, view, draws, Some(handle));
+        let result = self.host_light_passes(mem, ready, light, view, draws, Some(handle), passes);
         let c = light.constants;
         let implementation = if light.spot {
             engine::light_passes::spot_implementation(DIFFUSE_LAYER as u32, c.flags, c.definition_flags as u8, 0, c.gel.is_some())
@@ -451,6 +469,7 @@ impl Glue {
             implementation,
             gel: c.gel,
             result: stage_text(&result),
+            passes,
             parts: LAST_PARTS.with(|p| p.take()),
             record: None,
         });
@@ -472,9 +491,29 @@ impl Glue {
         draws: Draws,
         trace: Option<u32>,
     ) -> Result<bool, Keep> {
+        self.host_light_passes(mem, ready, light, view, draws, trace, 1)
+    }
+
+    /// [`Self::host_light`] pushed `passes` times: the same prepared draws,
+    /// which an additive program adds up. The last carries `trace`.
+    #[allow(clippy::too_many_arguments)]
+    fn host_light_passes(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: Sphere<'_>,
+        view: (&[u16], &[u16]),
+        draws: Draws,
+        trace: Option<u32>,
+        passes: u32,
+    ) -> Result<bool, Keep> {
         let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
             return Ok(false);
         };
+        for _ in 1..passes {
+            let stage = RunPass { light: prepared.clone(), draws, trace: None };
+            push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
+        }
         let stage = RunPass { light: prepared, draws, trace };
         push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         Ok(true)
@@ -895,7 +934,9 @@ mod tests {
         let ids = |got: Vec<(usize, usize, WorldDraw)>| got.iter().map(|(l, i, d)| (*l, *i, d.first_index)).collect::<Vec<_>>();
         let retail = parts(draws.iter(), &materials, sphere);
         assert_eq!(ids(retail), [(12, 0, 10)], "retail: the specular program, the near part");
-        let (constants, origin, radius) = headlight_beam(sphere, None, 2.0, 1.0);
+        let (made, origin, radius) = headlight_beam(sphere, None, 2.0, 1.0);
+        assert_eq!(made.passes, 1, "scale 1: one draw");
+        let constants = made.constants;
         assert_eq!(constants.gel, Some(native_render::headlights::GEL));
         assert_eq!((origin, radius), ([0.0; 3], 4.0));
         let beam = Sphere { origin, radius, constants: &constants, spot: true };
