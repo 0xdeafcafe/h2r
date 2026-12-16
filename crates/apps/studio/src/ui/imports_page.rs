@@ -207,8 +207,10 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
         on: only,
         tip: if evolved { "Show containers and assets with errors or deferred decoding" } else { "Show maps that are not converted, or have errors or skipped tags" },
     }];
-    use controls::page_head::{acts_width, filter_width};
-    let right = if bare { filter_width(ui, &options) } else { filter_width(ui, &options) + SEARCH_W + acts_width(ui, &acts) + 2.0 * controls::page_head::GAP };
+    // The sources are the Games page's: one command there from every game.
+    let games_act = [drawer::Act::button("Open Games", "imports-open-games", ButtonKind::Ghost).tip("The discs and maps in your disc folder")];
+    use controls::page_head::{GAP, acts_width, filter_width};
+    let right = filter_width(ui, &options) + GAP + acts_width(ui, &games_act) + if bare { 0.0 } else { SEARCH_W + acts_width(ui, &acts) + 2.0 * GAP };
     let mut head = controls::page_head(ui, (icon::PACKAGE, theme::DIM), "Imports", "", right);
     if let Some(i) = head.filter("imports-game", &options, tab) {
         app.imports.tab = i;
@@ -220,10 +222,14 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
         head.search("imports-search", if evolved { "Search maps and assets" } else { "Search maps" }, &mut app.imports.query, SEARCH_W);
         clicked = head.acts(&acts);
     }
+    let open_games = head.acts(&games_act).is_some();
     head.end();
     controls::stat_line(ui, &parts);
     if clicked == Some(0) {
         app.imports.only_problems = !only;
+    }
+    if open_games {
+        app.dispatch(crate::app::Action::OpenPage(crate::app::shell::LinkPage::Games.key().into()));
     }
 }
 

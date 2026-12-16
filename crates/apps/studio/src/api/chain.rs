@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::nodes::index_of;
-use super::{P, Reply, err};
+use super::{P, Reply, RpcError, err};
 use crate::app::App;
 use crate::app::frame::{self, Link};
 use crate::app::places;
@@ -132,7 +132,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     let scope = frame::scope_for(
         &app.frame.chain,
         app.loaded_map(),
-        ask.or_else(|| app.frame.repository.then_some("repository")),
+        ask,
     );
     let link = Link {
         address,
@@ -147,7 +147,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     } else {
         app.frame.chain.open(link)
     };
-    app.frame.home = false;
+    app.leave_home();
     if let Some(tool) = tool {
         app.choose_level_tab(tool);
     }
@@ -183,11 +183,38 @@ fn close(app: &mut App, p: &P) -> Reply {
     Ok(json!({"cursor": app.frame.chain.cursor, "links": app.frame.chain.links.len(), "bench": bench_json(app, ix.as_deref())}))
 }
 
+/// `library: {open?, width?, scope?}`: show or fold the sidebar, size it, set its scope.
+fn apply_library(app: &mut App, v: &Value) -> Result<(), RpcError> {
+    let l = P(v);
+    if let Some(scope) = l.opt_str("scope")? {
+        let scope = frame::LibraryScope::parse(scope).ok_or_else(|| err(code::INVALID_PARAMS, format!("library.scope: {scope:?} is not scenario or all")))?;
+        if scope == frame::LibraryScope::Scenario && !app.session.is_open() {
+            return Err(err(code::REFUSED, "library.scope: open a scenario first"));
+        }
+        app.set_library_scope(scope);
+    }
+    if let Some(w) = v.get("width").and_then(Value::as_f64) {
+        app.frame.library.set_width(w as f32);
+    }
+    match v.get("open").and_then(Value::as_bool) {
+        Some(true) => app.frame.library.show(),
+        Some(false) => app.frame.library.fold(),
+        None => {}
+    }
+    Ok(())
+}
+
+/// The tag library sidebar: whether it shows, its width, scope and overlay.
+pub(super) fn library_json(app: &App) -> Value {
+    let l = &app.frame.library;
+    json!({"open": l.showing(), "width": l.open_width(), "scope": l.scope.id(), "overlay": l.overlay})
+}
+
 /// The frame's home, the Map home's tool, the divider, the drawer and the
 /// Map tags list.
 fn layout_json(app: &App) -> Value {
     json!({
-        "home": if app.frame.repository { "tags" } else { "map" },
+        "library": library_json(app),
         "here": crate::app::bench_share::split(app).percent(),
         "level_tab": app.level_tab().map(|tab| tab.id()),
         "here_by": crate::app::bench_share::by(app),
@@ -233,7 +260,7 @@ fn sidebar_groups_json(app: &App) -> Value {
 fn layout(app: &mut App, p: &P) -> Reply {
     let tab = p.opt_str("level_tab")?.map(|label| {
         crate::app::level_tab::LevelTab::parse(label)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}: outliner, tags, environment, geometry, playtest, scripts or cinematics")))
+            .ok_or_else(|| err(code::INVALID_PARAMS, if matches!(label.to_ascii_lowercase().as_str(), "tags" | "scenario tags") { format!("level_tab {label:?}: the scenario tags are the tag library sidebar; set library: {{scope: \"scenario\"}}") } else { format!("unknown level tab {label:?}: outliner, environment, geometry, playtest, scripts or cinematics") }))
     }).transpose()?;
     let split = p.get("here").filter(|v| !v.is_null()).map(|v| {
         v.as_u64().and_then(frame::Split::from_percent)
@@ -245,11 +272,10 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;
-    let home = p.opt_str("home")?.map(|id| match id {
-        "map" => Ok(false),
-        "tags" => Ok(true),
-        _ => Err(err(code::INVALID_PARAMS, format!("unknown home {id:?}: map or tags"))),
-    }).transpose()?;
+    if p.opt_str("home")?.is_some() {
+        return Err(err(code::INVALID_PARAMS, "home: the Tags home is the tag library sidebar; set library: {open, width, scope}"));
+    }
+    let library = p.0.get("library").cloned();
     let mut tags = app.frame.map_tags.clone();
     let mut home_tags = app.frame.tags_home.clone();
     if let Some(filter) = p.get("tags") {
@@ -332,33 +358,20 @@ fn layout(app: &mut App, p: &P) -> Reply {
         }
     }
 
-    if home == Some(false) && tab.is_none() && app.level_tab().is_none() {
-        return Err(err(code::REFUSED, "open a level to show the Scenario home"));
-    }
     if let Some(tab) = tab && !app.choose_level_tab(tab) {
         return Err(err(code::REFUSED, "open a level to select its tool"));
-    }
-    match home {
-        // The Tags home: the repository, the chain back at Here.
-        Some(true) => {
-            app.frame.home = false;
-            app.frame.repository = true;
-            app.frame.chain.restore(None);
-        }
-        Some(false) if tab.is_none() => {
-            let tab = app.level_tab().unwrap_or_default();
-            app.choose_level_tab(tab);
-        }
-        _ => {}
     }
     if let Some(split) = split {
         crate::app::bench_share::set_user(app, split);
     }
     if let Some(drawer) = drawer {
         if drawer.is_some() {
-            app.frame.home = false;
+            app.leave_home();
         }
         app.frame.drawer = drawer;
+    }
+    if let Some(l) = library {
+        apply_library(app, &l)?;
     }
     // Find uses outlines the placements that reach the tag, as the list does.
     if tags.uses_of != app.frame.map_tags.uses_of {

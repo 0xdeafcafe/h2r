@@ -695,7 +695,7 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let t = Temp::new("shell-panel-outliner");
     let mut app = app(&t);
     let mut api = Api::new();
-    app.choose_level_tab(LevelTab::Tags);
+    app.choose_level_tab(LevelTab::Environment);
     call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "outliner"}));
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
     let mut blank = App::new();
@@ -862,7 +862,8 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     assert_eq!(app.env_tab.now, "bounce");
     assert!(app.lightmaps_shown());
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
-    assert!(app.frame.home);
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
+    assert_eq!(app.page_key(app.front_page()), "games");
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
@@ -878,9 +879,9 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
     let mut api = Api::new();
     let scope = app.scope();
     for d in Drawer::ALL {
-        app.frame.home = true;
+        app.show_home();
         call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":d.id()}));
-        assert!(!app.frame.home);
+        assert!(!app.home_front());
         assert_eq!(app.frame.drawer, Some(d));
         assert_eq!(app.scope(), scope);
     }
@@ -1097,4 +1098,77 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     // And the bar never lists itself as a method row.
     let rows = call(&mut api, &mut app, m::COMMAND_LIST, json!({"query": "> shell.command"}));
     assert!(!rows["entries"].as_array().unwrap().iter().any(|r| r["id"] == "method:shell.command"));
+}
+
+/// Get Started is a page of the strip like Devices: it is there from the
+/// start, `shell.open {page: "home"}` brings it forward over an open level,
+/// `shell.close` takes it off the strip while another page is open and
+/// refuses while it is alone, and `home` is true while it is in front.
+#[test]
+fn get_started_is_a_page_of_the_strip() {
+    let t = Temp::new("get-started-tab");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let strip = |v: &Value| -> Vec<String> {
+        v["frame"]["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect()
+    };
+
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!((tabs["frame"]["front"].clone(), tabs["home"].clone()), (json!("world"), json!(false)));
+    assert!(strip(&tabs).contains(&"home".to_owned()), "{:?}", strip(&tabs));
+
+    let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
+    assert_eq!((opened["page"].clone(), opened["home"].clone(), opened["front"].clone()), (json!("home"), json!(true), Value::Null));
+    assert!(app.session.is_open(), "Get Started leaves the level open");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
+    let entry = tabs["frame"]["strip"].as_array().unwrap().iter().find(|p| p["key"] == "home").unwrap();
+    assert_eq!((entry["title"].clone(), entry["front"].clone()), (json!("Get Started"), json!(true)));
+
+    let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": "home"}));
+    assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")));
+    let reopened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
+    assert_eq!(reopened["page"], "home");
+    assert!(strip(&reopened).contains(&"home".to_owned()));
+
+    // Alone: refused, with why.
+    let mut blank = App::new();
+    let tabs = call(&mut api, &mut blank, m::SHELL_TABS, Value::Null);
+    assert_eq!((strip(&tabs), tabs["home"].clone()), (vec!["home".to_owned()], json!(true)));
+    let refused = api.call(&mut blank, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+    assert!(refused.message.contains("only page"), "{}", refused.message);
+}
+
+/// `shell.open {page: "tags"}` and `shell.panel` name the tag library
+/// sidebar: it shows (docked open in a wide window), the page in front
+/// stays, and the answer carries `library`. `scenario-tags` and `map-tags`
+/// also set the scope, and need a level.
+#[test]
+fn shell_open_tags_shows_the_library_sidebar_and_keeps_the_front() {
+    let t = tabbed::Temp::new("shell-library");
+    let mut app = tabbed::app(&t.0);
+    let mut api = Api::new();
+    app.frame.library.window = 1440.0;
+    app.frame.library.fold();
+    let front = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["front"].clone();
+
+    let v = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert_eq!(v["library"]["open"], true, "{v}");
+    assert_eq!(v["page"], front, "the sidebar is no page: the front stays");
+    assert!(app.frame.library.focus, "its search takes the keys");
+    let keys: Vec<String> = v["frame"]["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
+    assert!(!keys.contains(&"tags".to_owned()), "no Tags tab: {keys:?}");
+
+    for (id, scope) in [("scenario-tags", "scenario"), ("map-tags", "scenario"), ("repository", "all"), ("tags-home", "all"), ("library", "all")] {
+        let v = call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": id}));
+        assert_eq!((v["panel"].clone(), v["library"]["scope"].clone(), v["library"]["open"].clone()), (json!("library"), json!(scope), json!(true)), "{id}");
+    }
+
+    // A scenario's tags need a scenario.
+    let mut blank = App::new();
+    let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "scenario-tags"})).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    let v = call(&mut api, &mut blank, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert_eq!(v["library"]["scope"], "all", "{v}");
 }

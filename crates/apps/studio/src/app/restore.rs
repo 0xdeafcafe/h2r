@@ -244,8 +244,9 @@ impl App {
             "tool": self.tool.title(),
             "split": self.bench_share.json(),
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
-            "panels": self.frame.panels.map(PanelLayout::snapshot),
-            "docks": self.frame.docks.each_ref().map(|d| d.snapshot()),
+            "panel": self.frame.panel.snapshot(),
+            "dock": self.frame.dock.snapshot(),
+            "library": self.frame.library.snapshot(),
             "widths": self.frame.widths.snapshot(),
             "tags_home": {
                 "maps": self.frame.tags_home.maps,
@@ -253,8 +254,7 @@ impl App {
                 "by_type": self.frame.tags_home.by_type,
                 "search_tree": self.frame.tags_home.search_tree,
             },
-            "home": self.frame.home,
-            "repository": self.frame.repository,
+            "home": self.home_front(),
             "drawer": self.frame.drawer.map(Drawer::id),
             "chat": self.chat_session,
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
@@ -306,7 +306,7 @@ impl App {
             offer.held = snapshot.is_some();
         }
         self.frame.held_session = snapshot.map(|snapshot| HeldSession { snapshot, continuing: false, failed: None });
-        self.frame.home = true;
+        self.show_home();
     }
 
     /// The user has opened something of their own since the start: a
@@ -316,7 +316,6 @@ impl App {
         self.loaded.is_some()
             || self.opened_package.is_some()
             || self.loaded_halo1().is_some()
-            || self.frame.repository
             || self.front_doc().is_some()
     }
 
@@ -415,7 +414,7 @@ impl App {
         self.frame.safe_start = None;
         self.apply_restore(&snapshot);
         if plan.opens() && !plan.repository {
-            self.frame.home = false;
+            self.leave_home();
             if let Some(held) = self.frame.held_session.as_mut() {
                 held.continuing = true;
             }
@@ -451,7 +450,7 @@ impl App {
         let held = self.frame.held_session.as_mut().expect("checked above");
         held.continuing = false;
         held.failed = Some("The last session did not reopen. The log says why; choose Continue to try again or pick something else.".to_owned());
-        self.frame.home = true;
+        self.show_home();
         true
     }
 
@@ -609,10 +608,14 @@ impl App {
             .filter_map(|(key, label)| Some((key.clone(), super::level_tab::LevelTab::parse(label.as_str()?)?)))
             .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
-        self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
+        // A session kept before the one layout held one for each of the
+        // repository and the map: the map's is the one kept.
+        let kept = |key: &str, old: &str| if snap[key].is_null() { &snap[old][1] } else { &snap[key] };
+        self.frame.panel = PanelLayout::restore(kept("panel", "panels"));
+        self.frame.library = super::frame::LibraryState::restore(&snap["library"]);
         // A layout kept before the regions were fixed (a tree of splits
         // and floating panels) gives the default (`Dock::restore`).
-        self.frame.docks = std::array::from_fn(|i| super::dock::Dock::restore(&snap["docks"][i]));
+        self.frame.dock = super::dock::Dock::restore(kept("dock", "docks"));
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
         let home = &snap["tags_home"];
         self.frame.tags_home = super::frame::TagsHome {
@@ -626,8 +629,6 @@ impl App {
         if snap["widths"].is_null() {
             self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
         }
-        self.frame.home = snap["home"].as_bool().unwrap_or_default();
-        self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
         self.game_window.restore(&snap["game_window"]);
         self.chat_session = snap["chat"].as_str().filter(|id| super::chat_session::is_uuid(id)).map(str::to_owned);
         if let Some(id) = snap["cinematic_draft"].as_u64() {
@@ -708,15 +709,18 @@ mod tests {
         app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
         app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
-        app.frame.docks[1].mirror_main();
-        app.frame.docks[1].side_hidden = true;
-        app.frame.docks[1].set_side_width(410.0);
-        app.frame.panels[1].browser_on_right = true;
-        app.frame.panels[1].locked = true;
+        app.frame.library.set_width(330.0);
+        app.frame.library.open = false;
+        app.frame.library.scope = crate::app::frame::LibraryScope::Everything;
+        app.frame.dock.mirror_main();
+        app.frame.dock.side_hidden = true;
+        app.frame.dock.set_side_width(410.0);
+        app.frame.panel.browser_on_right = true;
+        app.frame.panel.locked = true;
         app.frame.widths.map_panel = Some(372.0);
         app.frame.widths.map_panel_collapsed = true;
         app.frame.widths.links = Some(240.0);
-        app.frame.home = true;
+        app.show_home();
         app.save_session_snapshot().unwrap();
 
         let mut next = App::new();
@@ -727,11 +731,12 @@ mod tests {
         assert_eq!(next.bench_share, app.bench_share);
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
-        assert_eq!(next.frame.panels, app.frame.panels);
-        assert_eq!(next.frame.docks, app.frame.docks);
+        assert_eq!(next.frame.panel, app.frame.panel);
+        assert_eq!(next.frame.dock, app.frame.dock);
+        assert_eq!(next.frame.library, app.frame.library);
         assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
-        assert!(next.frame.home);
+        assert!(next.home_front());
     }
 
     /// A session kept before the regions were fixed held each workspace's
@@ -750,9 +755,9 @@ mod tests {
         });
         snap["docks"] = json!([tree.clone(), tree]);
         snap["drawer"] = json!("jobs");
-        app.frame.docks[1].mirror_main();
+        app.frame.dock.mirror_main();
         app.apply_restore(&snap);
-        assert_eq!(app.frame.docks, <[super::super::dock::Dock; 2]>::default());
+        assert_eq!(app.frame.dock, super::super::dock::Dock::default());
         assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
     }
 
@@ -829,7 +834,7 @@ mod tests {
         assert!(crashed.frame.safe_start.is_some());
         crashed.load_session_snapshot();
         assert_ne!(crashed.tool, ToolKind::UiScreens, "the session is held back");
-        assert!(crashed.frame.home);
+        assert!(crashed.home_front());
         // The session on disk stays while the offer is open.
         let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
         crashed.save_session_snapshot().unwrap();
@@ -888,7 +893,7 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         saved(data.path());
         let mut app = ordinary_start(data.path());
-        assert!(app.frame.home, "Get Started shows");
+        assert!(app.home_front(), "Get Started shows");
         assert_ne!(app.tool, ToolKind::UiScreens, "nothing is applied before Continue");
         assert!(app.frame.safe_start.is_none(), "a clean start offers no safe start");
         let plan = app.continue_check().expect("a session is held");
@@ -910,7 +915,7 @@ mod tests {
     fn an_empty_install_holds_nothing_and_continue_is_refused() {
         let data = tempfile::tempdir().unwrap();
         let mut app = ordinary_start(data.path());
-        assert!(app.frame.home);
+        assert!(app.home_front());
         assert!(app.continue_check().is_none());
         assert!(app.continue_session().is_err());
     }
@@ -1022,10 +1027,10 @@ mod tests {
         let mut app = ordinary_start(data.path());
         let plan = app.continue_session().unwrap();
         assert!(plan.opens());
-        assert!(!app.frame.home, "Continue leaves Get Started");
+        assert!(!app.home_front(), "Continue leaves Get Started");
         app.wait_loads();
         assert!(app.settle_continue());
-        assert!(app.frame.home, "the way back");
+        assert!(app.home_front(), "the way back");
         assert!(app.continue_failed().is_some());
         assert!(app.continue_check().is_some(), "the session is still held");
         let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();

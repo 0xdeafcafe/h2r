@@ -81,10 +81,6 @@ impl Studio {
         let _dense = theme::density(ui, theme::Density::Compact);
         match tab {
             LevelTab::Outliner => self.scenario_window(ui, app, gpu, body, actions),
-            LevelTab::Tags => {
-                let window = pinned(ui.window("Scenario tags###level-map-tags"), body, WindowFlags::empty());
-                window.build(|| self.map_tags_tool(ui, app));
-            }
             LevelTab::Environment => {
                 let window = pinned(ui.window(&self.keys.light), body, WindowFlags::empty());
                 let light = &mut self.light;

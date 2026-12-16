@@ -343,7 +343,7 @@ document, `App::tags`, so both views show one draft.
 
 ### The side
 
-On the Tags home the tree stands at the left and the **side** fills the
+On the tag library the tree stands at the left and the **side** fills the
 rest. What it shows follows what the tree has selected
 (`app/tags_side.rs` `SideView`, `TagsSide::view`):
 

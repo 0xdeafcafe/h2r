@@ -3332,6 +3332,20 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
         .build();
 }
 
+/// The focus stroke on the last item, for a page whose own keys move the
+/// focus (`ui::games_page`): Dear ImGui's keyboard navigation is off, so a
+/// row or card the page's cursor is on shows it through here.
+pub(crate) fn key_ring(ui: &Ui) {
+    focus_ring(ui);
+}
+
+/// Let go of the text box that has the keyboard, so the keys that follow
+/// are the page's, not the box's.
+pub(crate) fn leave_text() {
+    // SAFETY: on the UI thread; lets go of the active item this frame.
+    unsafe { dear_imgui_rs::sys::igClearActiveID() };
+}
+
 /// A dialog's Enter target: the focus stroke on the button Enter runs
 /// (`ui::controls::enter_pressed`), so the key's target is seen before it
 /// is pressed.

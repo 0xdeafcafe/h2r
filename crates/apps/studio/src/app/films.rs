@@ -1596,7 +1596,7 @@ impl crate::app::App {
     pub(crate) fn request_film(&mut self, path: &Path, approved: Option<Stamp>) {
         self.films.confirm_watch = None;
         self.frame.peek = None;
-        self.frame.home = false;
+        self.leave_home();
         let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
         let row = self.films.film(path).cloned().unwrap_or_else(|| read_film(path, &root));
         self.films.selected = Some(path.to_owned());
@@ -1647,7 +1647,7 @@ impl crate::app::App {
     /// The viewer on the screenshot `path`.
     pub fn open_shot(&mut self, path: &Path) {
         self.frame.peek = None;
-        self.frame.home = false;
+        self.leave_home();
         if self.films.shot(path).is_none() {
             let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
             if let Some(row) = read_shot(path, &root) {

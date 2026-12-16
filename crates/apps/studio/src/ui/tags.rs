@@ -997,8 +997,7 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
     if let (LinkTarget::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
         && key.group.0 != *b"scnr"
     {
-        app.frame.home = false;
-        app.frame.repository = false;
+        app.leave_home();
         app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
         actions.push(Action::OpenAsset { asset: from.to_string(), map: Some(map.clone()) });
         return;

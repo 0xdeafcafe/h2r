@@ -216,20 +216,19 @@ fn lighting_view_shows_the_bake_section_in_the_world() {
         assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
     // The side panel the session kept hidden shows the section.
-    let index = app.dock_index();
-    app.frame.docks[index].side_hidden = true;
+    app.frame.dock.side_hidden = true;
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
     assert_eq!(app.lighting.id(), "lightmap");
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
     assert_eq!(app.env_tab.now, app.lightmaps_section());
-    assert!(app.frame.docks[app.dock_index()].side_open());
+    assert!(app.frame.dock.side_open());
     // Maps > Lightmaps is the same, and brings the World forward.
     app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
-    app.frame.home = true;
+    app.show_home();
     app.dispatch(crate::app::Action::OpenLightmaps);
     assert!(app.lightmaps_shown());
-    assert!(!app.frame.home, "the World is in front of Home");
+    assert!(!app.home_front(), "the World is in front of Home");
     // With no level, there is nothing to show.
     let mut blank = App::new();
     assert_eq!(code_of(api.call(&mut blank, m::LIGHTING_VIEW, json!({"open": true}))), code::REFUSED);

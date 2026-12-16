@@ -185,6 +185,15 @@ impl Band<'_> {
         changed
     }
 
+    /// [`Band::search`] taking the keyboard when `focus` (Cmd+F asked, or a
+    /// key of the page moved to it).
+    pub fn search_focus(&mut self, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
+        let [_, y] = self.slot(width);
+        let changed = theme::search_focus(self.ui, id, hint, text, width, focus);
+        self.note(id, y, theme::control_h());
+        changed
+    }
+
     /// The page's commands, in order; the index of the one pressed or
     /// switched.
     pub fn acts(&mut self, acts: &[Act<'_>]) -> Option<usize> {

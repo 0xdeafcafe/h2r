@@ -1,8 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
+Studio opens on [Get Started](home.md#get-started), a tab of the strip, at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Games**.
 
-**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens Home on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
+**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Sources > Games** opens it. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -12,7 +12,7 @@ The words, one each across the window and the guide:
 
 | Word | Means |
 |---|---|
-| Content | everything the Tags home holds: the tags of every map |
+| Content | everything the tag library holds: the tags of every map |
 | Package | a group of changes you want to release; saves go to the working package ([The package chip](#the-package-chip)) |
 | Tag | one file of the tree, by path and type |
 | Scenario | a level's `scnr` tag, the root of the level |
@@ -21,9 +21,9 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Maps**, **Modes**, **Assets**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, the package chip (`Package: <name> · <n>  ● <k> unsaved`, [The package chip](#the-package-chip)), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Maps menu |
+| Documents | open pages and editors | one row: the **World** tab, Scripts and Cinematics with a level open, then the link pages (Get Started first) and the tag and tool tabs. The page in front is raised with an accent rule. The tag library is not a tab: it is the sidebar at the window's left ([The tag library sidebar](#the-tag-library-sidebar)). The Scenarios picker is in the bar's Maps menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
-| Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
+| Here | the page in front | the scenario viewport, or the page the strip lights; the tag library sidebar stands beside it |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Game sync (what the running game has and waits for, and one line to the [Changes page](changes-page.md) while anything is unsaved; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
@@ -64,8 +64,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 |---|---|
 | Menus (Maps, Modes, Assets, Live, the package chip, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
 | Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button. The button stays at rest while the page is open: the strip's tab is the one mark of the open page (`ui::bar`) |
-| The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
-| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages first, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
 | A Map home tool | its icon on the side panel's rail ([Docking](#docking)) |
@@ -171,26 +170,27 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 
 | # | When | Page |
 |---|---|---|
-| 1 | Home is shown (`frame.home`) | Home |
-| 2 | the chain is on a link page's link | that link page |
-| 3 | the Tags home is shown with no tab's link in front | Tags |
-| 4 | an empty editor: Home's layout, nothing open, no maps to list | Home |
-| 5 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
-| 6 | no tab in front and no level open | Tags |
-| 7 | another tab is in front | that document |
+| 1 | the chain is on a link page's link | that link page, Get Started (`home`) among them |
+| 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
+| 3 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
+| 4 | another tab is in front | that document |
+| 5 | nothing is open | Get Started, opened into the strip |
 
-Home's layout alone (`App::home_front`, left behind by Home's **Return to
-editor**) is not Home in front. **Go → Get Started** shows Home; it is not a
-toggle.
+Get Started is a link page like Devices: `App::home_front` is "Get Started
+is the front page". It takes no window of its own: the strip, the bar and
+the drawer stay, and what it opens (a level, a package, a file) comes
+forward over it and leaves its tab in the strip behind. **Go → Get
+Started** (Cmd+1) brings the tab forward; it is not a toggle.
 
 | Page | Key | Body it draws |
 |---|---|---|
-| Home | `home` | Home's page (`first_start`) |
+| Get Started | `home` | its own page (`page:home`): `first_start`, the hero, the recent levels and the start tiles ([home.md](home.md)) |
 | World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
 | Tags | `tags` | the dock, with the tag tree |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
+| Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |
@@ -233,13 +233,13 @@ of each page; opening one that is open brings it forward.
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Assets > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
 | Assets > Extract | `extract` | no map in front: the list says there is nothing to extract |
-| Assets > Tag library | `tags` | the Tags home, indexing or empty |
+| Assets > Tag library | `tags` | shows the sidebar and focuses its search; the front page stays. Indexing or empty, the sidebar says so |
 | Assets > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Modes > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also Live > Playlists...) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Modes > Game types | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
-`home`, `world`, `scripts` and `cinematics` open the same way; World,
+`world`, `scripts` and `cinematics` open the same way, as `home` does as a link page; World,
 Scripts and Cinematics need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
@@ -267,7 +267,7 @@ same asset opens the same tab from any of them:
 A route that edits the level brings World forward (`App::open_world`): a
 level tool, a placement revealed, a plan's read, block-out turned on, a
 viewport pick. World keeps the level tool it was left on; Scripts and
-Cinematics give way to it. With no level open the Tags home shows. No
+Cinematics give way to it. With no level open the tag library's Everything scope shows in the sidebar and the front page stays. No
 other code writes the focus: `deep_links_write_no_focus_of_their_own`
 (`app/shell_tests.rs`) holds the old writers (a tool switch, a direct tool
 write) at zero in the deep-link files.
@@ -307,11 +307,12 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | Event | Front |
 |---|---|
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
-| An action opens a tool's document | its tab comes to the front; Home and the Tags home give way to it |
+| An action opens a tool's document | its tab comes to the front; Get Started gives way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| The front tab closes | the most recently used tab left open, then World; with neither, Get Started |
 | A tab behind the front closes | the front stays |
-| A tab closes while Home is in front | Home stays |
+| A tab closes while Get Started is in front | Get Started stays |
+| Get Started closes | refused while it is the only page ("Get Started is the only page open"); else the page under it shows |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
 **Closing.** The strip closes a document's tab and a link page, with a
@@ -379,7 +380,7 @@ file picker. Each is centred and can't be dragged
 
 ### Docking
 
-The window under the page strip is three fixed regions (`app::dock`, drawn
+The window under the page strip is four fixed regions (`app::dock`, drawn
 by `ui/frame/docking.rs`). A panel's region never changes: nothing floats,
 nothing is dragged from one region to another, and there are no layout
 presets.
@@ -387,8 +388,8 @@ presets.
 ```text
 +-----------------------------+-+--+---------------------+
 | main: the page in front     ||| R | the tool's name     |
-| World (the viewport) or     ||| A +---------------------+
-| Tags (the tag tree)         ||| I | side: the Inspector |
+| World (the viewport)        ||| A +---------------------+
+| (library sidebar at left)   ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
 | drawer: Console, Problems, Jobs, Game sync, Review      |
@@ -399,12 +400,13 @@ presets.
 
 | Region | Holds | Chosen by |
 |---|---|---|
-| Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Library | the tag library sidebar | `frame.library`; folded it is a 28 pt strip ([The tag library sidebar](#the-tag-library-sidebar)) |
+| Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 | Drawer | one of Console, Problems, Jobs, Game sync and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
 No region draws a tab strip of its own: no `##dock-strip-*` window exists,
-over the World or over the Tags home. A region with nothing to show now (no
+over the World. A region with nothing to show now (no
 level open, the Inspector while the tools are in front) takes no room.
 
 The World's tools sit on the side panel's **rail** (`rail_tools`,
@@ -475,13 +477,10 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-The Scenario home's **Scenario tags** tool shows the tags of the current map
+The sidebar's **This scenario** scope shows the tags of the current map
 ([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Assets → Tag library**
-or the **Tags** tab opens the Tags home while the map stays open; the
-**Scenario** tab or **Go → World** goes back to the scenario.
-In a map Cmd+L switches the Scenario home between **Scenario tags** and
-**Outliner**;
-outside a map it opens the Tags home.
+and Cmd+L show the sidebar (folded or docked) while the page in front stays;
+with no level open it lists everything.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
 placement picked in Here is a hop to `place:` from Here; clearing the pick
@@ -685,7 +684,7 @@ BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
 current) and **Draw BSP switch volume…**, then the area picker. Double-click
 a BSP row or a surface to enter geometry editing.
 
-**New tag…** in the Tags home creates a tag source scoped to all maps.
+**New tag…** in the tag library creates a tag source scoped to all maps.
 **New scenario tag…** in the viewport’s **More** menu scopes it to the open Halo 2
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
@@ -773,9 +772,50 @@ selection stays `app.session` (`Action::Select`, `SelectMany`,
 `ToggleSelect`): a selection made in the World opens its group and fold
 and scrolls its row into view.
 
+### The tag library sidebar
+
+The tag library is a fixed region at the window's left edge, from the page
+strip down to the drawer, beside every page (`ui/frame/sidebar.rs`, state
+`frame.library` in `app/frame.rs`, region `Region::Library` in `app/dock.rs`).
+It is no tab and no page: showing it never changes the page in front.
+
+```text
++-----------+--------------------------+     +-+------------------------+
+| Tags    « |  the page in front       |     |T| the page; the sidebar   |
+| [This scenario | Everything]         |     |a| opens over its left     |
+| [ search ]  [type] [origin]          |     |g| edge, a scrim past it   |
+| tree ...                             |     |s|                         |
++-----------+--------------------------+     +-+------------------------+
+  docked (window 1200 pt and over)            folded strip, 28 pt
+```
+
+| Rule | Behaviour |
+|---|---|
+| Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
+| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
+| Fold | « in its head, Cmd+L, or Assets > Tag library folds and shows it; folded it is a 28 pt strip with the Tags icon |
+| Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
+| Pages | the sidebar stands beside Get Started, World, Scripts, Cinematics, a tag's tab and the link pages alike |
+| Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
+
+Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
+
+| Key | Does |
+|---|---|
+| Cmd+L | hidden: shows the sidebar and takes the search; shown with the keyboard on the page: takes the search; with the keyboard in the sidebar: folds it |
+| Cmd+F | in the sidebar, takes the search |
+| Up, Down | move the cursor through the rows |
+| Enter | opens the row's tag in a kept tab; Alt+Enter opens its fields |
+| Click, Down/Up to a row | opens the tag in the **preview** tab; the next click replaces it |
+| Double-click | keeps the tab |
+| Escape | folds the overlay of a narrow window |
+| Cmd+W | closes the page in front, never the sidebar |
+
+`shell.open {page: "tags"}` and `shell.panel {panel: "library" | "tags-home" | "repository"}` show the sidebar on Everything, `scenario-tags` and `map-tags` on This scenario (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
 ### Map tags
 
-The **Scenario tags** tool lists every tag the open map holds
+The sidebar's **This scenario** scope lists every tag the open map holds
 (`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`), and edits the
 tag picked in it under the list, beside the World. The scenario tag is one
 row of it.
@@ -826,7 +866,7 @@ row of it.
 | Click | Edits the tag under the list, beside the World (`sidebar_tags.rs` `edit_pane`): no page, tab or focus changes. The row stays selected and the tag becomes the map's selected tag (`TagAction::Select`, kept among the recent ones). Cmd/Ctrl-click opens a kept tab beside the front one instead |
 | Editor | Under the list, 60% of the tool's height. Its head has Back (after a reference was opened), the type glyph and name, **Open in a tab** (the whole editor in a kept tab, [Opening tags](#opening-tags)) and Close, over a faint line of type, size and path, and why a tag cannot be written when it cannot. The tag's fields (`fields::panel`) scroll on their own. Every edit goes to the open map's document as the inspector's do (`Action::InspectorTag`), so the World shows it live. A reference's **Open** moves the editor to that tag in place; Back returns |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
-| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the Tags home at the tag, its scope All maps), **Find uses**, **Show Related to this**, **Show Similar to this** |
+| Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the sidebar's Everything scope at the tag), **Find uses**, **Show Related to this**, **Show Similar to this** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
@@ -865,7 +905,7 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (the Tags home, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (the tag library, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Pin** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 

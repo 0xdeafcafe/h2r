@@ -25,7 +25,6 @@ use crate::ui::interact;
 pub(super) const WINDOW: &str = "##document-tabs";
 /// The switch's words.
 const MAP_HOME: &str = "World";
-const TAGS_HOME: &str = "Tags";
 const SCRIPTS: &str = "Scripts";
 const CINEMATICS: &str = "Cinematics";
 /// The strip's width under which the chain's links are left out.
@@ -42,8 +41,9 @@ const NOTE_MAX: f32 = 200.0;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Go {
     World,
-    Tags,
     Scripts,
+    /// A library tag shown with no tab and no level (`Page::Tag`): lit while in front, a click does nothing.
+    Tag,
     Cinematics,
     Link(LinkPage),
 }
@@ -58,12 +58,9 @@ struct Switch {
     tip: String,
 }
 
-/// Draw the workspace switch and the documents. An empty Home has no strip.
+/// Draw the workspace switch and the documents.
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actions: &mut Vec<Action>) -> f32 {
     app.frame.hovered = None;
-    if app.frame.home && app.tabs().is_empty() {
-        return 0.0;
-    }
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let height = theme::control_h();
@@ -85,7 +82,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         // The chain's links keep the strip's right end, when it is wide
         // enough for both; the tabs overflow into the +n menu before they
         // take the links' room or leave the window.
-        let crumbs = if app.frame.home { Vec::new() } else { super::chain_row::links(app) };
+        let crumbs = if app.home_front() { Vec::new() } else { super::chain_row::links(app) };
         let chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
         room -= chain_w;
         let docs = app.tabs();
@@ -141,7 +138,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
         let in_cine = page == Page::Cinematics;
         let in_scripts = page == Page::Scripts;
-        let in_tags = page == Page::Tags;
         let in_map = page == Page::World;
         let map_name = map_at.map(|_| doc_label(Doc::Map));
         let mut switches = Vec::new();
@@ -173,14 +169,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 tip: "Cinematics: this scenario\u{2019}s shots, camera and timeline".to_owned(),
             });
         }
-        switches.push(Switch {
-            go: Go::Tags,
-            word: TAGS_HOME,
-            id: "home-tags".to_owned(),
-            glyph: theme::type_glyph::tags_home(),
-            on: in_tags,
-            tip: "Tags: every tag across the maps and packages, with filters and previews (Assets > Tag library)".to_owned(),
-        });
         // The link pages, in the order they opened (`App::strip_pages`).
         for link in app.strip_pages().into_iter().filter_map(|p| match p {
             Page::Link(link) => Some(link),
@@ -195,12 +183,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 tip: format!("{}\nMiddle-click to close \u{b7} right-click for more", link_tip(link)),
             });
         }
+        // A library tag opened with no tab: its page shows in the strip while in front.
+        if page == Page::Tag {
+            switches.push(Switch {
+                go: Go::Tag,
+                word: "Tag",
+                id: "page-tag".to_owned(),
+                glyph: theme::type_glyph::tags_home(),
+                on: true,
+                tip: format!("{}: from the tag library; open it in a tab to keep it", app.page_title(Page::Tag)),
+            });
+        }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
         let current = switches.iter().position(|s| s.on);
         // Measure in the same weight we draw. Keep the file extension and
         // the identifying tail of long store paths when the name is elided.
-        let scenario = map_name.as_ref().filter(|_| !app.frame.home).map(|name| {
+        let scenario = map_name.as_ref().filter(|_| !app.home_front()).map(|name| {
             let dirty = if app.doc_dirty(Doc::Map) { "* " } else { "" };
             format!("{dirty}{name}.scenario")
         });
@@ -273,17 +272,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };
             ui.set_item_tooltip(tip);
             if s.go == Go::World {
-                // A tag dragged from Tags onto World opens the map, to drop it there.
-                if in_tags && interact::dragging_over(ui, |p| matches!(p, Payload::Tag(_))) {
-                    go = Some(Go::World);
-                }
             }
             // A middle-click or Close page closes what the strip may: a
             // link page leaves it; World is pinned and offers neither.
             let switch_page = match s.go {
                 Go::World => Some(Page::World),
                 Go::Link(link) => Some(Page::Link(link)),
-                Go::Tags | Go::Scripts | Go::Cinematics => None,
+                Go::Tag | Go::Scripts | Go::Cinematics => None,
             };
             if let Some(close) = switch_page.and_then(close_from_strip) {
                 if ui.is_item_clicked_with_button(MouseButton::Middle) {
@@ -402,9 +397,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Go::World => "world".to_owned(),
             Go::Scripts => app.page_key(Page::Scripts),
             Go::Cinematics => app.page_key(Page::Cinematics),
-            Go::Tags => "tags".to_owned(),
+            Go::Tag => "tag".to_owned(),
             Go::Link(link) => link.key().to_owned(),
         });
+        let key = key.filter(|k| k != "tag");
         if let Some(key) = key
             && let Err(why) = app.open_page(&key)
         {
@@ -412,7 +408,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         }
         match closing {
             Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
-            Some(StripClose::Link(link)) => app.close_link_page(link),
+            Some(StripClose::Link(link)) if app.can_close_link(link) => app.close_link_page(link),
+            Some(StripClose::Link(_)) => app.info("Get Started is the only page open"),
             None => {}
         }
     });
@@ -443,19 +440,21 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => Some(StripClose::Link(link)),
-        Page::Home | Page::Tags | Page::Scripts | Page::Cinematics => None,
+        Page::Tag | Page::Scripts | Page::Cinematics => None,
     }
 }
 
 /// A link page's tooltip, its word first.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
+        LinkPage::Home => "Get Started: open a level or a package, or pick up where you left off",
         LinkPage::Vr => "VR: poses and the headset view of the paired game",
         LinkPage::Session => "Session: the paired game's level, process, code and players",
         LinkPage::Rendering => "Rendering: the paired game's passes, frame timing and GPU memory",
         LinkPage::Objects => "Objects: the paired game's object table, pools and memory",
         LinkPage::Devices => "Devices: build, install and debug apps for Apple devices, Quest and Xbox",
         LinkPage::Imports => "Imports: Halo 1, Halo 3 and Campaign Evolved conversions and their gaps",
+        LinkPage::Games => "Games: the discs and games in your disc folder, and the packages, with their maps",
         LinkPage::Pose => "Pose: pose a character's bones and face and see it drawn",
         LinkPage::Extract => "Extract: tags out as glb, wav, png and json files",
         LinkPage::Films => "Captures: the films and screenshots of this machine's game",
@@ -490,7 +489,7 @@ mod tests {
     fn the_strip_never_closes_world() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Home, Page::Tags, Page::Scripts, Page::Cinematics] {
+        for fixed in [Page::Tag, Page::Scripts, Page::Cinematics] {
             assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));

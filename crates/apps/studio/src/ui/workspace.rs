@@ -18,7 +18,6 @@ enum Page {
     #[default]
     Home,
     Extract,
-    Maps,
 }
 
 /// A destination for the shell to open.
@@ -38,21 +37,16 @@ pub(super) enum HomeExit {
 pub struct WorkspaceUi {
     page: Page,
     devices: devices::Panel,
+    /// The Games page's own state (`ui::games_page`).
+    pub(crate) games: super::games_page::GamesUi,
     /// The disc path typed or picked.
     disc: String,
     /// The disc's maps and bytes, as last read for the path shown.
     summary: Option<(String, Result<(Vec<String>, u64), String>)>,
     /// Why the last Extract would not start, if it would not.
     note: Option<String>,
-    map_filter: String,
-    /// The Maps page's library tab (`app::content_library`); Official, the
-    /// disc folder, until the user picks another.
-    library: crate::app::content_library::Section,
-    source_path: String,
     /// Why the last Continue was refused, until the next one.
     continue_note: Option<String>,
-    /// A loose map opens as part of opening its source.
-    opening_map: Option<PathBuf>,
 }
 
 impl WorkspaceUi {
@@ -78,7 +72,6 @@ impl WorkspaceUi {
 
     pub(super) fn home(&mut self) {
         self.page = Page::Home;
-        self.opening_map = None;
     }
 
     /// Home opens on Set up tag library: the empty bench's action with no tags
@@ -118,11 +111,8 @@ pub(super) fn first_start(
     if std::mem::take(&mut app.frame.home_extract) {
         st.page = Page::Extract;
     }
-    if std::mem::take(&mut app.frame.home_maps) {
-        st.page = Page::Maps;
-    }
     // Get Started spreads its hero and galleries across a wide column; the
-    // setup and Maps pages keep a reading column.
+    // setup page keeps a reading column.
     let home = matches!(st.page, Page::Home);
     let width = ui.content_region_avail()[0];
     let column = if home {
@@ -140,7 +130,7 @@ pub(super) fn first_start(
             exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
             return;
         }
-        let title = if matches!(st.page, Page::Maps) { "Maps" } else { "Set up tag library" };
+        let title = "Set up tag library";
         let title_h = {
             let _font = ui.push_font(fonts.title);
             ui.text(title);
@@ -155,10 +145,7 @@ pub(super) fn first_start(
             return;
         }
         ui.spacing();
-        exit = match st.page {
-            Page::Maps => maps(ui, app, st, dialogs, actions, pictures, gpu),
-            Page::Home | Page::Extract => extract(ui, app, st, dialogs),
-        };
+        exit = extract(ui, app, st, dialogs);
     });
     exit
 }
@@ -269,160 +256,6 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
     None
 }
 
-fn maps(
-    ui: &Ui,
-    app: &App,
-    st: &mut WorkspaceUi,
-    dialogs: bool,
-    actions: &mut Vec<Action>,
-    pictures: &mut super::map_list::MapListUi,
-    gpu: &mut crate::viewport::Gpu<'_>,
-) -> Option<HomeExit> {
-    let opened =st.opening_map.as_ref().is_some_and(|path| {
-        app.source().is_some_and(|source| source.path() == path)
-            && (app.loaded_map().is_some() || app.session.reference().is_some())
-            && app.pending().is_none()
-    });
-    if opened {
-        st.opening_map = None;
-        return Some(HomeExit::Editor);
-    }
-    if controls::picker(ui, "New scenario", "workspace-new-map") {
-        return Some(HomeExit::NewScenario);
-    }
-    if dialogs {
-        ui.same_line();
-        if controls::picker(ui, "Open file", "workspace-open") {
-            let count = actions.len();
-            super::open_source_dialog(actions);
-            if let Some(Action::OpenSource(p)) = actions.get(count) {
-                st.opening_map = loose_map(p);
-            }
-        }
-        ui.same_line();
-        if controls::picker(ui, "Open folder", "workspace-open-folder")
-            && let Some(p) = rfd::FileDialog::new()
-                .set_title("Open a folder of maps")
-                .pick_folder()
-        {
-            st.opening_map = None;
-            actions.push(Action::OpenSource(p));
-        }
-    }
-    ui.set_next_item_width((ui.content_region_avail()[0] - 100.0).max(64.0));
-    let enter = ui
-        .input_text("##workspace-source-path", &mut st.source_path)
-        .hint("Path to a map, disc image, or maps folder")
-        .enter_returns_true(true)
-        .build();
-    ui.same_line();
-    let path = st.source_path.trim();
-    let off = path.is_empty().then_some("Enter a path");
-    if (controls::action_off(ui, "Open path", "workspace-open-path", off) || enter)
-        && !path.is_empty()
-    {
-        let path = PathBuf::from(path);
-        st.opening_map = loose_map(&path);
-        actions.push(Action::OpenSource(path));
-    }
-    ui.spacing();
-    ui.set_next_item_width(ui.content_region_avail()[0]);
-    ui.input_text("##workspace-map-filter", &mut st.map_filter)
-        .hint("Search content")
-        .build();
-    let filter = st.map_filter.to_lowercase();
-    // My, Official and Downloaded content (`app::content_library`).
-    use super::content_home::{self as home, Picked};
-    use crate::app::content_library::{Go, Section};
-    home::tabs(ui, app, &mut st.library, &filter);
-    if st.library != Section::Official {
-        return match home::library_cards(ui, app, st.library, &filter, actions, pictures, gpu)? {
-            Picked::Go(Go::Editor) => Some(HomeExit::Editor),
-            Picked::Go(Go::GameTypes) => Some(HomeExit::GameTypes),
-            Picked::Go(Go::Packages) => Some(HomeExit::Packages),
-            Picked::NewScenario => Some(HomeExit::NewScenario),
-        };
-    }
-    // What the disc folder holds, one section per game (`h2 import`'s
-    // scan), and the Halo 1 maps converted from it.
-    if home::draw(ui, app, &filter, actions, pictures, gpu) || home::converted(ui, app, &filter, actions, pictures, gpu) {
-        return Some(HomeExit::Editor);
-    }
-    theme::section(ui, "Open in ick");
-    draw_map_rows(ui, app, &filter, actions)
-}
-
-fn loose_map(path: &std::path::Path) -> Option<PathBuf> {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .filter(|ext| ext.eq_ignore_ascii_case("map"))
-        .map(|_| path.to_owned())
-}
-
-/// The open source's maps and the installed Map Pack's, as rows. Packages
-/// are the library's cards (My, Downloaded, Converted from Halo 1), not
-/// rows here.
-fn draw_map_rows(
-    ui: &Ui,
-    app: &App,
-    filter: &str,
-    actions: &mut Vec<Action>,
-) -> Option<HomeExit> {
-    let mut any = false;
-    let mut matched = false;
-    let mut picked = None;
-    crate::app::commands::levels(app, |id, label, detail, action| {
-        if id.starts_with("level:package:") {
-            return;
-        }
-        any = true;
-        let name = format!("{label} {detail}").to_lowercase();
-        if !filter.split_whitespace().all(|word| name.contains(word)) {
-            return;
-        }
-        matched = true;
-        let width = ui.content_region_avail()[0];
-        let name = controls::fit_text(
-            ui,
-            label,
-            (width - ui.calc_text_size(&detail)[0] - 24.0).max(width * 0.45),
-        );
-        let height = ui.text_line_height() + 8.0;
-        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-        if ui
-            .selectable_config(format!("{name}###home-{id}"))
-            .size([0.0, height])
-            .build()
-        {
-            picked = Some(action);
-        }
-        let [left, top] = ui.item_rect_min();
-        let [right, _] = ui.item_rect_max();
-        let avail = (right - left - ui.calc_text_size(&name)[0] - 24.0).max(0.0);
-        if avail > 56.0 {
-            let caption = controls::fit_text(ui, &detail, avail);
-            let x = right - ui.calc_text_size(&caption)[0] - 8.0;
-            let y = top + (height - ui.text_line_height()) * 0.5;
-            ui.get_window_draw_list()
-                .add_text([x, y], theme::DIM, &caption);
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(format!("{label} · {detail}"));
-        }
-    });
-    if let Some(action) = picked {
-        actions.push(action);
-        Some(HomeExit::Editor)
-    } else {
-        if !any {
-            ui.text_disabled("Open a map or disc to see its maps here.");
-        } else if !matched {
-            ui.text_disabled("No maps match your search.");
-        }
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::app::Action;
@@ -515,11 +348,11 @@ mod tests {
         assert_eq!(app.device_build.state, State::Idle);
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert_eq!(app.front_page(), Page::Home);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Home));
         assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
-    /// Home's Maps page shows the disc folder by game: a source's header
+    /// The Games page shows the disc folder by game: a source's header
     /// row with Install, and its maps as cards; a kind Studio does not open
     /// keeps its cards, dimmed, with the reason.
     #[test]
@@ -548,19 +381,25 @@ mod tests {
         app.set_content_folder(disc.clone());
         assert!(app.content_wait(std::time::Duration::from_secs(10)));
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Click("###home-maps".into(), Button::Left))
+        h.step(&mut app, &Step::Click("###home-games".into(), Button::Left))
             .unwrap();
         h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
+        // The first source that needs something is picked: the Custom Edition.
         assert!(h.scene.find("###content-0-alpha").is_ok(), "the Custom Edition map's card");
         assert!(h.scene.find("###content-install-ce:").is_ok(), "Install on a new source");
-        assert!(h.scene.find("###content-1-lockout").is_ok(), "the Vista map's card, dimmed");
+        assert!(
+            h.scene.items.iter().any(|i| i.label.contains("###games-row-source-") && i.label.contains("vista")),
+            "the Vista source is a row of the list"
+        );
     }
 
-    /// The Maps page's tabs split the content by who made it: a package ick
-    /// made is My content, one that came from elsewhere is Downloaded, and a
-    /// Halo 1 map converted from a disc is Official, under the disc folder.
+    /// The Games page's package rows split the content by who made it: a
+    /// package ick made is My content, one that came from elsewhere is
+    /// Downloaded, and a Halo 1 map converted from a disc has a row of its
+    /// own.
     #[test]
-    fn the_maps_page_tabs_show_each_section() {
+    fn the_games_page_rows_show_each_package_list() {
         let _turn = crate::headless::ONE_CONTEXT
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -575,19 +414,22 @@ mod tests {
         app.load_session_snapshot();
         h.capture(&mut app, 6).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("###home-maps")).unwrap();
+        h.step(&mut app, &click("###home-games")).unwrap();
         h.capture(&mut app, 2).unwrap();
-        assert!(h.scene.find("###home-content-tab-1").is_ok(), "the tabs");
-        assert!(h.scene.find("###home-level:package:h1_bloodgulch").is_ok(), "Official opens first");
+        assert!(h.scene.find("###games-row-mine").is_ok(), "the package rows");
+        h.step(&mut app, &click("###games-row-converted")).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("###home-level:package:h1_bloodgulch").is_ok(), "the converted map");
         assert!(h.scene.find("###home-level:package:my-yard").is_err());
-        h.step(&mut app, &click("###home-content-tab-2")).unwrap();
+        h.step(&mut app, &click("###games-row-downloaded")).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("###home-level:package:their-pack").is_ok());
         assert!(h.scene.find("###home-level:package:my-yard").is_err());
-        h.step(&mut app, &click("###home-content-tab-0")).unwrap();
+        h.step(&mut app, &click("###games-row-mine")).unwrap();
         h.capture(&mut app, 2).unwrap();
         h.step(&mut app, &click("###home-level:package:my-yard")).unwrap();
-        assert!(!app.frame.home, "a card leaves Home for the editor");
+        assert!(!app.home_front(), "a card leaves Home for the editor");
+        assert!(app.strip_pages().contains(&crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games)), "Games stays in the strip");
     }
 
     /// Studio Home can open a map from a source without a tag repository.
@@ -616,7 +458,7 @@ mod tests {
         assert!(h.scene.find("Packages###home-packages").is_ok());
         assert!(h.scene.find("###get-started-new").is_ok());
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
-        assert!(h.scene.find("###home-maps").is_ok());
+        assert!(h.scene.find("###home-games").is_ok());
         // No session and nothing open: the welcome hero holds Open level,
         // and no tile repeats it.
         assert_eq!(drawn(&h, "###get-started-open"), 1);
@@ -630,25 +472,23 @@ mod tests {
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Get Started###workspace-home-back"))
             .unwrap();
-        h.step(&mut app, &click("###home-maps")).unwrap();
-        assert!(
-            h.scene
-                .find("New scenario…###workspace-new-map")
-                .is_ok()
-        );
+        h.step(&mut app, &click("###home-games")).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
         let source = t.0.join("source");
         std::fs::create_dir(&source).unwrap();
         std::fs::write(source.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
-        h.step(&mut app, &click("##workspace-source-path")).unwrap();
-        h.step(&mut app, &Step::Type(source.display().to_string()))
-            .unwrap();
-        h.step(&mut app, &click("Open path###workspace-open-path"))
-            .unwrap();
+        // A path typed in the search is a row that opens it.
+        h.step(&mut app, &click("##games-search")).unwrap();
+        h.step(&mut app, &Step::Type(source.display().to_string())).unwrap();
+        h.step(&mut app, &click("###games-open-path")).unwrap();
         assert!(!app.workspace_start_page());
-        assert!(app.frame.home, "the Maps page stays while opening a folder");
+        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games), "Games stays while opening a folder");
+        // A source outside the disc folder is Downloaded.
+        h.step(&mut app, &click("###games-row-downloaded")).unwrap();
+        h.capture(&mut app, 2).unwrap();
         h.step(&mut app, &click("###home-level:h2:loose")).unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
-        assert!(!app.frame.home);
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
@@ -658,7 +498,7 @@ mod tests {
         h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
-        assert!(app.frame.repository);
+        assert!(app.frame.library.showing() && app.frame.library.scope == crate::app::frame::LibraryScope::Everything);
     }
 
     /// How many drawn widgets carry `id`.
@@ -694,7 +534,7 @@ mod tests {
         app.set_data_root(gone);
         app.load_session_snapshot();
         h.capture(&mut app, 4).unwrap();
-        assert!(app.frame.home);
+        assert!(app.home_front());
         assert!(h.scene.find("###get-started-continue").is_ok());
         assert_eq!(drawn(&h, "###get-started-open"), 1, "Open level is a tile while Continue leads");
         h.step(&mut app, &click("###get-started-continue")).unwrap();
@@ -743,7 +583,7 @@ mod tests {
 
     /// Open level is the one level picker; with nothing to list, its empty
     /// state opens a source, so a first start reaches a level without tags,
-    /// packages or the Maps page.
+    /// packages or the Games page.
     #[test]
     fn open_level_is_the_level_picker_and_its_empty_state_opens_a_source() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -781,13 +621,13 @@ mod tests {
         let t = crate::app::map_cards_tests::Temp::new("tags-no-tree");
         let mut app = crate::App::new();
         app.set_data_root(t.0.join("data"));
-        app.show_tags_home();
+        app.show_library(Some(crate::app::frame::LibraryScope::Everything));
         h.capture(&mut app, 3).unwrap();
         assert!(h.scene.find("Set up tag library###tags-setup").is_ok());
         assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");
         h.step(&mut app, &Step::Click("Set up tag library###tags-setup".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
-        assert!(app.frame.home);
+        assert!(app.home_front());
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
 }

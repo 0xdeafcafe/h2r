@@ -43,6 +43,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
 pub(crate) mod brush_lens;
 pub(crate) mod docking;
 mod footer;
+mod sidebar;
 mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
@@ -147,7 +148,6 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let above = if app.frame.home && !app.loads.busy() { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let h = drawer_height(app, above.size[1]);
@@ -161,16 +161,13 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
 }
 
 /// The share of `area`'s width the viewport or the tag tree takes when its
-/// side panel follows the window (`app::dock::Dock::side_width` unset): a fixed share on the
-/// Repository, the share the Bench in front asks for in a level
-/// (`app::bench_share`), and what the tool column leaves when the tools are
-/// in front.
+/// side panel follows the window (`app::dock::Dock::side_width` unset): the
+/// share the Bench in front asks for in a level (`app::bench_share`), and
+/// what the tool column leaves when the tools are in front.
 fn main_share(app: &App, width: f32) -> f32 {
     use crate::app::bench_share;
     let total = (width - PANE_GAP).max(1.0);
-    let here = if repository(app) {
-        (width * 0.28).clamp(260.0, 440.0).round()
-    } else if level_panel::tools_front(app) {
+    let here = if level_panel::tools_front(app) {
         total - level_panel::width(app, total)
     } else {
         bench_share::widths(total, bench_share::split(app).percent()).0
@@ -200,14 +197,7 @@ fn content_height(app: &App) -> f32 {
     }
 }
 
-pub(super) fn panel_index(app: &App) -> usize {
-    usize::from(!repository(app))
-}
-
 fn active_drawer(app: &App) -> Option<Drawer> {
-    if app.frame.home {
-        return None;
-    }
     app.frame.drawer
 }
 
@@ -319,15 +309,15 @@ fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> O
     })
 }
 
-/// The workspace uses the repository layout when the global browser is
-/// active or there is no map canvas to show.
+/// No map canvas to show: no level is open.
 fn repository(app: &App) -> bool {
     app.on_repository()
 }
 
-/// The Tags home in front ([`App::show_tags_home`]).
+/// The tag library sidebar shown on everything, its search focused
+/// ([`App::show_library`]).
 pub(super) fn show_repository(app: &mut App) {
-    app.show_tags_home();
+    app.show_library(Some(frame::LibraryScope::Everything));
 }
 
 /// The Map home: back to the open level, on the tool it was left on. The
@@ -335,8 +325,7 @@ pub(super) fn show_repository(app: &mut App) {
 pub(super) fn show_map(app: &mut App) {
     let tab = app.level_tab().unwrap_or_default();
     if !app.choose_level_tab(tab) {
-        app.frame.home = false;
-        app.frame.repository = false;
+        app.leave_home();
         // A link page over the map gives way to it.
         if matches!(app.front_page(), Page::Link(_)) {
             app.frame.chain.restore(app.scenario_link());
@@ -344,15 +333,10 @@ pub(super) fn show_map(app: &mut App) {
     }
 }
 
-/// Cmd+L (`toggle`) in a level: the Map home's **Scenario tags** tool, the
-/// browser of the map's tags (Cmd+L on it goes back to the Outliner). A tag
-/// page has no list beside it: its Back and Forward and this tool replace it.
-pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
-    use crate::app::level_tab::LevelTab;
-    app.frame.home = false;
-    app.frame.repository = false;
-    let next = if toggle && app.level_tab() == Some(LevelTab::Tags) { LevelTab::Outliner } else { LevelTab::Tags };
-    app.choose_level_tab(next);
+/// The tag library sidebar shown on the open level's tags (Modes > Scenario
+/// tags), its search focused.
+pub(super) fn show_map_tags(app: &mut App) {
+    app.show_library(Some(frame::LibraryScope::Scenario));
 }
 
 /// **Open in Tags**: the Tags home at `a`, the global view of the same tag.
@@ -441,9 +425,6 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
 fn bench_of(app: &App) -> Bench {
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
-    }
-    if app.frame.repository {
-        return Bench::Empty;
     }
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
@@ -560,9 +541,8 @@ pub(super) fn hop(app: &mut App, a: Address) {
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
 /// Go to, a Problems row).
 pub(super) fn open(app: &mut App, a: Address) {
-    app.frame.home = false;
-    let ask = app.frame.repository.then_some("repository");
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
+    app.leave_home();
+    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
 }
 
@@ -580,6 +560,8 @@ impl Studio {
         self.library.follow(app);
         self.frame_keys(ui, app);
         app.sync_pages();
+        // The sidebar's mode follows the window it sits in.
+        app.frame.library.window = ui.main_viewport().work_size()[0];
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
         // "Pages and focus"). The body is drawn from it, never picked here.
@@ -600,71 +582,39 @@ impl Studio {
             )
             .filled(true)
             .build();
+        let places = sidebar::places(app, r.main);
+        // A page with no dock takes the sidebar's place off its left edge.
+        let body_main = if docked { r.main } else { places.page };
+        if !docked {
+            self.sidebar(ui, app, gpu, places.sidebar, actions);
+            self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
+        }
         match shown {
-            Body::Home => {
-                let _t = crate::perf::span("ui.first_start");
-                let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
-                let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
-                let exit = window.build(|| {
-                    super::workspace::first_start(
-                        ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                        &mut self.map_list, gpu,
-                    )
-                }).flatten();
-                use super::workspace::HomeExit;
-                match exit {
-                    Some(HomeExit::NewScenario) => {
-                        use crate::app::commands::menu_bar::WindowItem;
-                        self.run_window_item(WindowItem::NewMap, app, actions);
-                    }
-                    Some(HomeExit::Repository) => {
-                        self.workspace.home();
-                        show_repository(app);
-                    }
-                    Some(HomeExit::Packages) => {
-                        self.workspace.home();
-                        app.frame.repository = false;
-                        let name = app.write_target_name();
-                        app.frame.chain.restore(None);
-                        hop(app, Address::Other { kind: "pkg".into(), rest: name });
-                    }
-                    Some(HomeExit::GameTypes) => {
-                        self.workspace.home();
-                        actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-                    }
-                    Some(HomeExit::Editor) => {
-                        app.frame.home = false;
-                        self.workspace.home();
-                    }
-                    None => {}
-                }
-            }
+            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
                 if app.pairing.input.captured() && !app.game_window.popped() {
                     app.pairing.input.request_release();
                 }
                 let _dense = theme::density(ui, theme::Density::Compact);
-                self.scripts_bench(ui, app, r.main, actions);
+                self.scripts_bench(ui, app, body_main, actions);
             }
             Body::Cinematics => {
                 self.sidebar_tags.release(app);
-                self.cinematics_document(ui, app, gpu, r.main, actions);
+                self.cinematics_document(ui, app, gpu, body_main, actions);
             }
-            Body::Bench => self.bench(ui, app, gpu, r.main, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r.main, actions),
-            Body::Page(page) => self.page(ui, app, gpu, page, r.main),
+            Body::Bench => self.bench(ui, app, gpu, body_main, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, body_main, actions),
+            Body::Page(page) => self.page(ui, app, gpu, page, body_main),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r.above, actions);
             }
         }
         app.frame.body_drawn = Some(shown.id());
+        self.sidebar_overlay(ui, app, gpu, &places, actions);
         app.check_body(page, shown);
-        if app.frame.home && app.loads.busy() {
-            // Returning Home during an open must leave Cancel reachable.
-            self.footer(ui, app, r.drawer_row);
-        } else if !app.frame.home {
+        {
             let _t = crate::perf::span("ui.drawer");
             // The dock draws the drawer's panels itself; a page that has no
             // dock keeps the drawer under it.
@@ -673,6 +623,48 @@ impl Studio {
             if let (Some(edge), Some(drawer)) = (edge, body) {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
+        }
+    }
+
+    /// Get Started, the page the window opens on and falls back to
+    /// (docs/apps/studio/home.md): a link page of the strip whose body is
+    /// `first_start`. What it opens leaves it in the strip behind the page
+    /// that came.
+    fn get_started(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let _t = crate::perf::span("ui.first_start");
+        let can_resume = app.front_doc().is_some() || bench_of(app) != Bench::Empty;
+        let window = pinned(ui.window("##first-start"), r, WindowFlags::empty());
+        let exit = window.build(|| {
+            super::workspace::first_start(
+                ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
+                &mut self.map_list, gpu,
+            )
+        }).flatten();
+        use super::workspace::HomeExit;
+        match exit {
+            Some(HomeExit::NewScenario) => {
+                use crate::app::commands::menu_bar::WindowItem;
+                self.run_window_item(WindowItem::NewMap, app, actions);
+            }
+            Some(HomeExit::Repository) => {
+                self.workspace.home();
+                show_repository(app);
+            }
+            Some(HomeExit::Packages) => {
+                self.workspace.home();
+                let name = app.write_target_name();
+                app.frame.chain.restore(None);
+                hop(app, Address::Other { kind: "pkg".into(), rest: name });
+            }
+            Some(HomeExit::GameTypes) => {
+                self.workspace.home();
+                actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+            }
+            Some(HomeExit::Editor) => {
+                app.leave_home();
+                self.workspace.home();
+            }
+            None => {}
         }
     }
 
@@ -698,6 +690,7 @@ impl Studio {
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
+            LinkPage::Games => super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list),
             LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
@@ -710,21 +703,18 @@ impl Studio {
     /// buttons 4 and 5) are `ui::shortcuts`, through [`step`].
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
+        let cmd = io.key_ctrl() || io.key_super();
+        // Cmd+L works from inside the sidebar's own search, where it folds it.
+        if cmd && ui.is_key_pressed(Key::L) && !app.pairing.input.captured() {
+            app.library_key();
+            return;
+        }
         if io.want_text_input() || app.pairing.input.captured() {
             return;
         }
-        let cmd = io.key_ctrl() || io.key_super();
-        if !cmd && !app.frame.panels[panel_index(app)].locked && ui.is_key_pressed(Key::GraveAccent) {
+        if !cmd && !app.frame.panel.locked && ui.is_key_pressed(Key::GraveAccent) {
             let next = crate::app::bench_share::split(app).next();
             crate::app::bench_share::set_user(app, next);
-        }
-        if cmd && ui.is_key_pressed(Key::L) {
-            app.frame.home = false;
-            if !repository(app) && app.session.is_open() {
-                show_map_tags(app, true);
-            } else {
-                show_repository(app);
-            }
         }
     }
 
@@ -768,16 +758,6 @@ impl Studio {
     /// and the Links column when there is room.
     fn bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let bench = bench_of(app);
-        // A folder of the tree was clicked: its tags as a gallery, over
-        // whatever the Bench held (docs/apps/studio/editor-tags.md, "The side").
-        if repository(app) && bench != Bench::Tool {
-            let front = app.side_front();
-            if let Some(folder) = app.frame.side.settle(front.as_deref()).map(str::to_owned) {
-                let window = pinned(ui.window("##tags-gallery"), r, WindowFlags::empty());
-                window.build(|| self.tags_gallery(ui, app, gpu, &folder, actions));
-                return;
-            }
-        }
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
@@ -1777,7 +1757,7 @@ mod page_tests {
             let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
             app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
-            assert_eq!(app.front_page(), Page::Home);
+            assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
             agrees(&app, "first_start");
         }
         assert_eq!(app.frame_view()["mismatches"]["count"], 0);

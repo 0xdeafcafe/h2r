@@ -773,14 +773,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The home, the Scenario home's tool, the divider and the drawer: `home` shows the Scenario home (the open level) or the Tags home (every tag of every map); `level_tab` shows a tool of the Scenario home beside the level viewport (outliner, tags, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
+        "The home, the Scenario home's tool, the divider and the drawer: `library` {open, width, scope} shows, sizes or scopes the tag library sidebar (scope scenario or all; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
         r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,view?:type|path|related|similar,anchor?:tag id or name|null,uses?:tag id or name|null}"}"#,
         r#"{"home":"map|tags","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,view,anchor,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The window's three fixed regions for the workspace in front (map or repository): the main region (world or library, the Tags home), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches or review, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
+        "The window's three fixed regions for the workspace in front (map or repository): the library region (the tag library sidebar, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches or review, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
         "{}",
         r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         "null",
@@ -857,7 +857,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
+        "The document tabs in order and the one in front (null, with home true, when Get Started is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
         r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
@@ -1994,7 +1994,7 @@ impl Api {
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
-            "home": app.frame.home,
+            "home": app.home_front(),
             "content": app.content_summary().json(),
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
@@ -2002,7 +2002,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
         })),
         m::GET_STARTED_CONTINUE => {
             let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
-            Ok(json!({"continue": plan.json(), "home": app.frame.home, "tool": tool_name(app.tool)}))
+            Ok(json!({"continue": plan.json(), "home": app.home_front(), "tool": tool_name(app.tool)}))
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
@@ -2031,7 +2031,7 @@ fn safe_start(app: &mut App, p: &P) -> Reply {
         "choice": choice,
         "restored": restored,
         "tool": tool_name(app.tool),
-        "home": app.frame.home,
+        "home": app.home_front(),
     }))
 }
 

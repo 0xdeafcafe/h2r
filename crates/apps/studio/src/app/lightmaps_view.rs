@@ -66,8 +66,7 @@ impl App {
             return Err("Open a level first: its lightmaps belong to it".to_owned());
         }
         let _ = self.env_tab_show(self.lightmaps_section());
-        let index = self.dock_index();
-        self.frame.docks[index].side_hidden = false;
+        self.frame.dock.side_hidden = false;
         if let Some(map) = self.light_bake_map(None)
             && let Err(why) = self.light_bake_verdict(&map)
         {
@@ -87,7 +86,7 @@ impl App {
     pub fn lightmaps_shown(&self) -> bool {
         self.level_tab() == Some(LevelTab::Environment)
             && self.env_tab.now == self.lightmaps_section()
-            && self.frame.docks[self.dock_index()].side_open()
+            && self.frame.dock.side_open()
     }
 }
 

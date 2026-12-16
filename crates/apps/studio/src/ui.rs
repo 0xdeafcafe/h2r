@@ -28,6 +28,7 @@ mod layout;
 mod light;
 mod light_bake;
 mod mesh_ask;
+mod games_page;
 mod imports_page;
 mod tool_pages;
 mod extract_page;
@@ -139,7 +140,6 @@ mod game_content;
 mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
-mod content_home;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).
@@ -327,7 +327,7 @@ pub struct Studio {
     forge_palette: forge_palette::Palette,
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
-    workspace: workspace::WorkspaceUi,
+    pub(crate) workspace: workspace::WorkspaceUi,
     /// View > Performance (`crate::perf`).
     perf: perf_overlay::PerfOverlay,
     /// What moved in the last frame, so the next is drawn at full rate
@@ -669,7 +669,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        if app.frame.home || !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
+        if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
         self.shortcuts(ui, app, &mut actions);
@@ -705,7 +705,7 @@ impl Studio {
             self.workspace.open_target(app, target);
         }
         let tabs_height = document_tabs::draw(ui, app, &self.fonts, bar::height(), &mut actions);
-        if !app.frame.home {
+        if !app.home_front() {
             chain_row::peek_card(ui, app);
         }
         drop(bar_span);
@@ -725,7 +725,7 @@ impl Studio {
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
         if let Some(d) = self.show_drawer.take() {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(d);
         }
         if let Some(asset) = app.problems.reveal.take() {
@@ -803,7 +803,7 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(d);
             return;
         }
