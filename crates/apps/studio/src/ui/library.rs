@@ -6,7 +6,7 @@
 //! the tags searched and move a cursor with Up and Down; a result can be
 //! revealed in the unfiltered tree, and once the words hold still the top
 //! match opens unless the tag in front is a match. As a tree (Results:
-//! Folders) the words keep the tree to the tags they match by name, type and
+//! Path) the words keep the tree to the tags they match by name, type and
 //! path: every folder on a match's path open, the folders with none gone. A
 //! folder can still be shut, and clearing the words gives back the folders
 //! that were open (`tag_tree::Folds`).
@@ -419,7 +419,7 @@ pub fn draw(
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
     let tk = tokens(&st.text);
-    // Words list the ranked matches flat; as a tree (Results: Folders) they
+    // Words list the ranked matches flat; as a tree (Results: Path) they
     // filter the tree in folder order.
     st.folds.set_filter(if home.by_type || !home.search_tree { "" } else { tk.text.as_str() });
     let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
@@ -490,31 +490,34 @@ pub fn draw(
         st.read = Some((query, answer));
     }
 
-    // One row: the heading, the tag count, and New tag at the right.
-    let (title, new_id) = match &map {
-        Some(map) => (format!("Tags in {map}"), "new-map-tag"),
-        None => ("Tags".to_owned(), "new-repository-tag"),
-    };
-    ui.align_text_to_frame_padding();
-    theme::section(ui, &title);
-    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    // One row: the tag count and New tag. The sidebar head names the library.
+    let [left, top] = ui.cursor_pos();
+    let right = left + ui.content_region_avail()[0];
     let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
         + 2.0 * ui.clone_style().frame_padding()[0];
+    let picker_x = (right - picker_w + ui.clone_style().frame_padding()[0]).max(left);
+    if let Some(map) = &map {
+        ui.align_text_to_frame_padding();
+        ui.text(format!("Tags in {map}"));
+    }
     if let Some((_, Ok(View::Tree(tree, searched)))) = &st.read {
         let count = match searched {
             Some(of) => format!("{} of {} tags", grouped(tree.total), grouped(*of)),
             None => format!("{} tags", grouped(tree.total)),
         };
-        let w = ui.calc_text_size(&count)[0];
-        let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
-        if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
-            ui.same_line_with_pos(x);
+        let w = ui.calc_text_size(&count)[0] + ui.clone_style().item_spacing()[0];
+        let x = if map.is_none() { left } else { picker_x - w };
+        if (map.is_none() && x + w <= picker_x)
+            || (map.is_some() && x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0)
+        {
+            ui.set_cursor_pos([x, top]);
             ui.align_text_to_frame_padding();
             ui.text_disabled(&count);
         }
     }
     // The ghost's text, not its padding, ends at the content edge.
-    ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
+    ui.set_cursor_pos([picker_x, top]);
+    let new_id = if map.is_some() { "new-map-tag" } else { "new-repository-tag" };
     if super::controls::picker_text(ui, "New tag", new_id) {
         use crate::app::assets::NewTagScope;
         let scope = map.clone().map_or(NewTagScope::Repository, NewTagScope::Map);
@@ -595,7 +598,7 @@ pub fn draw(
             ui.text_disabled("View by");
             ui.same_line();
             if let Some(i) =
-                super::controls::segmented(ui, &["Folders", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
+                super::controls::segmented(ui, &["Path", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
             {
                 home.by_type = i == 1;
             }
@@ -603,7 +606,7 @@ pub fn draw(
             ui.text_disabled("Results");
             ui.same_line();
             let on = usize::from(home.search_tree && !home.by_type);
-            if let Some(i) = super::controls::segmented(ui, &["List", "Folders"], &format!("library-results-as-{id}"), on) {
+            if let Some(i) = super::controls::segmented(ui, &["List", "Path"], &format!("library-results-as-{id}"), on) {
                 home.search_tree = i == 1;
                 home.by_type = false;
             }
@@ -879,6 +882,8 @@ pub fn draw(
                     let ty = NodeType::of_group(group);
                     let code = group_code(group);
                     let kind = kinds::group_label(code);
+                    let code_text = (!by_type_tree && tree.has_adjacent_namesake(&rows, i))
+                        .then(|| kinds::group_code_text(code));
                     let (label_ink, changed) = edit_mark(app, st.level_tags.get(address).copied(), package_mark(address));
                     let _ink = theme::tree_label_ink(label_ink);
                     // A broad filter such as Tag data still needs the specific
@@ -893,8 +898,8 @@ pub fn draw(
                             selected,
                             icon: Some(theme::type_glyph::tag(code)),
                             label: name,
-                            note,
-                            trailing: changed,
+                            note: if code_text.is_some() { changed.or(note) } else { note },
+                            trailing: code_text.as_deref().or(changed),
                         },
                     );
                     if hit {

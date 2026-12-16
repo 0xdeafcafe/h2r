@@ -94,6 +94,44 @@ fn a_reference_names_its_tag_and_a_value_reads_as_the_fields_panel_does() {
 }
 
 #[test]
+fn structure_floats_round_trip_at_stored_precision_and_inspector_keeps_full_values() {
+    use scenario_edit::fixture::{META_FILE, putf};
+    use tags::{defs::Defs, registry::Registry, schema::Schema};
+
+    static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = Schema::parse("group scnr 0x10 align 4\ngroup weap 0x10 align 4\n").unwrap();
+        let mut defs = Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 radius\n  0x4 f32[3] offset\n").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let t = Temp::new("float-precision");
+    let mut source = tag_tests::map();
+    let scalar = 0.4125_f32;
+    let components = [0.9_f32, -0.0, f32::from_bits(1)];
+    for (i, value) in [scalar].into_iter().chain(components).enumerate() {
+        putf(&mut source, META_FILE + 0x1100 + i * 4, value);
+    }
+    let (app, ..) = tag_tests::app_with_registry(&t.0, source, registry);
+    let doc = app.shown_tags();
+    let id = weap_id();
+    let map = ByteMap::build(doc, id);
+    let radius = &map.nodes[map.by_path("radius").unwrap()];
+    let offset = &map.nodes[map.by_path("offset").unwrap()];
+
+    let short = structure_value_text(doc, id, radius);
+    assert_eq!(short, "0.4125");
+    assert_eq!(short.parse::<f32>().unwrap().to_bits(), scalar.to_bits());
+    assert_eq!(value_text(doc, id, radius), "0.4124999940395355");
+
+    let short = structure_value_text(doc, id, offset);
+    assert!(short.starts_with("[0.9,-0.0,"), "{short}");
+    let values: [f32; 3] = serde_json::from_str(&short).unwrap();
+    assert_eq!(values.map(f32::to_bits), components.map(f32::to_bits));
+    assert!(value_text(doc, id, offset).starts_with("[0.8999999761581421,"), "{short}");
+}
+
+#[test]
 fn go_to_takes_offsets_moves_addresses_and_paths() {
     let (app, _t) = app("goto");
     let m = ByteMap::build(app.shown_tags(), weap_id());

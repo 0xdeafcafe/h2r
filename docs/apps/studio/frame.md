@@ -111,11 +111,11 @@ and its receipt says so. Nothing asks first. What is in it is saved and
 applied to builds; Export refuses it, "Move these into a package first:
 Unsorted cannot be released".
 
-A tag page's head chip names the same package (`Package: Unsorted`), and its
-menu picks another. Where a save applies is not the chip's: the Save
-receipt says it, **Applies to: this map (lockout) ▾** or **every map that
-has this tag (32)**, and a pick there moves what the package saved for the
-tag to the other reach ([tag-editing.md](tag-editing.md#save-and-live)).
+A tag page's head chip names the package and where saves apply
+(`Package: Unsorted · Lockout only`). Its menu picks another package.
+The Save receipt's **Applies to** menu moves the tag's saved changes
+between this map and every map that has the tag
+([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### Menus
 
@@ -793,7 +793,7 @@ It is no tab and no page: showing it never changes the page in front.
 | Rule | Behaviour |
 |---|---|
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
-| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
+| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open. **Everything** lists the library's tree (`ui/library.rs`). Both offer **Path** and **Type** |
 | Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside Home, World, Scripts, Cinematics, a tag's tab and the link pages alike |
@@ -806,6 +806,9 @@ Type folder in Everything, **Bipeds  bipd  N** on a group header in This
 scenario, and **Biped** on a row or search result. A group with no word
 shows its lower-case code, and a folder's tooltip gives the code. Search
 takes the code in any case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
+
+In Path, sibling tags with the same name show their class codes in a
+muted column at the right of their rows.
 
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 

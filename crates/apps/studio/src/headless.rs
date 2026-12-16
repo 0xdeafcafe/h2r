@@ -2129,7 +2129,7 @@ mod tests {
         // The head says where edits go and holds Tag actions; the side
         // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.starts_with("Package: "), "the chip names the package alone: {words}");
+        assert!(words.starts_with("Package: ") && words.contains(" · every map"), "the chip names the package and its reach: {words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
@@ -3350,7 +3350,7 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently). Words in
-    /// folder order (Results: Folders) keep the tree to the matches with
+    /// folder order (Results: Path) keep the tree to the matches with
     /// their folders open, and clearing them gives back the folders; by
     /// default, and by type, they list ranked hits flat. A click opens the result as fields, and Reveal in tree opens
     /// the result's folders in the tree by folder and selects it.
@@ -3387,7 +3387,7 @@ mod tests {
         assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")), "no folder rows");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
         h.frames(&mut app, 3).unwrap();
-        // As a tree (Results: Folders) a partial name keeps the tree to its
+        // As a tree (Results: Path) a partial name keeps the tree to its
         // match, the match's folders open; clearing it gives back the
         // closed folders.
         app.frame.tags_home.search_tree = true;
