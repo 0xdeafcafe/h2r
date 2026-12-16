@@ -228,14 +228,97 @@ pub(crate) fn failed_import_fixture(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::content_sources::Found;
     use crate::app::Doc;
     use crate::app::shell::Page;
+    use cmd_import::{Install, Kind, Scan};
 
     fn scratch() -> (tempfile::TempDir, App) {
         let root = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.set_data_root(root.path().to_owned());
         (root, app)
+    }
+
+    #[test]
+    fn one_conversion_report_wins_over_the_install_failure_and_selects_its_map() {
+        let (_root, mut app) = scratch();
+        failed_import_fixture(&mut app);
+        let id = source_id(&app.content().unwrap().scan.sources[0]);
+        app.install_for_test(&id, Some(Err("Conversion failed".into())));
+        app.poll_content();
+        let mut rows = app.home_attention();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].message, "Halo 3 disc: 3 maps could not be converted");
+        assert_eq!(rows[0].action.label(), "Open Imports");
+        app.imports.query = "something else".into();
+        app.imports.note = Some("old refusal".into());
+        rows.remove(0).action.run(&mut app);
+        assert!(app.imports_visible());
+        assert_eq!(Game::all()[app.imports.tab], Game::Halo3);
+        assert!(app.imports.query.is_empty() && app.imports.only_problems);
+        assert!(app.imports.note.is_none());
+        assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
+        let maps = app.imports_rows(Game::Halo3, false);
+        let selected = maps.iter().find(|r| Some(&r.stem) == app.imports.picked.as_ref()).unwrap();
+        assert_eq!(selected.source.as_ref(), Some(&id));
+        assert_eq!(selected.state, "failed");
+    }
+
+    #[test]
+    fn new_maps_are_quiet_and_the_current_install_state_drives_the_action() {
+        let (_root, mut app) = scratch();
+        failed_import_fixture(&mut app);
+        std::fs::write(::content::store::tags_root(&app.data_root()).join("halo3/errors.txt"), "").unwrap();
+        let found = app.content().unwrap();
+        let id = source_id(&found.scan.sources[0]);
+        let stale = Found::for_test(found.folder.clone(), found.scan.clone(), vec![])
+            .with_state(Kind::Halo3Xbox, Install::Stale);
+        assert!(app.home_attention().is_empty(), "waiting for a first conversion is normal");
+        app.install_for_test(&id, Some(Err("Copy failed".into())));
+        app.poll_content();
+        let rows = app.home_attention();
+        assert!(matches!(rows.as_slice(), [Row { action: Repair::Retry(source), .. }] if source == &id));
+        app.install_for_test(&id, Some(Ok(vec![])));
+        app.poll_content();
+        assert!(app.home_attention().is_empty(), "a successful retry cleared the failure");
+        app.set_content_for_shot(stale);
+        let rows = app.home_attention();
+        assert!(matches!(rows.as_slice(), [Row { action: Repair::Update(source), .. }] if source == &id));
+        assert!(app.content_progress().is_none(), "reading Home started an install");
+    }
+
+    #[test]
+    fn missing_and_unreadable_folders_offer_a_picker_but_an_empty_folder_is_fine() {
+        use std::io::ErrorKind;
+        let (root, mut app) = scratch();
+        assert!(app.home_attention().is_empty(), "no folder has been chosen");
+        for (error, why) in [(ErrorKind::NotFound, "is missing"), (ErrorKind::PermissionDenied, "cannot be read")] {
+            let mut found = Found::for_test(root.path().to_owned(), Scan::default(), vec![]);
+            found.folder_error = Some(error);
+            app.set_content_for_shot(found);
+            let rows = app.home_attention();
+            assert!(matches!(rows.as_slice(), [Row { action: Repair::ChooseFolder, message }] if message.ends_with(why)));
+        }
+        app.set_content_for_shot(Found::for_test(root.path().to_owned(), Scan::default(), vec![]));
+        assert!(app.home_attention().is_empty());
+    }
+
+    #[test]
+    fn script_errors_jump_to_the_diagnostic_and_expire_on_edit() {
+        let (_root, mut app) = scratch();
+        let script = "rules \"T\" 1\ntype slayer\nlabel barrier: objects\non tick { for each barier b { } }\n";
+        app.rules.new_blank();
+        app.rules.set_text(script.into());
+        app.rules.refresh();
+        let mut rows = app.home_attention();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].action.label(), "Open script");
+        rows.remove(0).action.run(&mut app);
+        assert_eq!(app.front_page(), Page::Doc(Doc::Rules));
+        assert_eq!(app.rules.want_cursor, script.find("barier"));
+        app.rules.set_text(script.replace("barier", "barrier"));
+        assert!(app.home_attention().is_empty(), "a previous analysis cannot describe an edit");
     }
 
     #[test]
