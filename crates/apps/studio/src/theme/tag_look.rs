@@ -155,6 +155,23 @@ mod tests {
     }
 
     #[test]
+    fn preview_only_changes_the_form_and_restores_the_configured_look() {
+        let configured = requested();
+        {
+            let _preview = preview(Look::Dense);
+            assert_eq!(requested(), Look::Dense);
+            assert_eq!(active(), Look::Cards);
+            {
+                let _form = enter();
+                assert_eq!(active(), Look::Dense);
+            }
+            assert_eq!(active(), Look::Cards);
+        }
+        assert_eq!(requested(), configured);
+        assert_eq!(Look::Cards.space(), Density::Form.space());
+    }
+
+    #[test]
     fn flat_pitch_and_corners() {
         assert_eq!(metrics(Look::Flat), (24.0, 26.0, 2.0));
         assert_eq!(Look::Flat.well(false), None);

@@ -1681,9 +1681,12 @@ impl Cx<'_, '_> {
         let back = ui.cursor_screen_pos();
         let disc = !r.edited || self.st.settings.compare == Compare::Disc;
         let tip = if disc { "Reset to disc" } else { "Reset to saved" };
-        ui.set_cursor_screen_pos(at);
+        let size = sheet::RESET.min(theme::control_h());
+        // Keep the smaller dense button against the adjacent menu slot.
+        let offset = if tag_look::active() == Look::Dense { sheet::RESET - size } else { 0.0 };
+        ui.set_cursor_screen_pos([at[0] + offset, at[1]]);
         let id = format!("compare-revert-{:x}", r.address);
-        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, sheet::RESET.min(theme::control_h())) {
+        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, size) {
             if disc {
                 if let Some(bytes) = row::disc_bytes(self.doc, self.tag, r.address - r.field.offset, r.field) {
                     self.write(r.address, bytes, &r.field.name);
