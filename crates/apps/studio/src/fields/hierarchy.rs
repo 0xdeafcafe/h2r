@@ -18,6 +18,19 @@ const RAIL_X: f32 = 8.0;
 /// Between the steps of a scope line.
 const STEP: &str = " \u{203a} ";
 
+/// The dense form alternates visible field rows, including a stacked
+/// control on the line under its label. Selection paints over the stripe.
+pub(super) fn stripe(ui: &Ui, stacked: bool) {
+    let [x, y] = ui.cursor_screen_pos();
+    let height = theme::control_h() * if stacked { 2.0 } else { 1.0 };
+    fill(
+        ui,
+        [x, y],
+        [x + ui.content_region_avail()[0], y + height],
+        theme::Surface::Canvas.stripe(),
+    );
+}
+
 /// The line from the cursor to the right edge, one control high: its
 /// selected fill and accent bar, else a faint fill under the pointer.
 /// Drawn before the line's items, so they sit on it. The hover reaches
@@ -43,6 +56,10 @@ pub(super) fn row_backdrop(ui: &Ui, selected: bool) {
 /// A list's header line: a band the field rows do not have, from `top` to
 /// `right`.
 pub(super) fn header_band(ui: &Ui, top: [f32; 2], right: f32, selected: bool) {
+    if theme::tag_look::active() != theme::tag_look::Look::Cards {
+        row_backdrop(ui, selected);
+        return;
+    }
     let max = [right, top[1] + ui.frame_height()];
     let colour = if selected {
         theme::SELECT

@@ -242,7 +242,10 @@ impl Cx<'_, '_> {
         let b = buttons(doc, r.read_only, id);
         let gap = theme::SEGMENT_GAP;
         let padding = 2.0 * theme::space().bar_control_pad;
-        let actions_width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
+        let look = theme::tag_look::active();
+        let arrow = look != theme::tag_look::Look::Cards;
+        let action = if !arrow { "Open" } else if state == State::Missing { "Copy" } else { "→" };
+        let actions_width = ui.calc_text_size(action)[0] + ui.calc_text_size("Clear")[0]
             + 2.0 * (padding + gap);
         let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
         // Keep the path legible in a narrow inspector. Actions wrap to a
@@ -257,6 +260,8 @@ impl Cx<'_, '_> {
             let _off = theme::off(ui, b.pick);
             let clicked = if empty {
                 theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
+            } else if arrow {
+                theme::field_button(ui, "ref-pick", shown, theme::Trail::None, field_w)
             } else {
                 let glyph = target.map_or((theme::icon::FILE, theme::FAINT), |t| theme::type_glyph::tag(t.group));
                 theme::field_button_glyph(ui, "ref-pick", glyph, shown, kind.as_deref().unwrap_or(""), field_w, 0.0)
@@ -269,7 +274,7 @@ impl Cx<'_, '_> {
             // The red well: the map lacks the tag its datum names.
             ui.get_window_draw_list()
                 .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
-                .rounding(3.0)
+                .rounding(if arrow { look.radius() } else { 3.0 })
                 .build();
         }
         let takes = (!groups.is_empty()).then(|| {
@@ -314,8 +319,9 @@ impl Cx<'_, '_> {
                 crate::ui::interact::set_system_text(ui, missing.trim_start_matches("Missing "));
             }
         }
+        let open_label = if arrow { "→##ref-open" } else { "Open##ref-open" };
         let open = state != State::Missing
-            && command(ui, "Open##ref-open", b.open, "Open the referenced tag · Cmd-click or middle-click opens a new tab");
+            && command(ui, open_label, b.open, "Open the referenced tag · Cmd-click or middle-click opens a new tab");
         let middle = state != State::Missing
             && b.open.is_none()
             && ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);

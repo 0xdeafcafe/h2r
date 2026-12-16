@@ -24,6 +24,7 @@ use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui};
 use super::drawer::Act;
 use super::{Kind, record};
 use crate::theme;
+use crate::theme::tag_look::{self, Look};
 
 /// A card's head: its title, and what else the band holds.
 pub struct CardHead<'a> {
@@ -95,14 +96,20 @@ pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, bod
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
 fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
+    let plain = head.section.is_some() && tag_look::active() != Look::Cards;
     let spacing = ui.clone_style().item_spacing()[1];
     if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
-        let h = card_gap() - 2.0 * spacing;
+        let gap = if plain { super::sheet::GAP } else { card_gap() };
+        let h = gap - 2.0 * spacing;
         if h > 0.0 {
             ui.dummy([0.0, h]);
         }
     }
-    let (band, pad) = card_metrics();
+    let (band, pad) = if head.section.is_some() {
+        super::sheet::section_metrics(tag_look::active())
+    } else {
+        card_metrics()
+    };
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
     let open = head.fold.as_deref().is_none_or(|o| *o);
@@ -150,8 +157,12 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
             if unmeasured {
                 return;
             }
-            let bottom = max[1].max(y + band);
             let p = theme::paint();
+            if plain {
+                p.add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
+                return;
+            }
+            let bottom = max[1].max(y + band);
             let r = theme::CARD_R;
             p.add_line([x + r, bottom + 0.5], [x + w - r, bottom + 0.5], theme::faded(theme::SHADOW, 0.6)).build();
             p.add_rect([x, y], [x + w, bottom], theme::CARD).filled(true).rounding(r).build();
@@ -187,7 +198,8 @@ fn band_parts(
     const CHEVRON: f32 = 16.0;
     let acts_w = if head.section.is_some() { super::sheet::MENU } else { super::page_head::acts_width(ui, head.acts) };
     let acts_x = x + w - pad[0] - acts_w;
-    let mut left = x + pad[0];
+    let plain = head.section.is_some() && tag_look::active() != Look::Cards;
+    let mut left = if plain { x } else { x + pad[0] };
     if head.fold.is_some() {
         // The band left of the commands is the fold's one hit area.
         ui.set_cursor_screen_pos([x, y]);
@@ -204,7 +216,7 @@ fn band_parts(
             *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
             record(Kind::Toggle, head.title);
         }
-        if ui.is_item_hovered() {
+        if ui.is_item_hovered() && !plain {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())
                 .rounding(theme::CARD_R)
@@ -212,7 +224,9 @@ fn band_parts(
                 .build();
         }
         let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-        theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, 8.0, theme::DIM);
+        let ink = if plain && ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
+        let size = if plain { 6.0 } else { 8.0 };
+        theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, size, ink);
         left += CHEVRON;
     }
     if let Some(section) = head.section {

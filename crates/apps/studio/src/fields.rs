@@ -86,6 +86,7 @@ use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKi
 use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
+use crate::theme::tag_look::{self, Look};
 use crate::ui::controls;
 use crate::ui::controls::sheet;
 
@@ -913,6 +914,7 @@ fn panel_inner(
     let _id = ui.push_id(tag.0 as usize);
     if form {
         cx.form_head(&layout);
+        let _look = theme::tag_look::enter();
         let _density = theme::density(ui, theme::Density::Form);
         cx.element(at, &layout);
         if let Some(y) = cx.jump_y {
@@ -1147,7 +1149,7 @@ impl<'a> Cx<'a, '_> {
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
-            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::FAINT } else { theme::TEXT };
+            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { tag_look::active().unset() } else { theme::TEXT };
             ui.text_colored(ink, controls::fit_text(ui, summary, room));
             self.hover(at, layout, r);
         }
@@ -1308,7 +1310,7 @@ impl Cx<'_, '_> {
             && !named.iter().any(|r| empty_list(r) && self.st.focus_target == Some((self.tag, r.address)));
         let mut section = String::new();
         // Lists and folds read as labels: dim, under the section titles.
-        let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
+        let _ink = theme::tree_label_ink(if tag_look::active() == Look::Dense { theme::TEXT } else { theme::DIM });
         let mut i = 0;
         while i < named.len() {
             let r = named[i];
@@ -1411,6 +1413,10 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
+        let _selected = tag_look::row(self.is_selected(r));
+        if tag_look::active() == Look::Dense && self.st.drawn.len() % 2 == 1 {
+            hierarchy::stripe(ui, self.grid().stacked);
+        }
         self.st.drawn.push(r.drawn());
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
         self.field(at, layout, r);
@@ -1511,7 +1517,8 @@ impl Cx<'_, '_> {
             let k = k as f32;
             place.w = place.w.min(k * 88.0 + (k - 1.0) * RUN_GAP);
         }
-        let ink = if selected || r.edited || r.saved_edited { theme::TEXT } else { theme::DIM };
+        let bright = selected || r.edited || r.saved_edited || tag_look::active() == Look::Dense;
+        let ink = if bright { theme::TEXT } else { theme::DIM };
         // A selectable's rectangle takes half the item spacing above it:
         // a label over its control starts that much down, so it stays in
         // its own row (beside, the frame padding keeps it there).
@@ -1674,9 +1681,12 @@ impl Cx<'_, '_> {
         let back = ui.cursor_screen_pos();
         let disc = !r.edited || self.st.settings.compare == Compare::Disc;
         let tip = if disc { "Reset to disc" } else { "Reset to saved" };
-        ui.set_cursor_screen_pos(at);
+        let size = sheet::RESET.min(theme::control_h());
+        // Keep the smaller dense button against the adjacent menu slot.
+        let offset = if tag_look::active() == Look::Dense { sheet::RESET - size } else { 0.0 };
+        ui.set_cursor_screen_pos([at[0] + offset, at[1]]);
         let id = format!("compare-revert-{:x}", r.address);
-        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, sheet::RESET.min(theme::control_h())) {
+        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, size) {
             if disc {
                 if let Some(bytes) = row::disc_bytes(self.doc, self.tag, r.address - r.field.offset, r.field) {
                     self.write(r.address, bytes, &r.field.name);
@@ -2035,7 +2045,7 @@ impl Cx<'_, '_> {
             let more = if b.len() > 8 { " …" } else { "" };
             let _mono = theme::push_code(ui);
             let text = controls::fit_text(ui, &format!("{hex}{more}"), self.value_width(r));
-            ui.text_colored(theme::FAINT, text);
+            ui.text_colored(tag_look::active().unset(), text);
             ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
             self.tail(r);
             return;
@@ -2097,11 +2107,12 @@ impl Cx<'_, '_> {
                     .map(|i| format!("{:#010x}", le(&b, 4 * i, 4)))
                     .collect();
                 let _mono = theme::push_code(ui);
-                ui.text_colored(if b.iter().all(|v| *v == 0) { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, &words.join(" "), value_width));
+                let ink = if b.iter().all(|v| *v == 0) { tag_look::active().unset() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, &words.join(" "), value_width));
             }
             Kind::Pad { .. } => {
                 let _mono = theme::push_code(ui);
-                ui.text_colored(theme::FAINT, controls::fit_text(ui, &hex(&b), value_width));
+                ui.text_colored(tag_look::active().unset(), controls::fit_text(ui, &hex(&b), value_width));
             }
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data => unreachable!(),
@@ -2355,8 +2366,8 @@ impl Cx<'_, '_> {
         let current = row::fixed_text(&f.kind, b).unwrap_or_default();
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
         ui.set_next_item_width(width.max(1.0));
-        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::FAINT);
-        let entered = ui.input_text("##v", text).hint("None").enter_returns_true(true).build();
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, tag_look::active().unset());
+        let entered = tag_look::input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
         let typed = text.clone();
         let refused = row::fixed_text_bytes(&typed, count).err();
@@ -3284,8 +3295,9 @@ mod tests {
             actions
         }
 
+        #[track_caller]
         fn rect(h: &Headless, label: &str) -> [f32; 4] {
-            h.scene.find(label).unwrap_or_else(|e| panic!("{label}: {e}")).0
+            h.scene.find(label).expect(label).0
         }
 
         /// The items the window drew.
@@ -3428,7 +3440,8 @@ group weap 0x10
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
-                let expected = sheet::CARD_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
+                let (_, pad) = sheet::section_metrics(theme::tag_look::requested());
+                let expected = pad[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
                 for (c, l) in controls.iter().zip(&labels) {
                     assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
                     if width < 480.0 {
@@ -3658,8 +3671,14 @@ group weap 0x10
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
             assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-            app.go(Dest::Key(key(&app, weap))).unwrap();
-            h.step(&mut app, &Step::Wait(3)).unwrap();
+            // Return to the open document. A map-less asset key opens
+            // the kind editor and can leave the last form's rows cached.
+            app.go(Dest::Doc(crate::app::Doc::Tag(weap))).unwrap();
+            app.show_tag_tab(weap, "data", None).unwrap();
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weap)));
+            assert!(app.tag_tab_shown(weap).is_some_and(|t| t.tab == "data"));
+            rect(&h, "Speed##label");
             assert_eq!(speed(&app), 4.0);
             let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
             assert!(row.edited, "marked edited after the trip");
