@@ -330,7 +330,7 @@ impl Play {
             disc_level, h2, disc, data: app.data_root(), level, socket,
             map_dir: Some(dir.path().to_owned()), editor: true, variant_file: None,
             sandbox: Some(setup::Sandbox::Native), bots: None, sim_speed: 1,
-            forge: false, map_variant_file: None, size: self.world_size,
+            forge: false, map_variant_file: None, size: self.world_size.map(|size| super::pane_size::padded(size, super::pane_size::INITIAL)),
             hold: true, editor_view: None, walkthrough: false,
             audio: app.pairing.game_audio, film: None,
         };
@@ -437,12 +437,16 @@ impl Play {
             }));
             let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, opening.as_ref())?;
             launch.hold = true;
+            launch.size = launch.size.map(|size| super::pane_size::padded(size, super::pane_size::INITIAL));
             // The held game's first frame is drawn before any `render.view`.
             let aspect = launch
                 .size
                 .filter(|[w, h]| *w > 0 && *h > 0)
                 .map_or(super::camera::DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
             launch.editor_view = super::camera::Pose::of(app.session.camera(), aspect);
+            if cfg!(target_os = "macos") {
+                launch.editor_view = launch.editor_view.map(|pose| pose.padded(super::pane_size::INITIAL));
+            }
             app.pairing.view.choose(super::camera::Mode::Editor, None);
             self.run_prepared(app, launch, None, opening)
         });

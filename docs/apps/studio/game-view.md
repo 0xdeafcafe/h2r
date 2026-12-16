@@ -379,7 +379,8 @@ sealed scene at a tick, not whatever was last presented.
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World picture area in physical pixels after removing the strip and footer, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Audio | An editor launch passes `--no-audio` unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section, `game.settings {game_audio}`). The meters still read. Changing it restarts a game at rest. A playing game keeps its sound until its next start. |
+| Size | `--editor-size WxH` sizes the hidden window to the World picture in physical pixels, excluding the strip and footer and including any [overscan](#the-pictures-size) (`Launch::command`, `Play::world_size`). |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas shows the current stage and percentage from the game. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
@@ -1008,6 +1009,12 @@ Studio measures below the toolbar and above the footer for both launch
 and resize. The game takes the initial size in physical pixels. If the
 first frame already fits, Studio skips the initial resize request.
 
+The docked World on a Mac asks its own editor game for overscan when
+using shared surfaces. The held launch and settled resize reserve a
+margin on each side (`play/pane_size.rs`, `padded`). The window takes
+even dimensions up to 8192 on each axis. Player, pinned shots, the
+separate Game window and captured input use the ordinary lens.
+
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown` (the part of the frame on show), both aspects
 and `cropped`;
@@ -1048,6 +1055,30 @@ It sends a changed pose before submitting that UI frame. The next
 update skips a pose already sent. Camera motion and timing reads
 leave the package cache intact so the footer can reuse its patch count.
 
+Studio starts at 1.10× the pane size. `play/pane_size/margin.rs` matches
+the camera in the newest shared frame against the last 64 sent poses.
+It averages the delay of displayed moves, ignoring stalls of 500 ms or
+more.
+
+The recent turn rate times that delay gives an angle to cover.
+Flight adds its angular displacement at the grid's 16 wu depth.
+
+For half-field h and angle a, the margin factor is tan(h + a) / tan(h).
+Studio takes the larger of the two axes and scales both the frame and
+the tangent of the lens half-angle in tenths from 1.10× to 1.60×.
+A turn beyond the margin can still stretch the outermost pixels.
+
+Changes are at least three seconds apart. Growth needs 0.04 more than
+the current factor. Shrinkage needs 0.12 less for three seconds, or
+three seconds at rest to return to 1.10×. Resizes also follow the
+pane's 300 ms settling rule.
+
+`pane_size::crop` centres the editor view inside the aspect crop using
+the lens carried by the displayed frame, even during a resize.
+The grid samples that rectangle in the new pose and projects into the
+full old frame. `picture_camera` takes the same rectangle for overlay
+projection and local pick rays. Only the calls to `world.pick` and
+`render.pick` convert pane positions to fractions of the full frame.
 
 `game.status` reads the timing:
 
@@ -1084,6 +1115,7 @@ cat "$H2_BENCH_WORLD/timings.txt"
 After 180 warm frames, 360 `view.camera` calls turn the eye at up to
 1.2 rad/s (200 points/s at `camera::LOOK`). `moving.png` is the submitted
 Studio frame during the turn. `status.json` holds the final `game.status`.
+
 The clip count tests the projected grid before clamping. One point
 outside the source counts the draw once. The test records changes of
 frame size and the mean source pixel count weighted by Studio draws.

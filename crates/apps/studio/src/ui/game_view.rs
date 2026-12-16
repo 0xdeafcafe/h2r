@@ -144,15 +144,33 @@ impl GameViewUi {
             // What drew the frame: copied out, so the frame's borrow of the
             // picture ends here.
             let drawn_cam = frame.camera;
+            let number = frame.number;
             // The game renders at the pane's pixels and fills the pane;
             // until a frame of that size arrives the old one fills it
             // cropped to the pane's shape: square pixels, no bars, never
             // stretched (`pane_size::cover`).
-            app.pairing.pane.want(Some(pane_px), now);
-            app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(pane_px, [w, h]));
+            use crate::play::pane_size;
+            let wide = app.pairing.view.drawn().is_some() && pane_size::overscan(app);
             let size = room;
             let aspect = size[0] / size[1];
-            let uv = crate::play::pane_size::cover(room, [w, h]);
+            let half_y = (app.session.camera().fov_y * 0.5).tan();
+            let fit = &mut app.pairing.pane;
+            let (wanted, scale) = if wide {
+                if let Some(camera) = drawn_cam {
+                    fit.margin.observe(number, camera, now, half_y, aspect);
+                }
+                // A resize and a new lens can arrive in either order. The
+                // frame's own lens determines the crop through both changes.
+                let scale = drawn_cam.map_or(fit.margin.scale(), |c| pane_size::drawn_scale(c.fov, half_y));
+                (pane_size::padded(pane_px, fit.margin.scale()), scale)
+            } else {
+                fit.margin = Default::default();
+                (pane_px, 1.)
+            };
+            fit.want(Some(wanted), now);
+            let crop = pane_size::crop(room, [w, h], scale);
+            fit.rect = wide.then_some(crop);
+            app.frame.world.drawn = Some(pane_size::Drawn::cropped(pane_px, [w, h], crop));
             let origin = ui.cursor_screen_pos();
             // The editor camera moves in Studio at once: until the game's
             // frame of the new pose comes, the newest frame is redrawn as
@@ -160,11 +178,11 @@ impl GameViewUi {
             let prediction = predicted(app, drawn_cam, [w, h]);
             let warp = prediction
                 .as_ref()
-                .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, uv));
+                .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, crop));
             if warp.is_some() {
                 app.pairing.live_camera.predicted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-            draw_picture(ui, texture, origin, size, uv, warp.as_deref());
+            draw_picture(ui, texture, origin, size, crop, warp.as_deref());
             let hovered = ui.is_item_hovered();
             let mouse = ui.io().mouse_pos();
             let uv = if hovered {
@@ -175,8 +193,8 @@ impl GameViewUi {
             // A warped frame is seen from the camera now: the overlays and
             // the tools draw and pick with it.
             let camera = match (&warp, &prediction) {
-                (Some(_), Some((_, _, pose, seen))) => Some(picture_camera(*pose, Some(*seen), [w, h], size)),
-                _ => app.pairing.view.drawn().map(|pose| picture_camera(pose, drawn_cam, [w, h], size)),
+                (Some(_), Some((_, _, pose, seen))) => Some(picture_camera(*pose, Some(*seen), [w, h], crop)),
+                _ => app.pairing.view.drawn().map(|pose| picture_camera(pose, drawn_cam, [w, h], crop)),
             };
             let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                 .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
@@ -650,7 +668,7 @@ fn picture_camera(
     requested: crate::play::camera::Pose,
     drawn: Option<agent_proto::picture::PictureCamera>,
     frame: [u32; 2],
-    size: [f32; 2],
+    [_, top, _, bottom]: [f32; 4],
 ) -> Camera {
     use scenario_edit::geometry::{Exact, add, cross, dot, normalize};
     let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
@@ -672,7 +690,6 @@ fn picture_camera(
             });
         }
     }
-    let [_, top, _, bottom] = crate::play::pane_size::cover(size, frame);
     if bottom - top < 1.0 {
         camera.fov_y = 2.0 * ((camera.fov_y * 0.5).tan() * (bottom - top)).atan();
     }
