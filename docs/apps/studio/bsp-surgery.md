@@ -21,7 +21,7 @@ pick a face ─► Select connected (stop at angle, concave only, material) / bo
 Snip ─┬─ to instance (default for props)
       │    piece:   Mesh::piece ─ the faces alone, foot capped, about its foot's centre
       │             sealed? collision_build::build compiles it?
-      │    cluster: MeshOp::Snip{remove} ─ piece out, hole capped
+      │    cluster: unchanged on copy, otherwise piece out and hole capped
       │             ─► Snipped { mesh, placements: [at the pivot, moved] }
       │    copy  ─► GeometrySession::place(copy) ─ one more placement
       └─ keep in structure (move or copy)
@@ -89,9 +89,48 @@ collision compiles (`from_render`, `collision_build::build`), removes it
 from the cluster (`SnipTo::Remove`) and keeps a `Snipped` with one
 `Placement` at the pivot, moved by `matrix`. The definition rides the
 session's undo state, so one undo takes the snip back.
+
+With `{"to":"instance","copy":true}`, `SnipKind::InstanceCopy` runs the
+same checks on the piece. It leaves the cluster, selection and level
+collision intact. A copy can succeed even when cutting a hole across a
+cluster boundary would fail.
+
+Each definition reports its material slots
+and local `bounds` relative to the pivot. These include the cap. A closed
+piece may have a cap across what used to be a doorway.
+
 `GeometrySession::place` moves a placement or adds a copy, one undo step;
 a placement stays rigid with one scale (`Placement::moved` refuses shear,
 stretch and mirror).
+
+### Join two copies
+
+`bsp.mesh.sealed` lists the generated `caps` of each definition in index
+order, with local centre, normal and corner count. Source faces are never
+join targets. `bsp.mesh.join` takes two definition indices and one cap
+index for each. Both definitions must belong to the same BSP and have
+one placement apiece. The first placement anchors the joined mesh.
+
+`GeometrySession::join_snipped` in `geometry-edit/src/surgery_join.rs`
+turns the second definition about up and centres its cap on the first.
+Every corner must match in reverse order within 0.001 world units. The
+pieces must sit on opposite sides of the plane.
+
+The join removes both
+caps, welds their rims, retains corner UVs and material slots, marks the
+lightmaps stale and checks the seal and collision before replacing the
+two placements with one. Unused caps remain available for another join.
+Undo restores both placements. The source clusters stay untouched.
+
+`crossing` is null for a single piece. On a join it reports a collision
+sample at the latest seam. Three tracks across a vertical opening, at
+offsets −0.2, 0 and 0.2, test both directions at heights 0.05, 0.4 and
+0.75. Each track checks floor support within 0.03 of the sill at distances
+0.02 and 0.25 on either side.
+
+Measurements are in definition units.
+A solid prop can join with `crossing:false`. A pass covers the sampled
+rays only. Actor clearance and navigation need separate checks.
 
 ### The seal checker
 
@@ -126,7 +165,8 @@ non-manifold edge, else the counts.
 |---|---|---|
 | `bsp.mesh.select_connected` | `angle?` (degrees, default 60, `null` never stops), `concave?` (default true), `material?` (default true) | the selected faces grown to the piece, one step |
 | `bsp.mesh.select` | `lasso: {eye, points}`, `op?` | the faces seen inside the lasso |
-| `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?` (structure only) | snip the selected piece; REFUSED with the reason when it cannot seal |
+| `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?` | copy keeps the source in place. The piece must seal |
+| `bsp.mesh.join` | `first`, `first_cap`, `second`, `second_cap` (zero-based indices) | snap and weld two single-placement definitions |
 | `bsp.mesh.transform` | `translate?`, `rotate?`, `copy?`, `instance?` (`{definition, placement}`) | move or copy the selected piece within the structure, or a snipped placement |
 | `bsp.mesh.sealed` | | `{sealed, open, non_manifold, open_edges, non_manifold_edges, refused, instances}` |
 
@@ -152,7 +192,7 @@ Snipped instances draw as cyan wires at each placement.
 - A step that adds an open or non-manifold edge is refused whole, with
   the reason and the edges drawn in the World.
 - A hole or foot that is not closed loops is refused, its rim drawn.
-- A snip in place with copy coincides with the piece and is refused
+- A copy in place within the structure coincides with the piece and is refused
   (non-manifold).
 - An instance placement is rigid with a uniform scale.
 - The seal is checked over the open clusters of the structure; the

@@ -91,6 +91,73 @@ fn the_seal_checker_counts_the_floors_open_border() {
 }
 
 #[test]
+fn copying_an_instance_keeps_the_source_and_undo_restores_the_selection() {
+    let (mut s, tree) = with_tree();
+    select(&mut s, tree);
+    let before = s.sealed(structure());
+    let count = faces(&s);
+    let got = s.snip(cluster(), SnipKind::InstanceCopy, translate([1.0, 0.0, 0.0])).unwrap();
+    assert_eq!(got, Snip::Instance { definition: 0, placement: 0 });
+    assert_eq!(s.sealed(structure()), before);
+    assert_eq!(faces(&s), count);
+    let d = &s.snipped()[0];
+    assert_eq!(d.mesh.face_count(), 7);
+    assert!(mesh_edit::seal::seal(&[&d.mesh]).is_sealed());
+    assert!(near(d.placements[0].position, [2.0, 2.0, 0.0]));
+    assert!(matches!(s.changes(), Err(Error::Refused { .. })));
+    assert!(s.undo());
+    assert!(s.snipped().is_empty());
+    assert!(s.redo());
+    assert_eq!(s.snipped().len(), 1);
+    assert!(s.undo());
+    s.snip(cluster(), SnipKind::InstanceCopy, Affine::IDENTITY.rows).unwrap();
+    assert_eq!(s.snipped()[0].mesh.face_count(), 7);
+}
+
+#[test]
+fn joining_rooms_welds_the_rim_keeps_other_caps_and_tests_the_floor() {
+    // Inward-facing shells. Each has a cap on each end of the X axis.
+    let room = |size| {
+        let cube = mesh_edit::fixtures::cube(size);
+        let mut mesh = Mesh::new();
+        for v in cube.vert_ids() {
+            mesh.add_vert(cube.position(v), None);
+        }
+        for f in cube.face_ids() {
+            mesh.add_face(&cube.face_poly(f).reversed()).unwrap();
+        }
+        Snipped {
+            structure: structure(),
+            from: cluster(),
+            mesh: Arc::new(mesh),
+            caps: vec![mesh_edit::FaceId(4), mesh_edit::FaceId(5)],
+            placements: vec![Placement::at([7.0, 0.0, 1.0])],
+            crossing: None,
+        }
+    };
+    let mut s = GeometrySession::new();
+    s.state.snipped.extend([room(2.0), room(2.0), room(1.0)]);
+    let rev = s.rev();
+    assert!(s.join_snipped((0, 1), (2, 0)).is_err(), "different sizes");
+    assert!(s.join_snipped((0, 1), (0, 0)).is_err(), "same placement");
+    assert!(s.join_snipped((0, 2), (1, 0)).is_err(), "no such cap");
+    assert_eq!(s.rev(), rev);
+    assert_eq!(s.join_snipped((0, 1), (1, 1)).unwrap(), 3);
+    let joined = &s.snipped()[3];
+    assert_eq!(joined.crossing, Some(true));
+    assert_eq!(joined.placements, [Placement::at([7.0, 0.0, 1.0])]);
+    assert_eq!(joined.caps.len(), 2);
+    assert_eq!(joined.mesh.vert_count(), 12);
+    assert_eq!(joined.mesh.face_count(), 10);
+    assert!(joined.mesh.face_ids().all(|f| joined.mesh.face_flags(f) & mesh_edit::face_flags::LIGHTMAP_STALE != 0));
+    assert!(s.undo());
+    assert_eq!(s.snipped().len(), 3);
+    assert!(s.snipped().iter().all(|d| d.placements.len() == 1));
+    assert!(s.redo());
+    assert_eq!(s.snipped()[3].crossing, Some(true));
+}
+
+#[test]
 fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed() {
     let (mut s, tree) = with_tree();
     let before = s.sealed(structure());

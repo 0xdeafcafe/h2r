@@ -94,10 +94,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_MESH_SNIP,
-        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole; `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. The structure stays sealed and its collision is rebuilt in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
+        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole. With `copy` the source stays intact. Both instance modes require a closed piece with compilable collision. Instances live only in this session. `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. Edits to the structure keep it sealed and rebuild its collision in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
         r#"{"to?":"instance|structure","translate?":"[x,y,z]","rotate?":"number","copy?":"boolean"}"#,
         STATE,
         r#"{"to":"instance"}"#,
+    ),
+    def(
+        m::BSP_MESH_JOIN,
+        "Snap the second single-placement definition to the first by matching two generated caps in the same BSP. Use cap indices from bsp.mesh.sealed. Replaces both placements with one joined instance, removing both caps and checking the seal and collision. The first placement anchors the result. Session only. One undo step",
+        r#"{"first":"integer","first_cap":"integer","second":"integer","second_cap":"integer"}"#,
+        STATE,
+        r#"{"first":0,"first_cap":0,"second":1,"second_cap":0}"#,
     ),
     def(
         m::BSP_MESH_TRANSFORM,
@@ -108,9 +115,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_MESH_SEALED,
-        "BSP surgery's seal checker over the open area's structure (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with their placements",
+        "BSP surgery's seal checker over the open area's structure (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with local bounds, material slots and placements",
         "{}",
-        r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,faces,placements:[{position,basis,scale}]}]"}"#,
+        r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,faces,bounds:{min,max},materials,crossing,caps:[{center,normal,corners}],placements:[{position,basis,scale}]}]"}"#,
         "{}",
     ),
     def(
@@ -207,7 +214,23 @@ fn sealed(app: &App) -> Result<Value, RpcError> {
                 .iter()
                 .map(|p| json!({"position": p.position, "basis": p.basis, "scale": p.scale}))
                 .collect();
-            json!({"definition": i, "from": d.from.id(), "faces": d.mesh.face_count(), "placements": placements})
+            let mut min = [f32::INFINITY; 3];
+            let mut max = [f32::NEG_INFINITY; 3];
+            for v in d.mesh.vert_ids() {
+                let p = d.mesh.position(v);
+                for k in 0..3 {
+                    min[k] = min[k].min(p[k]);
+                    max[k] = max[k].max(p[k]);
+                }
+            }
+            let caps: Vec<Value> = d.caps.iter().map(|&f| json!({
+                "center": d.mesh.face_center(f), "normal": d.mesh.face_normal(f), "corners": d.mesh.face_verts(f).len(),
+            })).collect();
+            let materials: std::collections::BTreeSet<_> = d.mesh.face_ids().map(|f| d.mesh.face_material(f)).collect();
+            json!({
+                "definition": i, "from": d.from.id(), "faces": d.mesh.face_count(),
+                "bounds": {"min": min, "max": max}, "materials": materials, "caps": caps, "crossing": d.crossing, "placements": placements,
+            })
         })
         .collect();
     Ok(json!({
@@ -358,17 +381,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             open(app)?;
             let matrix = moved(p)?;
             let to = match p.opt_str("to")?.unwrap_or("instance") {
-                "instance" if p.bool("copy")? => {
-                    return Err(err(
-                        code::INVALID_PARAMS,
-                        "copy: an instance's copy is another placement (bsp.mesh.transform {instance, copy})",
-                    ));
-                }
+                "instance" if p.bool("copy")? => SnipKind::InstanceCopy,
                 "instance" => SnipKind::Instance,
                 "structure" => SnipKind::Structure { copy: p.bool("copy")? },
                 other => return Err(err(code::INVALID_PARAMS, format!("to: {other:?} is not instance or structure"))),
             };
             surgery(app, SurgeryAction::Snip { to, matrix })?;
+            Ok(state(app))
+        }
+        m::BSP_MESH_JOIN => {
+            let first = (p.usize("first")?, p.usize("first_cap")?);
+            let second = (p.usize("second")?, p.usize("second_cap")?);
+            surgery(app, SurgeryAction::Join { first, second })?;
             Ok(state(app))
         }
         m::BSP_MESH_TRANSFORM => {

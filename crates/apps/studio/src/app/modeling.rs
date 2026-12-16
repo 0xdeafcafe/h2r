@@ -306,6 +306,9 @@ impl App {
                 } else {
                     self.modeling.session.redo()
                 };
+                self.surgery.instance = self.surgery.instance.filter(|&(i, p)| {
+                    self.modeling.session.snipped().get(i).is_some_and(|d| p < d.placements.len())
+                });
                 let msg = match (done, undo) {
                     (true, true) => "undid the geometry edit",
                     (true, false) => "redid the geometry edit",

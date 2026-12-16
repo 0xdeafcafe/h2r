@@ -16,6 +16,9 @@
 
 use std::sync::Arc;
 
+#[path = "surgery_join.rs"]
+mod join;
+
 use collision_build::from_render::{FromRender, from_render};
 use map::TagId;
 use mesh_edit::seal::{Seal, seal};
@@ -111,7 +114,17 @@ pub struct Snipped {
     pub structure: TagId,
     pub from: Target,
     pub mesh: Arc<Mesh>,
+    /// Faces added to close the cut. Only these can be removed by joining.
+    pub caps: Vec<mesh_edit::FaceId>,
+    /// Whether collision samples across the last join had clearance and level support.
+    pub crossing: Option<bool>,
     pub placements: Vec<Placement>,
+}
+
+fn check_collision(piece: &Mesh) -> Result<collision_build::Compiled, String> {
+    let export = piece.export();
+    let polygons = from_render(&export.positions, &export.triangles, &[], &FromRender::default());
+    collision_build::build(&polygons).map_err(|e| format!("the piece's own collision does not compile: {e}"))
 }
 
 /// Where a snip puts the piece.
@@ -119,6 +132,8 @@ pub struct Snipped {
 pub enum SnipKind {
     /// A new instanced definition and a placement; the hole capped.
     Instance,
+    /// A new definition and placement with the source cluster left intact.
+    InstanceCopy,
     /// Moved (or with `copy`, copied) within the cluster.
     Structure { copy: bool },
 }
@@ -210,7 +225,7 @@ impl GeometrySession {
 
     /// Snip the selected faces of cluster `t` (BSP surgery): to a new
     /// instanced definition placed where the piece stood and then moved by
-    /// `matrix`, the hole capped; or within the structure, moved (or
+    /// `matrix`, the hole capped unless copying; or within the structure, moved (or
     /// copied) by `matrix`. One undo step; refused whole, with the reason
     /// and the edges, unless the structure stays sealed.
     pub fn snip(&mut self, t: Target, kind: SnipKind, matrix: [[f32; 4]; 3]) -> Result<Snip, Error> {
@@ -225,7 +240,10 @@ impl GeometrySession {
                 self.apply_sealed(t, &[MeshOp::Snip { to, matrix, pivot: None }], allowed)?;
                 Ok(Snip::Structure)
             }
-            SnipKind::Instance => {
+            SnipKind::Instance | SnipKind::InstanceCopy => {
+                if t.kind != TargetKind::Cluster {
+                    return Err(refused("surgery works on a structure's cluster".into()));
+                }
                 let (piece, pivot) = match mesh.piece() {
                     Ok(p) => p,
                     Err(e) => {
@@ -243,15 +261,19 @@ impl GeometrySession {
                     self.surgery_refusal = Some(own);
                     return Err(refused(reason));
                 }
-                let export = piece.export();
-                let polygons = from_render(&export.positions, &export.triangles, &[], &FromRender::default());
-                collision_build::build(&polygons)
-                    .map_err(|e| refused(format!("the piece's own collision does not compile: {e}")))?;
+                check_collision(&piece).map_err(refused)?;
+                // Mesh::piece preserves surviving face IDs and appends the caps.
+                let first_new = mesh.id_marks().2;
+                let caps = piece.face_ids().filter(|f| f.0 >= first_new).collect();
                 let at = Placement::at(pivot).moved(matrix).map_err(refused)?;
-                self.apply_sealed(t, &[MeshOp::Snip { to: SnipTo::Remove, matrix: Affine::IDENTITY.rows, pivot: None }], 0)?;
-                // The same undo step as the cluster's edit: `apply` took
-                // the snapshot before it.
-                self.state.snipped.push(Snipped { structure: t.tag, from: t, mesh: Arc::new(piece), placements: vec![at] });
+                if kind == SnipKind::InstanceCopy {
+                    // No cluster edit to take the undo snapshot or rebuild the level.
+                    self.undo.record(self.state.clone());
+                    self.rev += 1;
+                } else {
+                    self.apply_sealed(t, &[MeshOp::Snip { to: SnipTo::Remove, matrix: Affine::IDENTITY.rows, pivot: None }], 0)?;
+                }
+                self.state.snipped.push(Snipped { structure: t.tag, from: t, mesh: Arc::new(piece), caps, crossing: None, placements: vec![at] });
                 Ok(Snip::Instance { definition: self.state.snipped.len() - 1, placement: 0 })
             }
         }

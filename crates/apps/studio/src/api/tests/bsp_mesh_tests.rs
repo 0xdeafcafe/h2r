@@ -50,8 +50,22 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::BSP_MESH_SAVE {
         app.dispatch(Action::SetAllowUnverifiedGeometry(true));
     }
+    if name == m::BSP_MESH_JOIN {
+        facing_caps(api, app);
+    }
     if matches!(name, m::BSP_MESH_SNIP | m::BSP_MESH_TRANSFORM) {
         tree(api, app);
+    }
+}
+
+// Stand the foot on edge so two copies can join by yaw alone.
+fn facing_caps(api: &mut Api, app: &mut App) {
+    tree(api, app);
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let ops = json!([{"op":"transform","matrix":[[1,0,0,0],[0,0,-1,0],[0,1,0,0]]}]);
+    call(api, app, m::BSP_MESH_OP, json!({"ops":ops}));
+    for _ in 0..2 {
+        call(api, app, m::BSP_MESH_SNIP, json!({"copy":true}));
     }
 }
 
@@ -352,6 +366,54 @@ fn the_state_says_whether_an_edit_touches_collision_too() {
     let listed = call(&mut api, &mut app, m::GEOMETRY_LIST, json!({}));
     let row = listed.as_array().unwrap().iter().find(|r| r["target"] == FLOOR).unwrap();
     assert_eq!((row["geometry"].clone(), row["kind"].clone()), (json!("render"), json!("cluster")));
+}
+
+#[test]
+fn an_instance_copy_keeps_the_source_mesh_and_reports_local_bounds() {
+    let t = Temp::new("bsp-mesh-copy");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let before = tree(&mut api, &mut app);
+    let s = call(&mut api, &mut app, m::BSP_MESH_SNIP, json!({"to": "instance", "copy": true}));
+    assert_eq!(s["instance"], json!({"definition": 0, "placement": 0}));
+    for key in ["faces", "verts", "selected", "sealed", "collision", "ops"] {
+        assert_eq!(s[key], before[key], "{key}");
+    }
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    let def = &sealed["instances"][0];
+    assert_eq!(def["faces"], 7);
+    assert!(!def["materials"].as_array().unwrap().is_empty());
+    for (key, expected) in [("min", [-0.5, -0.5, 0.0]), ("max", [0.5, 0.5, 1.0])] {
+        let actual: [f32; 3] = serde_json::from_value(def["bounds"][key].clone()).unwrap();
+        assert!(actual.iter().zip(expected).all(|(&x, y)| (x - y).abs() < 1e-5), "{key} {actual:?}");
+    }
+    let undone = call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert!(undone["instance"].is_null());
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    assert_eq!(sealed["instances"], json!([]));
+}
+
+#[test]
+fn joining_two_copies_removes_only_their_caps_and_undo_restores_both() {
+    let t = Temp::new("bsp-mesh-join");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    facing_caps(&mut api, &mut app);
+    let params = json!({"first":0, "first_cap":0, "second":1, "second_cap":0});
+    let s = call(&mut api, &mut app, m::BSP_MESH_JOIN, params);
+    assert_eq!(s["instance"], json!({"definition":2,"placement":0}));
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    let defs = &sealed["instances"];
+    assert_eq!(defs[0]["placements"], json!([]));
+    assert_eq!(defs[1]["placements"], json!([]));
+    assert_eq!(defs[2]["faces"], 12);
+    assert_eq!(defs[2]["caps"], json!([]));
+    assert_eq!(defs[2]["crossing"], false, "a solid prop is not a doorway");
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
+    let defs = sealed["instances"].as_array().unwrap();
+    assert_eq!(defs.len(), 2);
+    assert!(defs.iter().all(|d| d["placements"].as_array().unwrap().len() == 1));
 }
 
 #[test]

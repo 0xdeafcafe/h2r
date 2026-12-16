@@ -51,6 +51,8 @@ pub enum SurgeryAction {
     /// Move (or with `copy`, place a copy of) a snipped instance's
     /// placement by `matrix`.
     Place { definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool },
+    /// Snap the second definition to the first at their generated caps.
+    Join { first: (usize, usize), second: (usize, usize) },
     /// Pick the snipped placement the move fields act on, or none (the
     /// selection).
     PickInstance(Option<(usize, usize)>),
@@ -93,13 +95,23 @@ impl App {
                 match got {
                     Snip::Instance { definition, placement } => {
                         self.surgery.instance = Some((definition, placement));
-                        self.info("snipped the piece to an instance; the hole is capped and the structure sealed");
+                        self.info(if to == SnipKind::InstanceCopy {
+                            "Copied the selection to an instance. Source unchanged."
+                        } else {
+                            "snipped the piece to an instance; the hole is capped and the structure sealed"
+                        });
                     }
                     Snip::Structure => self.info(match to {
                         SnipKind::Structure { copy: true } => "copied the piece; the structure is sealed",
                         _ => "moved the piece; the structure is sealed",
                     }),
                 }
+                Ok(())
+            }
+            SurgeryAction::Join { first, second } => {
+                self.surgery_area()?;
+                let joined = self.modeling.session.join_snipped(first, second).map_err(|e| e.to_string())?;
+                self.surgery.instance = Some((joined, 0));
                 Ok(())
             }
             SurgeryAction::Place { definition, placement, matrix, copy } => {
