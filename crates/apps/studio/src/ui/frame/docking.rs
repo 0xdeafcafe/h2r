@@ -234,7 +234,8 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-head"), head, flags).build(|| {
             let _face = theme::panel_face(ui, true);
-            ui.set_cursor_pos([ui.cursor_pos()[0], ((head.size[1] - ui.text_line_height()) * 0.5).round()]);
+            let height = crate::ui::tags::grid::head_height(RAIL_HEAD);
+            ui.set_cursor_pos([ui.cursor_pos()[0], ((height - ui.text_line_height()) * 0.5).round()]);
             theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
             ui.text_colored(theme::TEXT, tab.label());

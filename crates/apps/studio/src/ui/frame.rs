@@ -854,6 +854,7 @@ impl Studio {
         };
         let head_h = match &bench {
             Bench::Link(l) if tag_head(l) => tag_header::height(l, r.size[0]) + crate::ui::tags::grid::TABS_H,
+            Bench::Link(l) if scenario_head(l) => crate::ui::tags::grid::head_height(line),
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };
         let (head, body) = r.cut_top(head_h);
@@ -1046,8 +1047,9 @@ impl Studio {
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
         // The picker centres by its frame; the text on the row by its line.
-        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
-        let text_y = ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
+        let row = crate::ui::tags::grid::head_height(HEAD_ROW);
+        let centred = ((row - ui.frame_height()) * 0.5).round();
+        let text_y = ((row - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);
         let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
         let glyph = theme::type_glyph::tag(map::FourCC(*b"scnr"));

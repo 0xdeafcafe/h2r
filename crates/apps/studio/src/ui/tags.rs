@@ -549,6 +549,7 @@ pub fn fields(
         && (curve || app.tag_views.live.drawer.is_some())
     {
         theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
+            let _face = theme::panel_face(ui, true);
             if curve {
                 fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             } else if let Some(part) = app.tag_views.live.drawer {
