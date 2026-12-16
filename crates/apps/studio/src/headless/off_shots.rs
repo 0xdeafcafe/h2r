@@ -154,12 +154,29 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
         // The menu bar is drawn in the window here (`Studio::window_menu_bar`).
-        for menu in ["Game", "File"] {
-            h.step(&mut app, &Step::Click(format!("##MainMenuBar>{menu}"), Button::Left)).unwrap();
-            h.screenshot(&mut app, 4, &name(&menu.to_lowercase())).unwrap();
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
-            h.frames(&mut app, 2).unwrap();
-        }
+        // File opens on a click; the pointer over Game then opens Game, as
+        // in a menu bar (a click on Game straight after the ribbon's Escape
+        // only lit its title). Each menu's rows are drawn before its shot:
+        // a row's label ends `###<its title>` (`window_rows`), in Dear
+        // ImGui's `##Menu_` windows.
+        let drawn = |h: &Headless, rows: &[&str]| {
+            for row in rows {
+                let id = format!("###{row}");
+                assert!(h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with(&id)), "{row}: not drawn");
+            }
+        };
+        h.step(&mut app, &Step::Click("##MainMenuBar>File".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        drawn(&h, &["Save", "Games", "Imports..."]);
+        h.screenshot(&mut app, 4, &name("file")).unwrap();
+        h.step(&mut app, &Step::Move("##MainMenuBar>Game".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        // Inspect is a section of Game between rules, not a submenu.
+        drawn(&h, &["Play", "Pending edits", "Session", "Rendering", "Objects", "VR"]);
+        assert!(!h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with("###Games")), "File stayed open");
+        h.screenshot(&mut app, 4, &name("game")).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
+        h.frames(&mut app, 2).unwrap();
     }
     drop(turn);
 }
