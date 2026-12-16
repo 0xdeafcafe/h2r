@@ -112,7 +112,7 @@ impl Studio {
             }
             // Escape in a docked sidebar gives the keyboard back to the page.
             if app.frame.library.inside && ui.is_key_pressed(Key::Escape) && matches!(app.frame.library.mode(), LibraryMode::Docked(_)) {
-                ui.set_window_focus(None);
+                theme::leave_panel();
                 app.frame.library.inside = false;
             }
             let _dense = theme::density(ui, theme::Density::Compact);
@@ -123,7 +123,7 @@ impl Studio {
             }
             let fold = theme::control_h();
             ui.same_line_with_pos((ui.cursor_pos()[0] + ui.content_region_avail()[0] - fold).max(0.0));
-            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library (Cmd+L)", theme::Chevron::Left) {
+            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library", theme::Chevron::Left) {
                 app.frame.library.fold();
             }
             let off = [(!level).then_some("Open a scenario first"), None];

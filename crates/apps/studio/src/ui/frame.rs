@@ -726,9 +726,12 @@ impl Studio {
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
         let cmd = io.key_ctrl() || io.key_super();
-        // Cmd+L works from inside the sidebar's own search, where it folds it.
+        // Cmd+L also works while typing in the sidebar's search.
         if cmd && !io.key_shift() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::L, false) && !app.pairing.input.captured() {
             app.library_key();
+            if !app.frame.library.focus {
+                theme::leave_panel();
+            }
             return;
         }
         if io.want_text_input() || app.pairing.input.captured() {

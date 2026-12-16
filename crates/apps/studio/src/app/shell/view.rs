@@ -590,7 +590,7 @@ impl App {
     }
 
     /// The strip's pages, in order: World (pinned, while a level is open)
-    /// and the level's Scripts and Cinematics beside it, Tags, the link
+    /// and the level's Scripts and Cinematics beside it, the link
     /// pages in the order they opened (the one in front included), then
     /// every other open tab in tab order.
     pub fn strip_pages(&self) -> Vec<Page> {
@@ -1004,10 +1004,12 @@ impl App {
     }
 
     /// Cmd+L: hidden, it shows and takes the search; shown with the
-    /// keyboard elsewhere, it takes the search; with the keyboard in it, it folds.
+    /// keyboard elsewhere, it takes the search. Pressing it again gives
+    /// the page its keys back without changing the layout.
     pub fn library_key(&mut self) {
         if self.frame.library.showing() && self.frame.library.inside {
-            self.frame.library.fold();
+            self.frame.library.inside = false;
+            self.frame.library.focus = false;
         } else {
             self.show_library(None);
         }

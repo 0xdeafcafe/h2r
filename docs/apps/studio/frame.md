@@ -787,7 +787,7 @@ It is no tab and no page: showing it never changes the page in front.
 |---|---|
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
 | Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
-| Fold | « in its head, Cmd+L, or Assets > Tag library folds and shows it; folded it is a 28 pt strip with the Tags icon |
+| Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside Get Started, World, Scripts, Cinematics, a tag's tab and the link pages alike |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
@@ -796,7 +796,7 @@ Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 
 | Key | Does |
 |---|---|
-| Cmd+L | hidden: shows the sidebar and takes the search; shown with the keyboard on the page: takes the search; with the keyboard in the sidebar: folds it |
+| Cmd+L | Shows the sidebar and focuses its search. With focus in the sidebar it returns the keyboard to the page and leaves the sidebar open |
 | Cmd+F | in the sidebar, takes the search |
 | Tab | moves from the scope switch to the search box |
 | Up, Down | move the cursor through the rows |

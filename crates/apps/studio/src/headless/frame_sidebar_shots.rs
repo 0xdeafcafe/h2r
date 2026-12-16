@@ -226,14 +226,12 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
     found.done();
 }
 
-/// Cmd+L has three states (`App::library_key`, what the key runs): hidden,
-/// it shows the sidebar and takes the search; shown with the keyboard
-/// elsewhere, it takes the search; with the keyboard in the sidebar, it
-/// folds it. Cmd+W never closes it, and a click on a tag in the list opens
-/// it in the preview tab.
+/// Cmd+L shows the library, switches between search and page keys, and
+/// leaves folding to the chevron. Cmd+W closes pages, never the sidebar.
 #[test]
-fn cmd_l_shows_focuses_then_folds_the_library() {
+fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     use crate::app::frame::LibraryScope;
+    use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("sidebar-keys");
     let mut found = Findings::default();
@@ -253,20 +251,27 @@ fn cmd_l_shows_focuses_then_folds_the_library() {
         snap(&mut h, &mut app, &mut found, "cmd-l-hidden");
         assert!(!app.frame.library.showing());
 
-        // Hidden: it shows and the search takes the keys.
-        app.library_key();
-        assert!(app.frame.library.showing() && app.frame.library.focus);
-        h.frames(&mut app, 3).unwrap();
+        let cmd_l = |h: &mut Headless, app: &mut App| {
+            h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+            h.step(app, &Step::Key(Key::L, 1)).unwrap();
+            h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+            h.frames(app, 3).unwrap();
+        };
+        let page = app.front_page();
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && app.frame.library.inside);
         assert!(!app.frame.library.focus, "the search took the ask");
         snap(&mut h, &mut app, &mut found, "cmd-l-shown-search-focused");
 
-        // The keyboard on the page: the key asks for the search again and folds nothing.
-        app.frame.library.inside = false;
-        app.library_key();
-        assert!(app.frame.library.showing() && app.frame.library.focus);
-        h.frames(&mut app, 3).unwrap();
+        // Back to the page, then back to the search, without moving the page.
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert_eq!(app.front_page(), page);
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && app.frame.library.inside);
+        cmd_l(&mut h, &mut app);
+        assert!(!app.frame.library.inside);
 
-        // The keyboard in the sidebar (a click on its search): the key folds it.
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
@@ -275,10 +280,13 @@ fn cmd_l_shows_focuses_then_folds_the_library() {
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Type("test".into())).unwrap();
         assert_eq!(app.frame.map_tags.text, "test", "Tab from the scope reaches the search");
-        app.library_key();
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert_eq!(app.front_page(), page);
+        h.step(&mut app, &Step::Click("##tag-library-fold".into(), Button::Left)).unwrap();
         assert!(!app.frame.library.showing());
         h.frames(&mut app, 3).unwrap();
-        snap(&mut h, &mut app, &mut found, "cmd-l-folded-again");
+        snap(&mut h, &mut app, &mut found, "folded-by-chevron");
 
         // Cmd+W closes pages, never the sidebar.
         app.show_library(None);

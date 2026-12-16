@@ -3351,6 +3351,16 @@ pub(crate) fn leave_text() {
     unsafe { dear_imgui_rs::sys::igClearActiveID() };
 }
 
+/// Release a panel's keyboard capture so page shortcuts can run. The
+/// no-argument SetWindowFocus focuses the current window. Only the named
+/// overload with a null name releases the window as well as the item.
+pub(crate) fn leave_panel() {
+    leave_text();
+    // SAFETY: called during a frame on the UI thread. ImGui accepts a
+    // null window name to clear focus.
+    unsafe { dear_imgui_rs::sys::igSetWindowFocus_Str(std::ptr::null()) };
+}
+
 /// A dialog's Enter target: the focus stroke on the button Enter runs
 /// (`ui::controls::enter_pressed`), so the key's target is seen before it
 /// is pressed.
