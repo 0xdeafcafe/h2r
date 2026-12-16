@@ -1062,6 +1062,12 @@ input.
 | Frames | the newest published frame, always (`take_newest`); frames skipped are counted, never queued | `play/picture.rs` |
 | Prediction | until the game's frame of the new pose comes, the newest frame is redrawn as seen from the camera now: a 12 Ã 12 grid over the pane, each point sampled along the new camera's ray at an assumed depth of 16 wu in the frame that was drawn (`PictureCamera` in every frame). A turn is exact; a move is right at that depth. Not guessed: Spartan, captured input, a frame with no camera, a move over 8 wu or a turn over 1.2 rad. The lens stays the frame's (a lens change waits for the game's frame). The overlays and the tools draw and pick with the camera now. | `play/predict.rs`, `ui/game_view.rs` `draw_picture` |
 
+The viewport reads mouse navigation after the regular Play update.
+It sends a changed pose before submitting that UI frame. The next
+update skips a pose already sent. Camera motion and timing reads
+leave the package cache intact so the footer can reuse its patch count.
+
+
 `game.status` reads the timing:
 
 | Field | Says |
@@ -1075,6 +1081,50 @@ input.
 `view.stats`' `render_view` has the same `hitches`, `hitch_max_ms` and
 `gap_ms`. Tests: `studio::play::latest::tests`,
 `studio::play::camera_link::tests`, `studio::play::predict::tests`.
+
+#### Measure a moving World
+
+On macOS, with a matching `h2` and clang image, run this from the checkout.
+The test checks for another game, disables discovery and lets headless
+Studio launch its own hidden Lockout editor game. It closes the game after
+the sweep.
+
+```sh
+export H2_DISC=/path/to/halo2.iso H2_BIN="$(command -v h2)"
+export H2_IMAGE=/Volumes/Builds/h2recomp/image H2_TIER=clang H2_OPT=2
+export H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj"
+export CARGO_INCREMENTAL=0 RUST_MIN_STACK=33554432
+export H2_BENCH_WORLD="$(mktemp -d "$TMPDIR/world.XXXXXX")"
+scripts/agent-build cargo xtask test -p studio -E 'test(world_camera_latency)'
+cat "$H2_BENCH_WORLD/timings.txt"
+```
+
+`headless/world_latency.rs` draws a 1280 × 800 Studio at up to 120 Hz.
+After 180 warm frames, 360 `view.camera` calls turn the eye at up to
+1.2 rad/s (200 points/s at `camera::LOOK`). `moving.png` is the submitted
+Studio frame during the turn. `status.json` holds the final `game.status`.
+The clip count tests the projected grid before clamping. One point
+outside the source counts the draw once. The test records changes of
+frame size and the mean source pixel count weighted by Studio draws.
+
+| Interval in `timings.txt` | Endpoints |
+|---|---|
+| send | Start of the camera action to Studio queuing the pose |
+| game | Queue to the picture worker starting its copy of a frame with that forward vector, including transport, scheduling and render submission |
+| publish | Copy start to Studio's receipt of the picture event, including queued GPU work and event delivery |
+| take | Event receipt to Studio taking the same frame |
+| draw | Take to submission of the Studio UI |
+| total | Action to submission, counting the first displayed match per pose. Skipped poses have no sample |
+| game_and_publish | Queue to event receipt, entirely on Studio's clock |
+
+The worker's clock starts when it sends the open reply. The test uses
+receipt as its estimate of that instant. The event follows publication
+and can reach the reader after the surface does. The middle three
+intervals are estimates and can include a negative take.
+
+Total uses Studio's clock throughout and excludes scanout. Camera RPC round trip
+overlaps the game interval. The `input_to_frame` counter is based on
+frame numbers, so it can include a different pose.
 
 ### A slow game is waited for
 
@@ -1578,8 +1628,8 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
   stall, over an invented ring (**Code**,
   `crates/apps/studio/src/play/picture/tests.rs`,
   `crates/apps/studio/src/api/tests/game_tests.rs`, `headless.rs`).
-- The readback's cost at 60 Hz, and the panel's latency, are not
-  measured; [the note](notes/game-view.md) says how.
+- [Measure a moving World](#measure-a-moving-world) covers camera latency
+  over shared surfaces. [The note](notes/game-view.md) covers ring readback.
 
 ## Not verified
 

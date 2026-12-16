@@ -17,6 +17,26 @@ fn camera() -> RenderCamera {
     }
 }
 
+#[test]
+fn world_camera_pick_follows_the_live_eye_between_seals() {
+    use frame_scene::{ViewKey, ViewKind};
+    let key = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
+    let sealed = camera();
+    let eye = native_render::live_view::Eye {
+        position: [1., 0., 0.],
+        forward: [0., 1., 0.],
+        up: [0., 0., 1.],
+    };
+    let live = pick_camera(key, sealed, Some(eye));
+    assert_eq!(sealed.ray([0., 0.]), ([0.; 3], [1., 0., 0.]));
+    assert_eq!(live.ray([0., 0.]), (eye.position, eye.forward));
+    // At the edge the same lens turns the ray by exactly the same yaw.
+    let (_, [x, y, z]) = sealed.ray([0.75, -0.5]);
+    assert_eq!(live.ray([0.75, -0.5]), (eye.position, [-y, x, z]));
+    assert_eq!(pick_camera(key, sealed, None), sealed);
+    assert_eq!(pick_camera(ViewKey { view: 1, ..key }, sealed, Some(eye)), sealed);
+}
+
 fn params(x: f32, y: f32) -> RenderPickParams {
     RenderPickParams {
         x,

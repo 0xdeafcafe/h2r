@@ -193,6 +193,10 @@ pub struct Stats {
 
 #[derive(Default)]
 struct Shared {
+    #[cfg(all(test, target_os = "macos"))]
+    opened_at: Option<Instant>,
+    #[cfg(all(test, target_os = "macos"))]
+    events_at: VecDeque<(u64, Instant, Instant)>,
     opened: Option<Opened>,
     failed: Option<String>,
     /// The game refused the surface: the ring was opened instead.
@@ -359,6 +363,13 @@ impl std::fmt::Debug for Picture {
 }
 
 impl Picture {
+    /// Camera benchmark only. The game starts its elapsed clock just after
+    /// replying to open and timestamps each event before the surface copy.
+    #[cfg(all(test, target_os = "macos"))]
+    pub(crate) fn camera_times(&self) -> (Option<Instant>, Option<Instant>, Vec<(u64, Instant, Instant)>) {
+        (self.last_input, self.last_taken, lock(&self.shared).events_at.drain(..).collect())
+    }
+
     fn empty(shared: Shared) -> Picture {
         Picture {
             shared: Arc::new(Mutex::new(shared)),
@@ -961,6 +972,8 @@ fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<
             },
         }
     };
+    #[cfg(all(test, target_os = "macos"))]
+    { lock(shared).opened_at = Some(Instant::now()); }
     lock(shared).opened = Some(opened);
     // A game is quiet when nobody reads, and a paused one may be quiet for
     // good: the drain waits as long as it takes. Dropping the picture shuts
@@ -968,7 +981,18 @@ fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<
     client.set_timeout(None).map_err(|e| e.to_string())?;
     loop {
         match client.next_event() {
-            Ok(agent_proto::Event::Picture(_)) => lock(shared).events += 1,
+            Ok(agent_proto::Event::Picture(_event)) => {
+                let mut s = lock(shared);
+                s.events += 1;
+                #[cfg(all(test, target_os = "macos"))]
+                if let Some(start) = s.opened_at {
+                    let copy = start + Duration::from_secs_f64(_event.time_ms / 1000.);
+                    if s.events_at.len() >= 512 {
+                        s.events_at.pop_front();
+                    }
+                    s.events_at.push_back((_event.frame, copy, Instant::now()));
+                }
+            }
             Ok(_) => {}
             Err(e) => return Err(format!("the picture's connection: {e}")),
         }

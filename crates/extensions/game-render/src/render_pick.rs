@@ -27,7 +27,8 @@ pub(crate) fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<Re
     let scene = render_bridge::scene_step::last().ok_or("no scene has sealed yet")?;
     let index = view_index(&scene, p.view.as_deref())?;
     let view = &scene.views[index];
-    let camera = display_lens(view.camera);
+    let live = game_core::level_boot::editor().then(native_render::live_view::current).flatten();
+    let camera = pick_camera(view.key, display_lens(view.camera), live);
     let [top, left, bottom, right] = view.camera.viewport;
     let window = crate::render_aspect::layout_report()
         .map(|((w, h), ..)| [w, h])
@@ -106,6 +107,22 @@ const TRANSPARENT_LAYER: u8 = 15;
 /// widens the guest's. Under it a window point is where the pixel is.
 pub(crate) fn display_lens(camera: RenderCamera) -> RenderCamera {
     native_render::camera::display_camera(camera, crate::native_world_glue::projection_factor())
+}
+
+/// Between seals the display moves game view zero to the editor eye
+/// (`native_render::head_present::placed`). Keep its projection, including
+/// the margin, and cast from the same eye even while the game is held.
+fn pick_camera(
+    key: frame_scene::ViewKey,
+    camera: RenderCamera,
+    live: Option<native_render::live_view::Eye>,
+) -> RenderCamera {
+    if key.kind == frame_scene::ViewKind::Game && key.view == native_render::live_view::VIEW
+        && let Some(eye) = live
+    {
+        return RenderCamera { position: eye.position, forward: eye.forward, up: eye.up, ..camera };
+    }
+    camera
 }
 
 /// The scene's view `name` (a view key), or the main player view.

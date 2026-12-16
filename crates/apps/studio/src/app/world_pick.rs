@@ -72,6 +72,7 @@ pub struct WorldPicks {
     /// A click still to answer.
     pub click: Option<[f32; 2]>,
     in_flight: Option<(Ask, u64, Instant)>,
+    stale_hover: bool,
     serial: u64,
     /// The newest hover answer, with the point it is for.
     pub hover: Option<([f32; 2], WorldPick)>,
@@ -98,6 +99,13 @@ impl WorldPicks {
         }
     }
 
+    /// The same screen point sees different geometry after a camera move.
+    /// Keep a pending click and wait out any hover already on the wire.
+    pub(crate) fn camera_moved(&mut self) {
+        self.hover = None;
+        self.stale_hover = true;
+    }
+
     /// The one call to send now, if any: a click first, else the pointer's
     /// point when the hover is not already for it. None while one is in
     /// flight, until it is stale.
@@ -112,6 +120,7 @@ impl WorldPicks {
         };
         self.serial = self.serial.wrapping_add(1);
         self.in_flight = Some((ask, self.serial, now));
+        self.stale_hover = false;
         let [x, y] = ask.at();
         Some((self.serial, json!({"x": x, "y": y, "unit": "fraction"})))
     }
@@ -127,6 +136,9 @@ impl WorldPicks {
     pub fn answered(&mut self, serial: u64, result: Result<Value, String>) -> Option<WorldPick> {
         let (ask, _, _) = self.in_flight.filter(|(_, s, _)| *s == serial)?;
         self.in_flight = None;
+        if self.stale_hover && matches!(ask, Ask::Hover(_)) {
+            return None;
+        }
         let answer = result.and_then(|v| serde_json::from_value::<WorldPick>(v).map_err(|e| format!("world.pick: {e}")));
         match answer {
             Ok(answer) => {
@@ -377,6 +389,24 @@ mod tests {
                     "label": "Cluster 0 · bsp 0", "distance": 2.0, "point": [2.0, 0.0, 0.0],
                     "bsp": 0, "cluster": 0, "part": 0, "tested": "triangles"},
         })
+    }
+
+    #[test]
+    fn world_camera_discards_late_hover_rays() {
+        let mut w = WorldPicks::default();
+        let now = Instant::now();
+        w.point(Some([0., 1.]));
+        let (serial, params) = w.next_call(now).unwrap();
+        assert_eq!(params, json!({"x": 0.0, "y": 1.0, "unit": "fraction"}));
+        w.camera_moved();
+        assert!(w.next_call(now).is_none());
+        w.answered(serial, Ok(answer("cluster")));
+        assert!(w.hover.is_none());
+        let (serial, _) = w.next_call(now).unwrap();
+        w.answered(serial, Ok(answer("cluster")));
+        assert!(w.hover_at([0., 1.]).is_some());
+        w.camera_moved();
+        assert!(w.hover.is_none());
     }
 
     #[test]

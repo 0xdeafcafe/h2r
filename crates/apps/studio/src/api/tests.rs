@@ -2079,6 +2079,20 @@ fn tag_uses_lists_the_placements_and_tags_that_reach_a_tag() {
 }
 
 #[test]
+fn world_camera_motion_and_status_keep_the_patch_cache() {
+    let temp = Temp::new("camera-cache");
+    let mut app = app(&temp);
+    let mut api = Api::new();
+    let rev = app.package_sets.rev();
+    api.call(&mut app, m::VIEW_CAMERA, json!({"yaw": 45})).unwrap();
+    api.call(&mut app, m::GAME_STATUS, json!({})).unwrap();
+    api.call(&mut app, m::VIEW_STATS, json!({})).unwrap();
+    assert_eq!(app.package_sets.rev(), rev);
+    app.packages_changed();
+    assert_ne!(app.package_sets.rev(), rev);
+}
+
+#[test]
 fn the_camera_api_reads_and_sets_fly_speed() {
     let temp = Temp::new("fly-speed");
     let mut app = app(&temp);

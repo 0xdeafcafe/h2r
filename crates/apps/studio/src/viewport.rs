@@ -741,8 +741,8 @@ impl ViewportView {
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying). The
-        // moved eye goes to the game at its next frame
-        // (`Play::drive_camera`); a Placed camera stays where it was put.
+        // live view sends the moved eye after drawing. A Placed camera
+        // stays where it was put.
         if steer {
             self.camera_input(ui, app, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
         }
@@ -1042,6 +1042,12 @@ impl ViewportView {
         if self.camera.moving() {
             crate::perf::keep_drawing("camera");
         }
+    }
+
+    /// Direct manipulation only. A focus glide can also change the camera
+    /// here, but its destination has already been sent this frame.
+    pub(crate) fn steering(&self) -> bool {
+        self.flying || self.orbiting || self.panning
     }
 
     /// The Bot superbounce spots layer alone over the Spartan's view, where

@@ -45,7 +45,10 @@ pub fn mark(app: &mut App, d: Drawer) -> Mark {
         }
         // Everything running, not only the Jobs entries (`App::activity`).
         Drawer::Jobs => (icon::LOG, count(app.activity().len()), theme::ACCENT),
-        Drawer::Patches => (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT),
+        Drawer::Patches => {
+            let _t = crate::perf::span("footer.patches");
+            (icon::LAYERS, count(app.patch_view().rows.len()), theme::ACCENT)
+        }
         Drawer::Review => (icon::CHECK, count(app.reviews.count(crate::app::review::State::Pending)), theme::ACCENT),
     };
     Mark { glyph, count, tone }

@@ -366,11 +366,27 @@ impl Play {
                 app.error(why);
             }
         }
+        self.send_camera(app, now);
+    }
+
+    /// The viewport samples navigation after the regular Play update.
+    /// Give an already placed live camera that move before UI submission.
+    /// Sync remembers it, so the next update sends nothing for the same eye.
+    pub(crate) fn camera_moved(&self, app: &mut App) {
+        if !self.bench.mirror && app.pairing.view.mode() == Mode::Editor
+            && app.pairing.view.drawn().is_some() && !app.pairing.input.captured()
+        {
+            self.send_camera(app, std::time::Instant::now());
+        }
+    }
+
+    fn send_camera(&self, app: &mut App, now: std::time::Instant) {
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
         let pairing = &mut app.pairing;
         let stepped = pairing.view.step(&mut Queued(self, &pairing.live_camera), eye);
         match stepped {
             Ok(true) => {
+                app.pairing.world_pick.camera_moved();
                 if let Some(picture) = app.pairing.picture.as_mut() {
                     picture.note_input(now);
                 }
