@@ -181,6 +181,9 @@ pub struct PoseUi {
     /// Which renderer drew the picture and what of it is not as in the
     /// game: the renderer's chip.
     notice: Notice,
+    /// The finished frames drawn in a row for the picture shown
+    /// (`stage::SETTLE`): it is kept once there are enough.
+    settled: u8,
 }
 
 /// The stage's own texture the backdrop pass draws the game's frame into
@@ -204,6 +207,7 @@ impl Default for PoseUi {
             picture: None,
             drawn: None,
             shown: None,
+            settled: 0,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
             light_name: None,

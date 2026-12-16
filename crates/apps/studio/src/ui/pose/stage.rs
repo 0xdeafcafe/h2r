@@ -25,6 +25,12 @@ const POINT: f32 = 3.0;
 const BONE_FRAME: f32 = 0.12;
 /// The stage under which the view buttons fold into one menu.
 const VIEWS_FOLD: f32 = 600.0;
+/// The finished frames (none of their pipelines compiling) the game's
+/// picture is drawn for in a row before the page keeps it: a frame that
+/// reports no pipeline compiling can still lack a part whose pipeline
+/// published at its end, so the page draws on until a frame has had one
+/// before it, as `pose.render` reads the frame after its warm-up.
+const SETTLE: u8 = 3;
 
 /// The stage region `size` at the cursor: the well, the picture filling it.
 pub(super) fn stage_region(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, size: [f32; 2]) {
@@ -193,8 +199,11 @@ fn game_picture(
             return None;
         }
     };
-    if st.drawn == Some(drawn) && !st.game.warming {
+    if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
+    }
+    if st.drawn != Some(drawn) {
+        st.settled = 0;
     }
     // A frame the game's renderer refused for this picture is not tried
     // again until the picture changes.
@@ -209,7 +218,13 @@ fn game_picture(
         }
     };
     if drew.warming {
+        st.settled = 0;
         crate::perf::keep_drawing("pose-game");
+    } else if drew.any {
+        st.settled = st.settled.saturating_add(1);
+        if st.settled < SETTLE {
+            crate::perf::keep_drawing("pose-game-settle");
+        }
     }
     if !drew.any {
         // Its pipelines are compiling: the preview stands in meanwhile.
