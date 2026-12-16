@@ -390,16 +390,22 @@ mod tests {
         let storage = Storage::new(mappack_layout::HALO2_TITLE).unwrap();
         let disc = MemoryBackend::new("DVD", 0, 1 << 20);
         let mut v = storage.vfs_with(disc, Some((serve, dvd))).unwrap();
+        // Each backend's worker also resolves its table's levels ahead, under
+        // whatever sandbox is in force (vfs::level_map::ahead), so the calls
+        // are a set the worker adds to, not a sequence. An open waits for its
+        // level under the sandbox in force, so each open's call is in it.
         let _ = v.query_path(&format!("{}\\maps\\beavercreek.map", vfs::CDROM_DEVICE));
-        assert!(calls.lock().unwrap().is_empty());
         active.set("halo2");
         let _ = v.query_path(&format!("{}\\maps\\halo1_a10.map", vfs::CDROM_DEVICE));
         active.set("halo1");
         let _ = v.query_path(&format!("{}\\{offer}", vfs::DATA_DEVICE));
-        assert_eq!(*calls.lock().unwrap(), [
-            ("halo1_a10".to_owned(), "halo2".to_owned()),
-            ("halo1/beavercreek".to_owned(), "halo1".to_owned()),
-        ]);
+        let calls = calls.lock().unwrap().clone();
+        for want in [("halo1_a10", "halo2"), ("halo1/beavercreek", "halo1")] {
+            assert!(calls.iter().any(|(l, s)| (l.as_str(), s.as_str()) == want), "{want:?} in {calls:?}");
+        }
+        // Retail stays the disc's: only the two registered levels are asked
+        // for, and the DVD's unregistered beavercreek never is.
+        assert!(calls.iter().all(|(l, _)| l == "halo1_a10" || l == "halo1/beavercreek"), "{calls:?}");
     }
 
     #[cfg(feature = "halo1")]
