@@ -613,6 +613,9 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
+mod games_shots;
+
+#[cfg(all(test, unix))]
 mod imports_shots;
 
 #[cfg(all(test, unix))]
