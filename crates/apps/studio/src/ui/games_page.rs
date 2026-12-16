@@ -20,7 +20,7 @@
 //! as an [`Item`]). Opening a card pushes its actions; the level opens as
 //! World, and this page stays in the strip behind it.
 //!
-//! Keys (focus is one of four zones, [`Zone`]): Up and Down move in the
+//! Keys (focus follows [`Zone`]): Up and Down move in the
 //! focused pane, Left and Right go between the list and the cards, Enter
 //! goes into the cards, runs the header button or opens a card, Escape
 //! clears the search, else steps back out, Tab cycles the zones, Cmd+F

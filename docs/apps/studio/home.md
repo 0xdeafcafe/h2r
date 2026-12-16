@@ -84,9 +84,10 @@ conversion and expected losses do not count as errors.
 | A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
 | A rules script has errors | The editor's analysis of the current text | **Open script** goes to the first error |
 
-If several discs have the same kind, the row includes the path within
-the disc folder. **Retry** and **Update** wait until the current install
-finishes.
+When sources share a name, each row includes the folder or disc image
+name. If those names match too, the row shows the path within the disc
+folder. Retrying an installation or starting an update waits until the
+current installation finishes. A failed check can be repeated independently.
 
 Home keeps its usual tab mark. The rows disappear as the checks clear.
 Job history stays in Jobs. Agents can read the same list with
@@ -457,7 +458,7 @@ Keys (the page draws its own focus ring, `theme::key_ring`):
 
 | Key | Does |
 |---|---|
-| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's action button and the cards, skipping absent controls |
+| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's actions and the cards, skipping absent controls |
 | Up, Down | in the list, the previous or next source; in the cards, a row up or down, across groups by column |
 | Left, Right | in the cards, the previous or next card |
 | Enter | move from a source to its cards, run the focused button or open the focused card |
