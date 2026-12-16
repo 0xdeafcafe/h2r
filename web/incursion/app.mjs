@@ -1,3 +1,4 @@
+import { mountValley } from './valley.mjs'
 import {
   defaults,
   styleForSeed,
@@ -210,7 +211,12 @@ function paint() {
   selected = -1
   solo = false
   $('details').hidden = true
-  viewer.show(layout, linked)
+  $('caps').hidden = !layout.fitted || !layout.links.length || layout.links.some((e) => e.surface)
+  viewer.show(
+    layout,
+    linked,
+    !$('caps').hidden && $('caps').getAttribute('aria-pressed') === 'true' ? profiles : null,
+  )
   const close = layout.links.filter(
     (e) => compare(layout, e, profiles).reason === 'Close outlines',
   ).length
@@ -224,7 +230,7 @@ function paint() {
     : 'Compare rim outlines in the current placements'
   const n = layout.room.length,
     games = new Set(layout.room.map((n) => game(n.part)))
-  document.querySelector('h1').textContent = layout.checked ? 'Next layout' : 'Layout'
+  document.querySelector('#lab h1').textContent = layout.checked ? 'Next layout' : 'Layout'
   const degree = Math.max(...layout.room.map((n) => n.taken.length))
   $('mode').textContent = layout.checked
     ? 'Studio replay'
@@ -874,4 +880,8 @@ $('meshFile').onchange = async (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('dialog').open && selected >= 0) inspect(-1)
 })
-start()
+button('caps', () => {
+  $('caps').setAttribute('aria-pressed', String($('caps').getAttribute('aria-pressed') !== 'true'))
+  draw()
+})
+mountValley(start)

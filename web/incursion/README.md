@@ -1,6 +1,6 @@
-# Incursion facility lab
+# Incursion valley and facility lab
 
-The lab previews arrangements of selected BSP faces in a WebGL 2 browser. It
+The WebGL 2 browser preview includes an alpine valley and a lab for inspecting selected BSP faces. It
 runs independently of Live, Studio and the game. It never writes to the maps.
 
 ## Open a preview
@@ -11,9 +11,22 @@ With the [web dependencies](../README.md#running) installed, run from `web/`.
 bun incursion/build.mjs "$TMPDIR/Incursion.html"
 ```
 
-Open the file and use **Link meshes** to select your Studio `geometry.read`
-JSON documents. A box outline means no matching source is loaded. Each solid
-surface comes from a selected source face. The viewer tints material slots
+Open the file directly for **Valley**. The scene works offline without Studio documents.
+
+## Explore the valley
+
+**New valley** changes the seed. Enter a seed and press **Apply** to revisit it with the same relief and conifer density. **Save image** exports the current view without controls.
+
+- **Orbit** uses drag, right-drag and scroll to rotate, pan and zoom.
+- **Fly** uses drag to look, WASD to move, Q/E to descend or climb and Shift for speed.
+- **Walk** follows the ground and deck at eye height. Drag to look and use WASD to move. The view buttons jump to inspection positions. Choose **Intake**, press E at the console, cross the deck and press E at the **Relay**. Both banks remain accessible throughout.
+
+`valley-plan.mjs` surveys 24 crossings along a winding channel. It weighs span, bend and grading costs before cutting two level shelves. The higher outer bank carries the relay. Spans of 38 metres or more get extra bracing. `landscape.mjs` combines a height field with authored cliff profiles, falls and instanced vegetation. `station.mjs` builds the galleries, deck and two power circuits. This finite scene uses original geometry and a local interaction demo. The walking camera checks the height field, deck edges, gallery sides and consoles. It has no collision against individual trees or boulders.
+
+## Link a facility
+
+Choose **Facility lab** and use **Link meshes** to select your Studio `geometry.read`
+JSON documents. A box outline means no matching source is loaded. **Seal ends** previews dark covers triangulated from unused matched doorways in fitted rooms. Turn it off to see only the selected source faces. The covers stay out of exported layouts. The viewer tints material slots
 by game because these documents lack texture coordinates, images and baked
 lighting. **Cutaway** slices level rooms above their thresholds and hides back faces
 on multi-level layouts. Switch it off to see both sides of the source faces.
@@ -119,5 +132,5 @@ navigation or gameplay checks. They cannot be loaded as playable maps.
 Run the layout tests with Node 22.12 or newer.
 
 ```sh
-node --test incursion/layout.test.mjs
+node --test incursion/*.test.mjs
 ```

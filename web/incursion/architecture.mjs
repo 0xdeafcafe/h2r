@@ -54,7 +54,7 @@ export function connector(link) {
 
 // Validate each user's Studio geometry.read document against the selection and bounds.
 // The document contains material indices but no UVs, bitmaps or baked lighting.
-export function linkedGeometry(doc, p) {
+export function linkedGeometry(doc, p, seals = []) {
   if (doc.target !== p.target) throw Error('Wrong cluster')
   const positions = new Map(doc.verts.map((v) => [v.id, v.position]))
   const vertices = [],
@@ -85,6 +85,20 @@ export function linkedGeometry(doc, p) {
     }
   }
   if (ids.size !== p.ranges.reduce((s, [a, z]) => s + z - a + 1, 0)) throw Error('Selection incomplete')
+  // Covers are preview-only. A cap uses a verified boundary of the linked
+  // document and never modifies a face, a selection or an exported recipe.
+  for (const cut of seals) {
+    if (!cut || cut.depth > 0.02) continue
+    const contour = cut.line.map(([x, y]) => new T.Vector2(x, y))
+    const triangles = T.ShapeUtils.triangulateShape(contour, [])
+    if (triangles.length !== contour.length - 2) continue
+    for (const tri of triangles)
+      for (const i of tri) {
+        const [x, y, z] = cut.ring[i]
+        vertices.push(x, z, -y)
+        colors.push(0.085, 0.136, 0.173)
+      }
+  }
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))

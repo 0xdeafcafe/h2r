@@ -51,6 +51,11 @@ function index(entries) {
 const expanded = index(fits),
   original = index(legacy)
 const { byId, byPart } = expanded
+export function unusedDoors(node) {
+  return (byPart.get(node.part.key) ?? [])
+    .filter((s) => s.cap !== null && !node.taken.includes(s.id))
+    .map((s) => s.cap)
+}
 export const entrances = (part) => byPart.get(part.key)?.length ?? 0
 export const isJunction = (part) => !role(part) && entrances(part) >= 3
 export const role = (part) => byPart.get(part.key)?.[0].role

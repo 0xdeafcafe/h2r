@@ -1,14 +1,37 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="icon" href="data:,"><title>Incursion · Facility lab</title>
+<link rel="icon" href="data:,"><title>Incursion · Alpine valley</title>
 <style>/*STYLE*/</style>
 <body>
 <header>
  <svg class="logo" width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M3 9 16 2l13 7-13 7zM3 15v9l13 8 13-8v-9l-13 8z"/><path d="M16 23v9"/></svg>
- <b class="brand">INCURSION</b><span class="divider"></span><span class="sub">Facility lab</span>
- <nav><button id="samples">Studio checks</button><button id="load">Open</button><button id="save">Save JSON</button></nav>
+ <b class="brand">INCURSION</b><span class="divider"></span><div class="segments" id="destinations"><button id="toWorld" class="active">Valley</button><button id="toLab">Facility lab</button></div>
+ <nav id="worldNav"><div class="segments"><button data-camera="orbit">Orbit</button><button data-camera="fly">Fly</button><button data-camera="walk">Walk</button></div><button id="worldShot">Save image</button></nav>
+ <nav id="labNav" hidden><button id="samples">Studio checks</button><button id="load">Open</button><button id="save">Save JSON</button></nav>
 </header>
-<main>
+<section id="valley">
+ <div id="land"></div>
+ <div class="glass" id="survey">
+  <div class="row"><small>ALPINE VALLEY</small><button class="bare" id="foldWorld" aria-expanded="true">Hide</button></div>
+  <div id="surveyBody">
+   <h1>Spillway</h1>
+   <div id="crossing"></div>
+   <form id="terrainForm">
+    <label for="terrainSeed">World seed</label>
+    <div class="field"><input id="terrainSeed" type="number" min="0" max="4294967295" required value="42"><button type="submit" class="bare">Apply</button></div>
+    <div class="row"><label for="relief">Relief</label><output id="reliefValue"></output></div><input type="range" id="relief" min="65" max="145" step="5" value="100">
+    <div class="row"><label for="forest">Conifers</label><output id="forestValue"></output></div><input type="range" id="forest" min="0" max="170" step="5" value="100">
+    <button type="button" class="generate" id="newValley">New valley</button>
+   </form>
+   <div id="circuit"><small>RESTORE POWER</small><p id="objective" aria-live="polite"></p></div>
+  </div>
+  <button id="activate" hidden></button>
+ </div>
+ <div id="sights" class="glass"><button data-sight="overview">Overview</button><button data-sight="falls">Falls</button><button data-sight="below">Underpass</button><button data-sight="deck">Deck</button><button data-sight="intake">Intake</button><button data-sight="relay">Relay</button></div>
+ <div id="cameraHint"></div>
+ <div id="touchPad" class="glass" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
+</section>
+<main id="lab" hidden>
 <aside>
  <div class="scroll">
  <div class="heading"><h1>Layout</h1><button class="bare" id="reset">Reset</button></div>
@@ -32,7 +55,7 @@
   <div id="markers"></div>
   <div class="upper"><div><div class="kicker" id="mode"></div><h2 id="name"></h2></div>
    <div class="tools"><div class="segments" id="views"><button data-view="orbit" class="active">3D</button><button data-view="plan">Plan</button></div>
-    <button id="cut" aria-label="Cut away upper walls and ceilings" aria-pressed="true" title="Toggle cutaway view">Cutaway</button><button id="frame" title="Fit to view" aria-label="Fit to view"></button><button id="tags" title="Toggle labels" aria-label="Toggle labels" aria-pressed="false"></button><button id="png" title="Save image" aria-label="Save image"></button>
+    <button id="caps" aria-pressed="true" title="Preview covers on unused measured doorways">Seal ends</button><button id="cut" aria-label="Cut away upper walls and ceilings" aria-pressed="true" title="Toggle cutaway view">Cutaway</button><button id="frame" title="Fit to view" aria-label="Fit to view"></button><button id="tags" title="Toggle labels" aria-label="Toggle labels" aria-pressed="false"></button><button id="png" title="Save image" aria-label="Save image"></button>
    </div>
   </div>
   <div class="legend" id="legend"><span>Halo 1</span><span>Halo 2</span><span>Halo 3</span></div>

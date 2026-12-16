@@ -1,3 +1,4 @@
+import { unusedDoors } from './assembly.mjs'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { outline, connector, linkedGeometry, xyz, tones } from './architecture.mjs'
@@ -180,7 +181,7 @@ export function makeViewer(inspect) {
       on &&
       layout.fitted &&
       floors.length &&
-      Math.max(...floors) - Math.min(...floors) < 0.25 &&
+      Math.max(...floors) - Math.min(...floors) < 0.85 &&
       layout.room.every((n) => n.at[2] - n.part.dims[2] / 2 > Math.min(...floors) - 0.5)
     planes = level ? [new T.Plane(new T.Vector3(0, -1, 0), Math.max(...floors) + 0.69)] : null
     side = on && !level ? T.FrontSide : T.DoubleSide
@@ -195,7 +196,7 @@ export function makeViewer(inspect) {
     }
     request()
   }
-  function show(data, links) {
+  function show(data, links, profiles) {
     dispose(world)
     world.clear()
     meshes = []
@@ -205,7 +206,13 @@ export function makeViewer(inspect) {
     $('markers').replaceChildren()
     layout.room.forEach((node, i) => {
       const m = links.has(node.part.key)
-        ? linkedGeometry(links.get(node.part.key), node.part)
+        ? linkedGeometry(
+            links.get(node.part.key),
+            node.part,
+            profiles && data.fitted
+              ? unusedDoors(node).map((i) => profiles.get(node.part.key)?.[i])
+              : [],
+          )
         : outline(node.part)
       m.userData.source = links.has(node.part.key)
       if (m.userData.source) contact.shade(m.material)
