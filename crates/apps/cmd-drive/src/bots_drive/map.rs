@@ -8,7 +8,9 @@
 //!   a row of the lobby's list, and Change Map one of Game Setup's. Neither
 //!   position is assumed: the harness reads the focused list with
 //!   `ui.audit` ([`rows_from_audit`]), the driver finds the row by its text
-//!   and presses DOWN or UP from the focused row to it, then A;
+//!   and presses DOWN or UP from the focused row to it, RIGHT or LEFT
+//!   where the audit says the rows sit `across` (the lobby's START GAME
+//!   and GAME SETUP), then A;
 //! * Select Map lists the categories, then a category's maps. The game
 //!   names each list's rows in order (`map select: rows: Halo 2, Map Pack`;
 //!   `map select: rows: ascendance, beavercreek, ... zanzibar`), so the
@@ -56,11 +58,14 @@ pub(super) enum MapStep {
 }
 
 /// The rows of the list that has the focus, from `ui.audit`: each row's
-/// index and text, and the focused row.
+/// index and text, the focused row, and whether its rows sit side by side
+/// (`axis` `"across"`: the pregame lobby's START GAME and GAME SETUP), so
+/// RIGHT and LEFT move between them and DOWN does nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rows {
     pub rows: Vec<(u32, String)>,
     pub focus: Option<u32>,
+    pub across: bool,
 }
 
 impl Rows {
@@ -74,16 +79,18 @@ impl Rows {
             .map(|(i, _)| *i)
     }
 
-    /// The presses from the focused row to row `to`, then A.
+    /// The presses from the focused row to row `to`, then A: DOWN or UP,
+    /// RIGHT or LEFT for rows side by side.
     pub(crate) fn go_to(&self, to: u32, label: &str) -> Vec<Press> {
         let from = self
             .focus
             .or_else(|| self.rows.first().map(|(i, _)| *i))
             .unwrap_or(0);
+        let (next, back) = if self.across { ("right", "left") } else { ("down", "up") };
         let (key, n) = if to >= from {
-            ("down", to - from)
+            (next, to - from)
         } else {
-            ("up", from - to)
+            (back, from - to)
         };
         let mut q: Vec<Press> = (0..n)
             .map(|_| press(key, &format!("to {label} (row {to})")))
@@ -130,7 +137,8 @@ pub fn rows_from_audit(v: &serde_json::Value) -> Option<Rows> {
         .get("focused_row")
         .and_then(|f| f.as_u64())
         .map(|f| f as u32);
-    Some(Rows { rows, focus })
+    let across = list.get("axis").and_then(|a| a.as_str()) == Some("across");
+    Some(Rows { rows, focus, across })
 }
 
 /// What the game said of its Select Map list: the list kind, then its rows.

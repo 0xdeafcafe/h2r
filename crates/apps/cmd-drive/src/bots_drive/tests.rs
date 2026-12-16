@@ -764,11 +764,18 @@ fn rows(labels: &[&str], focus: u32) -> map::Rows {
             .map(|(i, t)| (i as u32, t.to_string()))
             .collect(),
         focus: Some(focus),
+        across: false,
     }
 }
 
-/// The Live custom game lobby's list, and Game Setup's in a custom game.
+/// The Live custom game lobby's buttons, side by side, and Game Setup's
+/// rows in a custom game.
 const LOBBY_ROWS: [&str; 2] = ["Start Game", "Game Setup"];
+
+/// The lobby's buttons as audited, the focus on `focus`.
+fn lobby(focus: u32) -> map::Rows {
+    map::Rows { across: true, ..rows(&LOBBY_ROWS, focus) }
+}
 const SETUP_ROWS: [&str; 5] = [
     "Change Map...",
     "Change Rules...",
@@ -782,7 +789,7 @@ const SETUP_ROWS: [&str; 5] = [
 fn to_game_setup(d: &mut Driver, focus: u32) -> Vec<String> {
     assert!(presses(d, 8300, 11_000).is_empty(), "nothing is pressed before the lobby's rows");
     assert!(d.wants_rows(), "the drive waits on the lobby's rows");
-    d.rows(rows(&LOBBY_ROWS, focus));
+    d.rows(lobby(focus));
     let p = presses(d, 11_100, 13_000);
     d.line(14_000, GAME_SETUP_DIALOG);
     p
@@ -800,8 +807,8 @@ fn change_map(d: &mut Driver) -> Vec<String> {
 fn game_setup_opened_as_the_lobbys_screen_is_game_setup() {
     let mut d = in_lobby_for("zanzibar");
     assert!(presses(&mut d, 8300, 11_000).is_empty());
-    d.rows(rows(&LOBBY_ROWS, 0));
-    assert_eq!(presses(&mut d, 11_100, 13_000), ["down to Game Setup (row 1)", "a Game Setup"]);
+    d.rows(lobby(0));
+    assert_eq!(presses(&mut d, 11_100, 13_000), ["right to Game Setup (row 1)", "a Game Setup"]);
     d.line(13_100, "ui: screen 0x0e (window 5, slot 4)");
     assert!(presses(&mut d, 13_200, 18_000).is_empty(), "nothing until its rows are read");
     assert!(d.wants_rows(), "Game Setup's rows are read, not the lobby's pressed again");
@@ -810,9 +817,10 @@ fn game_setup_opened_as_the_lobbys_screen_is_game_setup() {
 #[test]
 fn the_lobby_map_is_picked_through_game_setup_before_start() {
     let mut d = in_lobby_for("zanzibar");
-    // The lobby's focus is on Start Game: DOWN to Game Setup, A.
+    // The lobby's focus is on Start Game: RIGHT to Game Setup (the two
+    // sit side by side), A.
     let p = to_game_setup(&mut d, 0);
-    assert_eq!(p, ["down to Game Setup (row 1)", "a Game Setup"]);
+    assert_eq!(p, ["right to Game Setup (row 1)", "a Game Setup"]);
     // Game Setup's own rows, read; Change Map is the focused row.
     assert_eq!(change_map(&mut d), ["a Change Map"]);
     d.line(24_100, "map select: Select Map lists Categories (2 rows)");
@@ -873,10 +881,10 @@ fn a_lobby_without_a_game_setup_row_stops_naming_the_rows_it_saw() {
 fn the_audit_names_the_focused_lists_rows() {
     let v = serde_json::json!({"active": {"pane": 0, "panes": [
         {"index": 1, "active": false, "lists": []},
-        {"index": 0, "active": true, "lists": [{"focused_row": 1, "item_count": 2,
+        {"index": 0, "active": true, "lists": [{"kind": "buttons", "focused_row": 1, "item_count": 2, "axis": "across",
             "rows": [{"index": 0, "text": "Start Game"}, {"index": 1, "text": "Game Setup"}]}]}
     ]}});
-    assert_eq!(map::rows_from_audit(&v), Some(rows(&LOBBY_ROWS, 1)));
+    assert_eq!(map::rows_from_audit(&v), Some(lobby(1)));
     assert!(map::rows_from_audit(&serde_json::json!({"active": {"panes": []}})).is_none());
 }
 
@@ -941,7 +949,7 @@ fn game_setup_never_opening_gives_up_naming_it() {
     // The rows are read each time the drive asks; the dialog never comes.
     while t < 8300 + 6 * (STEP_MS + 2000) && !d.stuck() {
         if d.wants_rows() {
-            d.rows(rows(&LOBBY_ROWS, 0));
+            d.rows(lobby(0));
         }
         d.poll(t);
         t += 100;
