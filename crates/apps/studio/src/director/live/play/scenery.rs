@@ -1,0 +1,305 @@
+//! Optional native scenery on committed terrain. Like the ground, each
+//! clump stays on the return route until the Director stops. A timeout
+//! here must never poison the encounter and publication socket.
+use super::{GameLink, Place, Run, Shared, driver, json};
+use crate::director::obs::ClientLink;
+use agent_proto::{Endpoint, Kind, ObjectId};
+use std::time::Duration;
+
+fn available(tags: &serde_json::Value) -> Result<Vec<String>, String> {
+    let rows = tags["tags"].as_array().ok_or("missing scenery catalogue")?;
+    let template = starter_map::Template::named("incursion").map_err(|e| e.to_string())?;
+    let names: Vec<_> = template
+        .multiplayer
+        .keep
+        .into_iter()
+        .filter(|tag| {
+            tag.strip_prefix("scen:").is_some_and(|path| {
+                path.starts_with(r"scenarios\objects\nature\trees\")
+                    && rows.iter().any(|row| row["name"] == path)
+            })
+        })
+        .collect();
+    if names.is_empty() {
+        return Err("no native tree tags in this map".into());
+    }
+    Ok(names)
+}
+
+pub(super) struct Grove {
+    link: ClientLink,
+    names: Vec<String>,
+    owned: Vec<ObjectId>,
+}
+
+impl Grove {
+    pub(super) fn connect(endpoint: &Endpoint, shared: &Shared) -> Option<Self> {
+        let open = || -> Result<Self, String> {
+            let (mut link, _) = ClientLink::incursion(endpoint, Duration::from_secs(1))?;
+            link.discover()?;
+            for method in ["edit.map", "edit.tags", "sim.spawn", "world.object.delete"] {
+                if !link.has(method) {
+                    return Err(format!("missing {method}"));
+                }
+            }
+            let tags = link.call("edit.tags", json!({"group":"scen","name":"trees"}))?;
+            let names = available(&tags)?;
+            Ok(Self {
+                link,
+                names,
+                owned: Vec::new(),
+            })
+        };
+        open()
+            .inspect_err(|error| {
+                shared
+                    .lock()
+                    .unwrap()
+                    .record(json!({"kind":"scenery_unavailable","error":error}));
+            })
+            .ok()
+    }
+
+    pub(super) fn clear(mut self, shared: &Shared, epoch: u64, endpoint: &Endpoint) {
+        // The socket may have expired after a partial planting. A fresh
+        // connection can still retire previously acknowledged objects.
+        if self.names.is_empty()
+            && !self.owned.is_empty()
+            && let Ok((link, _)) = ClientLink::incursion(endpoint, Duration::from_secs(1))
+        {
+            self.link = link;
+        }
+        let mut errors = Vec::new();
+        for object in self.owned {
+            let id = object.to_string();
+            if let Err(error) = self
+                .link
+                .call("world.object.delete", json!({"id":id,"epoch":epoch}))
+            {
+                errors.push(json!({"id":id,"error":error}));
+            }
+        }
+        shared
+            .lock()
+            .unwrap()
+            .record(json!({"kind":"scenery_cleanup","errors":errors}));
+    }
+}
+
+impl Run {
+    pub(super) fn plant(&mut self, shared: &Shared) {
+        let Some(grove) = &mut self.scenery else {
+            return;
+        };
+        if grove.names.is_empty() {
+            return;
+        }
+        let index = self.index;
+        let mut placed = Vec::new();
+        let mut error = None;
+        let seed = self.place.report["design"]["shape"][5]
+            .as_u64()
+            .unwrap_or_default() as usize;
+        for (i, pos) in clump(&self.place, seed).into_iter().enumerate() {
+            if !shared.lock().unwrap().active() {
+                break;
+            }
+            let name = &grove.names[(seed + i) % grove.names.len()];
+            let yaw = (pos[0] * 37. + pos[1] * 13.).rem_euclid(360.);
+            match spawn(&mut grove.link, self.epoch, name, pos, yaw) {
+                Ok(id) => {
+                    grove.owned.push(id);
+                    placed.push(json!({"id":id.to_string(),"name":name,"pos":pos}));
+                    if driver::epoch(&mut grove.link).ok() != Some(self.epoch) {
+                        error = Some("lost scenery epoch after spawn".into());
+                        grove.names.clear();
+                        break;
+                    }
+                }
+                Err(reason) => {
+                    // A lost spawn reply is ambiguous. Never retry a tree
+                    // or guess the handle of a nearby object to delete.
+                    error = Some(reason);
+                    grove.names.clear();
+                    break;
+                }
+            }
+        }
+        shared
+            .lock()
+            .unwrap()
+            .record(json!({"kind":"scenery","index":index,"placed":placed,"error":error}));
+    }
+}
+
+fn spawn(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    name: &str,
+    pos: [f32; 3],
+    yaw: f32,
+) -> Result<ObjectId, String> {
+    // sim.spawn has no epoch field. As for ensure_ride, check the private
+    // game immediately before and after the write. Delete pins the epoch.
+    if driver::epoch(link)? != epoch {
+        return Err("scenery epoch changed".into());
+    }
+    let reply = link.call("sim.spawn", json!({"tag":name,"pos":pos,"yaw":yaw}))?;
+    let key = reply["object"]
+        .as_str()
+        .and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+        .filter(|&v| v != u32::MAX)
+        .ok_or("missing scenery handle")?;
+    Ok(ObjectId {
+        kind: Kind::Scenery,
+        key,
+    })
+}
+
+// Work directly on the committed half-unit grid. Exclude both roads,
+// the entire native ramp and stores footprint, and the port throats.
+// Search only the outer bank beside the first bend.
+fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
+    let Some(first) = place.waypoints.first() else {
+        return Vec::new();
+    };
+    let origin = first[0] as i32;
+    let opening = origin == 0;
+    let mut group = Vec::new();
+    let preferred = if place.deck[1] > 0. { -1 } else { 1 };
+    let mut stations = [33, 49, 65, 81, 41, 73];
+    let shift = seed % stations.len();
+    stations.rotate_left(shift);
+    for side in [preferred, -preferred] {
+        for along in stations {
+            for across in [39, 49, 55, 27] {
+                group.clear();
+                for (dx, dy) in [(0, 0), (5, 2), (-3, 5), (3, -4)] {
+                    let x = origin + along + dx;
+                    let y = side * (across + dy);
+                    if !opening && x >= origin + 56 && side != preferred {
+                        continue;
+                    }
+                    if let Some(pos) = seat(place, x, y) {
+                        group.push(pos);
+                    }
+                }
+                if group.len() >= 3 {
+                    return group;
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
+    let at = [x.div_euclid(32), y.div_euclid(32)];
+    let patch = place.patches.iter().find(|p| p.at == at)?;
+    let c = x.rem_euclid(32) as usize * 2;
+    let r = y.rem_euclid(32) as usize * 2;
+    if c == 0 || r == 0 {
+        return None;
+    }
+    let z = patch.z(c, r);
+    if !(1. ..=16.).contains(&z) {
+        return None;
+    }
+    for row in r - 1..=r + 1 {
+        for col in c - 1..=c + 1 {
+            let bit = row * 64 + col;
+            if patch.holes[bit / 8] & (1 << (bit % 8)) != 0 || (patch.z(col, row) - z).abs() > 0.26
+            {
+                return None;
+            }
+        }
+    }
+    let (x, y) = (x as f32, y as f32);
+    if place
+        .waypoints
+        .iter()
+        .chain(&place.alternative)
+        .chain(&place.to_deck)
+        .any(|p| (p[0] - x).hypot(p[1] - y) < 10.)
+    {
+        return None;
+    }
+    // Same cylinder test as place/check.rs, with space for a canopy.
+    if place.instances.iter().flat_map(|i| &i.hulls).any(|h| {
+        h.planes
+            .iter()
+            .all(|&[a, b, c, d]| a * x + b * y + c * z + c.min(0.) * 12. <= d + 4. * a.hypot(b))
+    }) {
+        return None;
+    }
+    Some([x, y, z - 0.05])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn only_a_tree_kept_and_loaded_can_be_planted() {
+        let alder = r"scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s";
+        let tags =
+            json!({"tags":[{"name":alder},{"name":r"scenarios\objects\nature\trees\other"}]});
+        assert_eq!(available(&tags).unwrap(), [format!("scen:{alder}")]);
+        assert!(available(&json!({"tags":[]})).is_err());
+    }
+
+    #[test]
+    fn the_quantised_margin_needs_dry_unbroken_ground_away_from_routes() {
+        let mut place = super::super::place::canyon().unwrap();
+        place.instances.clear();
+        for p in &mut place.patches {
+            p.z0 = 2048;
+            p.heights.fill(0);
+        }
+        let trees = clump(&place, 0);
+        assert_eq!(trees.len(), 4);
+        assert_eq!(trees, clump(&place, 0));
+        assert_ne!(trees, clump(&place, 1));
+        assert!(trees.iter().all(|p| p[2] == 3.95));
+        assert!(seat(&place, 33, 1).is_none());
+        for p in &mut place.patches {
+            p.holes.fill(255);
+        }
+        assert!(clump(&place, 0).is_empty());
+        for p in &mut place.patches {
+            p.holes.fill(0);
+            p.z0 = -512;
+        }
+        assert!(clump(&place, 0).is_empty());
+    }
+
+    #[test]
+    fn stale_maps_never_spawn_and_deletion_uses_the_salted_scenery_id() {
+        struct Game(usize);
+        impl GameLink for Game {
+            fn has(&self, _: &str) -> bool {
+                true
+            }
+            fn call(&mut self, method: &str, _: Value) -> Result<Value, String> {
+                match method {
+                    "edit.map" => Ok(
+                        json!({"name":"incursion","session":{"kind":"local","writes":true},
+                        "epoch":7,"at":{"phase":"gameplay"}}),
+                    ),
+                    "sim.spawn" => {
+                        self.0 += 1;
+                        Ok(json!({"object":"0xe2340012"}))
+                    }
+                    _ => panic!("unexpected {method}"),
+                }
+            }
+        }
+        let mut game = Game(0);
+        assert!(spawn(&mut game, 6, "scen:tree", [0.; 3], 0.).is_err());
+        assert_eq!(game.0, 0);
+        let id = spawn(&mut game, 7, "scen:tree", [0.; 3], 0.).unwrap();
+        assert_eq!(id.to_string(), "scenery.e2340012");
+        assert_eq!(game.0, 1);
+    }
+}

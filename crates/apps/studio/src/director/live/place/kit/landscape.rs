@@ -6,6 +6,8 @@ use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
 
+mod overhang;
+
 /// Split stone. All rings use the same irregular angles, so the sides
 /// between the broad waist and each narrower end stay planar. Shear the
 /// whole solid to give a sloping fracture plane and an off-centre crown.
@@ -468,10 +470,23 @@ impl Layout {
                     loft(at, shard(&mut rng, width * size, height * rise), mat)
                 });
             }
-            kit.items.push(site::Instance {
-                id: format!("{}.stone:{i}", kit.prefix),
-                hulls,
-            });
+            // Replace the wash cluster after drawing its fragments. Every
+            // other outcrop keeps its stream and the hull count stays fixed.
+            if self.index != 0 && self.design.kind == Kind::Freight && u == 47.
+                && let Some(shape) = self.design.shape
+                && shape[7] < 170
+            {
+                let wall = anchor(u, y)?;
+                kit.items.push(site::Instance {
+                    id: format!("{}.overhang:0", kit.prefix),
+                    hulls: overhang::wash(wall, shape, &sandstone, &grey),
+                });
+            } else {
+                kit.items.push(site::Instance {
+                    id: format!("{}.stone:{i}", kit.prefix),
+                    hulls,
+                });
+            }
         }
         // A deep rib, its lower spur and the taller backing stone.
         // The exit cheeks enclose the gallery approaches.
@@ -502,6 +517,14 @@ impl Layout {
             let alpine = matches!(opening, Some(Opening::Alpine));
             let rise = if let (Some(Opening::Alpine), Some(shape)) = (opening, self.design.shape) {
                 rise * (1.25 + 0.55 * f32::from(shape[3]) / 255.)
+            } else if i < walls.len()
+                && let Some((weight, target)) = self.vista(u, v)
+            {
+                // Follow the same shelf as the terrain. Shorten the
+                // existing ribs in a cleft without widening their toes
+                // or changing the sequence of rocks at the exit.
+                let scale = (target / 36.).clamp(0.35, 1.15);
+                rise * (1. + weight * (scale - 1.))
             } else {
                 rise
             };

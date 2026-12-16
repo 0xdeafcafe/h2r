@@ -81,6 +81,10 @@ multiplayer:
   keep:
     - 'bipd:objects\characters\elite\elite_mp'
     - 'vehi:objects\vehicles\scorpion\scorpion'
+    # Native scenery placed by the Director after each terrain commit.
+    - 'scen:scenarios\objects\nature\trees\tree_redcedar\redcedar_m\redcedar_m'
+    - 'scen:scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s'
+    - 'scen:scenarios\objects\nature\trees\tree_redalder\redalder_saplingm\redalder_saplingm'
   # The ground roles the base has a shader for (content/incursion/templates/README.md,
   # "Format"), picked by tag name. ground.dirt, ground.sand, ground.snow and
   # road.dirt have none on this base.
