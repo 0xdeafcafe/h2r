@@ -56,7 +56,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let view = app.tag_views.live.clone();
         let drawn = h.studio.tags.drawn.clone();
 
-        // The first editable row within 180 points of the page's top.
+        // The first card starts within 180 points of the page's top.
         let first = drawn.first_row.expect("the form drew its rows");
         assert!(first - drawn.top <= 180.0, "{size:?}: the first row is {} points down: {drawn:?}", first - drawn.top);
 
@@ -100,7 +100,8 @@ fn the_tag_page_lays_out_at_each_reference_window() {
                 h.step(&mut app, &Step::Click("tag-drawer-links".into(), crate::script::Button::Left)).unwrap();
                 h.frames(&mut app, 2).unwrap();
                 let open = app.tag_views.live.drawn.drawer.expect("the drawer opens");
-                assert!(open[2] <= form[2] + 0.5 && open[0] >= form[0], "over the form's right edge: {open:?} {form:?}");
+                // The drawer stays on the page edge when the form reaches its cap.
+                assert!((open[2] - bar[2]).abs() <= 0.5 && open[0] >= form[0], "drawer: {open:?} {bar:?}");
                 h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
                 h.frames(&mut app, 2).unwrap();
                 assert!(app.tag_views.live.drawer.is_none(), "Escape closes the drawer");
@@ -269,7 +270,7 @@ fn flat_registry() -> &'static ::tags::registry::Registry {
 }
 
 /// A tag with nowhere to go (one section, no list) has no outline: the
-/// form takes its column, its labels on the path bar's edge, and the path
+/// form takes its column up to 800, the card on the path bar's edge, and the path
 /// bar reads the kind name alone, then the section and the field once one
 /// is selected. One PNG each for it and the weapon in
 /// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
@@ -362,8 +363,8 @@ fn the_bytes_lens_lays_out_at_each_width() {
 
 /// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): its fold stands on the panel's top edge;
-/// folded, the form runs to the rail, the panel's width less the rail's
-/// freed for the tab's body, the rail's top on the form's; its unfold
+/// folded, the form grows to 800 at most, the rail stays at the right
+/// edge and its top lines up with the form. Its unfold
 /// brings the panel back at its width. One PNG of the folded page in `<temp>/studio-frame-shots/`
 /// (`tag-page-folded-1280x800.png`).
 #[test]
@@ -471,7 +472,8 @@ fn the_toolbar_and_compare_at_1440_and_900() {
         // A changed row offers reset even before Compare is switched on.
         h.frames(&mut app, 3).unwrap();
         let reset = h.scene.find("compare-revert").expect("reset beside the changed field").0;
-        let dots = h.scene.find("##row-more").expect("the row menu is always drawn").0;
+        let dots = h.scene.items.iter().find(|i| i.label.contains("##row-more") && i.rect[1] == reset[1])
+            .expect("the changed field keeps its menu").rect;
         assert_eq!(reset[2], dots[0], "the two action slots touch without overlapping");
         app.tag_fields.compare = Compare::Saved;
         h.frames(&mut app, 4).unwrap();

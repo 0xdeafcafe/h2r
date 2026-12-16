@@ -1736,6 +1736,7 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
 /// keep their row shape, including read-only reserved and padding rows.
 #[test]
 fn tag_view_folds_unnamed_fields_and_opens_them_on_request() {
+    use ::tags;
     use crate::app::tag_tests;
     let t = Temp::new("tag-view");
     let (mut app, ..) = tag_tests::app_partial(&t.0);
