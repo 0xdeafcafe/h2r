@@ -10,8 +10,8 @@
 //! script (docs/formats/rules/rules-engine.md, "Carrying a script"); the file
 //! carries the blob that prefix names, so it plays with no server.
 //! [`Bundle::canonical`] is the file's one byte form and [`Bundle::id`]
-//! its SHA-256, so the same variant is the same id everywhere (Live's
-//! `/v1/variants/{id}`).
+//! its SHA-256, so the same variant is the same id everywhere (the `id`
+//! Live's `POST /v1/game-types/h2variant` answers).
 //!
 //! Version 1 (name, game type and record only) is still read: [`read`]
 //! takes it as a version-2 bundle with no description and no script.
@@ -667,9 +667,9 @@ pub fn record_for(
 }
 
 /// [`record_for`] with the variant named `name` in place of the script's
-/// name: Live's `from-script` names the variant from its request, so a
-/// script whose own name is longer than a record's 31 characters still
-/// makes a variant there.
+/// name: a caller that names the variant itself (Studio's playlists, the
+/// variant panel, a converter), so a script whose own name is longer than
+/// a record's 31 characters still makes a variant.
 pub fn record_for_named(
     ir: &rules::Ir,
     name: &str,
