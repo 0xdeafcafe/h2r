@@ -514,8 +514,7 @@ game keeps a store of them, `<data>/game-variants`
 | Path | What |
 |---|---|
 | `*.h2variant` | bundles the player put there |
-| `live/<id>.h2variant` | the signed-in player's Live variants |
-| `live/<id>.pending.json` | a Live variant whose script's IR is not here yet: the server's variant record, with the script's full hash |
+| `live/<hash>-<position>/*.h2variant` | the presets of the signed-in player's Live game type `<hash>`, as fetched when the list named it by `position` |
 | `ported/<key>.h2variant` | saved variants ported by `h2 import` |
 | `scripts/<hash>.ir` | rules blobs fetched from Live, by full hash |
 
@@ -523,10 +522,10 @@ The store keeps one entry per bundle id (`Bundle::id`, the SHA-256 of
 the file's canonical form), and its scripts by full hash with an index by
 the record's 8-byte prefix (`store::Store`). Every bundle must hold to the
 format when read (`Bundle::integrity`); a file that fails is left out
-with a line. A pending Live variant is not a bundle and is not listed in
-the game; its full hash is in the prefix index, so a host can still fetch
-the script, and once the IR is here (a refresh, or a fetched script found
-at the next open) it is written as its bundle and the pending file goes.
+with a line, and a Live preset must carry its game type's IR. `live/`
+is the store's own: a game type's folder is written whole and put in
+its old one's place (`Store::put_live`), and everything not a held game
+type's folder is removed at a refresh (`Store::keep_live`).
 
 - **In the variant list.** At each load of the main menu's tags the
   store's variants join the built-ins after the community variants
@@ -538,13 +537,20 @@ at the next open) it is written as its bundle and the pending file goes.
   At activation `inject::apply_block` applies the selection before
   the options reach guests.
 - **From Live.** The variant list's load starts a refresh on a thread of
-  its own (`game_variants::refresh_live`): `GET /v1/variants?author=<xuid>`
-  as the first signed-in account (`Hle::my_game_variants`, 5 s), then each
-  script the store lacks by full hash (`Hle::fetch_rules_ir`), each
-  variant saved as its bundle with its IR (pending while its script's
-  fetch fails). The next load lists them, and
-  a later game, offline or on System Link, finds the script on disk.
-  Offline or signed out, a line says why and the store keeps what it had.
+  its own (`game_variants::refresh_live`):
+
+  | Step | Read (as the first signed-in account) | Store |
+  |---|---|---|
+  | 1 | `GET /v1/game-types?author=<xuid>` (`Hle::my_game_types`, 5 s): the player's game types, unlisted ones too, each with its `position` and presets' names | game types not listed leave (`Store::keep_live`) |
+  | 2 | for each game type whose `position` is not the one its copy was fetched at, each preset's `GET /v1/game-types/{hash}/presets/{name}/h2variant` (`Hle::fetch_preset_variant`, 5 s each, the name percent-encoded) | the game type's presets put whole (`Store::put_live`) |
+
+  A preset file is a whole bundle carrying the game type's IR, so the
+  script comes with it. A preset Live no longer has (404) or whose file
+  does not hold to the format is left out; any other failure leaves the
+  game type as the store had it, and the next refresh fetches it again.
+  The next load lists the presets, and a later game, offline or on System
+  Link, finds the script on disk. Offline or signed out, a line says why
+  and the store keeps what it had.
   In the browser the refresh is a `game_variants::Refresh` stepped by a
   `background::every` job, each read asked again at the next step until
   its answer comes or its wait has passed
@@ -578,5 +584,6 @@ bundle's checks, the store's folders and prefix index, porting a fake
 save directory once (and again after an edit) without touching it, the
 merged block of retail, community and store entries with their ids and
 the 101-built-in limit, the names and descriptions served, the block put
-on a started game, and the Live refresh saving each variant with its
-script.
+on a started game, and the Live refresh keeping each game type's
+presets as last published (an unchanged `position` not fetched again, a
+game type no longer listed removed), blocking and stepped.
