@@ -689,6 +689,9 @@ pub struct MenuItem<K> {
     /// Why it is unavailable: the row fades and says this in place of
     /// its explainer.
     pub off: Option<String>,
+    /// It opens a list of its own: a chevron at its right, and picking it
+    /// leaves the menu open.
+    pub submenu: bool,
 }
 
 impl<K> MenuItem<K> {
@@ -705,6 +708,7 @@ impl<K> MenuItem<K> {
             value: String::new(),
             keep_open: false,
             off: None,
+            submenu: false,
         }
     }
 
@@ -723,6 +727,13 @@ impl<K> MenuItem<K> {
     /// An option showing `value` at the right; it opens a list of its own.
     pub fn value(mut self, value: impl Into<String>) -> Self {
         self.value = value.into();
+        self.keep_open = true;
+        self
+    }
+
+    /// A row that opens a list of its own: the chevron at its right.
+    pub fn submenu(mut self) -> Self {
+        self.submenu = true;
         self.keep_open = true;
         self
     }
@@ -870,7 +881,7 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         switch: switch_of(item),
         value: &item.value,
         danger: false,
-        submenu: false,
+        submenu: item.submenu,
     };
     // An item that is off says why as its tooltip; one whose text is cut
     // shows it whole.
@@ -937,6 +948,23 @@ pub fn tooltip(text: &str) -> String {
     }
     let cut: String = line.chars().take(TOOLTIP_MAX - 1).collect();
     format!("{}{ELLIPSIS}", cut.trim_end())
+}
+
+/// The item's tooltip as data, one value a line (a path, then what it
+/// holds), not prose. The one tooltip that breaks lines:
+/// `tooltips_are_one_plain_line` checks prose tooltips and leaves this
+/// one alone by its name. Empty lines are left out.
+pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.set_item_tooltip(data_lines(lines));
+}
+
+/// [`tooltip_data`] shown now, for a hover the caller tested itself.
+pub fn tooltip_data_now<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.tooltip_text(data_lines(lines));
+}
+
+fn data_lines<S: AsRef<str>>(lines: &[S]) -> String {
+    lines.iter().map(AsRef::as_ref).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.
@@ -1191,7 +1219,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")) {
+        && !d.label.contains("###here-tabs-")
+        // So are the Imports page's: Halo 1 and Halo 3.
+        && !d.label.contains("###imports-game-")) {
         let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
         if n.is_empty() {
             continue;
@@ -1535,8 +1565,8 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
-            d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
+            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##studio-bar"),
+            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),

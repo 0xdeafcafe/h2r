@@ -128,7 +128,7 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 
 ### Enable VR
 
-**Engine → VR** opens the VR workspace (`ui::play::vr_editor`, the tabs in
+**Game → VR** opens the VR workspace (`ui::play::vr_editor`, the tabs in
 `ui::play::vr_inspector` and `ui::play::vr_perf`; the calls in
 `play::vr_editor` and `play::vr`, [vr-editor.md](vr-editor.md)). It is one
 header, one picture and one inspector, on the one game session.
@@ -611,6 +611,24 @@ reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas shows a spinner and the launch or connection
 status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
 
+A reload keeps the editor's view. The load releases the game's
+`render.view`, so the reloaded level's first frames are drawn from the
+game's own camera. When Studio places the view (the editor or free
+camera, `Play::places_view`), a reload's cut (`Cut::reload`) also waits
+for the eye:
+
+```text
+reload asked ─► level up (status) ─► render.view placed again ─► its answer ─► next status N ─► frame N+1
+                 view.forget()         (the editor camera)         Cut::eye_placed                ▲ the cut
+```
+
+A placement that never answers holds the picture `EYE_WAIT_FRAMES` (90)
+frames past the level's first at most. Playing as the Spartan, the
+level's first frame shows. The selection and the editor camera are
+Studio's, and a reload leaves both as they were. Tests:
+`studio::play::world_cut::tests::a_reload_is_first_seen_from_the_editor_camera`,
+`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`.
+
 ### Menu work at launch
 
 An editor boot into a level still has a main menu to go to (a round ends, or
@@ -718,6 +736,17 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
 
+### A link lost to a game that ended
+
+A broken link (`Broken pipe`, a closed socket) is checked against the own
+game before the World says it reconnects (`Play::on_event`, `Event::Lost`):
+
+| The own game | What the World shows |
+|---|---|
+| its process has exited (`Play::reap_child`, asked on the loss, not at the next frame) | the exit, as [above](#when-the-game-exits): its code or signal, the log's last lines and its path |
+| its process runs, and its log says the game in it stopped (`app: guest thread exited: …`, the window kept open with `The game crashed`; `exit::guest_stopped` over the log's last 64 KiB) | the same exit, `The game stopped inside its window (<how>); Studio ended its process`: Studio ends the process, whose game answers nothing. Read on the loss and once a second while the link is down (`Play::look_for_guest_stop`, `exit::GUEST_LOOK_EVERY`); an F5 start again after the line (`play: starting the game again`) is a running game |
+| it runs | `reconnecting`, `Studio's game is still running` |
+
 ### The World's loading and recovery screen
 
 (Also the World's status screen: [Phases](#the-worlds-phases), [Runs and the first failure](#runs-and-the-first-failure).)
@@ -745,9 +774,9 @@ otherwise                       ─> none (the picture, or the idle card)
 
 | State | The screen |
 |---|---|
-| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>` |
+| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>`. A reload Studio asked for (`Play::reload_why`) is titled `Reloading because you changed <what>…` (`Reloading the level…` with nothing pending), counts from the ask, and carries the not-answering line when the game holds a request ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
-| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
+| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up and its game not stopped, else `The game may still be running`; the process is asked on the loss itself, [below](#a-link-lost-to-a-game-that-ended)), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
 | waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
@@ -812,7 +841,7 @@ A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_res
 
 `game.status`' `recovery` is the same state:
 `{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
-with `starting {level, step, steps, elapsed_ms, slow, load}`, `retrying {why,
+with `starting {level, step, steps, elapsed_ms, slow, load, reload}` (`reload`: what a reload is for, `null` for a first start), `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
 due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
@@ -867,7 +896,8 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 | `retry_due` | the process ended at rest and its one restart is due |
 | `stopped` | the World was stopped on purpose |
 
-`Broken pipe` is link loss: the phase is `reconnecting`, never `exited`, with one
+`Broken pipe` is link loss: the phase is `reconnecting`, never `exited`,
+while the game runs, with one
 Log line when it starts and one when the link is back (`The live view is
 back`) and no toast. `game.debug.drop_link` drops the link without
 touching the game, so a gate test can walk `live`, `reconnecting`, `live`.
@@ -876,7 +906,8 @@ is recovered, its panic becomes the stream's error, and `Play::mirror_died`
 ends the link, so the World says `reconnecting` and the new link opens a
 new mirror.
 `game.status`' `world` gives `{phase, map, attempt, host, reason, stopped,
-run, first_failure}`.
+run, first_failure, busy}` (`busy`: `{method, elapsed_ms, why}` while the
+game holds a request, [A slow game is waited for](#a-slow-game-is-waited-for)).
 
 ### Runs and the first failure
 
@@ -1156,6 +1187,35 @@ The link's `state` is `waiting` (`LinkState::Waiting`) and the World's
 `recovery` is `waiting {why, elapsed_ms, load}`. Tests:
 `studio::play::link_watch::tests`.
 
+**A game that stops answering says so.** The link's thread makes one
+request at a time, its status polls included, so a game that holds one
+(a level load, a structure activation for a collision commit, an edit
+waiting for a tick) leaves the World's picture still. The request in the
+socket and its start are `Link::unanswered`. Held for 2 s
+(`recovery::UNANSWERED`), the World says so (`recovery::busy`):
+
+| Where | What it shows |
+|---|---|
+| over the live picture | one line along its top, `The game hasn't answered for 4 s: <why>` (`ui::play::recovery::busy`) |
+| on the reload card | `The game hasn't answered for 4 s` under the steps, the title already saying why (`Busy::short`, `Screen::busy`) |
+| `game.status` | `world.busy {method, elapsed_ms, why}` |
+
+| The game is doing | `why` |
+|---|---|
+| a reload Studio asked for | `it is reloading the level because you changed <what>` |
+| a level load (its status said so) | `it is loading the level (<load line>)` |
+| `map.reload` | `it is reloading the level` |
+| `edit.collision.commit` | `it is rebuilding the level's collision for your edit (a structure activation)` |
+| `edit.batch`, `world.placement.edit` | `its game thread has not reached a tick to apply your edit (<method>)` |
+| `session.status` | `it does not answer its status: its game thread may be stalled` |
+| any other | `it is still working on <method>` |
+
+Tests: `studio::play::link::tests::a_request_the_game_holds_is_unanswered_until_it_answers`,
+`studio::play::recovery::tests::a_request_left_unanswered_says_the_game_is_busy_and_why`,
+`studio::ui::play::recovery::tests::the_reload_card_and_the_busy_line_fit_the_world`
+(1440 × 900 and 1100 × 760; with `H2_STUDIO_SHOT_DIR` set it writes each
+as a PNG through `Headless::shot`).
+
 ### Input
 
 Input goes to a launched game only, and only while the panel holds it.
@@ -1386,6 +1446,7 @@ The overlay above is the panel's again when:
 | the host has no window, or draws no marks | the reply is `drawn: false` with a reason other than waiting |
 | the native renderer is off | the frame graph does not run: the game's window draws them over the picture with no depth (the reply is still drawn), so they show through the level |
 | the game refuses the set (an older game that does not know `placements`) | `placements_off`: no markers are sent again to this game, and the set goes again without them |
+| the set with this revision's geometry is a request line over the game's 1 MiB (`agent_proto::MAX_REQUEST_LINE`, measured once a revision by `agent_proto::request_line_len`; `Presence::fit_placements`) | the set goes without them, and the pill menu says how large they are. The game would read 1 MiB, close the connection and drop the link with `Broken pipe` while the set was still being written, then again on each reconnect, which sends the geometry again. A later revision that fits goes to the game |
 
 The game draws the whole level's markers at their full look, so the far
 tiers of the Draft (the counted clusters and dots) are the overlay's only. A

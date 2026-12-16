@@ -266,8 +266,8 @@ fn a_full_list_disables_add_with_its_reason_and_changes_nothing() {
         Some(tag_doc::BSP_GROWTH_REFUSAL)
     );
     assert_eq!(
-        structure::count_words(l.count, l.capacity, structure::can_grow(&doc, first, &l)),
-        "2 elements \u{b7} full (2 of 2)"
+        structure::count_words(l.count, l.capacity),
+        "2 elements \u{b7} 0\u{2013}1"
     );
     let before = doc.read(first, l.address, l.count * l.child.size).unwrap();
     let steps = doc.undo_len();

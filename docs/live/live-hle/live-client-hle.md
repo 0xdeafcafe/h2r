@@ -422,6 +422,18 @@ A heartbeat that keeps
 failing changes the persistent connection task to CONNECTION_LOST
 (`0x80151004`), after a grace (below).
 
+### Sign-in hooks
+
+Halo 2 signs in from the main menu after its map loads and signs out
+(`XOnlineTaskClose` on the logon, or the last `XOnlineCleanup`) before it
+loads the menu again, so a player read made at a menu load answers
+`NotSignedIn`. `Hle::on_sign_in` hooks run once per player logon, when
+its task answers connected (`State::poll_logon`; not a machine logon),
+after the state and guest memory are let go; the variant store's hook
+(`game_variants::on_sign_in`) fetches the game types and map variants
+from the `Hle` whose hook ran (it holds it weakly), never a client bound
+elsewhere.
+
 ### Host-facing reads
 
 The guest's entries never wait on the worker: each returns a task, and

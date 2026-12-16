@@ -11,6 +11,10 @@ fn playing(tag: &str) -> (super::testing::Temp, Game, App, Play) {
     let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
     play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
     play.own_game = Some(("example".into(), true));
+    // Studio's own game: the link's session is one it launched, so it may
+    // stop it (`session::Resolver::may_stop`).
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(session::Origin::Launched, Endpoint::Unix(game.path.clone()), None).unwrap();
     app.pairing.play_state = PlayState::Playing;
     app.frame.world.asked = crate::app::world::Source::Game;
     (t, game, app, play)

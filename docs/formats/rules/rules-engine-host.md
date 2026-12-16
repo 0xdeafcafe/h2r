@@ -528,8 +528,26 @@ type's folder is removed at a refresh (`Store::keep_live`).
   area. The Change Rules lists resolve its type from the script prefix.
   At activation `inject::apply_block` applies the selection before
   the options reach guests.
-- **From Live.** The variant list's load starts a refresh on a thread of
-  its own (`game_variants::refresh_live`):
+- **From Live.** A player's Live sign-in starts a refresh on a thread of
+  its own (`game_variants::on_sign_in`, run by `Hle::on_sign_in`:
+  [live-client-hle.md](../../live/live-hle/live-client-hle.md#sign-in-hooks)),
+  and so does each load of the variant list (`game_variants::refresh_live`).
+  Halo 2 signs in from the main menu and signs out before it loads the
+  menu again, so the sign-in's refresh is the one that finds the player;
+  what it fetched is added to the built-in list at the next screen the
+  game opens, Custom Games' Change Game Type among them
+  ([community-gametypes.md](../variants/community-gametypes.md#after-sign-in)).
+  The same sign-in fetches
+  the player's Live map variants (`map_variants_live::refresh_from_live`).
+  Both read from the Live client that signed in. The store and client a
+  load's refresh uses are the ones the boot's install bound
+  (`game_variants::Bound`): the image build `h2 run` does first makes
+  the lift's profile plans (`boot::registration::profiles`), whose
+  install brings a Live client that never signs in and no data root, so
+  an install with a data root takes the place of what came before and
+  one without fills only what is unset. Each screen request says once
+  what the append found (`community_variants: screen request: N in the
+  variant store; ...`). The refresh:
 
   | Step | Read (as the first signed-in account) | Store |
   |---|---|---|

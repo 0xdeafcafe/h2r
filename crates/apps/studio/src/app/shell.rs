@@ -463,7 +463,7 @@ pub struct Tabs {
     /// only while that page still is ([`App::sync_tool_tabs`]).
     opening: Option<(u64, Page)>,
     /// The tool documents whose tab stays open with nothing in it: UI and
-    /// HUD opened from the Engine menu with no screen or HUD picked
+    /// HUD opened from the Assets ribbon with no screen or HUD picked
     /// ([`Self::hold`]). Closing the tab lets go.
     held: Vec<Doc>,
     /// The tag tabs closed, the latest last: **Reopen closed tab** takes
@@ -783,7 +783,7 @@ impl App {
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
         // The save's own reason, as every caller says it (Close page,
-        // Quit, the Pending edits list), never a pointer to the log.
+        // Quit, the Changes page's unsaved list), never a pointer to the log.
         let lines = self.run_logged(action);
         if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }

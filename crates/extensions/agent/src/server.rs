@@ -21,8 +21,10 @@ use crate::Agent;
 /// dropped.
 const OUT_QUEUE: usize = 4096;
 
-/// Longest request line accepted (1 MiB); longer closes the connection.
-const MAX_LINE: usize = 1 << 20;
+/// Longest request line accepted (1 MiB, the newline included); longer
+/// closes the connection. Clients refuse a longer call before writing it
+/// (`agent_proto::Client::limit_lines`).
+const MAX_LINE: usize = agent_proto::MAX_REQUEST_LINE;
 
 /// One accepted connection, whatever carries it.
 trait Stream: Read + Write + Send + Sized + 'static {

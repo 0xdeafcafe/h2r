@@ -610,10 +610,7 @@ fn recent(
         if welcome::level_card(ui, &format!("{}###get-started-recent-{}", card.title, card.id), cw, &look) {
             open = Some(card.open.clone());
         }
-        ui.set_item_tooltip(match &card.tip {
-            Some(tip) => format!("{tip}\nOpened {ago}"),
-            None => format!("Opened {ago}"),
-        });
+        crate::ui::controls::tooltip_data(ui, &[card.tip.clone().unwrap_or_default(), format!("Opened {ago}")]);
     }
     let rows = cards.len().div_ceil(cols) as f32;
     ui.set_cursor_screen_pos([x, y]);

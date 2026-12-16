@@ -29,16 +29,25 @@
 //! The authority, the command source and the carries are host state: the
 //! snapshot section saves them together.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(feature = "gpu")]
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use guest_layout::{DatumHandle, GuestMemory, MemFault};
+use guest_layout::{DatumHandle, GuestMemory};
+#[cfg(feature = "gpu")]
+use guest_layout::MemFault;
 use hooks::{Builder, Feature, Manifest, Registry};
 use input_hands::hand_admit::Admitted;
+#[cfg(feature = "gpu")]
 use input_hands::grip_role::{Hand, Source};
-use input_hands::hand_command::{Authority, Cause, Commands, Outcome, Owner, Reach, Side, Target, World};
+use input_hands::hand_command::{Authority, Commands, Owner, Reach, Side, Target, World};
+#[cfg(any(feature = "gpu", test))]
+use input_hands::hand_command::{Cause, Outcome};
 use ::vr_tuning::GruntThrow;
-use sim_objects::biped::carry::{self, Carries, Contact, Effect, Life, Space, Throw, V};
+use sim_objects::biped::carry::{self, Carries, Effect, Throw, V};
+#[cfg(any(feature = "gpu", test))]
+use sim_objects::biped::carry::{Contact, Life, Space};
 
 /// The feature's name (`H2_FEATURES=-grunt-carry` turns it off).
 pub const FEATURE: &str = "grunt-carry";
@@ -76,17 +85,22 @@ pub fn throw_of(t: &GruntThrow) -> Throw {
 }
 
 /// The unit part's fields the suspension writes (body offsets).
+#[cfg(feature = "gpu")]
 const UNIT_TEAM: u32 = 0x12c + 0x0c;
+#[cfg(feature = "gpu")]
 const UNIT_ACTOR: u32 = 0x12c;
 const UNIT_CONTROL_FLAGS: u32 = 0x12c + 0x1c;
 const UNIT_THROTTLE: u32 = 0x12c + 0x84;
 /// Control flag bits 16..=25, 30, 31: the held weapons' requests.
 const WEAPON_REQUESTS: u32 = 0x03ff_0000 | 1 << 30 | 1 << 31;
 /// The object's velocity, world units a second.
+#[cfg(feature = "gpu")]
 const VELOCITY: u32 = 0x88;
 /// The biped's movement state byte; 1 and 3 are airborne.
+#[cfg(feature = "gpu")]
 const MOVEMENT_STATE: u32 = 0x3dc;
 /// Damage flags bit 2: the body is depleted (dead).
+#[cfg(feature = "gpu")]
 const DEAD: u16 = 1 << 2;
 
 /// What hand aim handed over for one tick.
@@ -113,6 +127,7 @@ struct State {
     /// The tick the row last ran on.
     ran: Option<u64>,
     /// The loaded map's tag paths by tag index.
+    #[cfg(feature = "gpu")]
     names: Option<(String, HashMap<u32, String>)>,
 }
 
@@ -259,7 +274,9 @@ pub struct Plan {
     /// A haptic pulse on the right hand: the level (0 to 1) and its game
     /// ticks.
     pub pulse: Option<(f32, u32)>,
+    #[cfg(any(feature = "gpu", test))]
     grunt_grip: bool,
+    #[cfg(any(feature = "gpu", test))]
     grunt_held: bool,
 }
 
@@ -267,6 +284,7 @@ pub struct Plan {
 /// hand aim admitted, `world` the sim's answers, `carrier` the player
 /// unit's velocity (world units a second), `alive_on_foot` whether the
 /// player can hold anything at all.
+#[cfg(any(feature = "gpu", test))]
 fn tick_once(
     s: &mut State,
     admit: &Admit,
@@ -449,10 +467,12 @@ fn object(m: &dyn GuestMemory, handle: u32) -> Option<(u16, u8, u32)> {
     Some((h.salt(m).ok()?, h.kind(m).ok()?, body))
 }
 
+#[cfg(feature = "gpu")]
 fn vec3(m: &dyn GuestMemory, at: u32) -> Result<V, MemFault> {
     Ok([m.f32(at)?, m.f32(at + 4)?, m.f32(at + 8)?])
 }
 
+#[cfg(feature = "gpu")]
 fn dead(m: &dyn GuestMemory, body: u32) -> bool {
     let health = m
         .f32(body + guest_layout::object::Object::HEALTH.offset)
@@ -637,6 +657,7 @@ impl Space for SimSpace<'_, '_> {
 
 /// `[51e9c4]` points at the physics constants; gravity is their first
 /// (the projectile step's host reads it the same way).
+#[cfg(feature = "gpu")]
 const GRAVITY_OWNER: u32 = 0x0051_e9c4;
 const OBJECT_SET_POSITION: u32 = 0x000b_75a0;
 /// The guest functions the row's answer calls.
@@ -810,6 +831,7 @@ async fn place_and_tick(
 
 /// Turns the body's facing (forward and up vectors) by `turn`, a rotation
 /// vector in the world frame, and keeps both unit length.
+#[cfg(feature = "gpu")]
 fn tumble(m: &mut dyn GuestMemory, body: u32, turn: V) -> Result<(), MemFault> {
     let at = |field: u32| body + field;
     let (f, u) = (
@@ -824,6 +846,7 @@ fn tumble(m: &mut dyn GuestMemory, body: u32, turn: V) -> Result<(), MemFault> {
 
 /// Stands the body up: up is world up, forward its old heading flattened
 /// (a body upside down keeps the heading it last had along the floor).
+#[cfg(feature = "gpu")]
 fn upright(m: &mut dyn GuestMemory, body: u32) -> Result<(), MemFault> {
     let (f, u) = (
         guest_layout::object::Object::FORWARD.offset,
@@ -840,11 +863,13 @@ fn upright(m: &mut dyn GuestMemory, body: u32) -> Result<(), MemFault> {
     write_vec3(m, body + u, [0.0, 0.0, 1.0])
 }
 
+#[cfg(feature = "gpu")]
 fn renormalised(v: V) -> V {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
     if l > 1e-9 { v.map(|c| c / l) } else { [0.0, 0.0, 1.0] }
 }
 
+#[cfg(feature = "gpu")]
 fn write_vec3(m: &mut dyn GuestMemory, at: u32, v: V) -> Result<(), MemFault> {
     for (i, c) in v.iter().enumerate() {
         m.set_f32(at + 4 * i as u32, *c)?;

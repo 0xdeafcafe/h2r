@@ -101,9 +101,9 @@ const LIPSYNC: MethodDef = def(
 );
 const RENDER: MethodDef = def(
     m::POSE_RENDER,
-    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `background` studio, colour or transparent, default the stage's kind, with the stage's settings for it (pose.background): studio the sweep and the contact shadow, colour the one colour, transparent alpha 0 where nothing of the character is (two frames cleared black and white, their difference the alpha; a translucent part keeps its share); `covered` counts the pixels the character covers, the background left out; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
-    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","background?":"studio|colour|transparent","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
-    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","notes":"[string]"}"#,
+    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `background` studio, colour, sky or transparent, default the stage's kind, with the stage's settings for it (pose.background): studio the sweep and the contact shadow, colour the one colour, sky the sky of pose.background's `sky` map around the character (a note says why when it does not load), transparent alpha 0 where nothing of the character is (two frames cleared black and white, their difference the alpha; a translucent part keeps its share); `covered` counts the pixels the character covers, the background left out; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","background?":"studio|colour|sky|level|transparent","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
+    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","sky":"{model,scale,camera_share,angle,extent,offset,horizon,turn,turn_auto,near,far,eye,forward,survey:{points,unposed,min,max,in_view,around},drawn,pixels,sections:[{section,parts:[{part,shader}]}]}|null (under a sky by the game's renderer: the sky tag's placement, its model's extent, its horizon colour (what fills where it has no surface; null: none in its tag), the turn its view took and the one it would take left to the sky (degrees), the view of the sky's own frame (level, a third of the frame below the horizon), where the drawn parts' corners stand for it (their world box, how many in the frustum, how many by 45-degree way around the eye, the first ahead, and by height below -10 degrees, to 20, above), how many of its pixels the sky drew, and the parts its layer-15 pass draws)","level":"{spot:{name,kind,position,facing},facing,light,light_way,lit_by_level,spots,sky,eye,forward,far,drawn,pixels,black_cells,gaps}|null (under a level by the game's renderer: the spot the character stands on (on the floor under the one asked for), the facing drawn, the light of the level's floor under it and the lightmap's lighting vector there (null: no lightmapped floor there) and whether it lit the character, how many spots the scenario gives, whether the level's sky loaded, the view of the level's own frame, how many of its pixels the level drew, how many of its 16 by 16 cells are black (holes in its own frame), and what of it does not draw)","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
 
@@ -133,6 +133,9 @@ impl Provider for PoseApi {
             lights::LIGHTS,
             lights::LIGHT,
             background::BACKGROUND,
+            background::SKIES,
+            background::SPOTS,
+            background::SPOT_SAVE,
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
@@ -166,6 +169,9 @@ impl Provider for PoseApi {
             m::POSE_LIGHTS => lights::lights(app),
             m::POSE_LIGHT => lights::light(app, &p),
             m::POSE_BACKGROUND => background::background(app, &p),
+            m::POSE_SKIES => background::skies(app, &p),
+            m::POSE_SPOTS => background::spots(app, &p),
+            m::POSE_SPOT_SAVE => background::spot_save(app, &p),
             _ => return None,
         })
     }
@@ -301,7 +307,7 @@ fn get(app: &mut App) -> Reply {
         "can_redo": can_redo,
         "undo_step": app.pose_step_title(true),
         "panels": controls::panel_json(app),
-        "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "background": app.pose.background.json(), "light": app.pose.light.name()},
+        "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "background": background::answer(app), "light": app.pose.light.name()},
         "stage": stage_shown(&app.pose.shown),
         "notes": notes,
     }))
@@ -448,6 +454,30 @@ impl PoseApi {
             }
         };
         let camera = view.camera(model, size);
+        // The Sky background's sky, loaded on this thread.
+        if want_game && background.kind == crate::app::pose_background::Kind::Sky {
+            use crate::app::pose_stage::SkyRoute;
+            match app.pose_sky_map() {
+                None => notes.push("no sky: no map to take it from".to_owned()),
+                Some(map) => {
+                    if let SkyRoute::Failed(why) = self.game.sky_route(app, &map, &gpu.ctx, true) {
+                        notes.push(format!("{map}'s sky did not load: {why}"));
+                    }
+                }
+            }
+        }
+        // The Level background's level, loaded on this thread.
+        if want_game && background.kind == crate::app::pose_background::Kind::Level {
+            use crate::app::pose_stage::SkyRoute;
+            match app.pose_level_map() {
+                None => notes.push("no level: no map to take it from".to_owned()),
+                Some(map) => {
+                    if let SkyRoute::Failed(why) = self.game.level_route(app, &map, app.pose.spot.as_ref(), &gpu.ctx, true) {
+                        notes.push(format!("{map}'s level did not load: {why}"));
+                    }
+                }
+            }
+        }
         // The game's renderer first, as the stage draws; the preview when it
         // cannot draw the character, the note saying why.
         let character = app.pose_character().map_err(failed)?.clone();
@@ -463,6 +493,9 @@ impl PoseApi {
                 Route::Loading => notes.push("shown in preview quality: the game's renderer is loading".to_owned()),
             }
         }
+        // Under a sky, what it is drawn from and how much of its frame it drew.
+        let sky = if game.is_some() && background.kind == crate::app::pose_background::Kind::Sky { self.game.sky_report(&gpu.ctx, background) } else { None };
+        let level = if game.is_some() && background.kind == crate::app::pose_background::Kind::Level { self.game.level_report(&gpu.ctx, background) } else { None };
         let (rgba, width, height, quality, gaps, parts, covered) = match game {
             Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}}), drew.covered),
             None => {
@@ -483,7 +516,7 @@ impl PoseApi {
         }
         crate::headless::write_png(&out, &rgba, width, height)
             .map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;
-        Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "quality": quality.name(), "gaps": gaps, "parts": parts, "notes": notes}))
+        Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "quality": quality.name(), "gaps": gaps, "parts": parts, "sky": sky, "level": level, "notes": notes}))
     }
 }
 

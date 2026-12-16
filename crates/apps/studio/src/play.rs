@@ -365,6 +365,13 @@ pub struct Play {
     presence: presence::Presence,
     objects: objects::State,
     reload_copy: Option<edits::ReloadCopy>,
+    /// A reload Studio asked for and not yet seen in the World: what the
+    /// edit changed that needs it, and when it was asked
+    /// (`edits::reload_what`; the World's card, `play::recovery`).
+    reload_why: Option<(String, Instant)>,
+    /// The request the game has not answered yet, read once a frame from
+    /// the link (`Link::unanswered`).
+    unanswered: Option<(String, Duration)>,
     launch_baseline: Option<(Baseline, tag_sync::TagBaseline, raw_sync::RawBaseline)>,
     /// Blocks with entries added or removed since the baseline.
     pub reload: Vec<BlockKind>,
@@ -412,6 +419,9 @@ pub struct Play {
     /// When the own game that a signal stopped exited, and when its crash
     /// report is next looked for (`play::crash_report`).
     crash_look: Option<(Instant, Instant)>,
+    /// While the own game's link is down: when its log is next read for a
+    /// game that stopped inside a window left open (`exit::guest_stopped`).
+    guest_look: Option<Instant>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -526,6 +536,8 @@ impl Play {
             presence: Default::default(),
             objects: objects::State::default(),
             reload_copy: None,
+            reload_why: None,
+            unanswered: None,
             launch_baseline: None,
             reload: Vec::new(),
             controller: false,
@@ -575,6 +587,7 @@ impl Play {
             spartan: None,
             spawned_at: None,
             crash_look: None,
+            guest_look: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1516,6 +1529,50 @@ impl Play {
         Self::back_to_map(app);
     }
 
+    /// The own game's process, if it has ended: its exit (status, the
+    /// log's last lines and the log's path) is taken in, and the World
+    /// shows it. True when it had.
+    fn reap_child(&mut self, app: &mut App, now: Instant) -> bool {
+        let Some(c) = &mut self.child else { return false };
+        let Ok(Some(status)) = c.try_wait() else { return false };
+        let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
+        exited.pid = Some(c.id());
+        exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
+        self.crash_look = exited.signal.is_some().then_some((now, now));
+        self.child_exited(app, exited, now);
+        true
+    }
+
+    /// While the own game's link is down, every [`exit::GUEST_LOOK_EVERY`]:
+    /// a game that stopped inside its window (the window stays open with
+    /// "The game crashed", so its process runs on and answers nothing) is
+    /// an exit, not a game "still running". Its process is ended and the
+    /// World shows the stop as it shows an exit: the reason, the log's last
+    /// lines and its path. True when it had stopped.
+    fn look_for_guest_stop(&mut self, app: &mut App, now: Instant) -> bool {
+        if self.child.is_none() || self.guest_look.is_some_and(|next| now < next) {
+            return false;
+        }
+        self.guest_look = Some(now + exit::GUEST_LOOK_EVERY);
+        let Some(log) = self.log_path.clone() else { return false };
+        let text = exit::log_end(&log);
+        let Some(reason) = exit::guest_stopped(&text) else { return false };
+        let Some(mut c) = self.child.take() else { return false };
+        let pid = c.id();
+        // Dropping it ends and reaps the process (`launch::OwnedChild`).
+        let _ = c.kill();
+        let _ = c.wait();
+        drop(c);
+        let mut exited = exit::Exited::new(None, None, &text, Some(&log));
+        exited.why = format!("The game stopped inside its window ({reason}); Studio ended its process");
+        exited.pid = Some(pid);
+        app.log_only(format!("the live view's game stopped inside its window: {reason}"));
+        // `child_exited` reads the child as gone.
+        self.child = None;
+        self.child_exited(app, exited, now);
+        true
+    }
+
     /// Once a frame after the own game was stopped by a signal: its macOS
     /// crash report is looked for every [`crash_report::LOOK_EVERY`] for
     /// [`crash_report::LOOK_FOR`] (ReportCrash writes it a moment after
@@ -1813,6 +1870,8 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
+        // The next level's game is a first start, not the old one's reload.
+        self.reload_why = None;
     }
 
     /// A warm game's upkeep, once a frame: it goes when the map changes, the
@@ -1965,14 +2024,11 @@ impl Play {
         {
             app.update.set_game_stale(true);
         }
-        if let Some(c) = &mut self.child
-            && let Ok(Some(status)) = c.try_wait()
-        {
-            let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
-            exited.pid = Some(c.id());
-            exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
-            self.crash_look = exited.signal.is_some().then_some((now, now));
-            self.child_exited(app, exited, now);
+        self.reap_child(app, now);
+        if matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
+            self.look_for_guest_stop(app, now);
+        } else {
+            self.guest_look = None;
         }
         self.look_for_crash_report(app, now);
         if std::mem::take(&mut app.pairing.run.drop_link) {
@@ -2085,6 +2141,11 @@ impl Play {
         Self::update_shared_camera(app);
         self.update_objects(app, now);
         self.expire_move_feedback(app, now);
+        self.unanswered = self.link.as_ref().and_then(Link::unanswered);
+        // The reload is over once its level shows again.
+        if self.reload_why.is_some() && self.reload_copy.is_none() && self.picture_shown(app) {
+            self.reload_why = None;
+        }
         self.publish(app);
         self.update_presence(app, now);
     }
@@ -2379,12 +2440,7 @@ impl Play {
             },
             Conn::Lost(why) => recovery::LinkPhase::Lost(why.clone()),
         };
-        let shown = app
-            .pairing
-            .picture
-            .as_ref()
-            .and_then(|p| p.frame())
-            .is_some_and(|f| self.world_cut.shows(f.present));
+        let shown = self.picture_shown(app);
         recovery::Inputs {
             level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
             exited: app.pairing.exited.as_ref(),
@@ -2399,7 +2455,18 @@ impl Play {
             shown,
             stopped: app.pairing.run.is_stopped(app.session.map_name()),
             retrying: self.retrying.as_ref().map(|(why, at)| (why.as_str(), now.saturating_duration_since(*at))),
+            reloading: self.reload_why.as_ref().map(|(what, at)| (what.as_str(), now.saturating_duration_since(*at))),
+            unanswered: self.unanswered.as_ref().map(|(method, waited)| (method.as_str(), *waited)),
         }
+    }
+
+    /// Whether the World shows the game's newest frame of its level.
+    fn picture_shown(&self, app: &App) -> bool {
+        app.pairing
+            .picture
+            .as_ref()
+            .and_then(|p| p.frame())
+            .is_some_and(|f| self.world_cut.shows(f.present))
     }
 
     /// What `game.status` and `game.list` answer, read each frame.
@@ -2407,6 +2474,7 @@ impl Play {
         let inputs = self.recovery_inputs(app);
         let screen = recovery::state(&inputs);
         let phase = recovery::phase(&inputs, &screen);
+        app.pairing.busy = recovery::busy(&inputs);
         app.pairing.recovery = screen;
         app.pairing.phase = phase;
         if phase == recovery::Phase::Live {
@@ -2585,6 +2653,14 @@ impl Play {
                 }
                 self.next_push = None;
                 self.edits.transport_lost();
+                // The loss may be the game's end: its process is asked now,
+                // not at the next frame, so an exit shows as one (its status,
+                // the log's last lines and its path), never as a game "still
+                // running" with a link to reconnect.
+                let now = Instant::now();
+                if self.reap_child(app, now) || self.look_for_guest_stop(app, now) {
+                    return;
+                }
                 if let Conn::Reconnecting { why: last, backoff } = &mut self.conn {
                     // The new link answered, then broke too: a fresh drop,
                     // retried from now.
@@ -2615,7 +2691,14 @@ impl Play {
                         app.pairing.possession.clear();
                     }
                     self.status_activation = activation;
+                    let was_waiting = self.world_cut.waiting();
                     self.world_cut.observe(&s.at, self.reload_copy.is_some());
+                    // The reloaded level is up: place the editor's eye in it
+                    // again (the load released the view), and the World cuts
+                    // to it once the placement answers (`world_cut::Cut::reload`).
+                    if was_waiting && self.world_cut.wants_eye() {
+                        app.pairing.view.forget();
+                    }
                     self.paused = s.at.paused;
                     self.controller = s.controller;
                     self.status = Some(s);
@@ -2713,6 +2796,7 @@ impl Play {
                         // connection from now on (`play::camera_link`).
                         if method == agent_proto_render::method::RENDER_VIEW && reply.get("reset").is_none() {
                             app.pairing.live_camera.placed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            self.world_cut.eye_placed();
                         }
                         return;
                     }

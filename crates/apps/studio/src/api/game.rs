@@ -238,6 +238,7 @@ fn status(app: &mut App) -> Value {
         &app.pairing.run,
         app.session.map_name(),
     );
+    out["world"]["busy"] = app.pairing.busy.as_ref().map_or(Value::Null, crate::play::recovery::Busy::json);
     out
 }
 

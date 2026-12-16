@@ -35,7 +35,7 @@ Models read the sketch, paint a view or suggest a look. Studio owns coordinates,
 
 | Owner | Holds | Lifetime |
 |---|---|---|
-| Studio draft for one package | Sketch bytes and calibration, editable plan, views, keep flags, choices and editable look | Local scratch. Editing, approving a read, generating, keeping, dropping and discarding write no package file. Discard drops only the draft. |
+| Studio draft for one package | Sketch bytes and calibration, editable plan, views, keep flags, choices and editable look | Local, outside every package. Editing, approving a read, generating, keeping, dropping and discarding write no package file. Discard drops only the draft. |
 | Job store | Pinned inputs, estimates, candidates, renders, reviews, job outcomes and spend | Local. Pin pending review inputs against eviction. After release, unkept images are eligible for cache eviction. Spend survives discard and undo. |
 | Map package, under `sources/<map>/` | Sources and outputs named in the current Accept preview | Durable. Kept artwork and pass PNGs travel via the package's Git LFS rules. Use package-relative paths in the manifest and sidecars. |
 

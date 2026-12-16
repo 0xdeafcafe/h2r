@@ -193,7 +193,7 @@ impl LinkPage {
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
-            LinkPage::Packages => "Packages",
+            LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
@@ -990,7 +990,7 @@ impl App {
         Ok(())
     }
 
-    /// The Tags home in front (Content > Tag library, the strip's Tags):
+    /// The Tags home in front (Assets > Tag library, the strip's Tags):
     /// Home gives way, and a link that is not a tag of every map leaves
     /// the chain.
     pub fn show_tags_home(&mut self) {

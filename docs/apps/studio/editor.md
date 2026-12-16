@@ -113,7 +113,7 @@ no menu bar of its own: the menus are the system's
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
-  one row with **Go to…**, **Workspace**, **Content**, **Engine** and **Package** menus, breadcrumbs for the chain of
+  one row with the **Maps**, **Modes** and **Assets** ribbons, **Devices**, **Live** and **Package**, breadcrumbs for the chain of
   links, and the game at the right edge. [Frame controls](frame.md#controls)
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
@@ -160,10 +160,12 @@ no menu bar of its own: the menus are the system's
   `theme::panel_body` gives it the height left under them, never less
   than four lines. A list inside a dialog or popup, the command palette's
   results, has a height from its rows, at most seven, and never over half
-  the viewport (`theme::bounded_list`). The helpers are the only callers
-  of `child_window` in `ui.rs` and `ui/`, apart from `ui/tags.rs` and
-  `fields.rs` (the check is `child_windows_come_from_the_panel_helpers` in
-  `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
+  the viewport (`theme::bounded_list`). A canvas, column or rail of its
+  own (the HUD and UI screen pictures, the bytes panes, a dock's rail) is
+  `theme::scroll_region`, which keeps the padding and background its
+  caller set. `theme` is the only caller of `child_window`: no call in
+  `ui.rs`, `ui/`, `fields.rs` or `fields/` (the check is
+  `child_windows_come_from_the_panel_helpers` in `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
   each tool at 1000 by 420 and lists the child windows it finds. The
   design is in [tag-editing.md](tag-editing.md), "Panels on short
   windows".
@@ -269,7 +271,7 @@ the links, editor choices and read problems over the socket.
 |---|---|---|
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
-| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker, headed with what waits ("Choose where to save this playlist file: ..."); the Log keeps that as information, not an error, and the agent API answers `NO_TARGET`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
+| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save goes to Unsorted (`scratch`, `App::save_package`) and nothing asks; the agent API answers `package: "scratch"`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
 **Revert** is disabled. **Copy into package…** writes a tag recipe and

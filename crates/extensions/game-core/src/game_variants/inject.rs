@@ -46,6 +46,9 @@ const SHARED_TEXT: &str = "A game variant from this machine's game-variant store
 /// One store variant as the last load listed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
+    /// The store bundle's id (`variants::portable::Bundle::id`): what says
+    /// a store variant is listed already, whatever its name.
+    pub id: String,
     pub display: String,
     pub description: String,
     pub engine: i32,
@@ -96,7 +99,7 @@ fn encode_listed(l: &[Listed]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&(l.len() as u32).to_le_bytes());
     for v in l {
-        for s in [&v.display, &v.description] {
+        for s in [&v.id, &v.display, &v.description] {
             out.extend_from_slice(&(s.len() as u32).to_le_bytes());
             out.extend_from_slice(s.as_bytes());
         }
@@ -136,12 +139,14 @@ fn decode_listed(bytes: &[u8]) -> Result<Vec<Listed>, String> {
     }
     let mut l = Vec::with_capacity(n);
     for _ in 0..n {
+        let id = c.text()?;
         let display = c.text()?;
         let description = c.text()?;
         let engine = c.u32()? as i32;
         let name_field: [u8; 0x40] = c.take(0x40)?.try_into().unwrap();
         let block: [u8; variants::ext::LEN] = c.take(variants::ext::LEN)?.try_into().unwrap();
         l.push(Listed {
+            id,
             display,
             description,
             engine,
@@ -269,20 +274,63 @@ pub fn entries(
     offered: &HashMap<u32, Vec<i32>>,
     room: usize,
 ) -> (Vec<NewEntry>, Vec<String>) {
+    let (out, l, lines) = listing(store, offered, room, &[]);
+    *listed() = l;
+    (out, lines)
+}
+
+/// The store's variants the listing does not hold yet, as entries to
+/// append to the content list after the load filed the rest
+/// (docs/formats/variants/community-gametypes.md, "After sign-in"): at
+/// most `room`, their ids and description numbers after the listed
+/// ones'. Nothing is listed until [`commit_more`] takes them.
+pub fn more_entries(
+    store: &Store,
+    offered: &HashMap<u32, Vec<i32>>,
+    room: usize,
+) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
+    let now = listed().clone();
+    listing(store, offered, room, &now)
+}
+
+/// Lists [`more_entries`]' variants after the listed ones, once their
+/// entries are written for the loader.
+pub fn commit_more(more: Vec<Listed>) {
+    listed().extend(more);
+}
+
+/// Whether `l` lists the store bundle `id`. By the bundle's id, never by
+/// name: "Rush Pro" with Rush's engine and block is not Rush.
+fn is_listed(l: &[Listed], id: &str) -> bool {
+    l.iter().any(|x| x.id == id)
+}
+
+/// [`entries`] and [`more_entries`]: the store's variants that `before`
+/// does not list, numbered after it.
+fn listing(
+    store: &Store,
+    offered: &HashMap<u32, Vec<i32>>,
+    room: usize,
+    before: &[Listed],
+) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
     let mut out = Vec::new();
     let mut l: Vec<Listed> = Vec::new();
     let mut lines = Vec::new();
     for e in store.entries() {
         let name = &e.bundle.name;
-        if out.len() >= room.min(MAX_LISTED) {
+        let Ok(v) = GameVariant::from_bytes(&e.record) else {
+            continue;
+        };
+        let id = e.bundle.id();
+        if is_listed(before, &id) {
+            continue;
+        }
+        if out.len() >= room.min(MAX_LISTED.saturating_sub(before.len())) {
             lines.push(format!(
                 "game variants: {name} left out: the list is full (101 built-ins)"
             ));
             continue;
         }
-        let Ok(v) = GameVariant::from_bytes(&e.record) else {
-            continue;
-        };
         let ty = v.game_type();
         let Some(list_type) = crate::community_variants::goof_type(ty) else {
             lines.push(format!(
@@ -300,13 +348,13 @@ pub fn entries(
         };
         let mut display = display_name(name);
         let mut n = 2;
-        while l.iter().any(|x| {
+        while before.iter().chain(&l).any(|x| {
             x.display == display && GameType::from_engine(x.engine).menu_template() == ty.menu_template()
         }) {
             display = suffixed_name(name, &format!(" {n}"));
             n += 1;
         }
-        let i = out.len();
+        let i = before.len() + out.len();
         out.push(NewEntry {
             name_id: name_id(i),
             list_type,
@@ -314,6 +362,7 @@ pub fn entries(
             description: description_number(i),
         });
         l.push(Listed {
+            id,
             name_field: name_field(&display),
             display,
             description: e.bundle.description.clone(),
@@ -321,8 +370,7 @@ pub fn entries(
             block: *v.ext_block(),
         });
     }
-    *listed() = l;
-    (out, lines)
+    (out, l, lines)
 }
 
 /// The retail loader builds the goof entry using a retail template. Put the
@@ -424,6 +472,7 @@ mod snapshot_tests {
         block[variants::ext::LEN - 1] = 0x78;
         vec![
             Listed {
+                id: "a1".repeat(32),
                 display: format!("Bounce {ICON}"),
                 description: "Höhe".into(),
                 engine: 2,
@@ -431,6 +480,7 @@ mod snapshot_tests {
                 block,
             },
             Listed {
+                id: String::new(),
                 display: "Plain".into(),
                 description: String::new(),
                 engine: -1,

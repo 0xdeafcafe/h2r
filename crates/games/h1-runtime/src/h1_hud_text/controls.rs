@@ -7,9 +7,11 @@ use guest_layout::points::{HS_UNUSED_EVALUATOR, HUD_SENSOR_DRAW};
 use hooks::{Builder, Flow};
 
 use h1_contract::hud::{
-    COMPONENT_START, CONTROL_FLAGS, CROSSHAIR, HEALTH, SENSOR, SHIELD, WIDGET_CONTROL_SIZE,
+    COMPONENT_START, CONTROL_FLAGS, SENSOR, WIDGET_CONTROL_SIZE,
     WIDGET_CONTROLS,
 };
+#[cfg(any(feature = "desktop-runtime", test))]
+use h1_contract::hud::{CROSSHAIR, HEALTH, SHIELD};
 use h1_contract::hud_builtins::{CONTROL_BUILTINS, SCENARIO_HELP_BUILTIN};
 
 use super::{flash, mission_hud};
@@ -87,6 +89,7 @@ pub fn widget_control(
 /// The stored mask names the components that must all be hidden. The
 /// component blink bits never change visibility. Reticles can belong to
 /// weapons, but the unit HUD's generic names like "meter" cannot.
+#[cfg(any(feature = "desktop-runtime", test))]
 fn hidden(flags: u32, mask: u32, input: u8, weapon: bool) -> bool {
     if weapon && mask != CROSSHAIR {
         return false;
@@ -97,6 +100,7 @@ fn hidden(flags: u32, mask: u32, input: u8, weapon: bool) -> bool {
     mask != 0 && flags & mask == mask
 }
 
+#[cfg(feature = "desktop-runtime")]
 fn widget_hidden(mem: &dyn GuestMemory, widget: u32, weapon: bool) -> Result<bool, MemFault> {
     let Some(tag) = mission_hud(mem)? else {
         return Ok(false);

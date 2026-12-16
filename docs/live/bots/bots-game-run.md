@@ -479,7 +479,8 @@ non-zero on a failure).
   focused list with `ui.audit` (`rows_from_audit`), and the driver finds
   the Game Setup row (dialog `0x17`) in the lobby's list, then Change Map
   in Game Setup's, by their text, pressing DOWN or UP from the focused row
-  and A. Then A on a category, DOWN to the map's row and A. The game names each Select Map list's rows in order
+  (RIGHT or LEFT between the lobby's START GAME and GAME SETUP, which sit
+  side by side: the audit's `axis` `across`) and A. Then A on a category, DOWN to the map's row and A. The game names each Select Map list's rows in order
   (`map select: rows: ...`, `map_select::row_names`) and says
   `map select: picked NAME`, so the driver counts its presses off those
   lines and a category without the map is backed out of for the next. A

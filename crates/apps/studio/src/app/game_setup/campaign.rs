@@ -1,5 +1,5 @@
 //! The Campaigns page of the Game setup document
-//! (docs/apps/studio/game-setup.md, "Campaigns"): a campaign is its missions
+//! (docs/apps/studio/game-campaigns.md): a campaign is its missions
 //! in play order, each a level of any game the store holds (Halo 1, 2 or
 //! 3), with the difficulty it starts on, its skulls, its co-op seats and
 //! where it starts and ends. It is the campaign manifest the game's picker
@@ -18,6 +18,13 @@ use super::steps::Steps;
 
 /// The folder of a package campaigns are saved in.
 pub const DIR: &str = "campaigns";
+
+/// Whether `map` is one of `missions` already: a level is in a campaign
+/// once, by its map name whatever game it is from. Add refuses it and
+/// Add mission's picker does not offer it.
+pub fn mission_taken(missions: &[LevelInfo], map: &str) -> bool {
+    missions.iter().any(|m| m.map == map)
+}
 
 /// Where campaign `key` saves in a package.
 pub fn source_of(key: &str) -> String {
@@ -180,7 +187,7 @@ impl CampaignEditor {
                 if next.missions.len() >= MAX_LEVELS {
                     return Err(format!("a campaign has {MAX_LEVELS} missions at most"));
                 }
-                if next.missions.iter().any(|m| m.map == map) {
+                if mission_taken(&next.missions, &map) {
                     return Err(format!("{map} is a mission already: a level is in a campaign once"));
                 }
                 let mut level = LevelInfo::new(map, name);
@@ -291,13 +298,76 @@ fn merge(v: &mut Value, set: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// A level a mission may be: its game, map and name, from the levels
-/// Studio can open (`levels.list`'s cards).
+/// A level a mission may be: its game, map and name, from the catalogue
+/// a level opens from, and whether it opens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pickable {
     pub game: String,
     pub map: String,
     pub name: String,
+    pub state: LevelState,
+}
+
+/// Whether a mission's level opens, as the catalogue says: ready, in a
+/// source to import first, in one being imported now, in one Studio
+/// cannot open (the catalogue's own reason), or in no source at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LevelState {
+    Ready,
+    /// Its source is to import first (the Imports page).
+    NeedsImport,
+    /// Its source is being imported: it opens when that is done.
+    Importing,
+    /// Its source is one Studio cannot open, for this reason; nothing
+    /// Studio offers changes that.
+    Unsupported(String),
+    /// No source Studio has holds it (open a disc or map).
+    Missing,
+}
+
+impl LevelState {
+    /// Its word in `campaign.levels` and on the page.
+    pub fn word(&self) -> &'static str {
+        match self {
+            LevelState::Ready => "ready",
+            LevelState::NeedsImport => "needs import",
+            LevelState::Importing => "importing",
+            LevelState::Unsupported(_) => "unsupported",
+            LevelState::Missing => "missing",
+        }
+    }
+
+    /// Why it does not open, in words; none when it opens.
+    pub fn why(&self) -> Option<String> {
+        match self {
+            LevelState::Ready => None,
+            LevelState::NeedsImport => Some("Its level is in a source not imported yet: import it on the Imports page, then it opens".into()),
+            LevelState::Importing => Some(super::super::level_catalog::IMPORTING.into()),
+            LevelState::Unsupported(why) => Some(why.clone()),
+            LevelState::Missing => Some("Its level is in no game file Studio has: open the disc or map it is from".into()),
+        }
+    }
+
+    /// Which of two sources of one level decides: the one nearest to
+    /// opening.
+    fn rank(&self) -> u8 {
+        match self {
+            LevelState::Ready => 0,
+            LevelState::Importing => 1,
+            LevelState::NeedsImport => 2,
+            LevelState::Unsupported(_) => 3,
+            LevelState::Missing => 4,
+        }
+    }
+}
+
+/// Mission `m`'s level among `levels` ([`App::campaign_levels`]).
+pub fn mission_state(levels: &[Pickable], m: &LevelInfo) -> LevelState {
+    let game = m.game.as_deref().unwrap_or("halo2");
+    levels
+        .iter()
+        .find(|l| l.game == game && l.map.eq_ignore_ascii_case(&m.map))
+        .map_or(LevelState::Missing, |l| l.state.clone())
 }
 
 /// What [`App::campaign_play`] did.
@@ -321,20 +391,39 @@ impl App {
     }
 
     /// The levels a mission may be: every campaign level of Halo 1, 2 or
-    /// 3 the sources hold (`levels.list`'s rows), each once.
+    /// 3 in the catalogue a level opens from (`level_catalog`, what Open
+    /// level and [`Self::campaign_play`] use: the scanned folder and the
+    /// disc or map opened by hand), each once, with whether it opens now
+    /// or needs importing first.
     pub fn campaign_levels(&self) -> Vec<Pickable> {
-        let levels = self.levels_json();
+        use super::super::level_catalog::What;
+        use level_sources::Mode;
+        let catalog = self.level_catalog("");
         let mut out: Vec<Pickable> = Vec::new();
-        for l in levels["levels"].as_array().into_iter().flatten() {
-            let (Some(game), Some(map)) = (l["game"].as_str(), l["map"].as_str()) else { continue };
-            if !content::campaign_list::GAMES.contains(&game) || l["mode"].as_str() != Some("campaign") {
-                continue;
+        for tab in catalog.tabs.iter().filter(|t| content::campaign_list::GAMES.contains(&t.key.as_str())) {
+            for e in tab.groups.iter().flat_map(|g| &g.entries) {
+                if e.mode != Mode::Campaign || e.stem.is_empty() {
+                    continue;
+                }
+                // The catalogue's own reason: a source being imported, one
+                // Studio cannot open, or one to import.
+                let state = match &e.what {
+                    What::Open(_) => LevelState::Ready,
+                    What::Import { .. } | What::ImportOpen { .. } => LevelState::NeedsImport,
+                    What::Locked(why) if why == super::super::level_catalog::IMPORTING => LevelState::Importing,
+                    What::Locked(why) => LevelState::Unsupported(why.clone()),
+                    What::Unsupported(_) | What::Package(_) => continue,
+                };
+                match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
+                    // Its best source decides: the one nearest to opening.
+                    Some(p) => {
+                        if state.rank() < p.state.rank() {
+                            p.state = state;
+                        }
+                    }
+                    None => out.push(Pickable { game: tab.key.clone(), map: e.stem.clone(), name: e.title.clone(), state }),
+                }
             }
-            if out.iter().any(|p| p.game == game && p.map == map) {
-                continue;
-            }
-            let name = l["label"].as_str().unwrap_or(map);
-            out.push(Pickable { game: game.to_owned(), map: map.to_owned(), name: name.to_owned() });
         }
         out
     }
@@ -408,6 +497,7 @@ impl App {
         let text = e.manifest().to_text().map_err(|err| Refusal::Refused(err.0))?;
         let rel = source_of(&e.info.key);
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &rel, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let e = &mut self.game_setup.campaign;
         e.saved = Some((e.info.clone(), e.missions.clone()));
         e.source = Some((package.to_owned(), rel.clone()));

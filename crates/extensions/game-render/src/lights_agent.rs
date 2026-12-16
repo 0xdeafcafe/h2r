@@ -131,6 +131,7 @@ fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
         "view_centre": [f(b, VIEW_CENTRE), f(b, VIEW_CENTRE + 4), f(b, VIEW_CENTRE + 8)],
         "view_radius": f(b, VIEW_RADIUS),
         "in_store": in_store,
+        "host": host_json(h),
         "candidate": l.candidate,
         "ranked": l.ranked.map(|k| json!({
             "row": k.row,
@@ -309,6 +310,55 @@ pub fn glow_rows() -> Vec<Value> {
     Vec::new()
 }
 
+/// What the light host made of light `handle` the last frame it was
+/// handed one (`render_bridge::native_lights::outcome`), as `sim.lights`'
+/// `host`: `null` for a light the host was never handed (not drawn by the
+/// ranking, or no native renderer).
+#[cfg(feature = "desktop-runtime")]
+pub fn host_json(handle: u32) -> Value {
+    let Some(o) = render_bridge::native_lights::outcome::of(handle) else {
+        return Value::Null;
+    };
+    let stages: Vec<Value> = o
+        .stages
+        .iter()
+        .map(|s| {
+            json!({
+                "draws": s.draws,
+                "origin": s.origin,
+                "radius": s.radius,
+                "implementation": s.implementation,
+                "gel": s.gel.map(|g| format!("{g:#010x}")),
+                "result": s.result,
+                "passes": s.passes,
+                "parts": s.parts.map(|p| json!({
+                    "met": p.met,
+                    "planned": p.planned,
+                    "refused": p.refused,
+                    "pending": p.pending,
+                    "objects": p.objects,
+                })),
+                "record": s.record,
+            })
+        })
+        .collect();
+    json!({
+        "view": o.view,
+        "branch": o.branch,
+        "why": o.why,
+        "flags": o.flags,
+        "definition_byte": o.definition_byte,
+        "vehicle": o.vehicle,
+        "stages": stages,
+    })
+}
+
+/// No renderer, no host.
+#[cfg(not(feature = "desktop-runtime"))]
+pub fn host_json(_: u32) -> Value {
+    Value::Null
+}
+
 /// `sim.lights`' answer from the guest's lights, the handles the sim's
 /// table holds (`None` when it was not read) and the glow lights' rows
 /// ([`glow_rows`]).
@@ -472,5 +522,45 @@ mod tests {
         assert_eq!(v["glow"][1]["source"], "shield_pop");
         assert_eq!(v["glow"][1]["view"], 1);
         assert_eq!(v["glow"][1]["weight"], 0.5);
+    }
+
+    /// A light the host was handed lists the branch it took and each stage
+    /// it tried, with the parts met and the GPU record.
+    #[cfg(feature = "desktop-runtime")]
+    #[test]
+    fn a_light_lists_what_the_host_made_of_it() {
+        use render_bridge::native_lights::outcome::{self, Outcome, Parts, Stage};
+        let handle = 0xe9b7_7f4b;
+        let stage = Stage {
+            draws: "spot",
+            origin: [1.0, 2.0, 3.0],
+            radius: 9.5,
+            implementation: Some(3),
+            gel: Some(0xfffe_fffe),
+            result: "drawn".into(),
+            parts: Some(Parts { met: 4, planned: 2, refused: 1, pending: 0, objects: 3 }),
+            passes: 3,
+            record: None,
+        };
+        outcome::record(handle, Outcome {
+            view: 0,
+            branch: "headlight",
+            why: None,
+            flags: 0,
+            definition_byte: 0,
+            vehicle: Some(true),
+            stages: vec![stage],
+        });
+        outcome::record_gpu(handle, "spot", "drawn 6".into());
+        let guest = vec![GuestLight { handle, record: record(1 | ACTIVE, 0.0), listed: None, candidate: Some("candidate"), ranked: None }];
+        let v = answer(&Value::Null, Some(guest), None, None, Vec::new()).unwrap();
+        let host = &v["lights"][0]["host"];
+        assert_eq!(host["branch"], "headlight");
+        assert_eq!(host["vehicle"], true);
+        assert_eq!(host["stages"][0]["gel"], "0xfffefffe");
+        assert_eq!(host["stages"][0]["parts"]["met"], 4);
+        assert_eq!(host["stages"][0]["passes"], 3);
+        assert_eq!(host["stages"][0]["record"], "drawn 6");
+        outcome::clear();
     }
 }

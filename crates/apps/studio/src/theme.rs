@@ -562,6 +562,17 @@ pub fn clear_colour(srgb_target: bool) -> [f64; 4] {
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Under a warped game picture, where the warp leaves the frame uncovered:
+/// the game's own black.
+pub const PICTURE_BACKING: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// A colour swatch with no colour to show.
+pub const SWATCH_NONE: [f32; 4] = [0.3, 0.3, 0.3, 1.0];
+/// The controls catalogue's sample tint, `#3366ff`.
+pub const SAMPLE_TINT: [f32; 4] = [0.2, 0.4, 1.0, 1.0];
+/// A cinematic frame's burn-in chips, over the picture.
+pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
+/// A cinematic frame's step-out switch at rest, over the picture.
+pub const OVER_PICTURE_SWITCH: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
 pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
@@ -1525,11 +1536,15 @@ impl Drop for Off<'_> {
             return;
         }
         // A block of rows: the rect from where it began to its last item,
-        // the window's width wide once it runs past one line.
+        // the window's width wide once it runs past one line. One item,
+        // however tall (a menu row with its explainer), is its own rect:
+        // widened, a row in a menu's first column would answer for the
+        // columns beside it.
         let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
         let lo = [self.start[0].min(min[0]), self.start[1].min(min[1])];
         let mut hi = max;
-        if max[1] > self.start[1] + ui.frame_height_with_spacing() {
+        let rows = min[1] > self.start[1] + 0.5;
+        if rows && max[1] > self.start[1] + ui.frame_height_with_spacing() {
             hi[0] = hi[0].max(ui.window_pos()[0] + ui.window_size()[0]);
         }
         if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, hi) {
@@ -1602,7 +1617,7 @@ impl<'a> MenuEntry<'a> {
         let title = self.label.split("##").next().unwrap_or(self.label);
         let mut chars = title.chars();
         match chars.next() {
-            Some(c) if ('\u{e000}'..='\u{f8ff}').contains(&c) && self.icon.is_empty() => {
+            Some(c) if (0xe000..=0xf8ff).contains(&u32::from(c)) && self.icon.is_empty() => {
                 let glyph = &title[..c.len_utf8()];
                 (title[c.len_utf8()..].trim_start(), glyph)
             }
@@ -1792,6 +1807,25 @@ pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
     let four_lines = ui.text_line_height_with_spacing() * 4.0;
     (ui.content_region_avail()[1] - reserve).max(four_lines + 2.0 * space().window_padding[1])
+}
+
+/// A region of its own beside a panel's body: a canvas, a column, a rail
+/// or a list that scrolls alone. `size` (0 takes the rest of the row or
+/// column), window `flags` and child `child_flags`; the padding and
+/// background the caller pushed hold, so a flush canvas stays flush.
+/// `_why` says what needs the region, for the reader. Under `ui/` and
+/// `fields/` a child window comes from here or the panel helpers above
+/// (`child_windows_come_from_the_panel_helpers`).
+pub fn scroll_region(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    _why: &str,
+    body: impl FnOnce(),
+) {
+    ui.child_window(id).size(size).flags(flags).child_flags(child_flags).build(ui, body);
 }
 
 /// A child that takes `flags` and no size of its own (a popover that fits
@@ -2947,6 +2981,37 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     cut(lo)
 }
 
+/// [`fit_middle`] at word edges: the first words and the last words that
+/// fit `max` with an ellipsis between, as many as fit and as even as can
+/// be (`A name that is long…to be cut`), so no word is split. A text of
+/// one word, or whose first and last words alone do not fit, is cut as
+/// [`fit_middle`] cuts it.
+pub fn fit_middle_words(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let words: Vec<&str> = text.split(' ').collect();
+    let n = words.len();
+    let mut best: Option<(usize, usize, String)> = None;
+    for head in 1..n {
+        for tail in 1..n - head + 1 {
+            if head + tail >= n {
+                break;
+            }
+            let shown = head + tail;
+            let even = head.abs_diff(tail);
+            if best.as_ref().is_some_and(|(s, e, _)| shown < *s || (shown == *s && even >= *e)) {
+                continue;
+            }
+            let cut = format!("{}{ELLIPSIS}{}", words[..head].join(" "), words[n - tail..].join(" "));
+            if ui.calc_text_size(&cut)[0] <= max {
+                best = Some((shown, even, cut));
+            }
+        }
+    }
+    best.map_or_else(|| fit_middle(ui, text, max), |(_, _, cut)| cut)
+}
+
 /// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
 /// `max` points: its last component after `_`, `.`, `/` or `:` stays whole
 /// and the cut falls before it, so keys that differ only at their end
@@ -3004,6 +3069,17 @@ pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
     control_h().max(ui.calc_text_size(text)[1])
 }
 
+thread_local! {
+    static MENU_TINT: Cell<Option<[f32; 4]>> = const { Cell::new(None) };
+}
+
+/// The next menu button drawn takes `colour` for its label and chevron in
+/// place of its resting ink: the package chip's amber while saves go to
+/// Unsorted and it holds changes.
+pub(crate) fn tint_next_menu(colour: [f32; 4]) {
+    MENU_TINT.with(|t| t.set(Some(colour)));
+}
+
 /// A session menu may prefix the label with a status dot. The popup,
 /// chevron and interaction states match every other toolbar menu.
 pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<bool>) -> bool {
@@ -3020,7 +3096,7 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
         dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(DIM)).filled(filled).build();
         tx += MENU_MARK;
     }
-    let colour = eased_ink(DIM, TEXT, hovered, held || open);
+    let colour = MENU_TINT.with(Cell::take).unwrap_or_else(|| eased_ink(DIM, TEXT, hovered, held || open));
     let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
     dl.add_text([tx, ty], ink(colour), text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };
@@ -3217,6 +3293,26 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     let text = shown(label);
     if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
+
+/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
+/// area is its caller's (a card's on box): `hover` and `held` from it.
+pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
+    let [x, top] = at;
+    let h = if hovered { 1.0 } else { 0.0 };
+    let p = if held { 1.0 } else { 0.0 };
+    if on {
+        let fill = motion::blend(motion::blend(ACCENT, TEXT, h * 0.3), FAINT, p);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
+        dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
+    } else {
+        let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
+        let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
+    }
+}
+
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 fn focus_ring(ui: &Ui) {

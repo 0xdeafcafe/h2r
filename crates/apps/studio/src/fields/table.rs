@@ -493,7 +493,7 @@ impl Cx<'_, '_> {
         let titled = titles.iter().any(Option::is_some);
         let ncols = 1 + usize::from(titled) + cols.len();
         let pad = theme::space().bar_control_pad;
-        let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{25b4}")[0]) + 2.0 * pad;
+        let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{2191}")[0]) + 2.0 * pad;
         let mut clicked: Option<(u32, Option<Pick>)> = None;
         let mut sorted: Option<SortBy> = None;
         let mut moved: Option<(Action, u32)> = None;
@@ -523,9 +523,9 @@ impl Cx<'_, '_> {
                 let arrow = match &view.sort {
                     Some(s) if &s.by == by => {
                         if s.descending {
-                            " \u{25be}"
+                            " \u{2193}"
                         } else {
-                            " \u{25b4}"
+                            " \u{2191}"
                         }
                     }
                     _ => "",

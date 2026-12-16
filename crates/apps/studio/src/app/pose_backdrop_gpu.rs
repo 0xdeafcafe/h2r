@@ -17,6 +17,14 @@
 //! horizon; and where the ray meets the floor plane (the character's
 //! lowest point), the contact shadow: an ellipse under the feet, pushed
 //! and stretched away from the key light.
+//!
+//! Under the Sky background the backdrop is the sky's own frame (drawn
+//! from the same eye with a far plane past the sky,
+//! `pose_stage::sky_view`), read texel for texel; with none yet, the
+//! frame whole. Under the Level background it is the level's frame
+//! (`pose_level::level_view`) and its depth: both frames keep the game's
+//! W-buffer depth from the same eye and lens, so per pixel the nearer of
+//! the character and the level shows.
 
 use std::sync::Mutex;
 
@@ -29,19 +37,27 @@ struct U {
     eye: vec4<f32>, forward: vec4<f32>, right: vec4<f32>, up: vec4<f32>,
     // the view-space slope per NDC unit across and up, width, height
     lens: vec4<f32>,
-    // kind (0 sweep, 1 colour, 2 checker), floor shown, shadow, floor z
+    // kind (0 sweep, 1 colour, 2 checker, 3 sky, 4 level), floor shown
+    // (under a sky or a level: its frame bound), shadow, floor z
     kind: vec4<f32>,
     floor: vec4<f32>, wall: vec4<f32>, clear: vec4<f32>,
     // the shadow's middle (x, y), its radius along and across the key
     shadow_at: vec4<f32>,
     // along the key's travel on the ground (x, y)
     shadow_dir: vec4<f32>,
-    // the projection's off-centre shift (dx, dy)
+    // the projection's off-centre shift (dx, dy); under a level, the
+    // character's and the level's far planes (their W-buffer depths' scale)
     shift: vec4<f32>,
+    // the soles' contacts on the floor: (x, y) of the first and the second
+    contact: vec4<f32>,
+    // their radius, each one's strength (0: none)
+    contact_k: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var colour: texture_2d<f32>;
 @group(0) @binding(2) var depth: texture_depth_2d;
+@group(0) @binding(3) var sky: texture_2d<f32>;
+@group(0) @binding(4) var level_depth: texture_depth_2d;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
@@ -72,21 +88,174 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
             let across = dot(q, vec2<f32>(-u.shadow_dir.y, u.shadow_dir.x)) / max(u.shadow_at.w, 0.0001);
             let r = length(vec2<f32>(along, across));
             let s = u.kind.z * (1.0 - smoothstep(0.25, 1.0, r)) * (1.0 - sweep);
-            c = c * (1.0 - s);
+            // Under each sole, a tight dark contact.
+            let p = u.eye.xy + d.xy * t;
+            let rad = max(u.contact_k.x, 0.0001);
+            let k1 = u.contact_k.y * (1.0 - smoothstep(0.15, 1.0, length(p - u.contact.xy) / rad));
+            let k2 = u.contact_k.z * (1.0 - smoothstep(0.15, 1.0, length(p - u.contact.zw) / rad));
+            c = c * (1.0 - s) * (1.0 - k1) * (1.0 - k2);
         }
     }
     return c;
 }
 
+// Whether the sky's frame drew texel colour `c`: not its clear.
+fn sky_drawn(c: vec3<f32>) -> bool {
+    return any(abs(c - u.clear.rgb) > vec3<f32>(0.6 / 255.0));
+}
+
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// The sky's horizon band in column `x`: the bright drawn texels in the
+// rows about the view's horizon (a third up the frame, `sky_view`; a
+// seventh of the height either side), averaged, and the rim, the lowest
+// row still half as bright. Only these rows, so nothing far from the
+// horizon (a sun, a moon high up) colours the ground. w is -1 where the
+// column has no band, or one black or near it.
+fn sky_band(x: i32, size: vec2<i32>) -> vec4<f32> {
+    let h = f32(size.y);
+    let top = max(0, i32(h * (2.0 / 3.0 - 1.0 / 7.0)));
+    let bottom = min(size.y - 1, i32(h * (2.0 / 3.0 + 1.0 / 7.0)));
+    let every = max(1, size.y / 320);
+    let col = clamp(x, 0, size.x - 1);
+    var most = 0.0;
+    for (var y = top; y <= bottom; y = y + every) {
+        let c = textureLoad(sky, vec2<i32>(col, y), 0).rgb;
+        if (sky_drawn(c)) {
+            most = max(most, luma(c));
+        }
+    }
+    if (most < 0.05) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    var sum = vec3<f32>(0.0);
+    var n = 0.0;
+    var rim = f32(top);
+    for (var y = top; y <= bottom; y = y + every) {
+        let c = textureLoad(sky, vec2<i32>(col, y), 0).rgb;
+        if (sky_drawn(c)) {
+            let l = luma(c);
+            if (l >= most * 0.7) {
+                sum = sum + c;
+                n = n + 1.0;
+            }
+            if (l >= most * 0.5) {
+                rim = f32(y);
+            }
+        }
+    }
+    return vec4<f32>(sum / n, rim);
+}
+
+// The sky's horizon colour (`u.floor`, its alpha whether the tag gives
+// one), else a pale haze.
+fn sky_horizon() -> vec3<f32> {
+    return select(vec3<f32>(0.55, 0.62, 0.7), u.floor.rgb, u.floor.a > 0.5);
+}
+
+// The sky at `at`: its frame's texel where the sky drew. Below the
+// horizon band's rim, where the sky drew nothing or something darker than
+// a quarter of the band (retail skies leave out or darken what the
+// level's ground hides), a hazy ground: the band's own colour (its column
+// and one either side) fading toward the frame's foot, never under a
+// quarter of it. Other holes take the nearest drawn colours (eight ways
+// out, a quarter of the frame at most, nearer weighing more) turning into
+// the sky's horizon colour away from them; never the clear.
+fn sky_at(at: vec2<i32>) -> vec3<f32> {
+    let s = textureLoad(sky, at, 0).rgb;
+    let drawn = sky_drawn(s);
+    let size = vec2<i32>(textureDimensions(sky));
+    let h = f32(size.y);
+    if (f32(at.y) > h * (2.0 / 3.0 - 1.0 / 7.0) && !(drawn && luma(s) > 0.3)) {
+        let d = max(1, size.x / 48);
+        var sum = vec3<f32>(0.0);
+        var n = 0.0;
+        var rim = 0.0;
+        for (var k = -1; k <= 1; k = k + 1) {
+            let b = sky_band(at.x + k * d, size);
+            if (b.w >= 0.0) {
+                sum = sum + b.rgb;
+                rim = rim + b.w;
+                n = n + 1.0;
+            }
+        }
+        if (n > 0.0) {
+            let band = sum / n;
+            rim = rim / n;
+            if (f32(at.y) > rim && (!drawn || luma(s) < luma(band) * 0.25)) {
+                let t = clamp((f32(at.y) - rim) / max(h - rim, 1.0), 0.0, 1.0);
+                return band * mix(1.0, 0.35, smoothstep(0.0, 1.0, t));
+            }
+        }
+    }
+    if (drawn) {
+        return s;
+    }
+    let reach = f32(max(size.x, size.y));
+    let stride = max(2.0, reach / 96.0);
+    var sum = vec3<f32>(0.0);
+    var weight = 0.0;
+    var nearest = reach;
+    for (var k = 0; k < 8; k = k + 1) {
+        let a = f32(k) * 0.7853982;
+        let d = vec2<f32>(cos(a), sin(a));
+        for (var i = 1; i < 25; i = i + 1) {
+            let p = vec2<i32>(vec2<f32>(at) + d * stride * f32(i));
+            if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
+                break;
+            }
+            let c = textureLoad(sky, p, 0).rgb;
+            if (sky_drawn(c)) {
+                let dist = stride * f32(i);
+                sum = sum + c / dist;
+                weight = weight + 1.0 / dist;
+                nearest = min(nearest, dist);
+                break;
+            }
+        }
+    }
+    let horizon = sky_horizon();
+    if (weight <= 0.0) {
+        return horizon;
+    }
+    return mix(sum / weight, horizon, smoothstep(0.0, reach * 0.25, nearest));
+}
+
+
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
     let z = textureLoad(depth, at, 0);
-    if (z < 0.9999999) {
+    // Under a level, whichever of the character and the level is nearer:
+    // both frames keep the W-buffer's depth (the view depth over the far
+    // plane), from the same eye and lens.
+    if (u.kind.x > 3.5 && u.kind.y > 0.5) {
+        let l = textureLoad(sky, at, 0).rgb;
+        let lz = textureLoad(level_depth, at, 0);
+        if (z < 0.9999999 && z * u.shift.z <= lz * u.shift.w) {
+            return vec4<f32>(f, 1.0);
+        }
+        if (z < 0.9999999) {
+            return vec4<f32>(l, 1.0);
+        }
+        return vec4<f32>(clamp(l + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    }
+    // The character, or under a sky or a level with none drawn yet the
+    // frame whole.
+    if (z < 0.9999999 || (u.kind.x > 2.5 && u.kind.y < 0.5)) {
         return vec4<f32>(f, 1.0);
     }
-    return vec4<f32>(clamp(backdrop(pos.xy) + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    var b = vec3<f32>(0.0);
+    if (u.kind.x > 2.5) {
+        b = sky_at(at);
+    } else {
+        b = backdrop(pos.xy);
+    }
+    return vec4<f32>(clamp(b + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
+
 ";
 
 /// What the pass needs beyond the background: the view the frame was
@@ -97,10 +266,12 @@ pub struct Scene {
     pub bounds: Option<([f32; 3], [f32; 3])>,
     /// Toward the key light.
     pub key: [f32; 3],
+    /// Where the soles meet the floor ([`soles`]), up to two.
+    pub soles: [Option<[f32; 3]>; 2],
 }
 
 /// The uniform block, as the shader reads it.
-fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 12] {
+fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 14] {
     let view = &scene.view;
     // The view's own basis and lens (`RenderCamera::ray`): the ray through
     // NDC (x, y) is forward + right (x + dx) / xs + up (y + dy) / ys.
@@ -113,6 +284,8 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         Kind::Studio => 0.0,
         Kind::Colour => 1.0,
         Kind::Transparent => 2.0,
+        Kind::Sky => 3.0,
+        Kind::Level => 4.0,
     };
     let wall = match background.kind {
         Kind::Colour => background.colour,
@@ -120,6 +293,10 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
     };
     let (shadow_at, shadow_dir, floor_z, strength) = contact_shadow(scene, background.sweep.shadow);
     let v3 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
+    // Each sole's contact: where, and how dark (darker than the soft
+    // patch, fading as the foot is held up).
+    let dark = (background.sweep.shadow * 1.5).min(0.9);
+    let sole = |i: usize| scene.soles[i].map_or([0.0; 3], |s| [s[0], s[1], dark * (1.0 - 0.7 * s[2].clamp(0.0, 1.0))]);
     [
         v3(view.position, 1.0),
         v3(f, 0.0),
@@ -133,7 +310,48 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         shadow_at,
         [shadow_dir[0], shadow_dir[1], 0.0, 0.0],
         [dx, dy, 0.0, 0.0],
+        [sole(0)[0], sole(0)[1], sole(1)[0], sole(1)[1]],
+        [contact_radius(scene), sole(0)[2], sole(1)[2], 0.0],
     ]
+}
+
+/// How wide a sole's contact is: a share of the character's height.
+fn contact_radius(scene: &Scene) -> f32 {
+    scene.bounds.map_or(0.05, |(lo, hi)| ((hi[2] - lo[2]) * 0.09).max(0.01))
+}
+
+/// Where the soles meet the floor: the posed nodes (`nodes`, model space)
+/// within a band over the lowest, gathered into spots a sole apart, the
+/// two lowest kept; each its middle (x, y) and how much it is held up
+/// in the band, 0 on the floor to 1 at its top (a foot lifted out of
+/// the band has no contact). The character's height (`bounds`) scales
+/// the band and the spots.
+pub fn soles(nodes: &[[f32; 3]], bounds: Option<([f32; 3], [f32; 3])>) -> [Option<[f32; 3]>; 2] {
+    let Some((lo, hi)) = bounds else { return [None, None] };
+    let height = (hi[2] - lo[2]).max(0.01);
+    let Some(lowest) = nodes.iter().map(|n| n[2]).min_by(f32::total_cmp) else { return [None, None] };
+    let band = height * 0.06;
+    let apart = height * 0.12;
+    let mut low: Vec<[f32; 3]> = nodes.iter().copied().filter(|n| n[2] <= lowest + band).collect();
+    low.sort_by(|a, b| a[2].total_cmp(&b[2]));
+    // Each spot: the sum of its nodes' x and y, their count, its lowest z.
+    let mut spots: Vec<([f32; 2], f32, f32)> = Vec::new();
+    for n in low {
+        let near = spots.iter_mut().find(|(sum, count, _)| {
+            let (x, y) = (sum[0] / *count, sum[1] / *count);
+            ((n[0] - x).powi(2) + (n[1] - y).powi(2)).sqrt() < apart
+        });
+        match near {
+            Some((sum, count, _)) => {
+                sum[0] += n[0];
+                sum[1] += n[1];
+                *count += 1.0;
+            }
+            None => spots.push(([n[0], n[1]], 1.0, n[2])),
+        }
+    }
+    let spot = |i: usize| spots.get(i).map(|(sum, count, z)| [sum[0] / count, sum[1] / count, (z - lowest) / band]);
+    [spot(0), spot(1)]
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -202,15 +420,27 @@ fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderP
     p
 }
 
+/// What stands behind the character, drawn by the game's renderer in a
+/// frame of its own (the frame's size).
+#[derive(Clone, Copy)]
+pub enum Behind<'a> {
+    /// The Sky background's frame and its horizon colour.
+    Sky(&'a wgpu::Texture, Option<[f32; 3]>),
+    /// The Level background's frame, its depth and its far plane.
+    Level { colour: &'a wgpu::Texture, depth: &'a wgpu::Texture, far: f32 },
+}
+
 /// The pass recorded on `encoder`: `frame_colour` and `frame_depth` (the
 /// game's frame) with `background` behind into `target` (`format`, `size`,
-/// no bigger than the frame), every texel written, alpha 1.
+/// no bigger than the frame), every texel written, alpha 1. Under the Sky
+/// and Level backgrounds `behind` is their frame, the backdrop.
 #[allow(clippy::too_many_arguments)]
 pub fn encode(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
     frame_colour: &wgpu::Texture,
     frame_depth: &wgpu::Texture,
+    behind: Option<Behind<'_>>,
     target: &wgpu::TextureView,
     format: wgpu::TextureFormat,
     size: [u32; 2],
@@ -218,11 +448,34 @@ pub fn encode(
     scene: &Scene,
 ) {
     use wgpu::util::DeviceExt;
-    let block = uniforms(background, scene, size);
+    let mut block = uniforms(background, scene, size);
+    let (mut colour_behind, mut depth_behind) = (frame_colour, frame_depth);
+    match (background.kind, behind) {
+        (Kind::Sky, Some(Behind::Sky(sky, horizon))) => {
+            block[5][1] = 1.0;
+            colour_behind = sky;
+            // Under a sky the floor's slot holds the sky's horizon colour, its
+            // alpha whether the sky's tag gave one.
+            block[6] = horizon.map_or([0.0; 4], |h| [h[0], h[1], h[2], 1.0]);
+        }
+        (Kind::Level, Some(Behind::Level { colour, depth, far })) => {
+            block[5][1] = 1.0;
+            (colour_behind, depth_behind) = (colour, depth);
+            block[11][2] = scene.view.far;
+            block[11][3] = far;
+        }
+        (Kind::Sky | Kind::Level, _) => {
+            block[5][1] = 0.0;
+            block[6] = [0.0; 4];
+        }
+        _ => {}
+    }
     let bytes: Vec<u8> = block.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("pose backdrop"), contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
     let colour = frame_colour.create_view(&Default::default());
-    let depth = frame_depth.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+    let behind = colour_behind.create_view(&Default::default());
+    let depth_view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
+    let (depth, level_depth) = (depth_view(frame_depth), depth_view(depth_behind));
     let pipeline = pipeline(device, format);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("pose backdrop"),
@@ -231,8 +484,11 @@ pub fn encode(
             wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&colour) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&behind) },
+            wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&level_depth) },
         ],
     });
+
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("pose backdrop"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -253,9 +509,18 @@ pub fn encode(
 mod tests {
     use super::*;
 
+    /// The pass's shader parses and validates (the sky's fill loops too).
+    #[test]
+    fn the_backdrop_shader_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(WGSL).unwrap_or_else(|e| panic!("{}", e.emit_to_string(WGSL)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(WGSL)));
+    }
+
     fn scene(key: [f32; 3]) -> Scene {
         let view = scenario_edit::native_view::render_camera(&scenario_edit::geometry::Camera::default(), [640, 480]);
-        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key }
+        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key, soles: [None, None] }
     }
 
     #[test]
@@ -272,6 +537,21 @@ mod tests {
         assert!(s < 0.6 && s > 0.3, "{s}");
         // A key below the floor casts none.
         assert_eq!(contact_shadow(&scene([0.0, 0.6, -0.8]), 0.6).3, 0.0);
+    }
+
+    #[test]
+    fn the_soles_are_the_two_lowest_spots_and_a_lifted_foot_has_none() {
+        let bounds = Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7]));
+        // Two feet (ankle and toe each), a knee and a head.
+        let stand = [[0.0, 0.1, 0.08], [0.05, 0.1, 0.06], [0.0, -0.1, 0.08], [0.05, -0.1, 0.06], [0.0, 0.1, 0.3], [0.0, 0.0, 0.65]];
+        let [a, b] = soles(&stand, bounds);
+        let (a, b) = (a.expect("a sole"), b.expect("two soles"));
+        assert!((a[0] - 0.025).abs() < 1e-5 && (a[1].abs() - 0.1).abs() < 1e-5, "{a:?}");
+        assert!((b[1] + a[1]).abs() < 1e-5, "one sole each side: {a:?} {b:?}");
+        // The right foot lifted: one contact.
+        let lifted = [[0.0, 0.1, 0.08], [0.05, 0.1, 0.06], [0.0, -0.1, 0.25], [0.05, -0.1, 0.23], [0.0, 0.0, 0.65]];
+        assert_eq!(soles(&lifted, bounds)[1], None);
+        assert_eq!(soles(&[], bounds), [None, None]);
     }
 
     #[test]

@@ -6,7 +6,7 @@ Switch: none.
 
 Halo 2 (Xbox) fonts are not tags. They are packed files under `maps/fonts`
 that the engine loads by `font_table.txt` line ([fonts.md](../../formats/font/fonts.md)).
-**Content → Fonts** opens a bench (`font:Fonts`) that lists them, edits one
+**Assets → Fonts** opens a bench (`font:Fonts`) that lists them, edits one
 glyph's pixels and metrics, the kerning table, imports glyphs from a TTF or
 OTF, slants a run of glyphs, and saves the edited file. Nothing is written
 until Save, and Save never writes over a disc image.

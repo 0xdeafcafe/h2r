@@ -23,12 +23,23 @@
 //!        v
 //!  HostedFrame colour + depth -> backdrop pass (app::pose_backdrop_gpu)
 //!        -> the stage's own texture | read back (pose.render)
+//!                  ^
+//!  Sky background: LevelFrame { scene: [sky], its own far } -> the
+//!        sky's HostedFrame, the backdrop where the frame's depth is clear
+//!  Level background: LevelFrame { the level's worlds, its sky } from the
+//!        stage's camera carried to the spot (app::pose_level) -> the nearer
+//!        of it and the character per pixel
 //! ```
+//!
+//! The sky is a frame of its own ([`sky_view`]): the pose camera's near
+//! and far fit the character, and the sky's model stands hundreds to
+//! thousands of units out: in the character's frame its far parts would
+//! be cut away.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_render::native_objects_glue::host::{HostObjects, HostPlacement, MapReader, NativeMap, ObjectLight};
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, MapReader, NativeMap, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::TagId;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -38,10 +49,12 @@ use scenario_edit::render::lock;
 use super::App;
 use super::anim::PoseModel;
 use super::pose::Character;
-use super::pose_backdrop_gpu::{self as backdrop, Scene};
+use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene};
 use super::pose_background::{self as bg, Background, Kind};
+use super::pose_level::{LEVEL_FAR, PoseLevel, cut_near, level_load, level_point, level_view};
+use super::pose_spots::{Spot, SpotKind};
 use super::stage_light::Rig;
-use crate::viewport::level::Loading;
+use crate::viewport::level::{Loading, SkyLayer};
 
 /// Which renderer drew the stage's picture: what `pose.render` answers as
 /// `quality`.
@@ -208,6 +221,32 @@ impl SceneLayer for CharacterLayer {
     }
 }
 
+/// Where the Sky background's sky is ([`GameStage::sky_route`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SkyRoute {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// What the sky's load reads of `app` for map `map`, taken on the UI
+/// thread (the map, its resource files, the executable's tables), and the
+/// load itself, which finds the scenario's first sky and loads its model.
+fn sky_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<SkyLayer, String> + Send + 'static, String> {
+    let constants = app.session.sky_constants.clone().map_err(|why| format!("the sky's rows: {why}"))?;
+    let mut native = app.source_native_map(map)?;
+    let files = app.source_map_raw_files(map)?;
+    let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
+    let formats = app.session.stream_formats.clone();
+    let defaults = app.session.object_defaults;
+    let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
+    Ok(move || {
+        let sky = *scenario_edit::scene::scenario_skies(&mut native).first().ok_or("its scenario names no sky")?;
+        let host = HostSky::load(native, files, palettes, formats, sky, constants, &device, &queue)?;
+        Ok(SkyLayer::new(host, &device, defaults))
+    })
+}
+
 /// Where the stage's picture comes from this frame.
 pub(crate) enum Route {
     /// The game's renderer, loaded.
@@ -253,9 +292,21 @@ pub(crate) struct GameStage {
     /// The map and object the load is for.
     key: Option<(Option<String>, TagId)>,
     load: Option<Loading<CharacterLayer>>,
-    renderer: Option<Renderer>,
+    /// Boxed, as is the sky's: a renderer is some 75 KB, and the stage
+    /// lives inside the page's state.
+    renderer: Option<Box<Renderer>>,
     /// The last frame, kept alive while the stage copies it.
     frame: Option<HostedFrame>,
+    /// The Sky background's renderer and its last frame: the sky alone,
+    /// seen from the character's camera reaching past the sky
+    /// ([`sky_view`]).
+    sky_renderer: Option<Box<Renderer>>,
+    sky_frame: Option<HostedFrame>,
+    /// The view the last sky frame took.
+    sky_seen: Option<frame_types::RenderCamera>,
+    /// The loaded sky (by identity) and the way about up a level view sees
+    /// most of it (`HostSky::best_yaw`), radians.
+    sky_best: Option<(usize, Option<f32>)>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
     pub(crate) warming: bool,
@@ -265,6 +316,27 @@ pub(crate) struct GameStage {
     /// Why the game's picture failed its check: the preview stands in
     /// until [`Self::retry`].
     failed: Option<String>,
+    /// The Sky background's sky: the map it is of and its load.
+    sky: Option<(String, Loading<SkyLayer>)>,
+    /// The loaded sky the next draws put around the character under the
+    /// Sky background ([`Self::sky_route`]).
+    sky_on: Option<Arc<Mutex<SkyLayer>>>,
+    /// The Level background's level: the map it is of and its load
+    /// (`app::pose_level`).
+    level: Option<(String, Loading<PoseLevel>)>,
+    /// The loaded level the next draws stand the character in.
+    level_on: Option<Arc<Mutex<PoseLevel>>>,
+    /// The Level background's renderer and its last frame: the level from
+    /// the stage's camera carried to the spot (`pose_level::level_view`).
+    level_renderer: Option<Box<Renderer>>,
+    level_frame: Option<HostedFrame>,
+    level_seen: Option<frame_types::RenderCamera>,
+    /// The spot the page asked for (`PoseStudio::spot`) and the one the
+    /// level stands the character on: on the floor under it, else the
+    /// level's first; with the light under it (`PoseLevel::light_at`).
+    spot_asked: Option<Spot>,
+    spot: Option<Spot>,
+    spot_light: Option<([f32; 3], [f32; 3])>,
 }
 
 impl GameStage {
@@ -318,6 +390,210 @@ impl GameStage {
         self.failed = None;
     }
 
+    /// The Sky background's sky of `map` (its scenario's first sky, loaded
+    /// by the game's loader with no game, `HostSky`): its load started off
+    /// the UI thread when the map changed, or, `now`, on the calling
+    /// thread (`pose.render`), then polled. Once loaded, the next draws
+    /// put it around the character.
+    pub(crate) fn sky_route(&mut self, app: &App, map: &str, ctx: &gfx::GfxContext, now: bool) -> SkyRoute {
+        let fresh = self.sky.as_ref().is_none_or(|(m, _)| m != map);
+        if fresh || (now && !matches!(self.sky, Some((_, Loading::Done(_))))) {
+            self.sky_on = None;
+            let load = sky_load(app, map, ctx);
+            let loading = if now {
+                Loading::Done(load.and_then(|load| load()).map(|l| Arc::new(Mutex::new(l))))
+            } else {
+                match load {
+                    Ok(load) => Loading::start(load),
+                    Err(why) => Loading::Done(Err(why)),
+                }
+            };
+            self.sky = Some((map.to_owned(), loading));
+        }
+        let polled = self.sky.as_mut().and_then(|(_, l)| l.poll());
+        match polled {
+            None => SkyRoute::Loading,
+            Some(Ok(layer)) => {
+                let id = Arc::as_ptr(layer) as usize;
+                if self.sky_best.is_none_or(|(of, _)| of != id) {
+                    self.sky_best = Some((id, lock(layer).best_yaw([0.0, 0.0, 1.0])));
+                }
+                self.sky_on = Some(Arc::clone(layer));
+                SkyRoute::Ready
+            }
+            Some(Err(why)) => SkyRoute::Failed(why.clone()),
+        }
+    }
+
+    /// The sky the draws put around the character, by identity (0 for
+    /// none): a picture drawn before the sky loaded is drawn again.
+    pub(crate) fn sky_id(&self) -> usize {
+        self.sky_on.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize)
+    }
+
+    /// The Sky kind's turn when `pose.background` leaves it to the sky:
+    /// degrees that bring the way a level view sees most of the loaded sky
+    /// (`HostSky::best_yaw`) in front of the stage's own three-quarter
+    /// view. `None` before a sky loads or with none to see.
+    pub(crate) fn sky_auto_turn(&self) -> Option<f32> {
+        let (id, best) = self.sky_best?;
+        if id != self.sky_id() {
+            return None;
+        }
+        let (orbit, _) = super::pose::Angle::ThreeQuarter.yaw_pitch();
+        // The orbit's eye stands at its yaw and looks back at the target.
+        let ahead = orbit + std::f32::consts::PI;
+        best.map(|b| ((b - ahead).to_degrees() + 180.0).rem_euclid(360.0) - 180.0)
+    }
+
+    /// The turn the sky's view takes under `background`, radians: its own,
+    /// else [`Self::sky_auto_turn`], else none.
+    fn sky_turn(&self, background: Background) -> f32 {
+        background.sky_turn.or_else(|| self.sky_auto_turn()).unwrap_or(0.0).to_radians()
+    }
+
+    /// The last sky frame as `pose.render` reports it: what the sky is
+    /// drawn from (`HostSky::facts`), the planes its view took
+    /// ([`sky_view`]) and how many of its pixels the sky drew (not
+    /// `background`'s clear). `None` with no sky frame.
+    pub(crate) fn sky_report(&self, ctx: &gfx::GfxContext, background: Background) -> Option<serde_json::Value> {
+        let (frame, sky, seen) = (self.sky_frame.as_ref()?, self.sky_on.as_ref()?, self.sky_seen?);
+        let facts = lock(sky).facts();
+        let aspect = f32::from(seen.viewport[3].max(1)) / f32::from(seen.viewport[2].max(1));
+        let survey = lock(sky).survey(seen.position, seen.forward, seen.up, seen.fov, aspect);
+        let drawn = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
+            for p in rgba.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+            covered(&rgba, background)
+        });
+        let parts: Vec<serde_json::Value> = facts
+            .parts
+            .iter()
+            .map(|(section, parts)| serde_json::json!({"section": section, "parts": parts.iter().map(|(i, n)| serde_json::json!({"part": i, "shader": n})).collect::<Vec<_>>()}))
+            .collect();
+        Some(serde_json::json!({
+            "model": format!("{:#010x}", facts.model),
+            "scale": facts.scale,
+            "camera_share": facts.camera_share,
+            "angle": facts.angle,
+            "extent": facts.extent,
+            "offset": facts.offset,
+            "horizon": facts.horizon,
+            "turn": self.sky_turn(background).to_degrees(),
+            "turn_auto": self.sky_auto_turn(),
+            "near": seen.near,
+            "far": seen.far,
+            "eye": seen.position,
+            "forward": seen.forward,
+            "survey": {"points": survey.points, "unposed": survey.unposed, "min": survey.min, "max": survey.max, "in_view": survey.in_view, "around": survey.around},
+            "drawn": drawn,
+            "pixels": frame.size.0 * frame.size.1,
+            "sections": parts,
+        }))
+    }
+
+    /// The Level background's level of `map` (`pose_level::level_load`): its
+    /// load started off the UI thread when the map changed, or, `now`, on
+    /// the calling thread (`pose.render`), then polled. Once loaded, the
+    /// spot the page asks for (`asked`, else the level's first) is put on
+    /// the floor under it and the light there read, and the next draws
+    /// stand the character in the level.
+    pub(crate) fn level_route(&mut self, app: &App, map: &str, asked: Option<&Spot>, ctx: &gfx::GfxContext, now: bool) -> SkyRoute {
+        let fresh = self.level.as_ref().is_none_or(|(m, _)| m != map);
+        if fresh || (now && !matches!(self.level, Some((_, Loading::Done(_))))) {
+            self.level_on = None;
+            self.spot_asked = None;
+            self.spot = None;
+            let load = level_load(app, map, ctx);
+            let loading = if now {
+                Loading::Done(load.and_then(|load| load()).map(|l| Arc::new(Mutex::new(l))))
+            } else {
+                match load {
+                    Ok(load) => Loading::start(load),
+                    Err(why) => Loading::Done(Err(why)),
+                }
+            };
+            self.level = Some((map.to_owned(), loading));
+        }
+        let polled = self.level.as_mut().and_then(|(_, l)| l.poll());
+        match polled {
+            None => SkyRoute::Loading,
+            Some(Ok(layer)) => {
+                let layer = Arc::clone(layer);
+                let changed = self.level_on.as_ref().is_none_or(|on| !Arc::ptr_eq(on, &layer)) || self.spot_asked.as_ref() != asked;
+                if changed {
+                    let l = lock(&layer);
+                    let spot = match asked {
+                        Some(s) => Spot { position: l.floor_under(s.position), ..s.clone() },
+                        None => l.spots.first().cloned().unwrap_or(Spot { name: "The origin".to_owned(), kind: SpotKind::World, position: l.floor_under([0.0; 3]), facing: 0.0 }),
+                    };
+                    self.spot_light = l.light_at(spot.position);
+                    self.spot = Some(spot);
+                    self.spot_asked = asked.cloned();
+                }
+                self.level_on = Some(layer);
+                SkyRoute::Ready
+            }
+            Some(Err(why)) => SkyRoute::Failed(why.clone()),
+        }
+    }
+
+    /// The loaded level's spots: the scenario's own, each on the floor
+    /// under it. Empty before the level loads.
+    pub(crate) fn level_spots(&self) -> Vec<Spot> {
+        self.level_on.as_ref().map_or_else(Vec::new, |l| lock(l).spots.clone())
+    }
+
+    /// The spot the level stands the character on, once loaded.
+    pub(crate) fn spot(&self) -> Option<&Spot> {
+        self.spot.as_ref().filter(|_| self.level_on.is_some())
+    }
+
+    /// The level and the spot the draws stand the character on, as a key
+    /// (0 for none): a picture drawn before either changed is drawn again.
+    pub(crate) fn level_id(&self) -> usize {
+        let Some(level) = &self.level_on else { return 0 };
+        let spot = self.spot.as_ref().map_or(0, |s| s.position.iter().chain([&s.facing]).fold(0usize, |h, v| h.rotate_left(7) ^ v.to_bits() as usize));
+        (Arc::as_ptr(level) as usize) ^ spot
+    }
+
+    /// The last level frame as `pose.render` reports it: the spot, the
+    /// light under it, the view the level was seen from, how many of its
+    /// pixels the level drew (not `background`'s clear) and what of it does
+    /// not draw. `None` with no level frame.
+    pub(crate) fn level_report(&self, ctx: &gfx::GfxContext, background: Background) -> Option<serde_json::Value> {
+        let (frame, level, seen) = (self.level_frame.as_ref()?, self.level_on.as_ref()?, self.level_seen?);
+        let read = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
+            for p in rgba.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+            (covered(&rgba, background), black_cells(&rgba, frame.size.0, frame.size.1))
+        });
+        let (drawn, black) = (read.map(|r| r.0), read.map(|r| r.1));
+        let l = lock(level);
+        let mut gaps = l.gaps.clone();
+        if let Some(sky) = &l.sky {
+            gaps.extend(lock(sky).gaps().into_iter().map(|g| format!("sky: {g}")));
+        }
+        Some(serde_json::json!({
+            "spot": self.spot.as_ref().map(Spot::json),
+            "facing": background.level_facing.or(self.spot.as_ref().map(|s| s.facing)),
+            "light": self.spot_light.map(|l| l.0),
+            "light_way": self.spot_light.map(|l| l.1),
+            "lit_by_level": background.level_light && self.spot_light.is_some(),
+            "spots": l.spots.len(),
+            "sky": l.sky.is_some(),
+            "eye": seen.position,
+            "forward": seen.forward,
+            "far": seen.far,
+            "drawn": drawn,
+            "pixels": frame.size.0 * frame.size.1,
+            "gaps": gaps,
+            "black_cells": black,
+        }))
+    }
+
     /// Draws `model` (its pose) through `layer` at `camera` over
     /// `background`'s clear at `size`, leaving the frame in the renderer's targets
     /// ([`Self::colour`]). `Err` names why nothing of it can draw.
@@ -331,6 +607,14 @@ impl GameStage {
         light: Rig,
         size: [u32; 2],
     ) -> Result<Drew, String> {
+        // Under the Level background, the level's light under the spot
+        // lights the character (`Rig::level`), unless the page keeps its own.
+        let level = self.level_on.clone().filter(|_| background.kind == Kind::Level);
+        let facing = background.level_facing.or(self.spot.as_ref().map(|s| s.facing)).unwrap_or(0.0);
+        let light = match self.spot_light {
+            Some((l, way)) if level.is_some() && background.level_light => Rig::level(l, super::pose_level::stage_way(way, facing)),
+            _ => light,
+        };
         {
             let mut l = lock(layer);
             l.nodes = model.nodes.clone();
@@ -338,20 +622,73 @@ impl GameStage {
         }
         let renderer = self
             .renderer
-            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+            .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
         let view = stage_view(camera, size);
-        let frame = LevelFrame {
-            camera: view,
-            opaque: Vec::new(),
-            after_lights: Vec::new(),
-            scene: vec![Arc::clone(layer) as SharedScene],
-            look: look(background.clear()),
-        };
+        let scene = vec![Arc::clone(layer) as SharedScene];
+        let frame = LevelFrame { camera: view, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
-        let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
+        // Under the Sky background, the sky's model ([`Self::sky_route`])
+        // in a frame of its own from the same eye, level and turned, its far
+        // plane past the sky ([`sky_view`]), drawn by the game's sky stage; the backdrop
+        // pass puts it where the character's frame is clear.
+        let sky = self.sky_on.clone().filter(|_| background.kind == Kind::Sky);
+        let turn = self.sky_turn(background);
+        self.sky_frame = sky.as_ref().map(|s| {
+            let reach = lock(s).reach(view.position);
+            let renderer = self
+                .sky_renderer
+                .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
+            let scene = vec![Arc::clone(s) as SharedScene];
+            let seen = sky_view(view, reach, turn);
+            self.sky_seen = Some(seen);
+            let frame = LevelFrame { camera: seen, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
+            frame.draw(renderer, (size[0], size[1]), self.tick)
+        });
+        // Under the Level background, the level in a frame of its own from
+        // the stage's camera carried to the spot (`pose_level::level_view`),
+        // its sky in its scene; the backdrop pass keeps whichever of it and
+        // the character is nearer.
+        self.level_frame = level.as_ref().map(|lv| {
+            let spot = self.spot.clone().unwrap_or(Spot { name: String::new(), kind: SpotKind::World, position: [0.0; 3], facing: 0.0 });
+            let facing = background.level_facing.unwrap_or(spot.facing);
+            let feet = model.bounds.map_or(0.0, |b| b.0[2]);
+            let seen = level_view(view, spot.position, facing, feet);
+            // A wall between the eye and the character is cut away.
+            let centre = level_point(model.sphere.0, spot.position, facing, feet);
+            let between = lock(lv).between(centre, seen.position);
+            let seen = between.map_or(seen, |p| cut_near(seen, p));
+            self.level_seen = Some(seen);
+            let (opaque, after, sky) = {
+                let l = lock(lv);
+                (Arc::clone(&l.layers.0), Arc::clone(&l.layers.1), l.sky.clone())
+            };
+            let scene: Vec<SharedScene> = sky.into_iter().map(|s| s as SharedScene).collect();
+            let renderer = self
+                .level_renderer
+                .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
+            let frame = LevelFrame { camera: seen, opaque: vec![opaque], after_lights: vec![after], scene, look: look(background.clear()) };
+            frame.draw(renderer, (size[0], size[1]), self.tick)
+        });
+        let level_warming = level.as_ref().is_some_and(|lv| lock(lv).sky.as_ref().is_some_and(|s| lock(s).warming()));
+        let level_gaps: Vec<String> = level.map_or_else(Vec::new, |lv| {
+            let l = lock(&lv);
+            let mut gaps: Vec<String> = l.gaps.iter().map(|g| format!("level: {g}")).collect();
+            if let Some(sky) = &l.sky {
+                gaps.extend(lock(sky).gaps().into_iter().map(|g| format!("level sky: {g}")));
+            }
+            gaps
+        });
+        let report = self.frame.as_ref()
+.map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
+        let (sky_warming, sky_gaps) = sky.map_or((false, Vec::new()), |s| {
+            let s = lock(&s);
+            (s.warming(), s.gaps().into_iter().map(|g| format!("sky: {g}")).collect())
+        });
+        let sky_warming = sky_warming || level_warming;
+        let sky_gaps: Vec<String> = sky_gaps.into_iter().chain(level_gaps).collect();
         let l = lock(layer);
-        self.warming = l.error.is_none() && l.warming;
+        self.warming = l.error.is_none() && (l.warming || sky_warming);
         if let Some(why) = &l.error {
             return Err(format!("the game's object stage: {why}"));
         }
@@ -359,7 +696,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
+        Ok(Drew { any: l.drew, warming: l.warming || sky_warming, gaps: l.left_out.iter().cloned().chain(sky_gaps).collect(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -398,11 +735,13 @@ impl GameStage {
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
         }
-        let (rgba, ..) = self.read(ctx)?;
         drew.frames = frames;
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
         }
+        // The character is counted over its clear: the frame holds no
+        // background (a sky is a frame of its own).
+        let (rgba, ..) = self.read(ctx)?;
         drew.covered = covered(&rgba, background);
         if drew.covered == 0 {
             self.explain(ctx, layer, model, camera, background, light, size)?;
@@ -460,7 +799,19 @@ impl GameStage {
     ) -> Result<(), String> {
         let frame = self.frame.as_ref().ok_or("the renderer made no frame")?;
         let size = [size[0].min(frame.size.0), size[1].min(frame.size.1)];
-        backdrop::encode(device, encoder, &frame.colour, &frame.depth, target, format, size, background, scene);
+        let behind = match background.kind {
+            Kind::Sky => {
+                let horizon = self.sky_on.as_ref().and_then(|s| lock(s).horizon());
+                self.sky_frame.as_ref().filter(|s| s.size == frame.size).map(|s| Behind::Sky(&s.colour, horizon))
+            }
+            Kind::Level => self
+                .level_frame
+                .as_ref()
+                .filter(|l| l.size == frame.size)
+                .map(|l| Behind::Level { colour: &l.colour, depth: &l.depth, far: self.level_seen.map_or(LEVEL_FAR, |v| v.far) }),
+            _ => None,
+        };
+        backdrop::encode(device, encoder, &frame.colour, &frame.depth, behind, target, format, size, background, scene);
         Ok(())
     }
 
@@ -621,6 +972,30 @@ fn look(clear: [f32; 3]) -> Look {
     Look { sky: [clear[0], clear[1], clear[2], 1.0], ..Look::noon() }
 }
 
+/// How far the sky's frame reaches when its sky keeps no box to measure
+/// (`HostSky::reach`): past every retail sky's model at its scale.
+const SKY_FAR: f32 = 100_000.0;
+
+/// The Sky background's view: from `view`'s eye (the character's) with its
+/// lens, its way about up turned by `turn` (radians) and held level, tilted
+/// up so the horizon stands a third up the frame whatever the orbit's
+/// pitch (a sky's model has no surface far below the horizon, where the
+/// level's ground stands in the game); reaching past the sky (`reach`,
+/// `HostSky::reach`; else [`SKY_FAR`]), its near plane a ten-thousandth of
+/// that, so none of the sky is cut at the far plane and the depth keeps the
+/// sky's layers apart. Up is +z, the game's.
+pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn: f32) -> frame_types::RenderCamera {
+    let far = reach.map_or(SKY_FAR, |r| r * 1.1 + 1.0).max(view.far);
+    let yaw = view.forward[1].atan2(view.forward[0]) + turn;
+    // A level ray falls a third of the way down from the middle to the
+    // foot: tan(tilt) is a third of tan(half the field).
+    let tilt = ((view.fov * 0.5).tan() / 3.0).atan();
+    let (s, c) = (tilt.sin(), tilt.cos());
+    let forward = [c * yaw.cos(), c * yaw.sin(), s];
+    let up = [-s * yaw.cos(), -s * yaw.sin(), c];
+    frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, forward, up, projection_xy: None, ..view }
+}
+
 /// The game's view of `camera` on a `size` stage, as the stage draws it.
 pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::RenderCamera {
     let mut view = scenario_edit::native_view::render_camera(camera, size);
@@ -631,7 +1006,8 @@ pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::Render
 /// What the backdrop pass needs of a picture of `model` at `camera` lit by
 /// `light`: the frame's view, the posed bounds and the key's way.
 pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
-    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera) }
+    let nodes: Vec<[f32; 3]> = model.nodes.iter().map(|n| n.position).collect();
+    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds) }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the
@@ -684,17 +1060,30 @@ impl App {
     /// reads it on a worker thread).
     pub(crate) fn shown_native_map(&self) -> Result<NativeMap, String> {
         if let Some(b) = &self.tag_browse {
-            let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
-            let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
-            let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let reader: Box<dyn MapReader> = Box::new(std::io::BufReader::new(file));
-            return match region {
-                None => map::Map::from_reader(reader),
-                Some((base, len)) => map::Map::from_region(reader, base, len),
-            }
-            .map_err(|e| format!("{}: {e}", path.display()));
+            return self.source_native_map(&b.map);
         }
         let s = self.session.source().ok_or("no scenario is open")?;
         s.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())
     }
+}
+
+/// How many of a frame's 16 by 16 cells (`w` by `h` RGBA) are black: nine
+/// in ten of their pixels with no channel over 24. Of the level's own
+/// frame, where it left a hole (`pose.render`'s `level.black_cells`).
+fn black_cells(rgba: &[u8], w: u32, h: u32) -> usize {
+    let mut black = 0;
+    for cy in 0..16 {
+        for cx in 0..16 {
+            let (mut dark, mut n) = (0usize, 0usize);
+            for y in (cy * h / 16)..((cy + 1) * h / 16) {
+                for x in (cx * w / 16)..((cx + 1) * w / 16) {
+                    let k = ((y * w + x) * 4) as usize;
+                    dark += usize::from(rgba.get(k..k + 3).is_some_and(|p| p.iter().all(|&c| c <= 24)));
+                    n += 1;
+                }
+            }
+            black += usize::from(n > 0 && dark * 10 >= n * 9);
+        }
+    }
+    black
 }

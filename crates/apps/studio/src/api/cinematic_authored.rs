@@ -26,7 +26,7 @@ const NEW: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::CINE_SAVE,
-    "Write a package cinematic to the edit target as package source: cinematics/<map>/<script>.cine.yaml, an item of kind cinematic scoped to its map. Its row leaves the unsaved-edits list. NO_TARGET without an edit target",
+    "Write a package cinematic to the edit target (with none, Unsorted (`scratch`)) as package source: cinematics/<map>/<script>.cine.yaml, an item of kind cinematic scoped to its map. Its row leaves the unsaved-edits list",
     r#"{"name?":"string (default the shown one)"}"#,
     r#"{"name":"string","package":"string","source":"string","saved":true,"cinematic":"cine.new's"}"#,
     r#"{"name":"the_arrival"}"#,
@@ -186,10 +186,7 @@ fn new(app: &mut App, p: &P) -> Reply {
 
 fn save(app: &mut App, p: &P) -> Reply {
     let name = named(app, p, "name")?;
-    let v = app.cinematic_save(Some(&name)).map_err(|e| match &e {
-        crate::app::cinematics::Refusal::Refused(m) if m == crate::app::edit_target::NO_TARGET => err(code::NO_TARGET, m.clone()),
-        _ => refusal(e),
-    })?;
+    let v = app.cinematic_save(Some(&name)).map_err(refusal)?;
     answer(app, &name, v)
 }
 

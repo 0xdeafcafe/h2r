@@ -77,7 +77,10 @@ fn skulls_switch_tune_save_and_open_again() {
     assert_eq!(code_of(r), code::INVALID_PARAMS);
     let list = call(&mut api, &mut app, m::SKULLS_LIST, json!({}));
     assert_eq!(list["on"], json!(["low_gravity"]), "{list}");
-    assert_eq!(code_of(api.call(&mut app, m::SKULLS_SAVE, json!({}))), code::NO_TARGET);
+    // No package and no edit target: Unsorted (`scratch`); nothing asks.
+    let unsorted = call(&mut api, &mut app, m::SKULLS_SAVE, json!({}));
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    assert!(t.path("data/packages/scratch").join(unsorted["path"].as_str().unwrap()).is_file(), "{unsorted}");
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "s", "name": "s"}));
     call(&mut api, &mut app, m::SKULLS_SET, json!({"name": "Floaty"}));
     let saved = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "s"}));
@@ -310,9 +313,9 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_game_content() {
+fn the_maps_and_modes_ribbons_list_forge_and_game_types() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-content", "Game content", "Content › Game content · ")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Maps · "), ("menu:game-content", "Game types", "Modes · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
         assert_eq!(row.label, label);
         assert!(row.detail.starts_with(place), "{id}: {}", row.detail);
@@ -390,6 +393,46 @@ fn game_content_never_drops_a_changed_script() {
     assert!(app.rules.text.ends_with("// mine\n"));
     call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": other, "discard": true}));
     assert!(!app.rules.text.ends_with("// mine\n"));
+}
+
+/// The form says which values the preset sets and the game type's own
+/// value of each; null puts that back, which takes the line out of the
+/// preset. The page offers Map setup to Firefight and Siege alone.
+#[test]
+fn a_preset_value_says_it_is_set_and_null_puts_back_the_game_types_own() {
+    let t = Temp::new("presets-api-default");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    let setting = |form: &serde_json::Value, title: &str| -> serde_json::Value {
+        form["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["settings"].as_array().unwrap().iter())
+            .find(|s| s["title"].as_str().is_some_and(|t| t.to_lowercase().starts_with(&title.to_lowercase())))
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} is on the form: {}", form["pages"]))
+    };
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_OPEN, json!({"name": "Pro"}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].clone(), score["set"].clone()), (json!(50), json!(true)), "{score}");
+    let own = score["default"].as_i64().expect("the game type has its own score to win");
+    let time = setting(&form, "Time limit");
+    assert_eq!(time["set"], false, "{time}");
+    assert_eq!(time["value"], time["default"], "a value the preset leaves is the game type's own: {time}");
+
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"settings": {"score_limit": null}}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].as_i64(), score["set"].clone()), (Some(own), json!(false)), "{score}");
+    let pro = &app.rules.text[app.rules.text.find("preset \"Pro\"").expect("Pro is in the file")..];
+    assert!(!pro.contains("score_limit"), "the line is out of the preset: {pro}");
+    assert_eq!(form["values"], 0, "{form}");
+
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    let offered: Vec<&str> = status["lenses"].as_array().unwrap().iter().filter(|l| l["offered"] == true).filter_map(|l| l["lens"].as_str()).collect();
+    assert_eq!(offered, ["rules", "presets", "map-setup"], "every lens is a tab on every view: {status}");
+    assert!(status["map_mode"].is_null(), "Slayer has no map setup of its own: {status}");
 }
 
 /// A preset through the API: made, set by a setting's name and a choice's

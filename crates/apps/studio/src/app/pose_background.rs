@@ -1,6 +1,6 @@
 //! What the Pose stage's character stands against (docs/apps/studio/
 //! pose-studio.md, "Background"): a studio sweep with the character's
-//! contact shadow, a flat colour, or nothing (a checker on the stage,
+//! contact shadow, a flat colour, a map's sky, a map's level, or nothing (a checker on the stage,
 //! alpha 0 in `pose.render`). The game's frame clears to
 //! [`Background::clear`]; the stage's backdrop pass
 //! (`app::pose_backdrop_gpu`) then draws the background where the frame
@@ -19,17 +19,28 @@ pub enum Kind {
     Studio,
     /// One colour.
     Colour,
+    /// A map's own sky model, drawn by the game's sky stage around the
+    /// character (`app::pose_stage`): the map `PoseStudio::sky` names, else
+    /// the character's.
+    Sky,
+    /// A map's level, drawn by the game's renderer from the stage's camera
+    /// carried to a spot of it, the character standing there lit by the
+    /// level (`app::pose_level`): the map `PoseStudio::level` names, else
+    /// the character's.
+    Level,
     /// Nothing: a checker on the stage, alpha 0 in a picture.
     Transparent,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Studio, Kind::Colour, Kind::Transparent];
+    pub const ALL: [Kind; 5] = [Kind::Studio, Kind::Colour, Kind::Sky, Kind::Level, Kind::Transparent];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Studio => "studio",
             Kind::Colour => "colour",
+            Kind::Sky => "sky",
+            Kind::Level => "level",
             Kind::Transparent => "transparent",
         }
     }
@@ -38,6 +49,8 @@ impl Kind {
         match self {
             Kind::Studio => "Studio",
             Kind::Colour => "Colour",
+            Kind::Sky => "Sky",
+            Kind::Level => "Level",
             Kind::Transparent => "Transparent",
         }
     }
@@ -88,11 +101,21 @@ pub struct Background {
     /// The Colour kind's colour.
     pub colour: [f32; 3],
     pub sweep: Sweep,
+    /// The Sky kind's turn: degrees about up added to the camera's way
+    /// for the sky's own view, -180 to 180; `None` the way that sees most
+    /// of the sky (`HostSky::best_yaw`).
+    pub sky_turn: Option<f32>,
+    /// The Level kind's facing: degrees about up the character faces in
+    /// the level, -180 to 180; `None` the spot's own.
+    pub level_facing: Option<f32>,
+    /// Under the Level kind the character takes the level's light under
+    /// its spot (`Rig::level`); off, the page's own rig.
+    pub level_light: bool,
 }
 
 impl Default for Background {
     fn default() -> Self {
-        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default() }
+        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default(), sky_turn: None, level_facing: None, level_light: true }
     }
 }
 
@@ -103,13 +126,13 @@ impl Background {
     }
 
     /// The colour the game's frame clears to, gamma space: the Colour
-    /// kind's colour, the sweep's backdrop, and the stage's own for the
-    /// checker.
+    /// kind's colour, the sweep's backdrop, and the stage's own under a sky
+    /// (where it leaves a gap) and the checker.
     pub fn clear(&self) -> [f32; 3] {
         match self.kind {
             Kind::Colour => self.colour,
             Kind::Studio => self.sweep.wall,
-            Kind::Transparent => STAGE,
+            Kind::Sky | Kind::Level | Kind::Transparent => STAGE,
         }
     }
 
@@ -130,6 +153,8 @@ impl Background {
         self.sweep.floor = unit(self.sweep.floor);
         self.sweep.wall = unit(self.sweep.wall);
         self.sweep.shadow = if self.sweep.shadow.is_finite() { self.sweep.shadow.clamp(0.0, 1.0) } else { 0.0 };
+        self.sky_turn = self.sky_turn.filter(|t| t.is_finite()).map(|t| (t + 180.0).rem_euclid(360.0) - 180.0);
+        self.level_facing = self.level_facing.filter(|t| t.is_finite()).map(|t| (t + 180.0).rem_euclid(360.0) - 180.0);
         self
     }
 
@@ -143,6 +168,9 @@ impl Background {
             "wall": self.sweep.wall,
             "floor_shown": self.sweep.floor_shown,
             "shadow": self.sweep.shadow,
+            "sky_turn": self.sky_turn,
+            "level_facing": self.level_facing,
+            "level_light": self.level_light,
         })
     }
 }
@@ -190,6 +218,34 @@ pub fn matte(black: &[u8], white: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The maps whose skies the Sky kind offers (`maps`: each file name and
+/// title, `App::pose_sky_maps`), a group per kind of map (Campaign: a name
+/// led by its mission's number; Multiplayer; Other: the main menu), each
+/// in the source's order, those whose words all match `query` in the
+/// title or the file name (any case); the shared resource maps, which
+/// have no scenario, left out. Empty groups are left out too.
+pub fn sky_groups<'a>(maps: &'a [(String, String)], query: &str) -> Vec<(&'static str, Vec<(&'a str, &'a str)>)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let mut groups: Vec<(&'static str, Vec<(&'a str, &'a str)>)> = vec![("Campaign", Vec::new()), ("Multiplayer", Vec::new()), ("Other", Vec::new())];
+    for (stem, title) in maps {
+        let lower = stem.to_lowercase();
+        let hay = format!("{lower} {}", title.to_lowercase());
+        if lower.contains("shared") || !words.iter().all(|w| hay.contains(w.as_str())) {
+            continue;
+        }
+        let group = if lower.starts_with(|c: char| c.is_ascii_digit()) {
+            0
+        } else if lower == "mainmenu" {
+            2
+        } else {
+            1
+        };
+        groups[group].1.push((stem.as_str(), title.as_str()));
+    }
+    groups.retain(|g| !g.1.is_empty());
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,7 +254,10 @@ mod tests {
     fn kinds_parse_by_name_or_label_and_the_clear_follows_the_kind() {
         assert_eq!(Kind::parse("transparent"), Some(Kind::Transparent));
         assert_eq!(Kind::parse("Colour"), Some(Kind::Colour));
-        assert_eq!(Kind::parse("sky"), None);
+        assert_eq!(Kind::parse("Sky"), Some(Kind::Sky));
+        assert_eq!(Kind::parse("Level"), Some(Kind::Level));
+        assert_eq!(Kind::parse("space"), None);
+        assert_eq!(Background { kind: Kind::Level, level_facing: Some(270.0), ..Background::default() }.clamped().level_facing, Some(-90.0));
         let b = Background::default();
         assert_eq!(b.kind, Kind::Studio);
         assert_eq!(b.clear(), b.sweep.wall);
@@ -218,6 +277,29 @@ mod tests {
         assert_eq!(&m[4..8], &[0, 0, 0, 0]);
         assert_eq!(m[11], 127, "{:?}", &m[8..12]);
         assert!(m[8].abs_diff(128) <= 1, "the glass's own colour: {:?}", &m[8..12]);
+    }
+
+    #[test]
+    fn the_skies_group_campaign_multiplayer_and_the_menu_and_leave_the_shared_maps_out() {
+        let maps: Vec<(String, String)> = [
+            ("mainmenu", "Main menu"),
+            ("shared", "Shared"),
+            ("single_player_shared", "Single-player shared"),
+            ("01a_tutorial", "The Armory"),
+            ("lockout", "Lockout"),
+            ("03a_oldmombasa", "Outskirts"),
+            ("ascension", "Ascension"),
+        ]
+        .map(|(s, t)| (s.to_owned(), t.to_owned()))
+        .to_vec();
+        let stems = |g: Vec<(&'static str, Vec<(&str, &str)>)>| g.into_iter().map(|(n, m)| (n, m.into_iter().map(|(s, _)| s.to_owned()).collect::<Vec<_>>())).collect::<Vec<_>>();
+        let g = sky_groups(&maps, "");
+        assert_eq!(g[0].1[0], ("01a_tutorial", "The Armory"), "each with its title");
+        let own = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(stems(g), vec![("Campaign", own(&["01a_tutorial", "03a_oldmombasa"])), ("Multiplayer", own(&["lockout", "ascension"])), ("Other", own(&["mainmenu"]))]);
+        assert_eq!(stems(sky_groups(&maps, "MOMBASA")), vec![("Campaign", own(&["03a_oldmombasa"]))], "by the file name");
+        assert_eq!(stems(sky_groups(&maps, "outskirts")), vec![("Campaign", own(&["03a_oldmombasa"]))], "by the title");
+        assert!(sky_groups(&maps, "nowhere").is_empty());
     }
 
     #[test]

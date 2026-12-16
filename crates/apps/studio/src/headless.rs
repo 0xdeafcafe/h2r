@@ -290,6 +290,16 @@ impl Headless {
         Ok((rgba, size))
     }
 
+    /// The last [`Headless::draw`]'s frame as tightly packed RGBA8 rows,
+    /// written to `H2_STUDIO_SHOT_DIR` as a PNG when it is set, as
+    /// [`Headless::capture`] does for a whole Studio frame.
+    pub fn shot(&self) -> Result<(Vec<u8>, [u32; 2])> {
+        let size = Self::pixels(self.size, self.scale);
+        let rgba = self.read(&self.target)?;
+        keep_shot(&rgba, size);
+        Ok((rgba, size))
+    }
+
     /// A 2D RGBA8 texture's texels as tightly packed rows (the texture
     /// needs `COPY_SRC`).
     pub fn read(&self, texture: &wgpu::Texture) -> Result<Vec<u8>> {
@@ -603,6 +613,12 @@ mod game_type_shots;
 mod narrow_pages;
 
 #[cfg(all(test, unix))]
+mod games_shots;
+
+#[cfg(all(test, unix))]
+mod imports_shots;
+
+#[cfg(all(test, unix))]
 mod pose_page;
 
 #[cfg(all(test, target_os = "macos"))]
@@ -621,6 +637,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod tag_fixes_shots;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -634,6 +653,12 @@ mod imgui_clean;
 
 #[cfg(all(test, unix))]
 mod cine_shots;
+
+#[cfg(all(test, unix))]
+mod glyph_shots;
+
+#[cfg(all(test, unix))]
+mod package_shots;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
@@ -1022,24 +1047,24 @@ mod tests {
         let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // With none open, a hover shows a tooltip and opens nothing.
-        h.step(&mut app, &Step::Hover("##studio-bar>###bar-engine".into())).unwrap();
+        h.step(&mut app, &Step::Hover("##studio-bar>###bar-menu-modes".into())).unwrap();
         assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
-        assert!(!has(&h, "###bar-engine-vr"));
+        assert!(!has(&h, "###bar-skulls"));
         // Open one; the pointer over the next opens it and closes the first.
-        h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
-        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
-        h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
-        assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
-        assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
+        h.step(&mut app, &click("##studio-bar>###bar-menu-maps")).unwrap();
+        assert!(has(&h, "###bar-new-map") && !has(&h, "###bar-skulls"));
+        h.step(&mut app, &Step::Move("##studio-bar>###bar-menu-modes".into())).unwrap();
+        assert!(has(&h, "###bar-skulls"), "the hovered menu did not open");
+        assert!(!has(&h, "###bar-new-map"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-map"));
-        assert!(!has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-new-map") && has(&h, "###bar-forge"));
+        assert!(!has(&h, "###bar-skulls"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-skulls") && !has(&h, "###bar-new-map"));
     }
 
-    /// Content > Game content (`game-content`) opens a page, not the Browse
+    /// Modes > Game types (`game-content`) opens a page, not the Browse
     /// rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -1048,7 +1073,7 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game content"), "the Content menu names Game content");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Modes ribbon names Game types");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
@@ -1289,6 +1314,8 @@ mod tests {
                 || name.contains("/ui/console/terminal/")
                 || name.ends_with("/ui/native_menu.rs")
                 || name.ends_with("/api/ui_rules.rs")
+                // Escapes line separators in a replay page's JSON; draws none.
+                || name.ends_with("/director/replay.rs")
             {
                 return;
             }
@@ -1332,7 +1359,15 @@ mod tests {
     fn ui_colours_come_from_the_theme() {
         const EXCEPTIONS: &[(&str, &str)] = &[
             ("theme.rs", "the tokens"),
+            ("theme/", "the tokens"),
             ("viewport.rs", "the viewport overlay"),
+            ("app/pose.rs", "a quaternion"),
+            ("api/pose/mod.rs", "a quaternion"),
+            ("app/extract/model.rs", "a matrix's rows"),
+            ("app/pose_backdrop_gpu.rs", "a contact shadow's middle and radii"),
+            ("ui/pose/stage.rs", "the alpha mask's clear value"),
+            ("director/live/place/kit/human/yard.rs", "positions"),
+            ("headless/", "the shots' widths and speeds"),
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
             ("api/ui_rules.rs", "`rgb(` in a message"),
@@ -1421,14 +1456,15 @@ mod tests {
         check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     }
 
-    /// `theme::panel_body` and `theme::bounded_list` are the only callers of
-    /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
+    /// No `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`: a child
+    /// window comes from `theme` (`panel_body`, `bounded_list`, `placed_pane`,
+    /// `fixed_pane`, or `scroll_region` for a canvas, column or rail of its own).
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -1436,21 +1472,21 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for line in source.lines() {
+            for (n, line) in source.lines().enumerate() {
                 let code = line.split_once("//").map_or(line, |(code, _)| code);
-                assert!(
-                    !code.contains("child_window("),
-                    "{} calls child_window; use theme::panel_body or theme::bounded_list",
-                    file.display()
-                );
+                if code.contains("child_window(") {
+                    found.push(format!("{}:{}", file.display(), n + 1));
+                }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "these call child_window; use theme::panel_body, theme::bounded_list or theme::scroll_region:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -1617,12 +1653,11 @@ mod tests {
         let weap_id = window.doc_id(weap);
         h.step(&mut window, &Step::Click(format!("##document-tabs>###document-{weap:?}"), Button::Left)).unwrap();
         assert_eq!(window.front_doc(), Some(weap));
-        // Closing the front document shows the one to its left, the map,
-        // and the window follows it to Level.
+        // Closing the front document shows the most recently used tab left
+        // open, the kit (docs/apps/studio/frame.md, "Pages and focus").
         window.dispatch(Action::CloseDoc(weap));
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
-        assert_eq!(window.front_doc(), Some(Doc::Map));
-        assert_eq!(window.scope(), crate::app::shell::Scope::Level);
+        assert_eq!(window.front_doc(), Some(kit));
 
         let mut api = Api::new();
         let mut call = |app: &mut App, method: &str, p: serde_json::Value| {
@@ -1637,8 +1672,13 @@ mod tests {
         let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
         // `body` is what the last frame drew: only the window draws one.
         assert_eq!(a["body"], "dock");
-        a.as_object_mut().unwrap().remove("body");
-        b.as_object_mut().unwrap().remove("body");
+        // So are the frame's `drawn` and whether it `agrees` with it.
+        for v in [&mut a, &mut b] {
+            v.as_object_mut().unwrap().remove("body");
+            let frame = v["frame"].as_object_mut().unwrap();
+            frame.remove("drawn");
+            frame.remove("agrees");
+        }
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }
@@ -1745,7 +1785,8 @@ mod tests {
         for step in [
             click("##ui-filter"),
             Step::Type("signin-code".into()),
-            click("code##ui-signin-code-code"),
+            // A state is a tree leaf named by its state alone (d6cf547624).
+            click("code"),
             click("Up##pad-Up"),
             click("Right##pad-Right"),
             click("Up##pad-Up"),
@@ -1844,13 +1885,18 @@ mod tests {
             .expect("the stray has a rectangle");
         let (x, y) = ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0);
         assert_eq!(app.hud.widget_at([x, y]), Some(stray));
-        // Move from the widget's middle by 20 HUD pixels.
-        let at = |x: f32, y: f32| format!("{},{}", origin[0] + x * zoom, origin[1] + y * zoom);
+        // Move from the widget's middle by 20 HUD pixels. Dear ImGui floors
+        // the pointer to whole points, so the drag starts on one and moves
+        // a whole number of points: n HUD pixels are round(n * zoom) of
+        // them, which the drag reads back as n while the zoom is over 1.
+        assert!(zoom > 1.0, "the HUD is drawn larger than its pixels: {zoom}");
+        let (x0, y0) = ((origin[0] + x * zoom).floor(), (origin[1] + y * zoom).floor());
+        let at = |n: f32| format!("{},{}", x0 + (n * zoom).round(), y0);
         for step in [
-            Step::Move(at(x, y)),
+            Step::Move(at(0.0)),
             Step::Down,
-            Step::Move(at(x + 10.0, y)),
-            Step::Move(at(x + 20.0, y)),
+            Step::Move(at(10.0)),
+            Step::Move(at(20.0)),
             Step::Up,
         ] {
             h.step(&mut app, &step).unwrap();
@@ -2047,7 +2093,7 @@ mod tests {
         // The head says where edits go and holds Tag actions; the side
         // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
+        assert!(words.starts_with("Package: "), "the chip names the package alone: {words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
@@ -2058,7 +2104,8 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             assert!(!app.frame.aside_folded);
         }
-        h.step(&mut app, &click("Flags")).unwrap();
+        // The switches open from their well (dca467a827), not the label.
+        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let flags = app
@@ -2192,7 +2239,8 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        h.step(&mut app, &click("Flags")).unwrap();
+        // The switches open from their well (dca467a827), not the label.
+        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
         h.step(&mut app, &click("Bit 5##b5")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
@@ -2412,7 +2460,7 @@ mod tests {
         assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
         assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
         assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
-        assert!(words.contains(&app.write_target_name()), "{words}");
+        assert!(words.contains(crate::app::patch_store::package_label(&app.write_target_name())), "{words}");
         // The head fits its window: nothing in it is cut off at its edges.
         for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
             let r = item.rect;
@@ -2599,9 +2647,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Content > Maps works from the bar before there is a map on the strip.
+        // Maps > Scenarios works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###bar-content", "###bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-menu-maps", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2834,8 +2882,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // Find placements opens on demand and shows the picked volume.
-        h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
+        // Find placements opens on demand and shows the picked volume. At
+        // this width the World's strip keeps its tool icons and Find
+        // placements is in More (`toolbar::picker_budget`).
+        h.step(&mut app, &Step::Click("toolbar-more".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("more-find".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
         assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
@@ -2900,7 +2951,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
-            let content = bar.iter().find(|i| i.label.ends_with("###bar-content")).expect("content menu");
+            let content = bar.iter().find(|i| i.label.ends_with("###bar-menu-maps")).expect("maps menu");
             assert!(
                 search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
                 "{:?}",
@@ -2910,8 +2961,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The Content menu (with Maps) is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###bar-content";
+        // The Maps menu (with Scenarios) is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###bar-menu-maps";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());
@@ -3032,7 +3083,9 @@ mod tests {
     /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
     /// in plain words: no line break in the text, no full stop at its
     /// end, and short enough to read at a glance. Help that needs more is
-    /// behind a **?** (`ui::states::help`).
+    /// behind a **?** (`ui::states::help`). Data, one value a line (a path,
+    /// then what it holds), goes through `controls::tooltip_data`, which this
+    /// leaves alone.
     #[test]
     fn tooltips_are_one_plain_line() {
         /// The longest tooltip, in characters.
@@ -3059,10 +3112,10 @@ mod tests {
             }
             out
         }
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -3107,22 +3160,27 @@ mod tests {
                             .map(str::trim_start)
                             .collect::<String>();
                         let where_ = format!("{}: tooltip {text:?}", file.display());
-                        assert!(!text.contains("\\n"), "{where_} has a line break");
-                        assert!(
-                            !text.ends_with('.') || text.ends_with("..."),
-                            "{where_} ends in a full stop"
-                        );
-                        assert!(text.chars().count() <= LIMIT, "{where_} is over {LIMIT} characters");
+                        if text.contains("\\n") {
+                            found.push(format!("{where_} has a line break"));
+                        }
+                        if text.ends_with('.') && !text.ends_with("...") {
+                            found.push(format!("{where_} ends in a full stop"));
+                        }
+                        if text.chars().count() > LIMIT {
+                            found.push(format!("{where_} is over {LIMIT} characters"));
+                        }
                     }
                 }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "{} tooltips are not one plain line:\n{}", found.len(), found.join("\n"));
     }
 
     fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
@@ -3212,9 +3270,9 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently). Words in
-    /// folder order keep the tree to the matches with their folders open,
-    /// and clearing them gives back the folders; by type they list ranked
-    /// hits. A click opens the result as fields, and Reveal in tree opens
+    /// folder order (Results: Folders) keep the tree to the matches with
+    /// their folders open, and clearing them gives back the folders; by
+    /// default, and by type, they list ranked hits flat. A click opens the result as fields, and Reveal in tree opens
     /// the result's folders in the tree by folder and selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
@@ -3238,10 +3296,21 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // In folder order a partial name keeps the tree to its match, the
-        // match's folders open; clearing it gives back the closed folders.
         let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
         let result = "###library-result-tag:weap:objects\\weapons\\rifle";
+        // A search lists its matches flat by default: no folder rows.
+        h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("rif".into())).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
+        assert!(h.scene.items.iter().any(|i| i.label.contains(result)), "the flat result is drawn");
+        assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")), "no folder rows");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        // As a tree (Results: Folders) a partial name keeps the tree to its
+        // match, the match's folders open; clearing it gives back the
+        // closed folders.
+        app.frame.tags_home.search_tree = true;
         assert!(!h.studio.library.is_open("objects"));
         assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
@@ -3344,21 +3413,21 @@ mod tests {
         assert!(app.log().iter().any(|l| l.status.text().contains("item:pogo:0")));
     }
 
-    /// New from this uses the edit target picker and opens the copy.
+    /// New from this with no edit target makes the copy in Unsorted
+    /// (`scratch`) without asking, and opens it.
     #[test]
-    fn new_from_this_resumes_after_choosing_the_edit_target() {
+    fn new_from_this_with_no_edit_target_copies_into_unsorted() {
         let t = crate::app::map_cards_tests::Temp::new("browser-copy");
         let data = t.0.join("data");
-        let pkg = browser_tree(&data);
+        browser_tree(&data);
+        let pkg = data.join("packages/scratch");
         let mut app = App::new();
         app.set_data_root(data);
         app.dispatch(Action::CreateAsset(crate::app::assets::CreateAsset::Copy {
             asset: "tag:weap:objects\\weapons\\rifle".into(),
             to: None,
         }));
-        assert!(app.edits.picker.is_some());
-        assert!(app.front_doc().is_none());
-        app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("kit-test".into())));
+        assert!(app.edits.picker.is_none(), "nothing asks");
         let doc = app.front_doc().unwrap();
         assert!(matches!(doc, crate::app::Doc::SourceAsset(_)));
         assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:weap:objects\\weapons\\rifle_copy"));

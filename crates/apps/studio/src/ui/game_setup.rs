@@ -10,7 +10,7 @@ use firefight::{Arrival, Drop};
 use scenario_edit::{BlockKind, LabelKind};
 use serde_json::json;
 
-use crate::app::game_setup::campaign::{self as camp, CampaignEdit, Pickable};
+use crate::app::game_setup::campaign::{self as camp, CampaignEdit, LevelState, Pickable};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, SupplyKind};
 use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{self as sk, Card, Listed, SkullsEdit, cards};
@@ -22,15 +22,24 @@ use crate::ui::states;
 
 /// The pages' lists read from the packages, kept between frames: a read
 /// walks every package that is on.
+/// What the campaign levels are read from: the Halo 2 and Halo 1 sources
+/// opened by hand, the content scan (a new scan is a new `Found`, so its
+/// address keys it) and whether an import is running.
+type LevelsRead = (Option<std::path::PathBuf>, Option<std::path::PathBuf>, usize, bool);
+
 #[derive(Default)]
 pub struct GameSetupUi {
-    sets: Option<Vec<Listed>>,
-    campaigns: Option<Vec<(String, String, content::campaign_list::CampaignManifest)>>,
-    /// The levels Add mission offers, and whether a source was open when
-    /// they were read.
-    levels: Option<(bool, Vec<Pickable>)>,
+    /// The saved skull sets and campaigns, keyed on the edit target and
+    /// `GameSetup::written`: read again after a write or a package change.
+    sets: Option<(String, Vec<Listed>)>,
+    campaigns: Option<(String, Vec<(String, String, content::campaign_list::CampaignManifest)>)>,
+    /// The levels Add mission offers and the missions' states, keyed on
+    /// what the level catalogue reads them from.
+    levels: Option<(LevelsRead, Vec<Pickable>)>,
     /// The mission being dragged.
     drag: Option<usize>,
+    /// What Add mission's picker is searching for.
+    mission_query: String,
     /// The Firefight editor's page: Map, Waves or Rules.
     ff_page: usize,
     /// The game type page's Presets lens.
@@ -93,15 +102,13 @@ fn choice(ui: &Ui, labels: &[&str], id: &str, selected: usize) -> Option<usize> 
         .find_map(|(i, label)| controls::option_row(ui, format!("{label}###{id}-{i}"), i == selected).then_some(i))
 }
 
-/// The Save row: the button, off with the reason when there is no edit
-/// target or nothing to save. The unsaved note is the heading's
+/// The Save row: the button, off with the reason while the page cannot
+/// be saved (said under the row too: [`save_reason`]). With no edit
+/// target it saves to Unsorted. The unsaved note is the heading's
 /// ([`page_heading`]).
 fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
-    let why = if app.edit_target().is_none() {
-        Some(crate::app::edit_target::NO_TARGET.to_owned())
-    } else {
-        refusal
-    };
+    let why = refusal;
+    let tip = if app.edit_target().is_none() { "Save to Unsorted" } else { "Save to the edit target" };
     let label = format!("{} Save###{id}", icon::SAVE);
     let width = controls::action_width(row.ui(), &label, ButtonKind::Primary);
     let clicked = row.item(width, |ui| {
@@ -110,7 +117,7 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Optio
             theme::button(ui, &label, ButtonKind::Primary)
         };
         if why.is_none() {
-            ui.set_item_tooltip("Save to the edit target");
+            ui.set_item_tooltip(tip);
         }
         clicked
     });
@@ -118,6 +125,18 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Optio
         send(actions, SetupAction::Save(what));
     }
     clicked
+}
+
+/// Under the Save row: why Save is off, in words rather than only on
+/// hover.
+fn save_reason(ui: &Ui, why: Option<&str>) {
+    if let Some(why) = why {
+        let mut text = why.to_owned();
+        if let Some(c) = text.get(..1).map(str::to_uppercase) {
+            text.replace_range(..1, &c);
+        }
+        controls::note(ui, &format!("{} {text}", icon::ALERT), Some(theme::WARN));
+    }
 }
 
 // ---- Skulls ----
@@ -140,12 +159,13 @@ fn paint_skull(dl: &theme::Paint, c: [f32; 2], r: f32, colour: [f32; 4], on: boo
     }
 }
 
-/// Where Save writes in the edit target, under the Save row. When a
+/// Where Save writes (the edit target, else Unsorted), under the Save row. When a
 /// different set or campaign is saved there, Save is off and the choice
 /// is here: a copy under a free name beside it, or Replace, which names
 /// the one it overwrites.
 fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<&str>, Option<&str>)>, actions: &mut Vec<Action>) -> bool {
     let Some((package, path, taken, copy)) = place else { return false };
+    let package = crate::app::patch_store::package_label(package);
     let (Some(name), Some(copy)) = (taken, copy) else {
         controls::note(ui, &format!("Saves to {path} in {package}"), None);
         return false;
@@ -173,7 +193,8 @@ fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<
 /// Cancel, which keeps the open one and its selection. While Save cannot
 /// work (`refusal`, the page's own reason: `App::setup_save_refusal`), the
 /// question says why, offers no Save, and its first choice is `fix`, which
-/// goes back to the page with the draft kept.
+/// goes back to the page with the draft kept. It steps aside while the package
+/// picker asks where a Save goes, and comes back if that is cancelled.
 fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool, refusal: Option<&str>, fix: &str) -> Option<Resolve> {
     let mut want = waiting;
     if !want && !ui.is_popup_open(popup) {
@@ -230,49 +251,54 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     let page = &app.game_setup.skulls;
     let refusal = app.setup_save_refusal(Saved::Skulls);
     let fix = "Keep editing";
-    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some(), refusal.as_deref(), fix) {
+    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some() && app.edits.picker.is_none(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveSkulls(answer));
     }
     page_heading(ui, "Skull set", page.dirty());
     field_label(ui, "Name");
     let mut name = page.set.name.clone();
-    ui.set_next_item_width(ui.content_region_avail()[0]);
+    let name_w = ui.content_region_avail()[0];
+    ui.set_next_item_width(name_w);
     if ui.input_text("##skull-set-name", &mut name).build() && name != page.set.name {
         skulls(actions, SkullsEdit::Name(name));
     }
+    // A name wider than its field is whole on hover.
+    if ui.calc_text_size(&page.set.name)[0] + 16.0 > name_w && !ui.is_item_active() {
+        ui.set_item_tooltip(controls::tooltip(&page.set.name));
+    }
     // Where Save writes: read again when the set, its name or the target
     // changes, not every frame (it reads the package).
-    let target = app.edit_target();
-    let key = format!("{target:?}|{}|{:?}", page.set.name, page.source);
+    let target = Some(app.patch_package(None));
+    let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, page.set.name, page.source);
     if st.skull_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.skull_place = Some((key, target.as_deref().map(|t| app.skulls_destination(t))));
     }
     let dest = st.skull_place.as_ref().and_then(|(_, d)| d.clone());
     let collision = dest.as_ref().is_some_and(|d| d.taken.is_some());
-    let refusal = page.set.validate().err().map(|e| e.0).or_else(|| collision.then(|| "A different set is saved there: choose below".to_owned()));
+    let own = page.set.validate().err().map(|e| e.0);
+    let refusal = own.clone().or_else(|| collision.then(|| "A different set is saved there: choose below".to_owned()));
     controls::action_group(ui, |row| {
         if row.button(&format!("{} New###skulls-new", icon::PLUS), ButtonKind::Secondary) {
             skulls(actions, SkullsEdit::New);
         }
-        if save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions) {
-            st.sets = None;
-            st.skull_place = None;
-        }
+        save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions);
     });
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
-    if save_place(ui, "skulls-save", Saved::Skulls, place, actions) {
-        st.sets = None;
-        st.skull_place = None;
-    }
+    save_place(ui, "skulls-save", Saved::Skulls, place, actions);
     if let Some(s) = &page.source {
         controls::note(ui, &format!("Opened from {} in {}", s.path, s.package), None);
     }
     theme::section(ui, "Saved sets");
-    let sets = st.sets.get_or_insert_with(|| app.skull_sets());
+    let read = format!("{target:?}|{}", app.game_setup.written);
+    if st.sets.as_ref().is_none_or(|(k, _)| *k != read) {
+        st.sets = Some((read, app.skull_sets()));
+    }
+    let sets = st.sets.as_ref().map(|(_, s)| s.as_slice()).unwrap_or_default();
     // A short note under its heading: the cards beside it are the page's
     // starting point, not this list.
     if sets.is_empty() {
-        controls::note(ui, "None saved in a package that is on", None);
+        controls::note(ui, "None in your packages yet", None);
     }
     for (i, l) in sets.iter().enumerate() {
         let on = page.source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
@@ -285,20 +311,26 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     }
 }
 
-/// The centre of the Skulls page: a card for every skull.
+/// The centre of the Skulls page: how many are on, then a card for every
+/// skull, each with its own on box.
 pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let page = &app.game_setup.skulls;
     let all = cards(&page.set);
+    let on = all.iter().filter(|c| c.on).count();
+    let mut parts = vec![(if on == 0 { "None on".to_owned() } else { format!("{on} on") }, if on == 0 { theme::DIM } else { theme::TEXT })];
+    parts.push((format!("{} skulls", all.len()), theme::DIM));
+    controls::stat_line(ui, &parts);
     let width = ui.content_region_avail()[0];
     // As many columns as fit at the narrowest card, then the width left
     // shared between them: no strip of empty space after the last column.
-    let (min_w, gap, card_h) = (150.0f32, 8.0f32, 118.0f32);
+    // Compact, so the custom skulls start in sight at 900 by 700.
+    let (min_w, gap, card_h) = (104.0f32, 6.0f32, 80.0f32);
     let per_row = ((width + gap) / (min_w + gap)).floor().max(1.0);
     let card_w = ((width - gap * (per_row - 1.0)) / per_row).floor().max(min_w.min(width)).max(1.0);
     let per_row = per_row as usize;
     for (n, card) in all.iter().enumerate() {
         if n == content::skull_set::RETAIL {
-            theme::section(ui, "Our skulls");
+            theme::section(ui, "Custom skulls");
         } else if n == 0 {
             theme::section(ui, "Halo 2 skulls");
         }
@@ -312,35 +344,70 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+/// A skull's tier as its card and inspector name it.
+fn tier(card: &Card) -> &'static str {
+    if card.ours {
+        "Custom"
+    } else if card.gold {
+        "Gold"
+    } else {
+        "Silver"
+    }
+}
+
+/// One skull's card: its on box at the top left (a click there switches
+/// it, apart from selection), its tier at the top right, the skull, bright
+/// while on, and its name. A click elsewhere selects it for the inspector.
+/// On and inspected look nothing alike: a skull that is on is lit, its
+/// card tinted in the accent with an accent edge and a tick; the one the
+/// inspector shows has a plain light outline, on or off.
 fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<SkullsEdit> {
+    let [x, y] = ui.cursor_screen_pos();
+    // The box first: the item submitted first takes the pointer where the
+    // two overlap.
+    ui.set_cursor_screen_pos([x + 8.0, y + 8.0]);
+    let (switched, box_hovered, box_held) = theme::press_box(ui, &format!("###skull-on-{}", card.key), [16.0, 16.0]);
+    if box_hovered {
+        ui.set_item_tooltip(if card.on { "Turn off in this set" } else { "Turn on in this set" });
+    }
+    ui.set_cursor_screen_pos([x, y]);
     let (clicked, hovered, held) = theme::press_box(ui, &format!("###skull-card-{}", card.key), size);
-    let [x, y] = ui.item_rect_min();
     let dl = theme::paint();
-    theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected, hovered, held });
-    // The inspected card keeps an accent outline whether it is on or off:
-    // it is the one the inspector changes.
+    theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected: false, hovered, held });
+    if card.on {
+        dl.add_rect([x, y], [x + size[0], y + size[1]], [theme::ACCENT[0], theme::ACCENT[1], theme::ACCENT[2], 0.16]).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + size[0] - 0.5, y + size[1] - 0.5], theme::ACCENT).rounding(theme::CONTROL_R).thickness(1.0).build();
+    }
     if selected {
-        dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::ACCENT)
+        dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::TEXT)
             .rounding(theme::CONTROL_R)
             .thickness(2.0)
             .build();
     }
-    let tier = if card.gold { GOLD } else { SILVER };
-    paint_skull(&dl, [x + size[0] * 0.5, y + 34.0], 40.0, tier, card.on);
+    theme::paint_tick(&dl, [x + 8.0, y + 8.0], card.on, box_hovered, box_held);
+    let tag = tier(card);
+    let tw = theme::caption_width(ui, tag);
+    theme::caption_text(ui, &dl, [x + size[0] - 8.0 - tw, y + 9.0], theme::FAINT, tag);
+    let colour = if card.gold { GOLD } else { SILVER };
+    paint_skull(&dl, [x + size[0] * 0.5, y + 30.0], 22.0, colour, card.on);
     let ink = if card.on || selected { theme::TEXT } else { theme::DIM };
-    let mut ty = y + 62.0;
-    for line in two_lines(ui, card.name, size[0] - 12.0) {
+    let lines = two_lines(ui, card.name, size[0] - 12.0);
+    let cut = lines.join(" ") != card.name;
+    let mut ty = y + size[1] - 6.0 - lines.len() as f32 * ui.text_line_height();
+    for line in lines {
         let nw = ui.calc_text_size(&line)[0];
         dl.add_text([x + (size[0] - nw) * 0.5, ty], ink, &line);
         ty += ui.text_line_height();
     }
-    let state = if card.on { "On" } else { "Off" };
-    let tag = if card.ours { "ours" } else if card.gold { "gold" } else { "silver" };
-    theme::caption_text(ui, &dl, [x + 8.0, y + size[1] - 20.0], theme::DIM, tag);
-    let sw = theme::caption_width(ui, state);
-    theme::caption_text(ui, &dl, [x + size[0] - 8.0 - sw, y + size[1] - 20.0], if card.on { theme::ACCENT } else { theme::DIM }, state);
     theme::nav_ring(ui);
-    ui.set_item_tooltip(card.effect);
+    if cut {
+        controls::tooltip_data(ui, &[card.name, card.effect]);
+    } else {
+        ui.set_item_tooltip(card.effect);
+    }
+    if switched {
+        return Some(SkullsEdit::Switch { index: card.index, on: !card.on });
+    }
     if clicked && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
         return Some(SkullsEdit::Switch { index: card.index, on: !card.on });
     }
@@ -380,7 +447,7 @@ pub fn skulls_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     ui.spacing();
     let mut facts = vec![if card.gold { "Gold: makes the game harder" } else { "Silver: for fun" }];
     if card.ours {
-        facts.push("Ours: its effect is ick's code, not the game's");
+        facts.push("Custom: its effect is ick's code, not the game's");
     }
     if card.multiplayer {
         facts.push("A multiplayer game may turn it on");
@@ -433,56 +500,56 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     let e = &app.game_setup.campaign;
     let refusal = app.setup_save_refusal(Saved::Campaign);
     let fix = if e.missions.is_empty() { "Return to add a mission" } else { "Keep editing" };
-    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some(), refusal.as_deref(), fix) {
+    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some() && app.edits.picker.is_none(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveCampaign(answer));
     }
     page_heading(ui, "Campaign", e.dirty());
     let width = ui.content_region_avail()[0];
     for (field, label, tip, now, id) in [
         ("name", "Name", "The campaign's name, as the menu shows it", e.info.name.clone(), "campaign-name"),
-        ("key", "Key", "Its folder in the package: campaigns/<key>", e.info.key.clone(), "campaign-key"),
+        ("key", "Folder", "Its folder in the package: campaigns/<folder>", e.info.key.clone(), "campaign-key"),
     ] {
         field_label(ui, label);
         let mut text = now.clone();
         ui.set_next_item_width(width);
-        if ui.input_text(format!("##{id}"), &mut text).hint(field).build() && text != now {
+        if ui.input_text(format!("##{id}"), &mut text).hint(label).build() && text != now {
             campaign(actions, CampaignEdit::Info(json!({ field: text })));
         }
         ui.set_item_tooltip(tip);
     }
     // Where Save writes: read again when the key, where it came from or
     // the target changes, not every frame (it reads the package).
-    let target = app.edit_target();
-    let key = format!("{target:?}|{}|{:?}", e.info.key, e.source);
+    let target = Some(app.patch_package(None));
+    let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, e.info.key, e.source);
     if st.campaign_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.campaign_place = Some((key, target.as_deref().map(|t| app.campaign_destination(t))));
     }
     let dest = st.campaign_place.as_ref().and_then(|(_, d)| d.clone());
     let collision = dest.as_ref().is_some_and(|d| d.taken.is_some());
-    let refusal = e.refusal().or_else(|| collision.then(|| "A different campaign is saved there: choose below".to_owned()));
+    let own = e.refusal();
+    let refusal = own.clone().or_else(|| collision.then(|| "A different campaign is saved there: choose below".to_owned()));
     controls::action_group(ui, |row| {
         if row.button(&format!("{} New###campaign-new", icon::PLUS), ButtonKind::Secondary) {
             campaign(actions, CampaignEdit::New);
         }
-        if save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions) {
-            st.campaigns = None;
-            st.campaign_place = None;
-        }
+        save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions);
     });
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
-    if save_place(ui, "campaign-save", Saved::Campaign, place, actions) {
-        st.campaigns = None;
-        st.campaign_place = None;
-    }
+    save_place(ui, "campaign-save", Saved::Campaign, place, actions);
     if let Some((package, path)) = &e.source {
         controls::note(ui, &format!("Opened from {path} in {package}"), None);
     }
     theme::section(ui, "Saved campaigns");
-    let list = st.campaigns.get_or_insert_with(|| app.campaigns());
+    let read = format!("{target:?}|{}", app.game_setup.written);
+    if st.campaigns.as_ref().is_none_or(|(k, _)| *k != read) {
+        st.campaigns = Some((read, app.campaigns()));
+    }
+    let list = st.campaigns.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
     // A short note under its heading: the missions beside it ask for the
     // first choice.
     if list.is_empty() {
-        controls::note(ui, "None saved in a package that is on", None);
+        controls::note(ui, "None in your packages yet", None);
     }
     for (i, (package, path, m)) in list.iter().enumerate() {
         let on = e.source.as_ref().is_some_and(|(p, r)| p == package && r == path);
@@ -499,8 +566,15 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
 /// to reorder, and Add mission's level picker.
 pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
-    // Read again once a source opens: the levels are the sources'.
-    let source = app.source().is_some();
+    // Read again once a source opens or closes, the content folder is read
+    // again (a disc or map added, a level imported) or an import starts or
+    // ends: the levels are the catalogue's, which the play path opens from.
+    let source: LevelsRead = (
+        app.source().map(|s| s.path().to_path_buf()),
+        app.halo1_source().map(|s| s.path().to_path_buf()),
+        app.content().map_or(0, |f| std::ptr::from_ref(f) as usize),
+        app.content_progress().is_some(),
+    );
     if st.levels.as_ref().is_some_and(|(read, _)| *read != source) {
         st.levels = None;
     }
@@ -518,28 +592,12 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
         return;
     }
     let width = ui.content_region_avail()[0];
-    if let Some(_c) = theme::combo(ui, "##campaign-add", &format!("{} Add mission...", icon::PLUS), width) {
-        if levels.is_empty() {
-            ui.text_colored(theme::DIM, "No campaign level is installed");
-        }
-        for game in content::campaign_list::GAMES {
-            let of: Vec<&Pickable> = levels.iter().filter(|l| l.game == game).collect();
-            if of.is_empty() {
-                continue;
-            }
-            ui.text_colored(theme::DIM, game_label(game));
-            for l in of {
-                let taken = e.missions.iter().any(|m| m.map == l.map);
-                let _off = theme::off_if(ui, taken, "Already in the campaign");
-                if ui.selectable(format!("{}  {}###add-{}-{}", l.name, l.map, l.game, l.map)) {
-                    campaign(
-                        actions,
-                        CampaignEdit::Add { game: l.game.clone(), map: l.map.clone(), name: l.name.clone(), at: None },
-                    );
-                }
-            }
-        }
+    if controls::action(ui, &format!("{} Add mission\u{2026}", icon::PLUS), "campaign-add") {
+        st.mission_query.clear();
+        ui.open_popup(ADD_MISSION_POPUP);
     }
+    ui.set_item_tooltip("Pick a level of Halo 1, 2 or 3");
+    add_mission_dialog(ui, &e.missions, levels, &mut st.mission_query, actions);
     // Remove keeps the mission whole: Undo Remove (and Edit > Undo) puts
     // it back where it was, settings and all.
     if let Some(r) = e.removed.last() {
@@ -555,6 +613,7 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     let height = theme::control_h() + 6.0;
     let mut drop_at = None;
     for (i, m) in e.missions.iter().enumerate() {
+        let state = camp::mission_state(levels, m);
         let (clicked, hovered, held) = theme::press_box(ui, &format!("###mission-{i}"), [width, height]);
         let [x, y] = ui.item_rect_min();
         {
@@ -563,17 +622,27 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
             theme::paint_face(&dl, [x, y], [x + width, y + height], theme::Face::Bare, theme::Press { selected, hovered, held });
             let ty = y + ((height - ui.text_line_height()) * 0.5).round();
             dl.add_text([x + 8.0, ty], theme::DIM, format!("{}", i + 1));
-            dl.add_text([x + 32.0, ty], theme::TEXT, theme::fit(ui, &m.name, width * 0.5));
+            // The status at the right is measured first; the name takes
+            // the room left, so the two never meet.
             let mut right = game_label(m.game.as_deref().unwrap_or("halo2")).to_owned();
             if let Some(d) = &m.difficulty {
                 right = format!("{d} · {right}");
             }
+            if let Some(word) = mission_word(&state) {
+                right = format!("{} {word} · {right}", icon::ALERT);
+            }
             let rw = theme::caption_width(ui, &right);
-            theme::caption_text(ui, &dl, [x + width - 8.0 - rw, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], theme::DIM, &right);
+            let room = (width - 32.0 - rw - 24.0).max(24.0);
+            dl.add_text([x + 32.0, ty], theme::TEXT, theme::fit(ui, &m.name, room));
+            let ink = if matches!(state, LevelState::Ready) { theme::DIM } else { theme::WARN };
+            theme::caption_text(ui, &dl, [x + width - 8.0 - rw, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], ink, &right);
             // Where a dragged mission would land.
             if st.drag.is_some_and(|d| d != i) && hovered {
                 dl.add_rect([x, y], [x + width, y + 2.0], theme::ACCENT).filled(true).build();
             }
+        }
+        if let Some(why) = state.why() {
+            ui.set_item_tooltip(controls::tooltip(&why));
         }
         if clicked {
             campaign(actions, CampaignEdit::Select(Some(i)));
@@ -596,9 +665,190 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     controls::readout(ui, "Drag a mission to change the order", None);
 }
 
-/// The right of the Campaigns page: the selected mission's settings and
-/// Play from it.
-pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+const ADD_MISSION_POPUP: &str = "Add mission###campaign-add-mission";
+
+/// A mission's state in a word, on its row and in Add mission; none when
+/// it opens.
+fn mission_word(state: &LevelState) -> Option<&'static str> {
+    match state {
+        LevelState::Ready => None,
+        LevelState::NeedsImport => Some("Needs import"),
+        LevelState::Importing => Some("Importing\u{2026}"),
+        LevelState::Unsupported(_) => Some("Can't open"),
+        LevelState::Missing => Some("Missing"),
+    }
+}
+
+/// Add mission's picker: the levels Studio finds, by game, searched; then
+/// the campaign's own missions, which are not offered twice. With no level
+/// to add it says why and offers what fills it (a disc or map, the Imports
+/// page) in place of a search that could find nothing. A pick adds it at
+/// the end and closes.
+fn add_mission_dialog(ui: &Ui, missions: &[content::campaign_list::LevelInfo], levels: &[Pickable], query: &mut String, actions: &mut Vec<Action>) {
+    let mut open = true;
+    let Some(_modal) = controls::auto_dialog(ui, ADD_MISSION_POPUP, Some(&mut open)) else { return };
+    let width = controls::dialog_width(ui, 400.0);
+    let taken = |l: &Pickable| crate::app::game_setup::campaign::mission_taken(missions, &l.map);
+    let free: Vec<&Pickable> = levels.iter().filter(|l| !taken(l)).collect();
+    let mut picked = None;
+    let mut close = false;
+    if free.is_empty() {
+        let (title, detail) = if levels.is_empty() {
+            ("No levels to add", "Studio has no campaign level of Halo 1, 2 or 3 in its game files. Open a Halo 2 disc or map, or bring in Halo 1 and Halo 3 maps on the Imports page")
+        } else {
+            ("No more levels to add", "Every level Studio has is in the campaign. Open more game files, or bring in Halo 1 and Halo 3 maps on the Imports page")
+        };
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+        {
+            let _bold = theme::push_bold(ui);
+            ui.text(title);
+        }
+        ui.text_colored(theme::DIM, detail);
+        drop(_wrap);
+        ui.spacing();
+        controls::action_group(ui, |row| {
+            if row.button("Open disc or map\u{2026}###campaign-add-open", ButtonKind::Primary) {
+                states::press_fix(crate::app::panel_state::Fix::OpenSource);
+                close = true;
+            }
+            if row.button("Imports###campaign-add-imports", ButtonKind::Secondary) {
+                actions.push(Action::OpenPage(crate::app::shell::LinkPage::Imports.key().into()));
+                close = true;
+            }
+        });
+        ui.spacing();
+    } else {
+        ui.set_next_item_width(width);
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        ui.input_text("##campaign-add-search", query).hint("Search levels").build();
+    }
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let hit = |l: &Pickable| {
+        let hay = format!("{} {} {}", l.name, l.map, game_label(&l.game)).to_lowercase();
+        words.iter().all(|w| hay.contains(w.as_str()))
+    };
+    let shown: Vec<&&Pickable> = free.iter().filter(|l| hit(l)).collect();
+    let sections = content::campaign_list::GAMES.iter().filter(|g| shown.iter().any(|l| l.game == **g)).count() + usize::from(!missions.is_empty());
+    let rows = shown.len() + missions.len() + sections + usize::from(!free.is_empty() && shown.is_empty());
+    theme::bounded_list(ui, "##campaign-add-list", width, theme::row_h(), rows, 14, || {
+        if !free.is_empty() && shown.is_empty() {
+            controls::readout(ui, "Nothing matches", Some(theme::FAINT));
+        }
+        for game in content::campaign_list::GAMES {
+            let of: Vec<&&&Pickable> = shown.iter().filter(|l| l.game == game).collect();
+            if of.is_empty() {
+                continue;
+            }
+            controls::drawer::section(ui, &format!("{} to add", game_label(game)), Some(of.len()));
+            for l in of {
+                let id = format!("{}###add-{}-{}", l.name, l.game, l.map);
+                let meta = match mission_word(&l.state) {
+                    Some(word) => format!("{} \u{b7} {}", l.map, word.to_lowercase()),
+                    None => l.map.clone(),
+                };
+                let mut row = controls::drawer::Row::new(&id, &l.name).meta(&meta, theme::FAINT);
+                let why = l.state.why();
+                if let Some(why) = &why {
+                    row = row.tip(why);
+                }
+                if row.draw(ui).clicked {
+                    picked = Some((**l).clone());
+                }
+            }
+        }
+        // What the campaign already plays: not offered again, and marked
+        // where its level is missing or not imported yet, so a mission
+        // Studio lacks never reads as a level to add.
+        if !missions.is_empty() {
+            controls::drawer::section(ui, "In the campaign", Some(missions.len()));
+            for (i, m) in missions.iter().enumerate() {
+                let game = m.game.as_deref().unwrap_or("halo2");
+                let state = camp::mission_state(levels, m);
+                let meta = match mission_word(&state) {
+                    Some(word) => format!("{} \u{b7} {}", game_label(game), word.to_lowercase()),
+                    None => game_label(game).to_owned(),
+                };
+                let why = state.why();
+                let _off = theme::off_if(ui, true, why.as_deref().unwrap_or("Already in the campaign"));
+                let id = format!("{}###add-in-{i}", m.name);
+                controls::drawer::Row::new(&id, &m.name).meta(&meta, theme::FAINT).draw(ui);
+            }
+        }
+    });
+    if close || picked.is_some() || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        ui.close_current_popup();
+    }
+    if let Some(l) = picked {
+        campaign(actions, CampaignEdit::Add { game: l.game, map: l.map, name: l.name, at: None });
+    }
+}
+
+const MISSION_SKULLS_POPUP: &str = "Skulls###mission-skulls-pick";
+
+/// A mission's skull picker: gold, then silver, a row a skull with its
+/// tick box (empty while off), its name and what it does, wrapped; a click
+/// on the row turns it on or off and the dialog stays open. The skulls on
+/// after a click, in the engine's order; none while unchanged.
+fn mission_skulls_dialog(ui: &Ui, all: &[Card], on: &[String]) -> Option<Vec<String>> {
+    let mut open = true;
+    let _modal = controls::auto_dialog(ui, MISSION_SKULLS_POPUP, Some(&mut open))?;
+    let width = controls::dialog_width(ui, 560.0);
+    let is_on = |c: &Card| on.iter().any(|s| s == c.key);
+    let line = ui.text_line_height();
+    let (pad, box_w) = (6.0f32, 16.0f32);
+    let text_w = width - 2.0 * pad - box_w - 10.0 - ui.clone_style().scrollbar_size();
+    let measure = |s: &str| ui.calc_text_size(s)[0];
+    // Each row's effect lines, so its height is known before it is drawn.
+    let rows: Vec<(&Card, Vec<String>)> =
+        all.iter().map(|c| (c, controls::wrap_value(c.effect, text_w, measure))).collect();
+    let content_h: f32 = rows.iter().map(|(_, l)| (1 + l.len()) as f32 * line + 2.0 * pad + 2.0).sum::<f32>() + 2.0 * theme::row_h();
+    let height = content_h.min(ui.main_viewport().work_size()[1] * 0.6).max(4.0 * line);
+    let mut flip = None;
+    theme::fixed_pane(ui, "##mission-skulls-list", [width, height], || {
+        for (gold, title) in [(true, "Gold"), (false, "Silver")] {
+            let of: Vec<&(&Card, Vec<String>)> = rows.iter().filter(|(c, _)| c.gold == gold).collect();
+            let lit = of.iter().filter(|(c, _)| is_on(c)).count();
+            // How many are on, not how many there are: a bare count read
+            // as the tier's size.
+            let heading = if lit == 0 { title.to_owned() } else { format!("{title} \u{b7} {lit} on") };
+            controls::drawer::section(ui, &heading, None);
+            for (c, lines) in of {
+                let [x, y] = ui.cursor_screen_pos();
+                let w = ui.content_region_avail()[0];
+                let h = (1 + lines.len()) as f32 * line + 2.0 * pad;
+                let (clicked, hovered, held) = theme::press_box(ui, &format!("###mission-skull-{}", c.key), [w, h]);
+                let dl = theme::paint();
+                if hovered {
+                    dl.add_rect([x, y], [x + w, y + h], theme::HAIRLINE).rounding(theme::CONTROL_R).filled(true).build();
+                }
+                let lit = is_on(c);
+                theme::paint_tick(&dl, [x + pad, y + pad + ((line - box_w) * 0.5).round()], lit, hovered, held);
+                let tx = x + pad + box_w + 10.0;
+                dl.add_text([tx, y + pad], if lit { theme::TEXT } else { theme::DIM }, c.name);
+                for (n, l) in lines.iter().enumerate() {
+                    dl.add_text([tx, y + pad + (n + 1) as f32 * line], theme::FAINT, l);
+                }
+                if clicked {
+                    flip = Some(c.key);
+                }
+                ui.dummy([0.0, 2.0]);
+            }
+        }
+    });
+    ui.spacing();
+    let done = controls::action(ui, "Done", "mission-skulls-done");
+    if done || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        ui.close_current_popup();
+    }
+    let key = flip?;
+    Some(all.iter().filter(|c| if c.key == key { !is_on(c) } else { is_on(c) }).map(|c| c.key.to_owned()).collect())
+}
+
+/// The right of the Campaigns page: the selected mission, Play from it
+/// and Remove, then its settings.
+pub fn campaign_inspector(ui: &Ui, app: &App, st: &GameSetupUi, actions: &mut Vec<Action>) {
     let e = &app.game_setup.campaign;
     let Some((i, m)) = e.selected.and_then(|i| e.missions.get(i).map(|m| (i, m))) else {
         // With no mission the centre asks for the first one: this pane
@@ -610,6 +860,49 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let set = |actions: &mut Vec<Action>, v: serde_json::Value| campaign(actions, CampaignEdit::Set { index: i, set: v });
     theme::section(ui, &m.name);
     controls::readout(ui, &format!("{} · {}", game_label(m.game.as_deref().unwrap_or("halo2")), m.map), None);
+    // The game's start takes none of the settings below from Studio: the
+    // button says what it does, Open level or Start level with defaults.
+    // A mission whose level does not open (missing, or its source not
+    // imported) offers no Open: one line says why, with the action that
+    // fixes it. They come first, so the settings never push them out of
+    // sight.
+    let open = app.campaign_mission_open(&m.map);
+    let state = st.levels.as_ref().map_or(LevelState::Ready, |(_, levels)| camp::mission_state(levels, m));
+    let why = state.why();
+    if let Some(why) = &why {
+        let line = format!("{} {}", icon::ALERT, mission_word(&state).unwrap_or_default());
+        ui.text_colored(theme::WARN, &line);
+        ui.set_item_tooltip(controls::tooltip(why));
+    }
+    controls::action_group(ui, |row| {
+        let label = if open { "Start level with defaults" } else { "Open level" };
+        if row.primary_action_off(&format!("{} {label}", icon::PLAY), "mission-play", why.as_deref()) {
+            send(actions, SetupAction::PlayMission(i));
+        }
+        let does = if open { "Start the editor's game on this level" } else { "Open this mission's level; then this starts the editor's game on it" };
+        if why.is_none() {
+            row.ui().set_item_tooltip(controls::tooltip(&format!("{does}. {}", camp::MISSION_SETTINGS_NOT_SENT)));
+        }
+        match &state {
+            LevelState::NeedsImport => {
+                if row.button("Imports###mission-imports", ButtonKind::Secondary) {
+                    actions.push(Action::OpenPage(crate::app::shell::LinkPage::Imports.key().into()));
+                }
+            }
+            LevelState::Missing => {
+                if row.button("Open disc or map\u{2026}###mission-open-source", ButtonKind::Secondary) {
+                    states::press_fix(crate::app::panel_state::Fix::OpenSource);
+                }
+            }
+            // Importing ends on its own; a source Studio cannot open has
+            // nothing to offer.
+            LevelState::Ready | LevelState::Importing | LevelState::Unsupported(_) => {}
+        }
+        if row.button(&format!("{} Remove###mission-remove", icon::TRASH), ButtonKind::Danger) {
+            campaign(actions, CampaignEdit::Remove(i));
+        }
+    });
+    ui.spacing();
     ui.text_colored(theme::DIM, "Difficulty");
     let mut options = vec!["Player's"];
     options.extend(["Easy", "Normal", "Heroic", "Legendary"]);
@@ -627,48 +920,36 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     if let Some(n) = choice(ui, &seats, "mission-coop", on) {
         set(actions, json!({"coop": if n == 0 { serde_json::Value::Null } else { json!(n) }}));
     }
+    // The skulls in a line, how many and which, and Choose…, a picker of
+    // all of them: 21 chips would push the rest of the pane away.
     theme::section(ui, "Skulls");
-    controls::action_group(ui, |row| {
-        for card in cards(&content::skull_set::SkullSet::new("")).iter() {
-            let on = m.skulls.iter().any(|s| s == card.key);
-            let glyph = Some((icon::SHIELD, if card.gold { GOLD } else { SILVER }));
-            let width = controls::filter_chip_width(row.ui(), Some(icon::SHIELD), card.name);
-            if row.item(width, |ui| controls::filter_chip(ui, glyph, card.name, &format!("mission-skull-{}", card.key), on)) {
-                let mut next: Vec<String> = m.skulls.iter().filter(|s| *s != card.key).cloned().collect();
-                if !on {
-                    next.push(card.key.to_owned());
-                }
-                set(actions, json!({"skulls": if next.is_empty() { serde_json::Value::Null } else { json!(next) }}));
-            }
-        }
-    });
+    let all = cards(&content::skull_set::SkullSet::new(""));
+    let names: Vec<&str> = all.iter().filter(|c| m.skulls.iter().any(|s| s == c.key)).map(|c| c.name).collect();
+    let line = if names.is_empty() { "None on".to_owned() } else { format!("{} on: {}", names.len(), names.join(", ")) };
+    let shown = theme::fit(ui, &line, ui.content_region_avail()[0]);
+    ui.text_colored(if names.is_empty() { theme::DIM } else { theme::TEXT }, &shown);
+    if shown != line && ui.is_item_hovered() {
+        ui.set_item_tooltip(controls::tooltip(&line));
+    }
+    if controls::action(ui, "Choose skulls\u{2026}", "mission-skulls") {
+        ui.open_popup(MISSION_SKULLS_POPUP);
+    }
+    if let Some(next) = mission_skulls_dialog(ui, &all, &m.skulls) {
+        set(actions, json!({"skulls": if next.is_empty() { serde_json::Value::Null } else { json!(next) }}));
+    }
     theme::section(ui, "Start and end");
     let width = ui.content_region_avail()[0];
     let mut start = m.start.unwrap_or(0);
-    if controls::count_bar(ui, "mission-start", "Start", &mut start, 0, 15, width) {
+    if controls::count_bar(ui, "mission-start", "Starting location", &mut start, 0, 15, width) {
         set(actions, json!({"start": start}));
     }
     ui.set_item_tooltip("The starting location the mission begins at (0: the level's own first)");
+    field_label(ui, "Ends at trigger volume");
     let mut end = m.end.clone().unwrap_or_default();
     ui.set_next_item_width(width);
-    if ui.input_text("##mission-end", &mut end).hint("end trigger volume (the level's own end)").build() {
+    if ui.input_text("##mission-end", &mut end).hint("The level's own end").build() {
         set(actions, json!({"end": if end.is_empty() { serde_json::Value::Null } else { json!(end) }}));
     }
-    ui.spacing();
-    // The game's start takes none of the settings above from Studio: the
-    // button says what it does, Open level or Start level with defaults.
-    let open = app.campaign_mission_open(&m.map);
-    controls::action_group(ui, |row| {
-        let label = if open { "Start level with defaults" } else { "Open level" };
-        if row.button(&format!("{} {label}###mission-play", icon::PLAY), ButtonKind::Primary) {
-            send(actions, SetupAction::PlayMission(i));
-        }
-        let does = if open { "Start the editor's game on this level" } else { "Open this mission's level; then this starts the editor's game on it" };
-        row.ui().set_item_tooltip(controls::tooltip(&format!("{does}. {}", camp::MISSION_SETTINGS_NOT_SENT)));
-        if row.button(&format!("{} Remove###mission-remove", icon::TRASH), ButtonKind::Danger) {
-            campaign(actions, CampaignEdit::Remove(i));
-        }
-    });
 }
 
 // ---- Map modes ----
@@ -742,7 +1023,7 @@ fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<Str
     });
     let place = match saved {
         Some((package, path)) => format!("{path} in {package}"),
-        None => "Not saved yet: Save writes the map variant to the edit target".to_owned(),
+        None => "Not saved yet".to_owned(),
     };
     let ink = if dirty { theme::WARN } else { theme::DIM };
     let text = if dirty { format!("Unsaved changes · {place}") } else { place };
@@ -779,7 +1060,9 @@ const FF_PAGES: [&str; 3] = ["Map", "Waves", "Rules"];
 /// crates, the wave table, and the set's rules.
 pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     if let Some(why) = app.map_mode_blocker() {
-        states::empty(ui, &format!("Firefight: {why}"));
+        if states::empty_action(ui, &format!("Firefight: {why}"), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+        }
         return;
     }
     app.firefight_tool();
@@ -1140,7 +1423,9 @@ fn siege_entry(ui: &Ui, id: &str, name: &str, selected: bool, phase: i32, phases
 /// row that selects it and moves it to another phase.
 pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(why) = app.map_mode_blocker() {
-        states::empty(ui, &format!("Siege: {why}"));
+        if states::empty_action(ui, &format!("Siege: {why}"), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+        }
         return;
     }
     app.siege_tool();
@@ -1386,20 +1671,28 @@ fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mu
 pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let info = app.game_type_info();
     let Some(mode) = info.map_mode else {
-        states::empty(
-            ui,
-            &format!(
-                "{} has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge.",
-                app.rules.display_name()
-            ),
-        );
+        // The way to what sets this game type's map: Forge, which works on
+        // the open map; with none open, the map comes first.
+        let name = app.rules.display_name();
+        let what = "has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge";
+        if app.session.is_open() {
+            if states::empty_action(ui, &format!("{name} {what}."), "Open Forge") {
+                actions.push(Action::OpenForge);
+            }
+        } else if states::empty_action(ui, &format!("{name} {what} on an open map."), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+        }
         return;
     };
-    ui.text_wrapped(mode.authors());
-    if controls::ghost(ui, "Show on the map", "type-map-setup-show") {
-        send(actions, SetupAction::OpenMode(mode));
+    ui.text_colored(theme::DIM, mode.authors());
+    // With no map that can take it, the editor below says what to open;
+    // a button that could only say the same is not drawn.
+    if app.map_mode_blocker().is_none() {
+        if controls::ghost(ui, "Show on the map", "type-map-setup-show") {
+            send(actions, SetupAction::OpenMode(mode));
+        }
+        ui.set_item_tooltip("Open this editor beside the World, with its marks drawn on the map");
     }
-    ui.set_item_tooltip("Open this editor in the Map home, with its overlay in the viewport");
     match mode {
         MapMode::Firefight => firefight_panel(ui, app, st, actions),
         MapMode::Siege => siege_panel(ui, app, actions),

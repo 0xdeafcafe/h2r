@@ -74,6 +74,7 @@ mod camera_track_tests;
 mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
+mod changes_tests;
 mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;
@@ -387,6 +388,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_RENAME | m::CHANGE_REVERT => {
+            // The invented tree and package `kit-test`, whose journal holds
+            // one change, `c-0001`: the patch `patches.add` writes.
+            assets_tests::tree(&app.tags_root());
+            assets_tests::package(&t.path("data/packages/kit-test"));
+            app.start_index();
+            app.wait_index();
+            call(
+                api,
+                app,
+                m::PATCHES_ADD,
+                json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
+            );
+        }
         m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
@@ -454,6 +469,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::PACKAGE_PATCH_ADD => {
             *app = crate::app::tag_tests::app(&t.0).0;
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
+        }
+        // Unsorted holds one patch; `br` is where a move takes it.
+        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+            c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
+            let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
+            app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
         }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
@@ -2336,8 +2357,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, "campaign-evolved.import" | "campaign-evolved.import.progress")
                     && e.code == code::REFUSED => {}
-            // No edit target is set here; app/ground_tests.rs sets one.
-            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
+            // With no edit target the save goes to Unsorted; the invented
+            // map has no labels placed for the check to pass
+            // (app/ground_tests.rs places them).
+            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))
@@ -2491,6 +2514,13 @@ fn every_method_in_methods_has_a_test() {
             // (`director::run::tests` runs them on a fake link).
             (None, Err(e))
                 if matches!(d.name, m::DIRECTOR_START | m::DIRECTOR_STOP | m::DIRECTOR_OBS | m::DIRECTOR_ACT | m::DIRECTOR_RATE | m::INCURSION_OBS | m::INCURSION_ACT)
+                    && e.code == code::REFUSED => {}
+            // The examples name content this test's data holds none of: an
+            // IoStore container (`campaign_evolved_import.rs`'s tests refuse
+            // a missing source) and a store level's tags (`sandbox_preview.rs`'s
+            // tests refuse uninstalled content).
+            (None, Err(e))
+                if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview")
                     && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {

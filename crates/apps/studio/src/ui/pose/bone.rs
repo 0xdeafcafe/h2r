@@ -14,10 +14,8 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gp
     let tabs_h = theme::control_h() + 4.0;
     // The tabs in a box of their own, so the fold stands beside them.
     let spacing = ui.clone_style().item_spacing()[1];
-    ui.child_window("##pose-right-tabs")
-        .size([tabs_w, tabs_h + spacing])
-        .flags(dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || {
+    let still = dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+    crate::theme::scroll_region(ui, "##pose-right-tabs", [tabs_w, tabs_h + spacing], still, dear_imgui_rs::ChildFlags::NONE, "the tabs, beside the fold", || {
             if let Some(i) = controls::section_tabs(ui, "pose-right-tabs", &names, at) {
                 app.pose.panels.right = RightTab::ALL[i];
             }
@@ -32,7 +30,7 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gp
     match app.pose.panels.right {
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
-            background_card(ui, app);
+            background_card(ui, app, st);
             lighting_card(ui, app, st, gpu);
         }
     }

@@ -421,7 +421,7 @@ that contains the level, a `raw` entry with owner `pixels`.
   textures (see "The native refresh").
 - During a stroke the editor sends mip 0's changed bytes as the stroke
   goes, one request in flight at a time, and the rebuilt mips at the stroke's end. A request line is at
-  most 1 MiB (`MAX_LINE`, `crates/extensions/agent/src/server.rs`), so
+  most 1 MiB (`agent_proto::MAX_REQUEST_LINE`, `crates/extensions/agent/src/server.rs`), so
   the editor splits a larger plan into batches of at most 256 KiB of raw
   bytes (`raw_sync::BATCH_RAW_BYTES`); each raw entry stands alone, so a
   split level shows in parts over a few frames. `edit.stage.put` is not
@@ -713,7 +713,12 @@ reads the new bytes and writes its own copy at the same boundary.
   revision on the receipt (`Baseline::placed`);
   `play/objects/drive/placements.rs` sends it, one at a time, and keeps
   the block under Reload with the game's reason when refused or when the
-  answer is lost.
+  answer is lost. Which blocks it owns is worked out for the document as
+  it is now before Pending is published (`Play::own_placements`, from
+  `refresh_pending` and each frame's placement pass), so the frame that
+  adds or removes a placement never leaves the block's layout row under
+  After reload, which the own game's fan-out would load the level for
+  (`placements::tests::an_add_in_the_own_game_is_live_not_a_reload`).
 - `play/raw_sync.rs` diffs the Modeling tool's patches
   (`GeometrySession::changes_live`, each `RawWrite` naming its section and
   each patch carrying the file's bytes as `was`) and the Textures tool's

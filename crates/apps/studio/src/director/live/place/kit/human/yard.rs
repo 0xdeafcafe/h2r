@@ -7,7 +7,7 @@ use super::{
     raised, slab, wall,
 };
 
-pub(super) fn signal(kit: &mut Kit, y: f32, s: f32, roof: f32) -> Result<(), String> {
+pub(super) fn control_port(kit: &mut Kit, y: f32, s: f32) -> Result<(), String> {
     let mut jambs = vec![slab([121.53, y], [0.9, 4.78], 2.32, 0.4)];
     let mut markers = vec![slab([121.26, y], [0.54, 3.54], 2.25, 0.25)];
     for edge in [-1., 1.] {
@@ -28,8 +28,11 @@ pub(super) fn signal(kit: &mut Kit, y: f32, s: f32, roof: f32) -> Result<(), Str
                 vec![slab([117., y + s * 1.22], [2.6, 0.51], 0.04, 0.06)],
             ),
         ],
-    )?;
+    )
+}
 
+pub(super) fn signal(kit: &mut Kit, y: f32, s: f32, roof: f32) -> Result<(), String> {
+    control_port(kit, y, s)?;
     // A field relay on a low, strapped skid. The two steel stays rise
     // from opposite ends to the same collar on the telescoping mast.
     raised(kit, roof, |top| {

@@ -780,6 +780,69 @@ fn background_pings_are_accepted_by_the_signed_in_server() {
     assert_eq!(w.hle.server_status().last_error, 0);
 }
 #[test]
+fn a_player_logon_runs_the_sign_in_hooks_once_with_the_state_let_go() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = Server::new();
+    let account = server.account("Test Player");
+    let mut w = World::new(&server.embedded.url, &[&account]);
+    let runs = Arc::new(AtomicUsize::new(0));
+    let (seen, hle, xuid) = (Arc::clone(&runs), Arc::downgrade(&w.hle), account.xuid.0);
+    w.hle.on_sign_in(Arc::new(move || {
+        // The HLE's state is free (this read takes it) and the player is
+        // in: the game types' list can be asked for from here.
+        let hle = hle.upgrade().expect("the HLE is alive");
+        assert_eq!(hle.signed_in_account(0).map(|(x, _)| x.0), Some(xuid));
+        seen.fetch_add(1, Ordering::SeqCst);
+    }));
+    let h = w.begin(&[0]);
+    assert_eq!(runs.load(Ordering::SeqCst), 0, "not before the server answers");
+    assert_eq!(w.wait(h), CONNECTED);
+    assert_eq!(runs.load(Ordering::SeqCst), 1, "once the logon is connected");
+    assert_eq!(w.call("XOnlineTaskContinue", &[h]), CONNECTED);
+    assert_eq!(w.call("XOnlineLogonTaskGetResults", &[h]), CONNECTED);
+    assert_eq!(runs.load(Ordering::SeqCst), 1, "polling a connected logon runs nothing more");
+    // The title signs out (as it does before it loads the main menu) and
+    // in again: the hooks run again.
+    assert_eq!(w.call("XOnlineTaskClose", &[h]), 0);
+    assert_eq!(w.call("XOnlineLogon", &[USERS, DATA + 0x4000, 1, 0, OUT]), 0);
+    let h = w.u32(OUT);
+    assert_eq!(w.wait(h), CONNECTED);
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn a_sign_in_hooks_fetch_on_a_thread_of_its_own_finds_the_players_session() {
+    // What the variant store's hook does (game_variants::on_sign_in): ask
+    // for the player's game types and map variants off the game thread,
+    // from the client that signed in, while the title keeps pumping.
+    let server = Server::new();
+    let account = server.account("Fetcher");
+    let mut w = World::new(&server.embedded.url, &[&account]);
+    let (tx, rx) = mpsc::channel();
+    let hle = Arc::downgrade(&w.hle);
+    w.hle.on_sign_in(Arc::new(move || {
+        let (hle, tx) = (hle.upgrade().expect("the HLE is alive"), tx.clone());
+        std::thread::spawn(move || {
+            let wait = Duration::from_secs(3);
+            let _ = tx.send((hle.my_game_types(wait).map(|v| v.len()), hle.my_map_variants(wait).map(|v| v.len())));
+        });
+    }));
+    let h = w.logon();
+    let limit = Instant::now() + Duration::from_secs(10);
+    let (types, maps) = loop {
+        match rx.try_recv() {
+            Ok(got) => break got,
+            Err(mpsc::TryRecvError::Empty) => {
+                assert!(Instant::now() < limit, "the hook's fetch did not answer");
+                assert_eq!(w.call("XOnlineTaskContinue", &[h]), CONNECTED);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => panic!("the hook's fetch ended without an answer: {e}"),
+        }
+    };
+    assert_eq!(types, Ok(0), "the player has published no game types");
+    assert_eq!(maps, Ok(0), "nor map variants");
+}
+#[test]
 fn signout_cleanup_and_user_change_remove_only_the_selected_accounts() {
     let server = Server::new();
     let a = server.account("First");

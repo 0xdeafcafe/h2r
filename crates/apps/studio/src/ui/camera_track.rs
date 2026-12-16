@@ -138,7 +138,7 @@ fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&s
         track::with(|e| e.live = onto);
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Each edit is written onto the paired game's loaded track of this path (camera_track.select {live} picks another), so its third-person camera follows");
+        ui.set_item_tooltip("Edits go to the game's loaded track of this path; camera_track.select {live} picks another");
     }
 }
 

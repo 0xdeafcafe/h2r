@@ -12,7 +12,11 @@
 //!   on a fast host; this is what makes 60 Hz look like 60 Hz);
 //! * guest behind by more than `max_lag` (a slow host, a breakpoint, a long
 //!   load): rebase, so the game slows down rather than fast-forwarding later
-//!   to catch up;
+//!   to catch up. The rebase forgives all but half the allowance
+//!   ([`rebase_keep`]): guest time moves in jumps (an idle advance to the
+//!   next vblank deadline takes no wall time), so a rebase to zero lag in
+//!   the middle of a frame would read the frame's next jump as a lead and
+//!   sleep a game that is behind real time;
 //! * otherwise run.
 //!
 //! [`PacePolicy::Scaled`] holds guest time to a fixed multiple of wall time
@@ -87,7 +91,8 @@ pub enum PacePolicy {
     RealTime {
         /// Guest time may run this far ahead before the guest thread sleeps.
         max_lead: Duration,
-        /// Guest time may fall this far behind before the pacer rebases.
+        /// Guest time may fall this far behind before the pacer rebases. A
+        /// rebase leaves half of it standing ([`rebase_keep`]).
         max_lag: Duration,
     },
     /// Hold guest time to `speed` times wall time. The allowances are in
@@ -147,6 +152,24 @@ impl Default for PacePolicy {
     }
 }
 
+/// The lag a rebase leaves standing: half the lag allowance (50 ms at
+/// [`PacePolicy::REAL_TIME`]).
+///
+/// Guest time moves in jumps the wall clock does not see: the kernel
+/// charges work as it runs, then advances to the next vblank deadline when
+/// every thread is idle (`kernel/src/threads.rs`, "idle: clock to
+/// deadline"), up to two 60 Hz fields in a 30 Hz frame. A rebase lands
+/// wherever the lag crossed the allowance, mostly mid-frame. Rebased to
+/// zero lag, the rest of that frame's jumps read as a lead of up to a frame
+/// and the guest thread slept although the game was behind real time, once
+/// every few frames for as long as it stayed slow. Half the allowance
+/// covers those jumps, so a guest behind real time never sleeps; a guest
+/// that recovers runs at most that far ahead before it sleeps again, within
+/// what `max_lag` already lets it make up.
+pub fn rebase_keep(max_lag: Duration) -> Duration {
+    max_lag / 2
+}
+
 /// What the guest thread should do now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaceAction {
@@ -154,7 +177,8 @@ pub enum PaceAction {
     Run,
     /// Guest is ahead: sleep this long, then continue.
     Sleep(Duration),
-    /// Guest fell behind by `lag`; the pacer rebased and the lag is forgiven.
+    /// Guest fell behind by `lag`; the pacer rebased and forgave all of it
+    /// but [`rebase_keep`].
     Rebased { lag: Duration },
 }
 
@@ -167,7 +191,7 @@ pub struct PaceStats {
     pub slept: Duration,
     /// Rebases after falling behind.
     pub rebases: u64,
-    /// Largest lag forgiven by a rebase.
+    /// Largest lag a rebase met.
     pub worst_lag: Duration,
 }
 
@@ -231,7 +255,8 @@ impl Pacer {
         }
         if real > guest + max_lag {
             let lag = real - guest;
-            self.origin = Some((guest_ticks, wall));
+            // `wall - w0 > max_lag`, so `wall` exceeds the keep.
+            self.origin = Some((guest_ticks, wall - rebase_keep(max_lag)));
             self.stats.rebases += 1;
             self.stats.worst_lag = self.stats.worst_lag.max(lag);
             return PaceAction::Rebased { lag };
@@ -560,11 +585,83 @@ mod tests {
             p.decide(16 * MS, ms(300)),
             PaceAction::Rebased { lag: ms(284) }
         );
-        // Guest continues at real speed from the new origin: one frame ahead
-        // of wall means a sleep, not a free run to "catch up" 284 ms.
-        assert_eq!(p.decide(33 * MS, ms(301)), PaceAction::Sleep(ms(16)));
+        // The rebase leaves half the allowance (50 ms) standing: a frame's
+        // jump of guest time 1 ms later is still behind wall time, so no
+        // sleep.
+        assert_eq!(p.decide(33 * MS, ms(301)), PaceAction::Run);
+        // A guest that runs fast again makes up those 50 ms and no more,
+        // not the 284 ms it lost: 60 ms of guest against 51 ms of wall is
+        // a sleep.
+        assert_eq!(p.decide(76 * MS, ms(301)), PaceAction::Sleep(ms(9)));
         assert_eq!(p.stats().rebases, 1);
         assert_eq!(p.stats().worst_lag, ms(284));
+    }
+
+    /// A 30 Hz guest on a host slower than real time: each frame charges
+    /// its work in slices as the wall clock runs, then idles to the next
+    /// two 60 Hz vblank deadlines in jumps that take no wall time (the
+    /// kernel's idle advance). However the frame time sits against the
+    /// 33.3 ms budget, and wherever in the frame a rebase lands, the guest
+    /// thread never sleeps: the game is behind real time throughout. A
+    /// rebase to zero lag slept here after every rebase that landed late in
+    /// a frame's work.
+    #[test]
+    fn a_guest_behind_real_time_never_sleeps() {
+        let v = VBlank::HZ60;
+        for frame_ms in [34u64, 36, 40, 45, 60, 72, 90, 150] {
+            let mut p = Pacer::new(PacePolicy::REAL_TIME);
+            let (mut guest, mut wall) = (0u64, Duration::ZERO);
+            p.decide(guest, wall);
+            let slices = 6u64;
+            for _ in 0..600 {
+                for _ in 0..slices {
+                    // 1.5 ms of guest work a slice, 9 ms a frame.
+                    guest += 15 * MS / 10;
+                    wall += Duration::from_micros(frame_ms * 1000 / slices);
+                    assert!(!matches!(p.decide(guest, wall), PaceAction::Sleep(_)), "{frame_ms} ms");
+                }
+                for _ in 0..2 {
+                    guest = v.next_after(guest);
+                    assert!(!matches!(p.decide(guest, wall), PaceAction::Sleep(_)), "{frame_ms} ms");
+                }
+            }
+            assert_eq!(p.stats().sleeps, 0, "{frame_ms} ms");
+            if frame_ms >= 36 {
+                assert!(p.stats().rebases > 0, "{frame_ms} ms");
+            }
+        }
+    }
+
+    /// The same frame loop on a host faster than real time is held to the
+    /// vblanks exactly as before: it sleeps off each frame's lead, never
+    /// rebases, and wall time ends within the lead allowance of guest time.
+    #[test]
+    fn a_held_30hz_frame_loop_sleeps_its_remainder() {
+        let v = VBlank::HZ60;
+        for frame_ms in [5u64, 15, 25, 31] {
+            let mut p = Pacer::new(PacePolicy::REAL_TIME);
+            let (mut guest, mut wall) = (0u64, Duration::ZERO);
+            p.decide(guest, wall);
+            for _ in 0..600 {
+                for _ in 0..6 {
+                    guest += 15 * MS / 10;
+                    wall += Duration::from_micros(frame_ms * 1000 / 6);
+                    if let PaceAction::Sleep(d) = p.decide(guest, wall) {
+                        wall += d;
+                    }
+                }
+                for _ in 0..2 {
+                    guest = v.next_after(guest);
+                    if let PaceAction::Sleep(d) = p.decide(guest, wall) {
+                        wall += d;
+                    }
+                }
+            }
+            let target = ticks_to_duration(guest);
+            assert!(wall + ms(2) >= target && wall <= target + ms(1), "{frame_ms}: {wall:?} {target:?}");
+            assert_eq!(p.stats().rebases, 0, "{frame_ms} ms");
+            assert!(p.stats().sleeps >= 600, "{frame_ms} ms");
+        }
     }
 
     #[test]

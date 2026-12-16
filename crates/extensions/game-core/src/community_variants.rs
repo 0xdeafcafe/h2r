@@ -801,6 +801,175 @@ pub fn finish_record(
     raw[ext::AT..ext::AT + ext::LEN].copy_from_slice(block);
 }
 
+// ---- after sign-in: the store's new variants appended in place ----
+
+/// The `goof` tag the last load extended, for [`plan_append`]; 0 before
+/// the first load.
+static LOADED_GOOF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The page an append is staged in: the new entries' pairs from its start,
+/// then their entries, then the stand-in `goof` header the loader reads
+/// (docs/formats/variants/community-gametypes.md, "After sign-in"). Each
+/// append writes it afresh: the loader reads it only while it runs.
+pub const APPEND_BASE: u32 = 0xa0fd_c000;
+pub const APPEND_SIZE: u32 = 0x4000;
+/// The `goof` header the loader reads: up to the built-ins' address at
+/// `+0x2c` (its names' `unic` reference at `+0x20`).
+const GOOF_HEAD: u32 = 0x30;
+
+/// An append [`plan_append`] staged: the stand-in `goof` to hand the
+/// loader, and the listing to commit once it has run.
+pub struct Append {
+    pub goof: u32,
+    pub entries: usize,
+    pub listed: Vec<crate::game_variants::inject::Listed>,
+    pub lines: Vec<String>,
+}
+
+/// Stages the store's variants that the last load did not list, to file
+/// them as built-ins now: their pairs and entries in [`APPEND_BASE`], and
+/// a copy of the loaded `goof` header whose built-ins are just them.
+/// `merged_at` is where the load put the merged block.
+/// `None` when there is nothing to add, no load has extended `goof` (its
+/// built-ins are not our merged block), the content list is full, or a
+/// read or write fails.
+pub fn plan_append<M: Mem>(
+    m: &mut M,
+    goof: u32,
+    merged_at: u32,
+    store: &crate::game_variants::store::Store,
+    offered: &HashMap<u32, Vec<i32>>,
+) -> Option<Append> {
+    if goof == 0 || m.u32(goof + GOOF_BUILTINS + 4)? != merged_at {
+        return None;
+    }
+    let list = m.u32(crate::tweakers::BUILTIN_LIST)?;
+    if list == 0 {
+        return None;
+    }
+    let room = MAX_BUILTINS.saturating_sub(m.u32(list)?) as usize;
+    let (entries, listed, lines) = crate::game_variants::inject::more_entries(store, offered, room);
+    if entries.is_empty() {
+        return None;
+    }
+    let head_at = stage_append(m, goof, &entries, APPEND_BASE, APPEND_SIZE)?;
+    Some(Append { goof: head_at, entries: entries.len(), listed, lines })
+}
+
+/// Writes `entries` for the loader in the page at `base` (`size` bytes):
+/// their pairs from its start, then their entries, then a copy of `goof`'s
+/// header whose built-ins are just them. The whole batch is laid out and
+/// checked against the page first, so a batch that does not fit writes
+/// nothing. The header's address, or `None` when the batch does not fit
+/// or a read or write fails.
+pub fn stage_append<M: Mem>(m: &mut M, goof: u32, entries: &[NewEntry], base: u32, size: u32) -> Option<u32> {
+    let end = base as u64 + size as u64;
+    let mut at = base as u64;
+    let mut pairs = Vec::with_capacity(entries.len());
+    let mut block = Vec::new();
+    for e in entries {
+        let bytes: Vec<u8> = e
+            .pairs
+            .iter()
+            .flat_map(|(s, v)| s.to_le_bytes().into_iter().chain(v.to_le_bytes()))
+            .collect();
+        let next = at + bytes.len() as u64;
+        if next > end {
+            return None;
+        }
+        block.extend_from_slice(&e.encode(at as u32));
+        pairs.push((at as u32, bytes));
+        at = next;
+    }
+    let block_at = at;
+    let head_at = (block_at + block.len() as u64 + 0xf) & !0xf;
+    if head_at + GOOF_HEAD as u64 > end {
+        return None;
+    }
+    let (block_at, head_at) = (block_at as u32, head_at as u32);
+    let mut head = [0; GOOF_HEAD as usize];
+    if !m.rd(goof, &mut head) {
+        return None;
+    }
+    for (at, bytes) in &pairs {
+        if !m.wr(*at, bytes) {
+            return None;
+        }
+    }
+    if !m.wr(block_at, &block) {
+        return None;
+    }
+    let off = GOOF_BUILTINS as usize;
+    head[off..off + 4].copy_from_slice(&(entries.len() as u32).to_le_bytes());
+    head[off + 4..off + 8].copy_from_slice(&block_at.to_le_bytes());
+    m.wr(head_at, &head).then_some(head_at)
+}
+
+/// The hook on every screen request (`SCREEN_REQUEST`, outermost): when
+/// the store holds variants the last load did not list (a sign-in's Live
+/// fetch landed after the menu loaded), the loader files them as
+/// built-ins first, so the list the request opens shows them; then the
+/// request goes on, through the whole chain, with its own return address.
+fn on_screen_request(c: &mut hooks::Call<'_>) -> Result<hooks::Flow, runtime::GuestFault> {
+    if IN_ORIGINAL.load(Ordering::SeqCst) {
+        return Ok(hooks::Flow::Continue);
+    }
+    let goof = LOADED_GOOF.load(Ordering::SeqCst);
+    if goof == 0 {
+        say_append(0, "no load has extended the built-in list yet");
+        return Ok(hooks::Flow::Continue);
+    }
+    let Some(offered) = last_offered() else {
+        say_append(0, "no load has extended the built-in list yet");
+        return Ok(hooks::Flow::Continue);
+    };
+    let (plan, held) = {
+        let store = crate::game_variants::store();
+        let store = store.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = Arc::clone(c.ctx.runtime());
+        let mut mem = rt.memory();
+        (plan_append(&mut *mem, goof, ENTRIES_AT, &store, &offered), store.entries().len())
+    };
+    let Some(plan) = plan else {
+        say_append(held, "none the last load did not list (a Live fetch lands in the store first)");
+        return Ok(hooks::Flow::Continue);
+    };
+    say_append(held, "appending");
+    for line in &plan.lines {
+        eprintln!("{line}");
+    }
+    // Listed now: the loader asks the strings for their names.
+    let n = plan.entries;
+    crate::game_variants::inject::commit_more(plan.listed);
+    let fake = plan.goof;
+    c.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
+        Box::pin(async move {
+            let entry = cx.entry();
+            IN_ORIGINAL.store(true, Ordering::SeqCst);
+            let called = cx.call(guest_layout::entry::GuestCall::new(BUILTINS_LOAD).args([fake])).await;
+            IN_ORIGINAL.store(false, Ordering::SeqCst);
+            called?;
+            match cx.write(|m| write_blocks(m)) {
+                Ok(_) => logging::info!(target: "community_variants", "game variants: {n} added to the built-in list after the menu loaded"),
+                _ => logging::warn!(target: "community_variants", "game variants: {n} added after the menu loaded; their records name no script"),
+            }
+            // The request itself, as if nothing came first.
+            Ok(guest_layout::entry::Ret::tail(entry.eax, guest_layout::points::SCREEN_REQUEST.base).with_ecx(entry.ecx))
+        })
+    })
+}
+
+/// Says what the screen request's append found, once each time it changes
+/// (the store's size or the reason): every screen request runs it.
+fn say_append(held: usize, what: &'static str) {
+    static LAST: std::sync::Mutex<Option<(usize, &'static str)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != Some((held, what)) {
+        *last = Some((held, what));
+        logging::info!(target: "community_variants", "screen request: {held} in the variant store; {what}");
+    }
+}
+
 // ---- hooks ----
 
 /// Set while the wrapper's own call of `0x149f88` is on its way: that
@@ -870,6 +1039,14 @@ impl hooks::Feature for GuestCalls {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
+        // Outermost, so the hooks inside it see the request with its own
+        // return address when it goes on ([`on_screen_request`]).
+        b.raw()
+            .before(&guest_layout::points::SCREEN_REQUEST, "store variants that came after the load", on_screen_request)
+            .first();
+        // The listing the appended records name goes with the guest memory
+        // (`game_variants::inject::save_listed`); the loaded `goof` is
+        // checked against guest memory before each use.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
@@ -896,6 +1073,7 @@ pub fn install_with_live(
         crate::variant_options::SIZE,
         Permissions::RW,
     )?;
+    rt.memory().map_zeroed(APPEND_BASE, APPEND_SIZE, Permissions::RW)?;
     // Resolve the originals first: `resolve_original` takes the dispatch
     // read lock, which `edit_dispatch` holds for writing.
     let (load, strings, numbers) = (
@@ -951,6 +1129,7 @@ pub fn install_with_live(
                     // page (docs/formats/variants/community-gametypes.md, "The merged block").
                     let offer = offer.unwrap_or_default();
                     remember_offered(&offer);
+                    LOADED_GOOF.store(goof, Ordering::SeqCst);
                     let retail = mem.u32(goof + GOOF_BUILTINS).unwrap_or(0);
                     let room = (MAX_BUILTINS.saturating_sub(retail) as usize).saturating_sub(ours.len());
                     let (stored, lines) = {

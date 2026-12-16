@@ -65,10 +65,12 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
     };
     assert_eq!(status(&mut api, &mut app)["state"], "new");
     let params = json!({"doc": doc, "action": "wave"});
-    assert_eq!(
-        code_of(api.call(&mut app, m::ANIM_SAVE, params.clone())),
-        code::NO_TARGET
-    );
+    // No edit target: the save goes to Unsorted (`scratch`), and the
+    // window's Save does too, without asking.
+    let unsorted = call(&mut api, &mut app, m::ANIM_SAVE, params.clone());
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    let scratch = t.path("data/packages/scratch");
+    assert!(scratch.join(unsorted["source"].as_str().unwrap()).is_file());
     let action = Action::SaveAnimation {
         doc,
         placement: Some(crate::app::anim::DraftPlacement {
@@ -77,7 +79,7 @@ fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
         }),
     };
     app.dispatch(action);
-    assert!(app.edits.picker.is_some());
+    assert!(app.edits.picker.is_none(), "nothing asks");
     app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("mine".into())));
     assert!(app.edits.picker.is_none());
     let dir = t.path("data/packages/mine");

@@ -88,11 +88,15 @@ impl Layout {
             items: Vec::new(),
         };
         self.rocks(&mut kit, patches)?;
+        let first = kit.items.len();
         if self.index != 0 {
             self.facility(&mut kit)?;
             self.side_room(&mut kit)?;
         } else if !matches!(self.opening(), Some(Opening::Beach | Opening::Alpine)) {
             self.lookout(&mut kit)?;
+        }
+        if let Some(shape) = self.design.shape {
+            self.sanctuary(&mut kit, first, shape);
         }
         let gate = self.monuments(&mut kit)?;
         Ok((kit.items, gate))

@@ -879,19 +879,22 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     let rows = |labels: &[&str], focus: u32| Rows {
         rows: labels.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect(),
         focus: Some(focus),
+        across: false,
     };
     let lobby = ["START GAME", "GAME SETUP"];
+    // The audit names the lobby's two buttons `across`.
+    let lobby_at = |focus: u32| Rows { across: true, ..rows(&lobby, focus) };
     let setup = ["Change Level...", "Change Difficulty..."];
     let levels = ["The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "Halo", "Assault on the Control Room"];
     // Nothing pressed until the lobby's rows are read with a focus.
     assert!(presses(&mut d, &mut t, 3000).is_empty());
-    d.rows(t, Rows { focus: None, ..rows(&lobby, 0) });
+    d.rows(t, Rows { focus: None, ..lobby_at(0) });
     assert!(presses(&mut d, &mut t, 2000).is_empty(), "no focus yet");
-    d.rows(t, rows(&lobby, 0));
+    d.rows(t, lobby_at(0));
     // Side by side: RIGHT, not DOWN.
     assert_eq!(presses(&mut d, &mut t, 3000), ["right", "a"], "Game Setup");
     // Rows read before the presses settled are not taken.
-    d.rows(t, rows(&lobby, 1));
+    d.rows(t, lobby_at(1));
     t += 2000;
     d.rows(t, rows(&setup, 0));
     assert_eq!(presses(&mut d, &mut t, 3000), ["a"], "Change Level");
@@ -909,7 +912,7 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     d.rows(t, Rows::default());
     assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "back to the lobby");
     t += 2000;
-    d.rows(t, rows(&lobby, 1));
+    d.rows(t, lobby_at(1));
     assert_eq!(presses(&mut d, &mut t, 3000), ["left"], "to Start Game");
     assert!(matches!(d.step, Step::Lobby { .. }));
     assert!(presses(&mut d, &mut t, 4000).is_empty());

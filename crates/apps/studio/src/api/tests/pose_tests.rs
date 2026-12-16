@@ -251,10 +251,63 @@ fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
     let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
     assert_eq!(back, first, "reset is the stage's own");
 
-    for bad in [json!({"kind": "sky"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
+    for bad in [json!({"kind": "space"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
         let e = api.call(&mut app, m::POSE_BACKGROUND, bad.clone()).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
     }
-    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "sky"})).unwrap_err();
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "space"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_skies_list_the_source_s_maps_and_the_sky_is_the_character_s_until_one_is_picked() {
+    let (_t, mut app, mut api) = open("pose-skies");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let skies = call(&mut api, &mut app, m::POSE_SKIES, json!({}));
+    assert!(skies["groups"].is_array(), "{skies}");
+    let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "sky"}));
+    assert_eq!(first["kind"], "sky", "{first}");
+    assert_eq!(first["sky_picked"], false, "the character's own map's sky: {first}");
+    assert_eq!(first["sky"], skies["current"], "{first} {skies}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"sky": "nowhere"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"sky": 3})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    if let Some(map) = app.maps().first().cloned() {
+        let picked = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"sky": map.to_uppercase()}));
+        assert_eq!((picked["sky"].as_str(), picked["sky_picked"].as_bool()), (Some(map.as_str()), Some(true)), "a map by name in any case: {picked}");
+        let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"sky": null}));
+        assert_eq!(back["sky_picked"], false, "{back}");
+    }
+    // The sky's turn: degrees, wrapped to -180..180; null leaves it to the sky.
+    let turned = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": 400.0}));
+    assert_eq!(turned["sky_turn"], 40.0, "{turned}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": null}));
+    assert_eq!(own["sky_turn"], Value::Null, "{own}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"turn": "left"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": -90.0}));
+    let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
+    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("studio"), Some(false)), "{reset}");
+    assert_eq!(reset["sky_turn"], Value::Null, "reset leaves the turn to the sky: {reset}");
+}
+
+#[test]
+fn pose_level_takes_a_map_a_spot_a_facing_and_its_light() {
+    let (_t, mut app, mut api) = open("pose-level");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let level = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "Level", "facing": 400.0, "level_light": false}));
+    assert_eq!((level["kind"].as_str(), level["level_picked"].as_bool()), (Some("level"), Some(false)), "the character's own map's level: {level}");
+    assert_eq!((level["level_facing"].as_f64(), level["level_light"].as_bool()), (Some(40.0), Some(false)), "{level}");
+    assert_eq!(level["spot"], Value::Null, "the level's first spot until one is picked: {level}");
+    for bad in [json!({"facing": "left"}), json!({"level": "nowhere"}), json!({"level": 3}), json!({"spot": 3}), json!({"level_light": 1})] {
+        let e = api.call(&mut app, m::POSE_BACKGROUND, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    let e = api.call(&mut app, m::POSE_SPOT_SAVE, json!({"name": "  "})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "a spot needs a name: {e}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"facing": null}));
+    assert_eq!(own["level_facing"], Value::Null, "{own}");
+    let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
+    assert_eq!((reset["kind"].as_str(), reset["level_picked"].as_bool(), reset["level_light"].as_bool()), (Some("studio"), Some(false), Some(true)), "{reset}");
 }

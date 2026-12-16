@@ -492,7 +492,9 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     let element = (r32(cx, bsp + 0xc4) as i32 > 0).then(|| r32(cx, bsp + 0xc8)).filter(|&p| p != 0);
     let data = element.map(|p| NetData::read(cx, p));
     let world = element.zip(data.as_ref()).map(|(handle, d)| World { handle, net: d.net() });
-    let filter = r32(cx, b + 0x70);
+    // `2c2060` hands its sweeps and traces the address of the state's refused edges (`mov edx, [ebp+8]; add edx, 0x70`),
+    // which `26c590` passes to `270600` as the set: the address, not the words there.
+    let filter = b + 0x70;
     let request = SmoothRequest {
         clearance: rf(cx, b),
         start: rv3(cx, b + 0x14),

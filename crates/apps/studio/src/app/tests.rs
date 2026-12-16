@@ -616,7 +616,7 @@ fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
 }
 
-/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// Blind-5 ux #23: the unsaved list (the Changes page's) holds an unsaved playlist,
 /// the row Quit asks about, rather than saying it holds nothing.
 #[test]
 fn the_pending_edits_drawer_lists_unsaved_documents() {
@@ -797,7 +797,7 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
     assert_eq!(app.save_target(), SaveTarget::Nothing);
     app.dispatch(Action::OpenSource(map));
     move_flag(&mut app, 7.0);
-    assert_eq!(app.save_target(), SaveTarget::EditTarget(Some("scratch".into())));
+    assert_eq!(app.save_target(), SaveTarget::EditTarget("scratch".into()));
     app.dispatch(Action::Save);
     assert!(app.edits.picker.is_none(), "nothing was asked");
     assert!(app.is_dirty());
@@ -840,7 +840,7 @@ fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
     move_flag(&mut app, 7.0);
-    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+    let SaveTarget::EditTarget(id) = app.save_target() else {
         panic!("a disc map saves to the edit target: {:?}", app.save_target());
     };
 
@@ -1286,7 +1286,9 @@ fn go_to_anything_finds_every_voice_and_every_editor() {
     assert_eq!(app.voices.doc.as_deref(), Some("cortana"));
     assert_eq!(app.voices.pane, voices::Pane::Setup);
 
-    // Each editor has a command in Go to anything.
+    // Each editor has a command in Go to anything, Playlists for a Live
+    // admin only (`api::tests::playlists_tests`).
+    app.live_account = crate::app::live_account::tests::admin();
     let editors = palette(&app, "open editor:");
     assert_eq!(editors.total(Kind::Command), Surface::EDITORS.len());
     let playlists = palette(&app, "open editor playlists").entries.remove(0);
@@ -1570,7 +1572,8 @@ fn an_items_double_click_opens_the_editor_of_what_it_builds() {
     assert_eq!(app.front_doc(), Some(Doc::Rules));
     assert!(app.rules.opened);
     assert_eq!(app.doc_id(Doc::Rules), "item:items:0");
-    assert_eq!(app.doc_title(Doc::Rules), "hill.rules");
+    // The tab is named by the script's `rules "Hill"` line.
+    assert_eq!(app.doc_title(Doc::Rules), "Hill");
     assert_eq!(app.doc_tool(Doc::Rules), ToolKind::Playlists);
 
     // The `variant` item of the same script opens the script editor too,

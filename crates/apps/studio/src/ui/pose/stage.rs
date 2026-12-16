@@ -36,10 +36,8 @@ const SETTLE: u8 = 3;
 pub(super) fn stage_region(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, size: [f32; 2]) {
     let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0, 0.0]));
-    ui.child_window("##pose-stage")
-        .size(size)
-        .flags(dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || stage(ui, app, gpu, st, c));
+    let still = dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+    crate::theme::scroll_region(ui, "##pose-stage", size, still, dear_imgui_rs::ChildFlags::NONE, "the stage's canvas", || stage(ui, app, gpu, st, c));
 }
 
 /// The stage's camera and points this frame.
@@ -115,7 +113,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, background: app.pose.background, light: app.pose.light.rig, game: true };
+    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, level: 0, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -182,7 +180,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
 fn game_picture(
     app: &App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn,
 ) -> Option<ExternalTextureId> {
-    use crate::app::pose_stage::Route;
+    use crate::app::pose_stage::{Route, SkyRoute};
     let Some(ctx) = gpu.ctx else {
         st.notice = Notice::Preview("this window has no GPU context for the game's renderer".to_owned());
         return None;
@@ -199,6 +197,39 @@ fn game_picture(
             return None;
         }
     };
+    // The Sky background's sky, loaded off the UI thread; the character
+    // stands over the clear until it is in, the card saying so.
+    st.sky_line = None;
+    if drawn.background.kind == crate::app::pose_background::Kind::Sky {
+        match app.pose_sky_map() {
+            None => st.sky_line = Some("Pick a map whose sky to show".to_owned()),
+            Some(map) => match st.game.sky_route(app, &map, ctx, false) {
+                SkyRoute::Ready => {}
+                SkyRoute::Loading => {
+                    st.sky_line = Some(format!("Loading {}'s sky\u{2026}", app.pose_sky_title(&map)));
+                    crate::perf::keep_drawing("pose-sky-load");
+                }
+                SkyRoute::Failed(why) => st.sky_line = Some(format!("{}'s sky did not load: {why}", app.pose_sky_title(&map))),
+            },
+        }
+    }
+    // The Level background's level, loaded off the UI thread; the
+    // character stands over the clear until it is in.
+    st.level_line = None;
+    if drawn.background.kind == crate::app::pose_background::Kind::Level {
+        match app.pose_level_map() {
+            None => st.level_line = Some("Pick a map whose level to stand in".to_owned()),
+            Some(map) => match st.game.level_route(app, &map, app.pose.spot.as_ref(), ctx, false) {
+                SkyRoute::Ready => {}
+                SkyRoute::Loading => {
+                    st.level_line = Some(format!("Loading {}\u{2026}", app.pose_sky_title(&map)));
+                    crate::perf::keep_drawing("pose-level-load");
+                }
+                SkyRoute::Failed(why) => st.level_line = Some(format!("{} did not load: {why}", app.pose_sky_title(&map))),
+            },
+        }
+    }
+    let drawn = Drawn { sky: st.game.sky_id(), level: st.game.level_id(), ..drawn };
     if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
     }
@@ -665,10 +696,16 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             None => {}
         }
     }));
+    // While the Level background's level loads, a 2 pt activity line along
+    // the stage's top, the card and the chip saying which.
+    let level_loading = st.level_line.clone().filter(|l| l.starts_with("Loading"));
+    if level_loading.is_some() {
+        ui.get_window_draw_list().add_rect([host[0], host[1]], [host[0] + host[2], host[1] + 2.0], theme::ACTIVITY).filled(true).build();
+    }
     // An empty corner bar would draw as a bare strip: with no chip to show
     // there is none, and the key map stands on the corner itself.
     let pins = app.pose.pins.len();
-    let quiet = matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty());
+    let quiet = (matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty())) && level_loading.is_none();
     let chips = if quiet && pins == 0 {
         [host[0] + dock::CORNER_INSET, host[1] + host[3] - dock::CORNER_INSET, 0.0, 0.0]
     } else {
@@ -679,6 +716,11 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 ui.same_line();
             }
         };
+        if let Some(line) = &level_loading {
+            next(ui);
+            controls::count_badge(ui, Mark::Font(icon::MAP), line);
+            ui.set_item_tooltip("The level loads off the stage's thread; the character stands over the clear until it is in");
+        }
         match &st.notice {
             Notice::None => {}
             Notice::Game(gaps) if gaps.is_empty() => {}
@@ -686,17 +728,17 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 next(ui);
                 let n = gaps.len();
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), &format!("{n} {} not as in game", if n == 1 { "part" } else { "parts" }));
-                ui.set_item_tooltip(gaps.join("\n"));
+                crate::ui::controls::tooltip_data(ui, &gaps);
             }
             Notice::Loading => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview quality while the game's renderer loads");
-                ui.set_item_tooltip("The game's renderer is loading the character and compiling its shaders; the preview stands in until it draws");
+                ui.set_item_tooltip("The game's renderer is loading the character and its shaders; the preview stands in");
             }
             Notice::Preview(why) => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Shown in preview quality");
-                ui.set_item_tooltip(format!("Shown in preview quality: {why}."));
+                ui.set_item_tooltip(format!("Shown in preview quality: {why}"));
                 ui.same_line();
                 if theme::button(ui, "Try again##pose-renderer-retry", ButtonKind::Secondary) {
                     st.game.retry();

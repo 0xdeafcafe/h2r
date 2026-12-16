@@ -70,7 +70,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
-| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, reset?}` ([The Pose page](agent-api-pose.md)) |
+| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}`, `skies {query?}` ([The Pose page](agent-api-pose.md)) |
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
@@ -162,7 +162,7 @@ Notes on some:
   picks the window's tab. `rules.set` reaches the text widget even while
   someone is typing in it, and leaves the keyboard where it is.
   `rules.save` and `doc.save {doc: "rules"}` write a `rules` item in the
-  edit target and answer `NO_TARGET` when it is unset. A `path` in
+  edit target (with none, Unsorted, `scratch`). A `path` in
   `rules.save` exports a copy. For a package save, `reload` overrides
   the editor's Reload on save switch.
   `rules.reload` compiles and verifies the text here, queues the blob for
@@ -222,7 +222,8 @@ Notes on some:
   [...]}` for the root or a block element such as `parts[1]`. Offsets
   such as `+0x8[1]` also select a block element. The rows are the field
   panel's (`fields::rows`, [tag-editing.md](../tag-editing.md)), in its
-  order: the named rows, then the Unnamed fields group's (padding last);
+  order: the named rows, then the Unnamed fields group's (unnamed and
+  reserved fields; padding is not a row);
   `unnamed: false` leaves those out. Each row has `name`, `offset` in
   bytes, `kind`, `size` in bytes, `value`, `description` (the
   definition's `doc` text, or null), `evidence` (its meaning text),
@@ -480,9 +481,10 @@ Notes on some:
   tag opens on. The `tab` param shows a tab and `view` a view of the kind
   tab (a view alone is the kind tab's), each refused naming the ones the
   tag has; the page in front takes the tab when it is the tag's, and the
-  field sheet shows the kind tab's tag view or the form. `scope` is the
-  head's scope chip, `{package, label, reach, maps}` (`reach` its words,
-  `every map (4)`, `maps` null while the index is not ready); `state` is
+  field sheet shows the kind tab's tag view or the form. `scope` is where
+  the tag's saves go, `{package, label, reach, maps}`: `package` and `label`
+  the head's package chip, `reach` where they apply (`every map (4)`, the
+  Save receipt's **Applies to**), `maps` null while the index is not ready; `state` is
   `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
   `read_only` the reason nothing here can be changed, null when it can.
   `path` is the element shown (by field
@@ -663,7 +665,7 @@ Notes on some:
   |---|---|---|
   | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
   | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
-  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's) |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's); `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
   | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
   | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |

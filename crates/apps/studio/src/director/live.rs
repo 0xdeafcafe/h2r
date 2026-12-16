@@ -316,7 +316,7 @@ impl Handle {
                     // Neural proposals run on the game worker with its current sample.
                     // Never start a conversation or a listener for this source.
                     if config.neural_seed.is_some() {
-                        return play::drive(&mut game, &task, &config, tx);
+                        return play::drive(&mut game, &task, &config, tx, Some(&endpoint));
                     }
                     let ai = task.clone();
                     let session = config.clone();
@@ -324,7 +324,7 @@ impl Handle {
                         .name("incursion-rush".into())
                         .spawn(move || send_observations(&ai, session, rx))
                         .map_err(|e| e.to_string())?;
-                    let result = play::drive(&mut game, &task, &config, tx);
+                    let result = play::drive(&mut game, &task, &config, tx, None);
                     // No further game writes. Wait for this session to drop its
                     // scoped listener before a new run can acquire the same game.
                     let _ = worker.join();

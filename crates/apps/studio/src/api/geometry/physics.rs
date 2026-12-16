@@ -30,7 +30,6 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
     }
     let tag = tag_fields::resolve(app, p)?;
     if method == m::MODEL_PHYSICS_SET {
-        tag_fields::no_target(app)?;
         let invalid = |what| err(code::INVALID_PARAMS, what);
         let kind = match p.str("kind")? {
             "sphere" => ShapeType::Sphere,

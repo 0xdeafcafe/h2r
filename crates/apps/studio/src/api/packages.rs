@@ -23,24 +23,24 @@ pub(super) fn refuse(r: Refusal) -> RpcError {
     }
 }
 
-/// Resolve the package for a save without opening the window's picker.
+/// The package a save goes to (`App::save_package`): `package`, else the
+/// edit target, else Unsorted (`scratch`), made when it is not there.
 pub(super) fn save_target(app: &App, package: Option<&str>) -> Result<String, RpcError> {
-    package.map(str::to_owned).or_else(|| app.edit_target()).ok_or_else(|| {
-        err(code::NO_TARGET, crate::app::edit_target::NO_TARGET)
-    })
+    app.save_package(package).map_err(|why| err(code::FAILED, why))
 }
 
-/// `id`, else the edit target; with neither, `NO_TARGET`.
-fn id_or_target(app: &App, p: &P) -> Result<String, RpcError> {
-    match p.opt_str("id")? {
-        Some(id) => Ok(id.to_owned()),
-        None => doc::target(&app.data_root()).ok_or_else(|| {
-            err(
-                code::NO_TARGET,
-                "no id was given and there is no edit target: package.target {id} sets one",
-            )
-        }),
+/// `v` naming the package it was saved in: `package` added when the reply
+/// has none, so a save that went to Unsorted answers `package: "scratch"`.
+pub(super) fn named(mut v: Value, package: &str) -> Value {
+    if let Some(o) = v.as_object_mut() {
+        o.entry("package").or_insert_with(|| Value::from(package));
     }
+    v
+}
+
+/// `id`, else the edit target, else Unsorted (`scratch`), as a save goes.
+fn id_or_target(app: &App, p: &P) -> Result<String, RpcError> {
+    save_target(app, p.opt_str("id")?)
 }
 
 /// The maps a build starts from: `map` of the open source, or all of them.
@@ -339,6 +339,9 @@ fn handle(app: &mut App, method: &str, p: &P) -> Reply {
         m::PACKAGE_BUILD => build(app, p),
         m::PACKAGE_PLAY => play(app, p),
         m::PACKAGE_EXPORT => {
+            if p.str("id")? == crate::app::patch_store::SCRATCH {
+                return Err(err(code::REFUSED, crate::app::patch_store::UNSORTED_OFF));
+            }
             let out = std::path::Path::new(p.str("out")?);
             super::docs::outside_git(out)?;
             if out.extension().is_some_and(|x| x.eq_ignore_ascii_case(::workspace::h2pkg::EXT)) {

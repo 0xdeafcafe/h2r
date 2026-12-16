@@ -36,6 +36,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
@@ -188,6 +189,7 @@ mod voice_inventory;
 mod nodes;
 mod chain;
 mod patches;
+mod changes;
 mod workspace;
 
 #[cfg(test)]
@@ -455,6 +457,34 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"kit-test"}"#,
     ),
     def(
+        m::CHANGE_LIST,
+        "A package's history (`package`, else the package new changes join): its journal's changes, newest first, without their rows. Each has its id (`c-0001`), name, time (UTC), author (`owner`, or the socket caller: `agent`, `agent:<session>`, `chat`, `director`), the change it reverts or the package it moved rows from or to, the tags (`keys`) and files it touched and its row count. `by` keeps one author's changes (`agents`: every author but `owner`); `tag` keeps the changes that touched that tag. `total` counts every change. A package with no journal has none",
+        r#"{"package?":"string","by?":"string (an author, or agents)","tag?":"string (<group>:<path>)"}"#,
+        r#"{"package":"string","changes":"[{id,name,at,by,reverts?,moved_from?,moved_to?,keys,files,count}]","total":"integer"}"#,
+        r#"{"package":"kit-test"}"#,
+    ),
+    def(
+        m::CHANGE_READ,
+        "One change of a package's journal with its rows: `field` rows (the patch, the tag `key`, the `field`, `maps`, and its `disc`, `before` and `after` values; no `before` is a field the package did not hold, no `after` a line taken out), `patch` rows (a whole patch `add`, `replace` or `remove`, kept whole in `before` and `after`) and `file` rows (a package file `add`, `replace` or `remove`, its bytes before and after by SHA-256 with their sizes, and the manifest `item` it added or took out)",
+        r#"{"id":"string (c-0001)","package?":"string"}"#,
+        r#"{"package":"string","change":"{id,name,at,by,reverts?,moved_from?,moved_to?,keys,files,count,rows:[{kind: field|patch|file,...}]}"}"#,
+        r#"{"id":"c-0001","package":"kit-test"}"#,
+    ),
+    def(
+        m::CHANGE_RENAME,
+        "Give a change of a package's journal a name of one line (at most 200 characters). Studio names each change from its rows; this replaces it",
+        r#"{"id":"string","name":"string","package?":"string"}"#,
+        r#"{"package":"string","change":"{id,name,at,by,keys,files,count,rows}"}"#,
+        r#"{"id":"c-0001","name":"BR fires faster","package":"kit-test"}"#,
+    ),
+    def(
+        m::CHANGE_REVERT,
+        "Revert a change of a package's journal: each row's `before` goes back (a field's value, a whole patch, a file's bytes and its manifest entry), written and lowered as a Save is, and recorded as a new change `Reverted \"<name>\"` whose `reverts` names it. Refused (REFUSED, with why) when a later change wrote a place the change wrote (revert that one first), or a place no longer holds what the change left (a write outside the journal)",
+        r#"{"id":"string","package?":"string"}"#,
+        r#"{"package":"string","reverted":"string","change":"{id,name,at,by,reverts,keys,files,count,rows}"}"#,
+        r#"{"id":"c-0001","package":"kit-test"}"#,
+    ),
+    def(
         m::PACKAGE_LIST,
         "The package set in load order, then the packages that are off: id, name, PackageId, origin (baked or local), dir, on or off and why, always_on, item counts by kind, scopes, whether it is the edit target and whether it is editable; the set's problems, its content hash and the edit target",
         "{}",
@@ -512,7 +542,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_TARGET,
-        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it answer NO_TARGET",
+        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it write to Unsorted (`scratch`) and answer `package: \"scratch\"`",
         r#"{"id?":"string","clear?":"boolean"}"#,
         r#"{"target":"string|null","name?":"string","dir?":"string","stale?":"string","why?":"string"}"#,
         r#"{"id":"kit-test"}"#,
@@ -572,6 +602,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","by":"integer"}"#,
         r#"{"order":"[string]","loaded":"[string]","left_out":"[{package,why}]","effect":"{live,reload,maps}"}"#,
         r#"{"id":"kit-test","by":-1}"#,
+    ),
+    def(
+        m::CHANGE_ROWS,
+        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
+        r#"{"package":"scratch"}"#,
+    ),
+    def(
+        m::CHANGE_MOVE,
+        "Move rows (`change.rows`' row ids) from one local package to another, `to`, or to a package made from `new_name`: a patch's lines are filed in the other package as Save files a draft, an item moves whole with its files. A row that cannot move stays with why in `left`; the rest move. Both packages say the move in the Log",
+        r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
+        r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
+        r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -764,7 +808,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edits in the edit target as patches",
+        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
         r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,
@@ -835,7 +879,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_CAPTURE,
         "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"content|engine","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"maps|modes|assets","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1093,7 +1137,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is the heading a Content row sits under (Scenario, Game setup, Library, Imports). `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now; an item that is off carries `why`, the reason its tooltip shows (the menus, the command bar and this list read the same one). `group` is a menu bar menu's submenu or section (File > Sources, Game > Inspect); the ribbons Maps, Modes and Assets have none. `menu` keeps one menu (a word of its name: File, View, Game, Maps, Modes, Assets, Account), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
         r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,why?,current,methods?}]"}"#,
         r#"{"menu":"file"}"#,
@@ -1504,6 +1548,7 @@ impl Api {
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
+            "change" => changes::call(app, method, &p),
             "problems" => problems::call(app, method, &p),
             "tag" if matches!(method, m::TAG_NEW_FROM | m::TAG_TAKE) => patches::bring(app, method, &p),
             "tag" => tags::call(app, method, &p),
@@ -1801,7 +1846,11 @@ impl Api {
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();
-            let r = self.call_as(app, &b, &inc.request.method, inc.request.params.clone());
+            // Its package writes are the session's in the journal.
+            let by = format!("agent:{}", b.session);
+            let r = crate::app::package_journal::as_by(&by, || {
+                self.call_as(app, &b, &inc.request.method, inc.request.params.clone())
+            });
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
@@ -1840,11 +1889,21 @@ impl Api {
         if !parks || inc.request.id.is_none() {
             // `command.run` runs a row's method under the Chat's scope too.
             self.commands.chat = chat;
-            let mut r = if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
-                director::as_director(|| self.handle(app, inc.request.clone()))
-            } else {
-                self.handle(app, inc.request.clone())
+            // A socket call's package writes are an agent's in the journal
+            // (`app::package_journal`); the window's own are the owner's.
+            let by = match inc.actor {
+                scope::Actor::Chat => "chat",
+                scope::Actor::Director => "director",
+                scope::Actor::Incursion(_) => "incursion",
+                _ => "agent",
             };
+            let mut r = crate::app::package_journal::as_by(by, || {
+                if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
+                    director::as_director(|| self.handle(app, inc.request.clone()))
+                } else {
+                    self.handle(app, inc.request.clone())
+                }
+            });
             self.commands.chat = false;
             if let Some(w) = watch {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);

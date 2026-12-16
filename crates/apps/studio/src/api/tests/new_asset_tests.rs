@@ -256,9 +256,10 @@ fn a_new_icon_is_made_at_its_size_previewed_and_kept_in_the_package() {
     assert!(sent.prompt.contains("icon") && sent.prompt.contains("a round blue badge"), "{}", sent.prompt);
     assert!(sent.prompt.contains("transparent background"), "{}", sent.prompt);
 
-    // Keep names a package when there is no edit target.
-    let r = api.call(&mut app, "asset.new.keep", json!({}));
-    assert_eq!(refusal(r).0, code::NO_TARGET);
+    // With no package and no edit target, Keep goes to Unsorted (`scratch`).
+    let loose = call(&mut api, &mut app, "asset.new.keep", json!({"tag": "ui\\icons\\loose_badge"}));
+    assert_eq!(loose["package"], "scratch", "{loose}");
+    assert!(t.path("data/packages/scratch/package.toml").is_file());
 
     let kept = call(&mut api, &mut app, "asset.new.keep", json!({"package": "mine"}));
     assert_eq!(kept["tag"], "tag:bitm:ui\\icons\\a_round_blue_badge");

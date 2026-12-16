@@ -528,7 +528,7 @@ fn fact_grid(ui: &Ui, cells: &[Fact]) {
         drop(dl);
         if ui.is_mouse_hovering_rect(at, [at[0] + FACT_W, at[1] + line]) {
             match (tip, shown != *value) {
-                (Some(t), true) => ui.tooltip_text(format!("{value}\n{t}")),
+                (Some(t), true) => crate::ui::controls::tooltip_data_now(ui, &[value.as_str(), t.as_str()]),
                 (Some(t), false) => ui.tooltip_text(t),
                 (None, true) => ui.tooltip_text(value),
                 (None, false) => {}

@@ -684,7 +684,7 @@ impl Studio {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, pose) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose);
+        let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -697,7 +697,7 @@ impl Studio {
                 }
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
-            LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
+            LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
             LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
@@ -818,7 +818,7 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
-            // The Packages bench owns its one title (`package_bar::stack_screen`).
+            // The Changes page owns its one title (`changes_page::screen`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
             // Strings and Fonts own their one title (`controls::page_header`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
@@ -1308,13 +1308,11 @@ impl Studio {
                     });
                 });
             }
-            (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
+            (Address::Other { kind, rest }, _) if kind == "pkg" || kind == "patch" => {
+                let named = (kind == "pkg").then(|| rest.clone());
                 let dialogs = self.dialogs;
-                let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app, false);
-                });
+                let window = pinned(ui.window("Changes###bench-packages"), r, WindowFlags::empty());
+                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), dialogs, actions));
             }
             _ => {
                 let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());

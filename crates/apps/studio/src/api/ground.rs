@@ -36,7 +36,7 @@ impl Provider for Ground {
             ),
             def(
                 m::GROUND_SAVE,
-                "Writes the labels placed on the open map to the edit target as a `map` item (onto this map, served as `name`, default `<map>-ai`) with a ground file; the game builds the AI ground over it when it prepares its maps, so nothing is built here and the built ground is not saved. The edits the target holds for the open map are taken by the new map too. NO_TARGET with no edit target; REFUSED when the name is not a map name or is the open map's; NO_DOCUMENT with no map open",
+                "Writes the labels placed on the open map to the edit target as a `map` item (onto this map, served as `name`, default `<map>-ai`) with a ground file; the game builds the AI ground over it when it prepares its maps, so nothing is built here and the built ground is not saved. The edits the target holds for the open map are taken by the new map too. With no edit target it goes to Unsorted (`scratch`). REFUSED when the name is not a map name or is the open map's; NO_DOCUMENT with no map open",
                 r#"{"name?":"string (the new map's name: letters, digits, '_' and '-')"}"#,
                 r#"{"package":"string","name":"string","item":"integer","file":"string (the ground file in the package)","labels":"integer","changed":"boolean"}"#,
                 r#"{"name":"example-ai"}"#,
@@ -104,10 +104,7 @@ fn save(app: &mut App, p: &P) -> Reply {
     if app.ground_state() == GroundState::NoMap {
         return Err(err(code::NO_DOCUMENT, "no map is open"));
     }
-    let saved = app.save_ground(name).map_err(|e| {
-        let no_target = e == crate::app::edit_target::NO_TARGET;
-        err(if no_target { code::NO_TARGET } else { code::REFUSED }, e)
-    })?;
+    let saved = app.save_ground(name).map_err(|e| err(code::REFUSED, e))?;
     Ok(json!({
         "package": saved.package,
         "name": saved.name,

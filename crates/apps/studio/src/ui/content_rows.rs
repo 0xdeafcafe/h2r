@@ -1,10 +1,10 @@
-//! What the Content and Engine menus' rows do that no [`Action`] of its own
-//! does: the Games home, the tag views, the lightmaps section, the game
-//! type editors and the Engine's tests of the open level. The pages (Tag
-//! library, Imports, the Engine pages) are [`Action::OpenPage`]. The bar
+//! What the bar's and menus' rows do that no [`Action`] of its own does:
+//! the Games home, the tag views, the lightmaps section, the game type
+//! editors and the engine's tests of the open level. The pages (Tag
+//! library, Imports, the Inspect pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
-//! (docs/apps/studio/frame.md, "Content menu").
+//! (docs/apps/studio/frame.md, "Menus").
 
 use serde_json::Value;
 
@@ -14,23 +14,23 @@ use crate::app::{Action, App};
 /// A menu row run by [`run`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Row {
-    /// Content > Scenarios: the picker of scenarios (the window's popup).
+    /// Maps > Scenarios: the picker of scenarios (the window's popup).
     Maps,
-    /// Content > Games: Home.
+    /// File > Games: Home.
     Games,
-    /// Content > All: every tag of every kind, with no filter.
+    /// The command bar's Clear tag filters: every tag of every kind, with no filter.
     All,
-    /// Content > Scenario tags: the open scenario's tags.
+    /// Scenario tags: the open scenario's tags.
     MapTags,
-    /// Content > Lightmaps: the World's Environment tool on its Bake section.
+    /// Maps > Lightmaps: the World's Environment tool on its Bake section.
     Lightmaps,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,
-    /// Engine > Playtests and Simulations.
+    /// Playtests and Simulations.
     EngineSimulations,
     EnginePhysics,
     MapReview,
-    /// Engine > Patches.
+    /// Game > Pending edits.
     EnginePatches,
 }
 

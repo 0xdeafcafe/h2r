@@ -1,6 +1,6 @@
 # Studio content and workspace controls
 
-Status: Built. The Content menu, drawer, chain, commands and package stack share the open workspace.
+Status: Built. The bar's ribbons, drawer, chain, commands and package stack share the open workspace.
 Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
@@ -95,23 +95,31 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ## Content
 
-### Content menu
+### Ribbons
 
-**Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag library, Strings, Fonts, Captures), **Game
-content** (Game content, Game variants, Clips, Skulls, Campaigns) and
-**Sources** (Games, Imports). Each row shows its explanation, or why it is
-off, and the page in front is marked ([frame.md](frame.md#menus)).
-**Game content** lists every game type, a row per `.rules` file, with its presets; a Firefight or Siege row also has its
-map setup ([game-setup.md](game-setup.md#game-content)). The sky and water
-are the level's Environment tool's (**View → Environment**, Shift+Cmd+L;
-the command bar finds **Place water**); **File → New picture** holds the
-picture generator and its Codex settings. The rules script editor,
-Firefight and Siege are command bar rows.
+The bar's three ribbons are one list each, with no group headings:
 
-Game variants opens Game content: a game type's presets are on its page,
-under Presets. Playlists are a Live admin's, under the bar's **Live** menu
-([editor-play.md](editor-play.md#playlists)).
+| Ribbon | Rows |
+|---|---|
+| **Maps** | Scenarios, New scenario..., Forge, Lightmaps |
+| **Modes** | Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists |
+| **Assets** | Tag library, Strings, Fonts, UI screens, HUD, Pose, Extract, Captures |
+
+Each row shows its explanation, or why it is off, and the page in front
+is marked ([frame.md](frame.md#menus)). Only Forge and Lightmaps need an
+open scenario. **Game types** lists every game type, a row per `.rules`
+file, with its presets under Presets on its page; a Firefight or Siege
+row also has its map setup ([game-setup.md](game-setup.md#game-content)).
+**Captures** holds Theater's clips. **Playlists** is drawn for a Live
+admin alone, and is also under the bar's **Live** menu
+([editor-play.md](editor-play.md#playlists)). The running game's pages
+(Session, Rendering, Objects, VR) are **Game → Inspect**; Games and
+Imports... are **File → Sources**.
+
+The sky and water are the level's Environment tool's (**View →
+Environment**, Shift+Cmd+L; the command bar finds **Place water**);
+**File → New picture** holds the picture generator and its Codex
+settings.
 
 ### Drawer
 
@@ -137,7 +145,7 @@ show the same glyph and count.
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
 | Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (the tag, field and change; where it applies; **Maps…**, **Revert**, a switch), what the game already holds, the edits waiting for it by effect |
+| Game sync | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
@@ -187,13 +195,14 @@ search.
 
 Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads group codes, type words, pasted paths (`path.vehicle`,
-`tag:vehi:path`) and ignores `halo 2`/`h2`. What the matches look like
-follows **View by**:
+`tag:vehi:path`) and ignores `halo 2`/`h2`. While words are typed, **View by**
+gives way to **Results** (List or Folders, `TagsHome::search_tree`, the
+API's `results`), and List is the default:
 
-| View by | While words are typed |
+| Results | While words are typed |
 |---|---|
 | Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
-| Type | A ranked list: exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder |
+| List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;
@@ -207,7 +216,7 @@ The fields are editable at once. The Bench head says which maps an edit
 reaches on its write chip; **Tag actions** picks **This scenario only** or
 **All scenarios**.
 
-**Content → Text** searches **Localized strings** in the open or browsed map
+**Assets → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. The page is a list and a detail, built from the
 data-view kit ([design-standards.md](design-standards.md#data-views)): choose
 a language, then click a row to see and edit its text in that language
@@ -225,7 +234,7 @@ wide
 | 2 unsaved strings · 1 here, 1 elsewhere  Review 2 edits  [Save all]   Discard all…   |
 | [Find words or a string name]                                                   [en] |
 | 212 matches · lockout                                            1-200 of 212  < >   |
-| Name            Text                    | ▤ flag_taken   ● Local scratch ·           |
+| Name            Text                    | ▤ flag_taken   ● Unsorted ·                |
 | a_button_prompt Press (A) to start      |                 lockout  1 unsaved          |
 | flag_taken      Taken by the en… unsaved|   [Save] [Revert draft] [Use game text…]   |
 | ...                                     | [string] ui\mp_messages · 0x08000001        |
@@ -248,7 +257,7 @@ wide
 | Part | What it does |
 |---|---|
 | List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
-| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Local scratch** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
+| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Unsorted** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
 | **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
 | **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
 | **Use game text…** | asks first, naming the package, the language, the other tags that hold the key and change too, and the unsaved edit it drops; **Remove package text** then runs `strings.reset`, which takes the package's line out and the draft with it, and the map's own text shows again. Off where the package holds no text for the string |
@@ -268,10 +277,10 @@ no fonts, or none for an icon, the list and preview draw an outlined box the
 size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
 and the picker says why. The field keeps the token.
 
-**Content → Fonts** opens the Font editor on the open source's `maps/fonts`
+**Assets → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
-**Content → Films & Screenshots** opens the browser of the owner's films and
+**Assets → Captures** opens the browser of the owner's films and
 screenshots, the film player and the screenshot viewer ([films.md](films.md)).
 
 To place editor text, choose **More → Add map text…** in the map viewport
@@ -282,10 +291,9 @@ one to edit it.
 Studio keeps annotations per source map or authored map package in its local
 data under `studio/map-text` (`app/map_text.rs`).
 
-**Engine** is one flat menu in two groups: **Parts** (VR, UI screens, HUD) and
-**Running engine** (the Engine bench, `Action::OpenEngineBench`, and Patches), the
-latter off with no level open. Go to includes the parts' destinations,
-the Text workspace, and New map and New cinematic.
+**Game → Inspect** holds the running game's pages (Session, Rendering,
+Objects, VR); **Assets** holds UI screens and HUD; **Game → Pending
+edits** is off with no level open.
 
 A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
@@ -375,8 +383,16 @@ bench shows; none is Here alone.
 `node.peek` reads what a click would open without moving the chain: type,
 path, destination, reach and variants, whether the open level holds the node
 (`here`), who changes it, the actions (`place` only for placeable groups),
-and the edit strip. A hover on a chain link shows the same card
-(`peek_text`).
+and the edit strip. Space shows it as a card beside the pointer, opening
+away from the nearer window edges (`chain_row::peek_card`,
+`frame::peek_corner`; under the bar's left end when the pointer is off the
+window): the type's glyph and the name with its type in words, the path,
+then two columns of label and value (`frame::peek_rows`: Opens in, In,
+Here, Changed by, An edit goes to; no In row while the library is not read
+yet). Space or Esc closes it,
+and so do any click and the pointer reaching another row or chip
+(`frame::peek_stays`). A hover on a chain link shows the same facts as one
+block of text (`peek_text`).
 
 The edit strip marks level-only edits with a leading dot
 (`This level: lockout  1 of 23`). A tag reached from the repository edits
@@ -397,7 +413,7 @@ the full chain.
 
 | Key | Does (`shortcuts::TABLE`, everywhere) |
 |---|---|
-| Space | peek: the card of the chip the mouse is over (the bench in front's when none is); Space again or Esc closes it. The chain does not move |
+| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).
@@ -437,7 +453,7 @@ goes to the Agent panel's conversation
 | Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
 | Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row, the rest of that count. With more than one word, a row other than a field or a tag lists only when each word starts a word of its label, detail or shortcut (`app::commands::bar::starts_words`). When `command.list` stops at its limit, one line under the list says so (`palette::cut_note`), unless the Ask row is there; no section count claims more than it lists |
 | Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
-| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with `Open the tag to preview it` (opening it shows one of its maps) |
 | Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
 | Ask row | **Ask the agent** with the query dim after it and an `Agent` chip (`Needs you`, off, while the agent waits on a question in Rush view), under its own **Agent** header, in All mode with a query (Go to has none). It comes first, so Enter sends, when the first row does not name the query or the bar was opened from the Agent panel; else it follows the results (`palette::ask_at` over `api::command::route`, [studio-chat.md](studio-chat.md#one-bar)). Its preview says where the text goes (the session's short id, or a new session) and what stands in the way (no sign-in, no Rush, the Agent panel's failure); its one action, **Send to agent** (`palette-ask`), sits at the preview's foot, under the heading and the text. With the Ask row first, the API's methods wait behind one **Show N API methods** row |
 | Sending | After the Ask row sends (`App::send_to_agent`), the bar, sized to fit (`palette::sending_height`), shows the message (the first 280 bytes), how its send stands (`palette::send_line`: starting the session, sending, waiting for a sign-in, or not sent with Rush's words) and that the reply opens in the Agent panel, with **Open Agent panel** and **Close**. It closes itself once Rush takes the message |
@@ -498,8 +514,8 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Package ▾**, labelled with the display name of the package every edit is written to (its tooltip adds the ID; **Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
-| Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where edits go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
+| The package chip, `Package: <name> · <n>  • <k> unsaved`: the working package every save goes to (its tooltip adds the ID; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages…** (the Changes page, `[K]`), **New package…**, **Save to ›** and **Open Changes** ([frame.md](frame.md#the-package-chip)) |
+| The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): the local packages at the left, then **Now** (the unsaved edits, and the shown package's rows with ticks: **Move to…**, **Revert**, **Turn on**, **Turn off**, **Save all**), **History** and **Against disc** (coming) and **Stack**: the stack in load order, a box per package (`core` and `ui` are always on), Up and Down, Export, and which fields it overrides or is overridden in (the later package wins). Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
@@ -507,5 +523,5 @@ A toggle rebuilds only the maps the package's patches reach
 (`App::changed_package`). `package.stack`, `package.move`,
 `package.import.check` and `package.import` do the same without the window;
 see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
-The state is `app/package_stack.rs`; a patch toggle made in the Patches
-window waits the same way (`App::patches_write`).
+The state is `app/package_stack.rs`; a patch toggle made on the Changes
+page waits the same way (`App::patches_write`).

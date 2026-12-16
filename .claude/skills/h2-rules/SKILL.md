@@ -1,6 +1,6 @@
 ---
 name: h2-rules
-description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/game-types routes (game types, their presets as variants, visibility and delete).
+description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors/publish/unpublish, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/game-types routes (game types, their presets as variants, visibility and delete).
 ---
 
 # Write, test and ship a game type script
@@ -14,7 +14,8 @@ on a fake game, then ship it as a game variant. The design is
 skill is the working loop.
 
 Don't build or run the game to test a script. The scenario is the test:
-`h2 rules` is pure over its inputs and needs no disc and no game. The host
+`h2 rules` needs no disc and no game, and all but `publish` and
+`unpublish` are pure over their inputs. The host
 runtime is partly built and off by default (`rules` in `H2_FEATURES`), and
 a play session shows little that a scenario run does not. Don't add a debug
 hook for a script. The [agent API](../h2-agent-api/SKILL.md) is for the
@@ -67,7 +68,9 @@ h2 rules build my_mode.rules -o my_mode.rir         # the verified blob and its 
    (<n> bytes)`. The same source gives the same hash. It writes nothing for
    a script `check` refuses, over the budget included, and refuses to
    overwrite its own source file.
-7. **Ship it** as a game variant or save it on Live.
+7. **Ship it** as a game variant or publish it on Live: `h2 rules publish
+   my_mode.rules --as Alpha` puts it on a Live server (a local one for a
+   test against the game) with its modules and presets (below).
 
 `h2 rules caps` lists every capability and API entry with its types and
 status; run it when unsure whether an entry exists or a host can make it.
@@ -284,6 +287,20 @@ h2 variants from-script my_mode.rules --preset Pro -o out/   # a preset's .h2var
   Custom Games' variant list with its script (the in-game store is built
   and tested, not yet played).
 
+**Publish from a terminal** as a local account (`h2 live account create`
+makes one; `--as` picks it when several are on the server; `--server`
+defaults to `$H2_LIVE_SERVER`, then `http://127.0.0.1:8074`):
+
+| Command | Does |
+|---|---|
+| `h2 rules publish FILE.rules [--unlisted] [--server URL] [--as GAMERTAG]` | checks the script as `build` does, then `POST /v1/game-types` with the source, the files beside it that it `use`s, and a `content.write` token; prints `published <hash>  "<name>"  on <server> (public\|unlisted, new\|updated\|unchanged)`, `presets: ...` and `modules: ...` |
+| `h2 rules unpublish HASH [--server URL] [--as GAMERTAG]` | `DELETE /v1/game-types/{hash}` as its author |
+
+A refusal is named: a script that does not check (its lines, nothing
+sent), no account (none on the server, or several and no `--as`), or the
+server refusing (its HTTP status and message, such as a preset the game
+would not keep).
+
 **Through Live**, when the CLI is not at hand. Bodies are JSON. The
 workbench routes need no sign-in and share a bucket of 20 requests per
 client address, refilled at 2 a second (429 past it).
@@ -296,9 +313,9 @@ client address, refilled at 2 a second (429 past it).
 | `POST /v1/game-types/ide` `{source, op, line, character}` | none | one editor answer (complete, hover, signature, definition, references, tokens, symbols, format, diagnostics) |
 | `GET /v1/game-types/builtin` | read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports, then the examples (`example: true`, `engine` their record's engine) |
 | `POST /v1/game-types/h2variant` `{source, modules?, preset?}` | none | `{id, file_name, bundle}`: a preset's `.h2variant` (or the script's own variant), unpublished |
-| `POST /v1/game-types` `{source, modules?, visibility?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets (its variants); `public` (default) or `unlisted`; 201 new, 200 when its author publishes it again with other presets or visibility, `saved: false` when nothing changed |
+| `POST /v1/game-types` `{source, modules?, visibility?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets (its variants); `public` (default) or `unlisted`; 201 new, 200 when its author publishes it again with other presets or visibility, `saved: false` when nothing changed; from a terminal, `h2 rules publish` |
 | `GET /v1/game-types/{hash}`, `/{hash}/h2variant`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with each preset as a variant in words (`variants`) and `eligible`, the script's own `.h2variant`, a preset's `.h2variant`, an author's list (unlisted ones to the author's `read` token) |
-| `DELETE /v1/game-types/{hash}` | token, `content.write`; its author or an admin | takes the game type down, its presets' files with it |
+| `DELETE /v1/game-types/{hash}` | token, `content.write`; its author or an admin | takes the game type down, its presets' files with it; from a terminal, `h2 rules unpublish` |
 
 Live's run scenario is `{players: [{slot, team, lives, unit}], teams,
 variant: {field: n}, map: [{label, object, number, placement, team, class}],

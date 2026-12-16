@@ -120,10 +120,10 @@ pub enum OpenLevel {
 pub fn mode_blocker(level: OpenLevel) -> Option<&'static str> {
     match level {
         OpenLevel::Multiplayer => None,
-        OpenLevel::None => Some("Needs a Halo 2 multiplayer map. Open one from Content > Scenarios (Lockout, Coagulation, any custom map)"),
-        OpenLevel::Campaign => Some("This is a campaign mission. Open a Halo 2 multiplayer map from Content > Scenarios"),
-        OpenLevel::Halo1 => Some("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from Content > Scenarios"),
-        OpenLevel::Other => Some("This level is not a multiplayer map. Open one from Content > Scenarios"),
+        OpenLevel::None => Some("Needs a Halo 2 multiplayer map. Open one from Maps > Scenarios (Lockout, Coagulation, any custom map)"),
+        OpenLevel::Campaign => Some("This is a campaign mission. Open a Halo 2 multiplayer map from Maps > Scenarios"),
+        OpenLevel::Halo1 => Some("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from Maps > Scenarios"),
+        OpenLevel::Other => Some("This level is not a multiplayer map. Open one from Maps > Scenarios"),
     }
 }
 
@@ -158,6 +158,9 @@ pub struct GameSetup {
     /// Game content's search and filter.
     pub content_query: String,
     pub content_origin: Option<game_content::Origin>,
+    /// The row Game content has selected (its id): its Open and Playtest
+    /// stay shown.
+    pub content_selected: Option<String>,
     /// Game content's rows, kept between frames.
     pub rows: Option<Vec<game_content::Row>>,
     /// The mode Game content points at: the one asked for that the open
@@ -165,6 +168,10 @@ pub struct GameSetup {
     pub hub_focus: Option<MapMode>,
     /// The game type page's lens.
     pub game_type: game_type::GameTypePage,
+    /// Skull sets and campaigns written so far: a page's saved list and
+    /// where Save writes are read again when it moves, after the write
+    /// rather than when Save is pressed.
+    pub written: u64,
     /// The open level's kind, by map name: read from its header once.
     level: Option<(Option<String>, OpenLevel)>,
 }
@@ -395,9 +402,10 @@ impl super::App {
         }
     }
 
-    /// Save `what` to the edit target.
+    /// Save `what` to the save package (`App::save_package`: the edit
+    /// target, else Unsorted).
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save(&package),
             Saved::Campaign => self.campaign_save(&package),
@@ -409,11 +417,11 @@ impl super::App {
         Ok(())
     }
 
-    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the edit
-    /// target, as a copy beside a different one saved under its file, or
+    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the save
+    /// package, as a copy beside a different one saved under its file, or
     /// over it.
     fn save_setup_as(&mut self, what: Saved, how: SaveAs) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save_as(&package, how),
             Saved::Campaign => self.campaign_save_as(&package, how),
@@ -466,15 +474,14 @@ impl super::App {
     }
 
     /// Why Save cannot work now for the open skull set or campaign, as its
-    /// page knows it: a campaign with no mission, or no package to save in.
-    /// The question New or another row waits on offers no Save then: it
-    /// says why and offers to go back and fix it.
+    /// page knows it: a campaign with no mission (with no package chosen it
+    /// saves to Unsorted). The question New or another row waits on offers
+    /// no Save then: it says why and offers to go back and fix it.
     pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
-        let page = match what {
+        match what {
             Saved::Campaign => self.game_setup.campaign.refusal(),
             _ => None,
-        };
-        page.or_else(|| self.edit_target().is_none().then(|| "choose a package to save in first (the edit target)".to_owned()))
+        }
     }
 
     /// New or a saved campaign in the open one's place, as
@@ -541,7 +548,7 @@ mod tests {
         assert_eq!(mode_blocker(OpenLevel::Multiplayer), None);
         for level in [OpenLevel::None, OpenLevel::Campaign, OpenLevel::Halo1, OpenLevel::Other] {
             let why = mode_blocker(level).unwrap();
-            assert!(why.contains("Content > Scenarios"), "{level:?}: {why}");
+            assert!(why.contains("Maps > Scenarios"), "{level:?}: {why}");
         }
     }
 
@@ -680,6 +687,26 @@ mod tests {
         app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
         add(&mut app, "01a_tutorial");
         assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review, pass 4: with no package chosen, the unsaved-changes
+    /// prompt's Save saves to Unsorted as every Save does, nothing asked,
+    /// then replaces; the written count moves with the write.
+    #[test]
+    fn a_prompt_save_with_no_package_saves_to_unsorted() {
+        let (mut app, dir) = with_package("prompt-target");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Floaty".into())));
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::New));
+        assert_eq!(app.game_setup.skulls.pending, Some(Replace::New));
+        assert_eq!(app.setup_save_refusal(Saved::Skulls), None, "no package is no refusal");
+        assert_eq!(app.game_setup.written, 0);
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
+        assert!(app.edits.picker.is_none(), "nothing asks");
+        assert_eq!(app.game_setup.written, 1, "saved");
+        assert!(app.game_setup.skulls.pending.is_none(), "then replaced");
+        let text = package_doc::item_file(&app.data_root(), crate::app::patch_store::SCRATCH, Kind::Data, "skulls/floaty.skulls.toml").unwrap().expect("saved to Unsorted");
+        assert!(text.contains("Floaty"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -67,13 +67,15 @@ const INSTALL: &str = "install it with `cargo install --locked --path crates/app
 /// Whether `h2 <cmd> <rest>` runs in `h2-tools`. `h2 maps install` runs
 /// the game's own installer, `h2 forge looks` reads the disc the way
 /// Live's art extractor does and `h2 package prepare` runs the Halo 1 and
-/// Map Pack converters, so those stay in `h2`.
+/// Map Pack converters, so those stay in `h2`; so do `h2 rules publish` and
+/// `unpublish`, which sign with the local accounts file (cmd_live::live_rules).
 pub fn forwards(cmd: &str, rest: &[String]) -> bool {
     let first = rest.first().map(String::as_str);
     match cmd {
         "maps" if first == Some("install") => false,
         "forge" if first == Some("looks") => false,
         "package" if first == Some("prepare") => false,
+        "rules" if matches!(first, Some("publish" | "unpublish")) => false,
         LAB => true,
         _ => TOOLS.contains(&cmd),
     }
@@ -265,6 +267,8 @@ mod tests {
             ("maps", "install"),
             ("forge", "looks --json"),
             ("package", "prepare --force"),
+            ("rules", "publish a.rules --as Alpha"),
+            ("rules", "unpublish 00"),
             ("play", ""),
             ("serve", ""),
             ("build", ""),

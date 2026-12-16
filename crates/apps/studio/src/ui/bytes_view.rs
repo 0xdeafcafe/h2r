@@ -513,10 +513,8 @@ fn head_h() -> f32 {
 /// `pad` its inset. `draw` draws each part.
 fn pane(ui: &Ui, id: &str, size: [f32; 2], pad: [f32; 2], flags: WindowFlags, mut draw: impl FnMut(Part)) {
     let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-    ui.child_window(format!("##bytes-{id}"))
-        .size(size)
-        .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || {
+    let pane_id = format!("##bytes-{id}");
+    crate::theme::scroll_region(ui, &pane_id, size, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::NONE, "a pane: its head over its body", || {
             let [x, y] = ui.cursor_screen_pos();
             let w = ui.content_region_avail()[0];
             let hh = head_h();
@@ -528,11 +526,8 @@ fn pane(ui: &Ui, id: &str, size: [f32; 2], pad: [f32; 2], flags: WindowFlags, mu
             draw(Part::Head([x, y, x + w, y + hh]));
             ui.set_cursor_screen_pos([x, y + hh]);
             let _pad = ui.push_style_var(StyleVar::WindowPadding(pad));
-            ui.child_window(format!("##bytes-{id}-body"))
-                .size([0.0, 0.0])
-                .flags(flags)
-                .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-                .build(ui, || draw(Part::Body));
+            let body_id = format!("##bytes-{id}-body");
+            crate::theme::scroll_region(ui, &body_id, [0.0, 0.0], flags, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the pane's body, which scrolls alone", || draw(Part::Body));
         });
 }
 
@@ -736,7 +731,7 @@ fn toolbar(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId) {
         }
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("A hex offset (40, 0x40), a move (+10, -10), an address in the tag or a field path; Enter goes");
+        ui.set_item_tooltip("A hex offset (40, 0x40), a move (+10, -10), a tag address or a field path; Enter goes");
     }
     flow.drew(ui);
 

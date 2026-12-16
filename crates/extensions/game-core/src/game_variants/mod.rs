@@ -18,7 +18,9 @@
 //! and adds the start hook ([`FEATURE`]). [`refresh_live`] (from the
 //! variant list's load) asks Live for the player's game types and
 //! their presets' files on a thread of its own (in the browser, a
-//! [`Refresh`] stepped between frames); the next load lists them. With no data root the store
+//! [`Refresh`] stepped between frames). The next load lists them, and
+//! what lands after a load is appended in place at the next screen
+//! request (`community_variants::plan_append`). With no data root the store
 //! is in memory and nothing is ported.
 
 pub mod bundle;
@@ -29,7 +31,7 @@ pub mod suggest;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use content_hash::Sha256;
@@ -50,14 +52,66 @@ pub const LIST_WAIT: Duration = Duration::from_secs(5);
 /// How long one preset's file from Live may take.
 pub const FILE_WAIT: Duration = Duration::from_secs(5);
 
-static STORE: OnceLock<Arc<Mutex<Store>>> = OnceLock::new();
-static LIVE: OnceLock<Arc<live_hle::Hle>> = OnceLock::new();
+static BOUND: Bound = Bound::new();
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 
-/// The run's store: the one [`install`] opened, else an empty one in
-/// memory.
+/// The run's store: the one the boot's [`install`] opened, else an empty
+/// one in memory.
 pub fn store() -> Arc<Mutex<Store>> {
-    Arc::clone(STORE.get_or_init(|| Arc::new(Mutex::new(Store::in_memory()))))
+    BOUND.store()
+}
+
+/// The store and the Live client the installs bound
+/// (docs/formats/rules/rules-engine-host.md, "Live game variants in the game").
+/// A registry made only for its plan installs too, in the same process
+/// and before the boot's: the lift's profile plans
+/// (`boot::registration::profiles`, run by the image build `h2 run` does
+/// first) bring a Live client of their own that never signs in, and no
+/// data root. So an install with a data root (the boot's) takes the place
+/// of what came before, and one without fills only what is unset (the
+/// browser's, the one install it makes).
+pub(crate) struct Bound {
+    /// The store, and whether it is on disk.
+    store: Mutex<Option<(Arc<Mutex<Store>>, bool)>>,
+    live: Mutex<Option<Arc<live_hle::Hle>>>,
+}
+
+impl Bound {
+    pub(crate) const fn new() -> Self {
+        Self {
+            store: Mutex::new(None),
+            live: Mutex::new(None),
+        }
+    }
+
+    /// Binds an install's store and Live client: `on_disk` (the store is
+    /// under a data root) replaces both, else each is set only when unset.
+    /// Whether `store` is the one bound now.
+    pub(crate) fn bind(&self, store: Arc<Mutex<Store>>, live: Option<Arc<live_hle::Hle>>, on_disk: bool) -> bool {
+        let mut s = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        let mut l = self.live.lock().unwrap_or_else(|e| e.into_inner());
+        if on_disk {
+            *s = Some((Arc::clone(&store), true));
+            *l = live;
+            return true;
+        }
+        if l.is_none() {
+            *l = live;
+        }
+        if s.is_none() {
+            *s = Some((Arc::clone(&store), false));
+        }
+        s.as_ref().is_some_and(|(bound, _)| Arc::ptr_eq(bound, &store))
+    }
+
+    pub(crate) fn store(&self) -> Arc<Mutex<Store>> {
+        let mut s = self.store.lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(&s.get_or_insert_with(|| (Arc::new(Mutex::new(Store::in_memory())), false)).0)
+    }
+
+    pub(crate) fn live(&self) -> Option<Arc<live_hle::Hle>> {
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -73,18 +127,30 @@ pub struct Boot {
 }
 
 /// Opens the store (the saved variants `h2 import` ported are in it) and
-/// adds the start hook. Says why when the hook is left out.
+/// adds the start hook. Says why when the hook is left out. An install
+/// with a data root binds its store and Live client over any before it;
+/// one without, only where none is bound ([`Bound`]).
 pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<bool> {
-    if let Some(h) = &boot.live {
-        let _ = LIVE.set(Arc::clone(h));
-    }
     // The Live map variants are fetched into the same data root.
     crate::map_variants_live::install(&boot.data_root, boot.live.as_ref());
+    // Halo 2 signs in to Live from the main menu and signs out before it
+    // loads the menu again, so the refresh at the variant list's load
+    // never finds a player: each player sign-in refreshes too, from the
+    // Live client that signed in, and the next screen request appends what
+    // it fetched to the built-ins (`community_variants::plan_append`).
+    if let Some(h) = &boot.live {
+        let signed_in = Arc::downgrade(h);
+        h.on_sign_in(Arc::new(move || {
+            if let Some(h) = signed_in.upgrade() {
+                on_sign_in(h);
+            }
+        }));
+    }
     // A host with no data root (the browser) keeps the store in memory and
     // has no saves to port.
     if boot.data_root.as_os_str().is_empty() {
         logging::debug!(target: "game_variants", "no data root: the store is in memory and no saves are ported");
-        if STORE.set(Arc::new(Mutex::new(Store::in_memory()))).is_err() {
+        if !BOUND.bind(Arc::new(Mutex::new(Store::in_memory())), boot.live.clone(), false) {
             logging::debug_once!(target: "game_variants", "a store was already open; this one is not used");
         }
         return registry
@@ -101,10 +167,7 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
         opened.entries().len(),
         root.display()
     );
-    let shared = Arc::new(Mutex::new(opened));
-    if STORE.set(Arc::clone(&shared)).is_err() {
-        logging::debug_once!(target: "game_variants", "a store was already open; this one is not used");
-    }
+    BOUND.bind(Arc::new(Mutex::new(opened)), boot.live.clone(), true);
     // The saved variants are ported by `h2 import` ([`port::port_for_import`],
     // docs/apps/cli/import.md, "Finishing"); the store opened above holds what
     // it ported. Nothing is ported at launch.
@@ -113,14 +176,29 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
         .map_err(|e| anyhow::anyhow!("{FEATURE}: {e}"))
 }
 
+/// What a player's Live sign-in starts ([`live_hle::Hle::on_sign_in`]) on
+/// `hle`, the client that signed in: the game types' refresh and the map
+/// variants', each on a thread of its own, so the store holds them for the
+/// next screen request (`community_variants::plan_append`) and load.
+pub fn on_sign_in(hle: Arc<live_hle::Hle>) {
+    logging::info!(target: "game_variants", "signed in to Live: fetching the player's game types and map variants");
+    refresh_from_live(Arc::clone(&hle));
+    crate::map_variants_live::refresh_from_live(hle);
+}
+
 /// Asks Live for the signed-in player's game types and the presets of each
 /// the store does not hold as last published, on a thread of its own; one
 /// at a time. Offline or signed out it logs why and the store keeps what it
 /// had.
 pub fn refresh_live() {
-    let Some(hle) = LIVE.get().cloned() else {
+    let Some(hle) = BOUND.live() else {
         return;
     };
+    refresh_from_live(hle);
+}
+
+/// [`refresh_live`] from `hle`.
+pub fn refresh_from_live(hle: Arc<live_hle::Hle>) {
     if REFRESHING.swap(true, Ordering::SeqCst) {
         return;
     }

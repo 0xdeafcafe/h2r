@@ -96,6 +96,7 @@ pub struct Ready {
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
+    pub(super) inlets: Option<crate::native_water_authored::inlets::Inlets>,
     /// The draw must use the adapter that installed the water lighting
     /// bindings, even on a dry map with only Studio placements.
     pub(super) uses_h3_water_pack: bool,
@@ -517,7 +518,10 @@ impl Host for Glue {
         }
         if let Some(world) = world {
             let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
-            crate::instance_draw::frame_with_preload(preload, Some(mem));
+            let mask = crate::instance_draw::frame_with_preload(preload, Some(mem));
+            if let Some(inlets) = &world.inlets {
+                inlets.publish(mask);
+            }
         } else if incursion {
             // No current world yet. Retire the last map's bodies without
             // starting first-use reads ahead of the BSP's material set.
@@ -2136,6 +2140,7 @@ fn load_ready(
     let published: Option<native_render::cluster_light::SharedClusters>;
     let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
+    let mut inlets = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2195,6 +2200,11 @@ fn load_ready(
             }
             let (_, extra) = crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
             built.textures.textures.extend(extra);
+            if agent::hot::region::is_incursion(Some(&key.map)) {
+                inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
+                    &mut built.pack, &mut built.textures.textures,
+                ));
+            }
             crate::native_water_h2::install(&mut set, &device, &queue, &built, &|k| lightmaps.get(&k).cloned());
         }
         if relight_requested && origin == level_light::relight::MapOrigin::Custom {
@@ -2375,6 +2385,7 @@ fn load_ready(
         part_bounds,
         h3_transparents,
         h3_water,
+        inlets,
         uses_h3_water_pack,
         h2_water_parts,
         bsp_tag: Some(bsp_tag),

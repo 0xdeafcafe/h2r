@@ -3,8 +3,8 @@
 //! one label, its one-line explanation, its key, when it applies (and why
 //! not, in the editor's words) and its one place.
 //!
-//! Everything that shows a command reads this table: the bar's Content and
-//! Engine popovers (`ui::bar`), the menu bar (`ui::native_menu`, the
+//! Everything that shows a command reads this table: the bar's Maps, Modes
+//! and Assets ribbons (`ui::bar`), the menu bar (`ui::native_menu`, the
 //! system's on macOS, drawn in the window elsewhere), the command bar
 //! (`menu_bar::entries`) and `shell.menus` (`menu_bar::listing`). A key
 //! is never written here: [`Bind`] names a row of the one shortcut table
@@ -30,11 +30,12 @@ pub(crate) enum Menu {
     Game,
     Window,
     Help,
-    /// The bar's places: what can be opened, by scope.
-    Content,
-    Engine,
-    /// The bar's tools, workbenches of their own: Pose, Extract.
-    Tools,
+    /// The bar's levels: scenarios, Forge and lightmaps.
+    Maps,
+    /// The bar's game modes: game types, skulls, campaigns, map modes.
+    Modes,
+    /// The bar's assets: the library, the interface and the tools.
+    Assets,
     /// The bar's Devices button: one tab.
     Devices,
     /// The bar's Live account chip.
@@ -53,9 +54,9 @@ impl Menu {
         Menu::Game,
         Menu::Window,
         Menu::Help,
-        Menu::Content,
-        Menu::Engine,
-        Menu::Tools,
+        Menu::Maps,
+        Menu::Modes,
+        Menu::Assets,
         Menu::Devices,
         Menu::Account,
         Menu::CommandBar,
@@ -71,9 +72,9 @@ impl Menu {
             Menu::Game => "Game",
             Menu::Window => "Window",
             Menu::Help => "Help",
-            Menu::Content => "Content",
-            Menu::Engine => "Engine",
-            Menu::Tools => "Tools",
+            Menu::Maps => "Maps",
+            Menu::Modes => "Modes",
+            Menu::Assets => "Assets",
             Menu::Devices => "Devices",
             Menu::Account => "Account",
             Menu::CommandBar => "Command bar",
@@ -86,6 +87,11 @@ impl Menu {
             self,
             Menu::Studio | Menu::File | Menu::Edit | Menu::View | Menu::Go | Menu::Game | Menu::Window | Menu::Help
         )
+    }
+
+    /// One of the bar's ribbons (`ui::bar::catalogue_menu`).
+    pub const fn ribbon(self) -> bool {
+        matches!(self, Menu::Maps | Menu::Modes | Menu::Assets)
     }
 
     /// Where the menu sits in [`Menu::ALL`].
@@ -160,13 +166,17 @@ pub(crate) struct Def {
     pub explain: &'static str,
     pub icon: &'static str,
     pub menu: Menu,
-    /// A Content or Engine group, a menu bar menu's submenu or section;
-    /// "" for none.
+    /// A ribbon's group, a menu bar menu's submenu or section; "" for
+    /// none.
     pub group: &'static str,
     pub key: Bind,
     pub run: Run,
     /// Why it is off now, beyond what [`Run`] says; `None` when it applies.
     pub when: fn(&App) -> Option<String>,
+    /// Whether the ribbons and the command bar show it to this editor
+    /// (Playlists: a Live admin's alone); `shell.menus` lists it either
+    /// way, off with [`Def::when`]'s reason.
+    pub shown: fn(&App) -> bool,
 }
 
 impl Def {
@@ -182,6 +192,11 @@ impl Def {
         Def { when, ..self }
     }
 
+    /// A Live admin's alone: hidden from anyone else, and off with why.
+    const fn admin(self) -> Def {
+        Def { when: live_admin_off, shown: live_admin, ..self }
+    }
+
     /// The key as the menus write it (`Shift+Cmd+S`); empty for none.
     pub fn shortcut(&self) -> String {
         match self.key {
@@ -191,7 +206,7 @@ impl Def {
         }
     }
 
-    /// Its place in words: `Content › Library`, `File › Export`, `Go`.
+    /// Its place in words: `Maps`, `File › Export`, `Game › Inspect`.
     pub fn place(&self) -> String {
         if self.group.is_empty() {
             self.menu.title().to_owned()
@@ -208,11 +223,23 @@ impl Def {
 }
 
 const fn def(id: &'static str, menu: Menu, group: &'static str, icon: &'static str, label: &'static str, explain: &'static str, run: Run) -> Def {
-    Def { id, label, explain, icon, menu, group, key: Bind::None, run, when: always }
+    Def { id, label, explain, icon, menu, group, key: Bind::None, run, when: always, shown: everyone }
 }
 
 fn always(_: &App) -> Option<String> {
     None
+}
+
+fn everyone(_: &App) -> bool {
+    true
+}
+
+fn live_admin(app: &App) -> bool {
+    app.live_account.is_admin()
+}
+
+fn live_admin_off(app: &App) -> Option<String> {
+    (!live_admin(app)).then(|| "Sign in to Live as an admin first".to_owned())
 }
 
 fn scenario(app: &App) -> Option<String> {
@@ -258,10 +285,6 @@ fn lightmaps(_: &App) -> Action {
 
 fn game_content(_: &App) -> Action {
     Action::GameSetup(SetupAction::Hub(true))
-}
-
-fn clips(_: &App) -> Action {
-    Action::OpenClips
 }
 
 fn close_page(_: &App) -> Action {
@@ -348,6 +371,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
+    def("games", M::File, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
+    def("imports", M::File, "Sources", i::DRIVE, "Imports...", "Halo 1, 3 and Evolved conversions and gaps", R::Page("imports")),
     def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
     def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
@@ -416,38 +441,38 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in ick", R::Window(W::GameAudio)),
     def("aim-select", M::Game, "Switches", i::CROSSHAIR, "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
     def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
+    def("engine-session", M::Game, "Inspect", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
+    def("engine-rendering", M::Game, "Inspect", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
+    def("engine-objects", M::Game, "Inspect", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
+    def("engine-vr", M::Game, "Inspect", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
     // Window.
     def("minimize", M::Window, "", i::MAXIMIZE, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
     def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
     def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every ick window in front", R::System(System::BringAllToFront)),
     // Help.
     def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
-    // Content: what can be opened.
-    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)),
-    def("new-map", M::Content, "Scenario", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
-    def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
-    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).when(scenario),
-    def("tags", M::Content, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
-    def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
-    def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("films", M::Content, "Library", i::FILM, "Captures", "Browse films and screenshots", R::Page("films")),
-    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants and films", R::Act(game_content)),
-    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "A game type's presets: open it, then Presets", R::Page("game-content")),
-    def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
-    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
-    def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
-    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games in your disc folder", R::Row(Row::Games)),
-    def("imports", M::Content, "Sources", i::DRIVE, "Imports...", "Halo 1, 3 and Evolved conversions and gaps", R::Page("imports")),
-    // Engine: the game's own parts and the running game.
-    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "Lay out and check game screens", R::Page("ui")),
-    def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
-    def("engine-vr", M::Engine, "Interface", i::GLASSES, "VR", "Hands, grips and test scenes in a headset", R::Page("vr")),
-    def("engine-session", M::Engine, "Live game", i::GAMEPAD, "Session", "The running game: its link, state and timing", R::Page("session")),
-    def("engine-rendering", M::Engine, "Live game", i::GAUGE, "Rendering", "Render passes, each with Off and Solo", R::Page("rendering")),
-    def("engine-objects", M::Engine, "Live game", i::BOXES, "Objects", "The objects alive in the running game", R::Page("objects")),
-    // Tools: workbenches of their own, one page each.
-    def("pose", M::Tools, "Characters", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
-    def("extract", M::Tools, "Assets", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
+    // Maps: the levels.
+    def("maps", M::Maps, "", i::MAP, "Scenarios", "Open a scenario, or close the open one", R::Row(Row::Maps)),
+    def("new-map", M::Maps, "", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
+    def("forge", M::Maps, "", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
+    def("lightmaps", M::Maps, "", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).when(scenario),
+    // Modes: what a game is played as.
+    def("game-content", M::Modes, "", i::SWORDS, "Game types", "Every game type, its presets and its script", R::Act(game_content)),
+    def("skulls", M::Modes, "", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),
+    def("campaigns", M::Modes, "", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Page("campaigns")),
+    def("firefight", M::Modes, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
+    def("siege", M::Modes, "", i::FLAG, "Siege", "Phases, sites and gates on a multiplayer map", R::Act(siege)),
+    def("rules-script", M::Modes, "", i::TERMINAL, "Rules script", "Write and check a .rules game type script", R::Page("rules")),
+    def("playlists", M::Modes, "", i::LOG, "Playlists", "The playlists Live serves: maps and variants", R::Page("playlists")).admin(),
+    // Assets: the library, the interface and the workbenches.
+    def("tags", M::Assets, "", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
+    def("text", M::Assets, "", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
+    def("fonts", M::Assets, "", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("engine-ui", M::Assets, "", i::MAXIMIZE, "UI screens", "Lay out and check the game's screens", R::Page("ui")),
+    def("engine-hud", M::Assets, "", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
+    def("pose", M::Assets, "", i::RUN, "Pose", "Pose a character and its face, drawn live", R::Page("pose")),
+    def("extract", M::Assets, "", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
+    def("films", M::Assets, "", i::FILM, "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Devices: one tab.
     def("device-builds", M::Devices, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     // Account.
@@ -457,9 +482,6 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("check", M::CommandBar, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
     def("save-playlist", M::CommandBar, "", i::SAVE, "Save playlist file", "Save the playlist file in the edit target package", R::Command(MenuCommand::SavePlaylist)),
     def("export-playlist", M::CommandBar, "", i::SAVE, "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
-    def("rules-script", M::CommandBar, "", i::TERMINAL, "Rules script editor", "Write and check a .rules game type script", R::Page("rules")),
-    def("firefight", M::CommandBar, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
-    def("siege", M::CommandBar, "", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map", R::Act(siege)),
     def("new-cinematic", M::CommandBar, "", i::CLAPPERBOARD, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
     def("cinematic-drafts", M::CommandBar, "", i::CLAPPERBOARD, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
     def("place-water", M::CommandBar, "", i::MOUNTAIN, "Place water", "The Environment tool's water: draw a lake or sea", R::Act(place_water)).when(water),
@@ -469,6 +491,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
 pub(crate) const RENAMED: &[(&str, &str)] = &[
     // The cut Rules menu's Game content (the Browse rules dialog before it).
     ("game-modes", "game-content"),
+    // Game variants and Clips only led into Game types and Captures.
+    ("game-variants", "game-content"),
+    ("clips", "films"),
 ];
 
 /// The command `id` names: its id or an id it had before.
@@ -516,6 +541,17 @@ pub(crate) fn groups(menu: Menu) -> Vec<(&'static str, Vec<&'static str>)> {
     out
 }
 
+/// A ribbon's groups as this editor sees them: [`groups`] without the
+/// rows it is not shown ([`Def::shown`]), and without a group left empty.
+pub(crate) fn shown_groups(app: &App, menu: Menu) -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut out = groups(menu);
+    for (_, ids) in &mut out {
+        ids.retain(|id| (get(id).shown)(app));
+    }
+    out.retain(|(_, ids)| !ids.is_empty());
+    out
+}
+
 /// Why `d` cannot run now, in the editor's words; `None` when it can.
 /// A window item's reason is the one the window published last frame
 /// (`Studio::service_window_menu`).
@@ -560,8 +596,6 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
     use crate::app::game_setup::game_content::KIND;
     let front = app.page_key(app.front_page());
     match (d.run, d.id) {
-        // Game variants opens Game content, whose own row is the current one.
-        (_, "game-variants") => false,
         (_, "game-content") => front == KIND,
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
@@ -621,7 +655,7 @@ mod tests {
             assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
             // The ribbon's 300 pt column shows about 44 characters of a
             // caption before it cuts one (`controls::ribbon::COLUMN`).
-            if matches!(d.menu, Menu::Content | Menu::Engine | Menu::Tools) {
+            if d.menu.ribbon() {
                 assert!(n <= 44, "{}: {n} characters cut in the ribbon's column", d.id);
             }
         }
@@ -673,26 +707,40 @@ mod tests {
         assert_eq!(keyed(K::NextPage).map(|d| d.id), Some("next-tab"));
     }
 
-    /// The owner's tree: Content's and Engine's groups and rows.
+    /// The owner's tree: Maps, Modes and Assets, each one list with no
+    /// group headings; the Game menu's Inspect and the File menu's
+    /// Sources. Only Forge and Lightmaps need a scenario.
     #[test]
-    fn content_and_engine_hold_the_owners_tree() {
-        let content: Vec<(&str, Vec<&str>)> = groups(Menu::Content);
-        let heads: Vec<&str> = content.iter().map(|g| g.0).collect();
-        assert_eq!(heads, ["Scenario", "Library", "Game content", "Sources"]);
-        let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
-        assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
-        assert_eq!(labels(&content[1].1), ["Tag library", "Strings", "Fonts", "Captures"]);
-        assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Skulls", "Campaigns"]);
-        assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
-        let engine = groups(Menu::Engine);
-        assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);
-        assert_eq!(labels(&engine[1].1), ["Session", "Rendering", "Objects"]);
-        let tools = groups(Menu::Tools);
-        assert_eq!(tools.iter().map(|g| g.0).collect::<Vec<_>>(), ["Characters", "Assets"]);
-        assert_eq!(labels(&tools[0].1), ["Pose"]);
-        assert_eq!(action(&App::new(), get("pose")), Some(Action::OpenPage("pose".into())));
-        let assets = groups(Menu::Tools).into_iter().find(|g| g.0 == "Assets").expect("Tools > Assets");
-        assert!(assets.1.contains(&"extract"));
+    fn the_ribbons_hold_the_owners_tree() {
+        let app = App::new();
+        let labels = |menu: Menu| -> Vec<(&str, Vec<&str>)> {
+            groups(menu).into_iter().map(|(g, ids)| (g, ids.iter().map(|id| get(id).label).collect())).collect()
+        };
+        assert_eq!(labels(Menu::Maps), [("", vec!["Scenarios", "New scenario...", "Forge", "Lightmaps"])]);
+        assert_eq!(
+            labels(Menu::Modes),
+            [("", vec!["Game types", "Skulls", "Campaigns", "Firefight", "Siege", "Rules script", "Playlists"])]
+        );
+        assert_eq!(
+            labels(Menu::Assets),
+            [("", vec!["Tag library", "Strings", "Fonts", "UI screens", "HUD", "Pose", "Extract", "Captures"])]
+        );
+        let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
+        assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-vr"]);
+        assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
+        // Playlists are a Live admin's: no row for anyone else.
+        let modes = shown_groups(&app, Menu::Modes);
+        assert!(!modes[0].1.contains(&"playlists"));
+        assert_eq!(modes[0].1.len(), 6);
+        assert!(crate::app::commands::menu_bar::entries(&app).iter().all(|r| r.id != "menu:playlists"));
+        // Only Forge and Lightmaps wait on a scenario.
+        for menu in [Menu::Maps, Menu::Modes, Menu::Assets] {
+            for d in CATALOGUE.iter().filter(|d| d.menu == menu && d.id != "playlists") {
+                let needs = matches!(d.id, "forge" | "lightmaps");
+                assert_eq!((d.when)(&app).is_some(), needs, "{}", d.id);
+            }
+        }
+        assert_eq!(action(&app, get("pose")), Some(Action::OpenPage("pose".into())));
         assert_eq!(groups(Menu::Devices)[0].1, ["device-builds"]);
         // Every group a menu bar menu names as a submenu has rows.
         for (menu, group) in SUBMENUS {
@@ -722,9 +770,20 @@ mod tests {
         assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
         assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
         assert_eq!(off(&app, get("games")), None);
+        // The ribbons' global pages need no scenario: only Forge and
+        // Lightmaps are the open level's. The renamed ids name the same
+        // commands (`RENAMED`: Game variants, Clips).
+        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-content"] {
+            assert_eq!(off(&app, get(id)), None, "{id}");
+        }
+        for (old, new) in RENAMED {
+            assert_eq!(get(old).id, *new, "{old}");
+            assert_eq!(off(&app, get(old)), None, "{old}");
+        }
+        assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
         assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
-        assert_eq!(action(&app, get("clips")), Some(Action::OpenClips));
+        assert_eq!(action(&app, get("clips")), Some(Action::OpenPage("films".into())));
         // A window item with no window is off and says so.
         assert!(off(&app, get("open-source")).is_some());
     }

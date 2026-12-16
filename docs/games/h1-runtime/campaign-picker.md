@@ -81,7 +81,7 @@ end = "tv_end"                # optional: a trigger volume name, up to 31 bytes
 
 Studio's Campaigns page writes and validates the optional `game`,
 `difficulty`, `skulls`, `coop`, `start` and `end` fields
-([game-setup.md](../../apps/studio/game-setup.md#campaigns)). The picker
+([game-campaigns.md](../../apps/studio/game-campaigns.md)). The picker
 uses `game` for the source. The other optional launch settings are parsed only.
 
 `campaign_list::HALO1` is Halo 1's ten levels (a10, a30, a50, b30, b40, c10,

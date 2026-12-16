@@ -1044,11 +1044,13 @@ fn bytes(n: u32) -> String {
 }
 
 /// An element's rows split as the panel draws them: the named rows, then
-/// the Unnamed fields group in offset order with padding last.
+/// the Unnamed fields group in offset order: the fields no definition
+/// names and the reserved ones (cache data the editor keeps as it is).
+/// Padding is left out: it holds nothing, and the Bytes tab shows it.
 pub fn split<'r, 'a>(rows: &'r [Row<'a>]) -> (Vec<&'r Row<'a>>, Vec<&'r Row<'a>>) {
-    let (named, mut unnamed): (Vec<_>, Vec<_>) = rows.iter().partition(|r| r.field.named);
-    unnamed.sort_by_key(|r| matches!(r.field.kind, Kind::Pad { .. }));
-    (named, unnamed)
+    rows.iter()
+        .filter(|r| !matches!(r.field.kind, Kind::Pad { .. }))
+        .partition(|r| r.field.named && r.field.storage_refusal().is_none())
 }
 
 /// The Unnamed fields group's row label.
@@ -1234,3 +1236,38 @@ fn named(names: &[String], key: &str) -> Value {
 
 #[cfg(test)]
 mod tests;
+
+/// The lengths of Halo's fixed text fields, `string` (32 bytes) and `long
+/// string` (256): a definition writes them as `u8[32]` and `u8[256]`.
+const FIXED_TEXT: [u32; 2] = [32, 256];
+
+/// A fixed text field's characters: a `u8[32]` or `u8[256]` run that holds
+/// printable ASCII up to its first NUL and only NULs after it (all NULs is
+/// empty text). `None` keeps the run as numbers: another length, or bytes
+/// that are not text.
+pub fn fixed_text(kind: &Kind, b: &[u8]) -> Option<String> {
+    let Kind::Int { bytes: 1, signed: false, count } = kind else { return None };
+    if !FIXED_TEXT.contains(count) || b.len() != *count as usize {
+        return None;
+    }
+    let end = b.iter().position(|v| *v == 0).unwrap_or(b.len());
+    let (text, rest) = b.split_at(end);
+    (text.iter().all(|c| (0x20..0x7f).contains(c)) && rest.iter().all(|v| *v == 0))
+        .then(|| text.iter().map(|c| char::from(*c)).collect())
+}
+
+/// The bytes typed text `text` stores as in a fixed text field `count`
+/// long: its characters, then NULs to the end, one NUL at least. Refused:
+/// a character that is not printable ASCII, or text too long.
+pub fn fixed_text_bytes(text: &str, count: u32) -> Result<Vec<u8>, String> {
+    if let Some(c) = text.chars().find(|c| !(' '..='~').contains(c)) {
+        return Err(format!("{c:?} cannot be stored: plain letters, digits and punctuation only"));
+    }
+    let most = count as usize - 1;
+    if text.len() > most {
+        return Err(format!("At most {most} characters"));
+    }
+    let mut out = text.as_bytes().to_vec();
+    out.resize(count as usize, 0);
+    Ok(out)
+}

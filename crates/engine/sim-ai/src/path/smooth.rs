@@ -95,8 +95,9 @@ pub struct SmoothRequest {
     pub start: [f32; 3],
     /// `+0x20`: the start's sector, -1 for none.
     pub start_sector: i16,
-    /// The value `request + 0x70` is: handed to every sweep and trace as their last word, where
-    /// `270600` reads the record it names (0 in the route search).
+    /// The address `request + 0x70` (the path state's refused edges: a mask word, a count word and
+    /// 8-byte entries; `2c2060`: `add edx, 0x70`): handed to every sweep and trace as their last
+    /// word, where `270600` reads the set it names (0 in the route search).
     pub filter: u32,
 }
 

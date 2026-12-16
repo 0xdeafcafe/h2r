@@ -442,8 +442,8 @@ impl App {
         let patch = content::patch::diff(&base, &edited, &format!("{map} level geometry"));
         let pkg = self.patch_package(package);
         let data = self.data_root();
-        if pkg == super::patch_store::SCRATCH && package_doc::read(&data, &pkg).is_err() {
-            package_doc::new(&data, &pkg, "Scratch").map_err(|e| e.to_string())?;
+        if pkg == super::patch_store::SCRATCH {
+            package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let put = package_doc::put_map_patch(&data, &pkg, &map, content_hash::Sha256::of(&base), &patch.bytes)
         .map_err(|e| e.to_string())?;

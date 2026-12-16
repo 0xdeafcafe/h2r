@@ -37,7 +37,7 @@ pub struct PlaylistsUi {
     variant_path: String,
     /// Where Save writes (`App::playlist_save_place`), by the target and
     /// file it was read for.
-    save_place: Option<(String, Option<Result<crate::app::PlaylistPlace, String>>)>,
+    save_place: Option<(String, Result<crate::app::PlaylistPlace, String>)>,
 }
 
 /// Hopper types as the game sorts them (live-proto `HopperType`).
@@ -128,11 +128,12 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
     if st.save_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.save_place = Some((key, app.playlist_save_place()));
     }
-    let save = match st.save_place.as_ref().and_then(|(_, p)| p.as_ref()) {
-        Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, p.package),
-        Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, p.package),
+    let label = crate::app::patch_store::package_label;
+    let save = match st.save_place.as_ref().map(|(_, p)| p) {
+        Some(Ok(p)) if p.own || app.hoppers.path().is_none() => format!("Save: {} in {}", p.file, label(&p.package)),
+        Some(Ok(p)) => format!("Save copy to: {} in {}", p.file, label(&p.package)),
         Some(Err(why)) => format!("Save: {why}"),
-        None => "Save: asks which package to save it in (none is chosen yet)".to_owned(),
+        None => String::new(),
     };
     controls::note(ui, &save, None);
     ui.separator();
@@ -156,13 +157,10 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
             if model::is_unused(h) {
                 ui.set_item_tooltip(title_of(h));
             } else {
-                ui.set_item_tooltip(format!(
-                    "{}\n{}, {} entr{}",
-                    title_of(h),
-                    type_name(h.hopper_type),
-                    h.records.len(),
-                    if h.records.len() == 1 { "y" } else { "ies" }
-                ));
+                crate::ui::controls::tooltip_data(ui, &[
+                    title_of(h).to_string(),
+                    format!("{}, {} entr{}", type_name(h.hopper_type), h.records.len(), if h.records.len() == 1 { "y" } else { "ies" }),
+                ]);
             }
         }
     });
@@ -458,7 +456,7 @@ fn bounded_field(ui: &Ui, f: &Bounded, label_w: f32, text: &mut String, fr: &mut
         ui.text_disabled(&budget);
     }
     ui.set_item_tooltip(format!(
-        "UTF-8 bytes used of the {} bytes the file holds for the {}: some characters take two or more",
+        "UTF-8 bytes used of the {} the file holds for the {}; some characters take two or more",
         f.max, f.noun
     ));
     if over {

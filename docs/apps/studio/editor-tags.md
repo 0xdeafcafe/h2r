@@ -354,7 +354,7 @@ rest. What it shows follows what the tree has selected
 | a tag (a click on its row, a double-click on a gallery card) | the tag's editor; with Alt, its fields |
 
 A folder's gallery gives way once another tag is in front, or a tag is
-clicked. Ranked search results (View by Type) have no folders and so no
+clicked. Search results as a list (the default) or by type have no folders and so no
 gallery; a filtered tree by folder keeps its folders and their galleries.
 
 **Levels.** `RecentLevels` keeps the last 12 levels opened, newest first and
@@ -507,10 +507,11 @@ editor. Add or remove list items to change it.` for internal values
 (`tag_doc::STRUCTURAL`). `PanelState::drawn` keeps what the last frame
 drew, for tests.
 
-An element's named rows come first. Its unnamed ones (`named == false`,
-offset order, padding last as `Padding, 8 bytes at +0x18`) sit in one
-folded **Unnamed fields (N)** row whose summary counts them by type
-(`1 tag reference, 8 values`; `fields::row::summary`). The group opens by
+An element's named rows come first. Its unnamed ones (`named == false`)
+and its reserved ones (cache data the editor keeps as it is), in offset
+order, sit in one folded **Unnamed fields (N)** row whose summary counts them by type
+(`1 tag reference, 8 values`; `fields::row::summary`). Padding is not a
+row: it holds nothing, and the Bytes tab shows it (`fields::row::split`). The group opens by
 itself (`fields::row::opens`) when **Show unnamed fields** is on, when
 nothing in the element has a name (under the line `No field of this kind
 of tag has a name yet.`), on the focused field, and once when it holds a

@@ -46,7 +46,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::SKULLS_SAVE,
-        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). NO_TARGET with neither",
+        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). With neither, Unsorted (`scratch`)",
         r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"skulls-example"}"#,
@@ -60,9 +60,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_LEVELS,
-        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 the sources hold, by game and map, as levels.list finds them",
+        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state (ready, needs import, importing, unsupported or missing) and why it does not open",
         "{}",
-        r#"{"levels":"[{game,map,name}]"}"#,
+        r#"{"levels":"[{game,map,name,state,why}]"}"#,
         "null",
     ),
     (
@@ -181,7 +181,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         m::GAME_CONTENT_LIST,
         "Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
         r#"{"search?":"string","origin?":"built-in|example|package"}"#,
-        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
+        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
         r#"{"search":"fire"}"#,
     ),
     (
@@ -193,9 +193,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_STATUS,
-        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state and why its Save would be refused, its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
+        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: every lens on every view; `map_mode` says whether Map setup has an editor, Firefight and Siege, or says there is none), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
         "{}",
-        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
+        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,offered,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
         "null",
     ),
     (
@@ -221,14 +221,14 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_PRESET_OPEN,
-        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default), the `issues` the game would reject, and `refused` when its values make no game variant",
+        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default`, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
         r#"{"name":"string"}"#,
-        r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,typed,choices}]}]","options":"[{index,name,label,value,text,default}]"}"#,
+        r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,set,default,typed,choices}]}]","options":"[{index,name,label,value,text,default,set}]"}"#,
         r#"{"name":"Pro"}"#,
     ),
     (
         m::GAME_TYPE_PRESET_SET,
-        "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices; `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
+        "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices, or null for the game type's own value (the line comes out of the preset); `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
         r#"{"name?":"string","settings?":"object of setting id, script name or title to value","options?":"object of option name to value","about?":"string"}"#,
         r#"{"name":"string","values":"integer","pages":"array","options":"array"}"#,
         r#"{"name":"Pro","settings":{"score_limit":30}}"#,
@@ -462,7 +462,7 @@ fn campaign_status(app: &App) -> Value {
 
 fn campaign_levels(app: &App) -> Value {
     let levels: Vec<Value> =
-        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name})).collect();
+        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name, "state": l.state.word(), "why": l.state.why()})).collect();
     json!({"levels": levels})
 }
 
@@ -903,6 +903,10 @@ fn setting_of(app: &mut App, key: &str) -> Result<variants::record::SettingId, a
 
 /// A value for setting `id`: a number, true or false, or a choice's label.
 fn setting_value(app: &mut App, id: variants::record::SettingId, v: &Value) -> Result<i32, agent_proto::RpcError> {
+    // null: the game type's own value, which takes the line out of the preset.
+    if v.is_null() {
+        return app.preset_defaults().and_then(|d| d.get(id)).ok_or_else(|| refused("the game type has no value of its own for that setting"));
+    }
     if let Some(b) = v.as_bool() {
         return Ok(i32::from(b));
     }

@@ -890,7 +890,7 @@ fn table(app: &mut App, p: &P) -> Reply {
     let page = panel::table::page(doc, tag, l.pair, &list, &l.child, &view, from, count);
     let mut out = page.json();
     let why = |op: BlockOp| structure::refusal(doc, tag, &l, &Op::Block(op));
-    out["head"] = json!(structure::count_words(l.count, l.capacity, structure::can_grow(doc, tag, &l)));
+    out["head"] = json!(structure::count_words(l.count, l.capacity));
     out["destination"] = json!(structure::destination(doc, tag, &l, &Op::Block(BlockOp::Add)).id());
     out["full"] = json!(structure::is_full(doc, tag, &l));
     out["commands"] = json!({
@@ -1260,7 +1260,6 @@ impl TagFields {
                 Ok(json!({ "value": stored }))
             }
             m::TAG_BLOCK_MOVE => {
-                no_target(app)?;
                 let path = p.str("path")?;
                 let (from, to) = (p.usize("from")? as u32, p.usize("to")? as u32);
                 let n = block_count(app, id, path).unwrap_or(0) as u32;
@@ -1275,7 +1274,6 @@ impl TagFields {
                 Ok(with_outcome(json!({ "count": block_count(app, id, path), "index": to }), &done))
             }
             m::TAG_BLOCK_REMOVE if p.has("indices") || p.has("from") => {
-                no_target(app)?;
                 let path = p.str("path")?;
                 let indices = super::interact::indices(p)?;
                 let before = block_count(app, id, path);
@@ -1285,7 +1283,6 @@ impl TagFields {
                 Ok(json!({ "count": count, "removed": before.zip(count).map(|(b, c)| b - c) }))
             }
             _ => {
-                no_target(app)?;
                 let path = p.str("path")?;
                 let op = match method {
                     m::TAG_BLOCK_ADD => match p.opt_usize("like")? {
@@ -1337,15 +1334,6 @@ fn act(app: &mut App, action: Action) -> Result<(), agent_proto::RpcError> {
         }
     })?;
     Ok(())
-}
-
-/// An edit with no edit target answers `NO_TARGET`: the window asks for one,
-/// the API does not.
-pub(super) fn no_target(app: &App) -> Result<(), agent_proto::RpcError> {
-    match app.edit_refusal() {
-        Some(why) => Err(err(code::NO_TARGET, why)),
-        None => Ok(()),
-    }
 }
 
 /// Applies a Tags tool command the way the window does, with its outcome.

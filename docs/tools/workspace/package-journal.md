@@ -1,0 +1,131 @@
+# A package's journal: its history of changes
+
+Status: Partly built. The journal is written by every Save of tag edits, by item saves through `put_source` and `put_item_file`, by a move and by a revert, and read, renamed and reverted over the agent API; the History tab, the Save receipt's name and `change.move` over the API are not built, and the other `package_doc` writers (`package.set`, `package.item.*`, map grounds, mesh patches) write no change.
+Code: `crates/tools/workspace/src/journal.rs` (the format, `diff_patches`, `name_of`, `record`, `rename`, `plan_revert`), `crates/apps/studio/src/app/package_journal.rs` (the author, `App::change_*`, `App::move_changes`), `crates/apps/studio/src/app/patch_store.rs` (`App::patches_write_as`), `crates/apps/studio/src/app/package_doc.rs` (`journal_file`, `restore_file`), `crates/apps/studio/src/api/changes.rs` (`change.*`). Tests: `crates/tools/workspace/src/journal_tests.rs`, `crates/apps/studio/src/api/tests/changes_tests.rs`.
+Switch: none.
+
+A package is a group of changes to release. Each Save into a package
+appends one change to `journal.yaml` in the package folder: an id, a name
+Studio makes from what changed, a time, an author and rows that say, per
+field, the disc's value, the value before and the value after. A change can
+be renamed and reverted; a revert is a change of its own. The journal needs
+no `git`. The rule that must hold: the journal never decides what a package
+does. `patches.yaml` and the manifest do; the journal records how they got
+there, and a revert writes them back through the same Save path.
+
+## How it works
+
+```
+ Save (App::save_tags) ─▶ patches_write_as(pkg, list, note, extra)
+                             │ put_patches: patches.yaml + what it lowers to
+                             ▼
+                          diff_patches(before, list) + extra rows
+                             │
+                             ▼
+                          journal::record ─▶ <pkg>/journal.yaml   (c-0001, c-0002, …)
+                                             <pkg>/journal.blobs/<sha256>  (file bytes)
+ item save (put_source, put_item_file) ─▶ journal::file_row ─▶ record
+```
+
+| Step | What happens | Where |
+|---|---|---|
+| Rows | The patch list before and after a write, compared by patch id: a line of a plain `set` patch that came, changed or went is a `field` row; a `block`, `raw`, `new` or `take` patch, a patch whose `on`, `maps` or `label` changed, and a labelled or off patch that went are one `patch` row holding the patch whole | `journal::diff_patches` |
+| Files | A file an item save writes is a `file` row: its bytes before and after kept under `journal.blobs/` by SHA-256, and the manifest entry the save added or took out | `journal::file_row`, `package_doc::journal_file` |
+| Name | One field: `battle_rifle · speed 2.5 → 4.0`; one tag: `battle_rifle · 3 fields`; several: `3 tags · 7 fields`; a file: `Added rules/slayer.rules`, `Saved …`, `Removed …`; a whole patch: `battle_rifle · turned off`, `battle_rifle · block added` | `journal::name_of` |
+| Author | `owner` for the window; a socket call is `agent`, a bound agent session `agent:<session>`, the Chat `chat`, the Director `director`. `Api::take` sets it for the call | `package_journal::{by, as_by}` |
+| Id | `c-0001`, one past the largest; never given again in the package | `journal::next_id` |
+| Rename | Any time; Save never asks for a name | `journal::rename` |
+| Move | `App::move_changes` copies a tag's lines to another package, verified by its build receipt, then takes them out of the first. Each journal records its side: `Moved 2 rows from Local scratch` (`moved_from`) and `Moved 2 rows to reach-br` (`moved_to`) | `package_journal.rs` |
+| Revert | Each row's `before` is written back: a field's value (or the line out, when the package did not hold it), a whole patch, a file's bytes with its manifest entry. The new patch list goes through `patches_write_as`, so it lowers and is verified as a Save is, and is recorded as `Reverted "<name>"` with `reverts: <id>`. Reverting the revert is redo | `journal::plan_revert`, `App::change_revert` |
+
+A change with no rows is not written: a Save that changes nothing leaves
+the journal as it was.
+
+## The format
+
+```yaml
+format: 1
+changes:
+- id: c-0001
+  name: battle_rifle · 2 fields
+  at: 2026-12-16T14:02:00Z          # UTC
+  by: owner                         # owner | agent | agent:<session> | chat | director
+  rows:
+  - kind: field
+    patch: p-0001
+    key: 'weap:objects\weapons\rifle\battle_rifle\battle_rifle'
+    field: barrels[0].rounds_per_second.upper
+    maps: all                       # the patch's scope, to make it again
+    disc: 8.0                       # the line's `from`, when it names one
+    before: 10.0                    # absent: the package did not hold the line
+    after: 12.0                     # absent: the line was taken out
+  - kind: patch
+    patch: p-0002
+    key: 'weap:…'
+    op: replace                     # add | replace | remove
+    before: {id: p-0002, tag: …, on: true, …}
+    after: {id: p-0002, tag: …, on: false, …}
+- id: c-0002
+  name: Reverted "battle_rifle · 2 fields"
+  reverts: c-0001
+  at: …
+  by: agent:6f1c…
+  rows:
+  - kind: file
+    file: rules/slayer.rules
+    op: replace
+    item: {kind: rules, source: rules/slayer.rules}   # only when added or taken out
+    before: 3b1f…                   # SHA-256 under journal.blobs/
+    after: 9ac2…
+    size_before: 812
+    size_after: 840
+```
+
+| Field | Meaning |
+|---|---|
+| `format` | `1`. A journal of another format is refused by what it says (`change.*` answers the error); it is never rewritten |
+| `moved_from`, `moved_to` | The other package of a move |
+| `reverts` | The change a revert undid |
+
+A package with no `journal.yaml` reads as having no history: `change.list`
+answers none. `journal.yaml` and `journal.blobs/` are not files the manifest
+names, so a `.h2pkg` (`workspace::h2pkg`), the folder **Export…**
+(`package_doc::export`) and a Live upload leave them out: history stays on
+the machine that made it.
+
+## Interfaces
+
+| Method | Does |
+|---|---|
+| `change.list {package?, by?, tag?}` | the changes newest first, without rows |
+| `change.read {id, package?}` | one change with its rows |
+| `change.rename {id, name, package?}` | a new name |
+| `change.revert {id, package?}` | the revert, answered as the new change |
+| `tag.save` | gains `change: {package, id, name}` |
+
+`package` defaults to the package new changes join (the edit target, else
+`scratch`). The params and results are in
+[agent-api-workspace.md](../../apps/studio/agent-api/agent-api-workspace.md#changes).
+In Studio, `package_journal::last_change` names the change the last write
+recorded.
+
+## Rules and limits
+
+- A revert is refused, with the change to revert first, when a later change
+  wrote a place it wrote: the same field of the same patch, the same patch,
+  or the same file. A field row and a patch row of the same patch overlap.
+- A revert is refused when a place no longer holds what the change left: a
+  write outside the journal changed it.
+- A revert is whole or refused; it never reverts some rows.
+- A patch made again by a revert goes back before the first patch with a
+  larger id, where it applied before.
+- Writes that are not a Save, an item save, a move or a revert record no
+  change: `package.set`, `package.item.add/set/remove`, map grounds, mesh
+  patches, `ensure_items`. A revert over a place one of them changed is
+  refused as a write outside the journal.
+- `journal.blobs/` is never pruned.
+- A journal that does not read or write fails the write's answer (`<pkg> was written, but its journal was not: …`) after the package was written.
+
+## Related
+
+- [tag-workspace.md](tag-workspace.md), "Patches" and "Packages": the patch list the journal records.

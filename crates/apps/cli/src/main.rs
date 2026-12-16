@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 #[cfg(feature = "desktop")]
 use anyhow::Context;
-use anyhow::{Result, bail};
+use anyhow::Result;
+#[cfg(feature = "desktop")]
+use anyhow::bail;
 #[cfg(feature = "desktop")]
 use xiso::Xiso;
 // The disc and output helpers h2-tools shares (crates/apps/cli-common).
@@ -106,6 +108,8 @@ use cmd_live::live_mods;
 use cmd_live::live_query;
 #[cfg(feature = "desktop")]
 use cmd_live::live_recovery;
+#[cfg(feature = "desktop")]
+use cmd_live::live_rules;
 #[cfg(feature = "desktop")]
 use cmd_dev::lockstep_cmd;
 #[cfg(feature = "desktop")]
@@ -354,6 +358,10 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "live" {
         return live_cmd::run(args.collect());
+    }
+    // The other `rules` commands run in h2-tools (tools::forwards).
+    if cmd == "rules" {
+        return live_rules::run(args.collect());
     }
     if cmd == "lockstep" {
         std::process::exit(lockstep_cmd::run(args.collect())?);
@@ -1292,6 +1300,7 @@ mod tests {
 /// After `h2 import halo1|halo3` (which writes level manifests, refused
 /// levels or not): the levels step of `h2 import`'s Finishing, so the next
 /// launch serves the imported levels (docs/apps/cli/import.md, "Finishing").
+#[cfg(feature = "desktop")]
 fn refresh_store_levels(args: &[String]) {
     if !matches!(args.first().map(String::as_str), Some("halo1" | "halo3")) {
         return;

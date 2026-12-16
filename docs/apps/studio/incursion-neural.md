@@ -189,6 +189,30 @@ a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
 pass a shingle beach. These are terrain and structure profiles using
 the existing materials. The beach has no simulated water.
 
+The [terrain profile](../../../crates/apps/studio/src/director/live/place/ground.rs)
+changes both the near shelf and the far ridge at a destination.
+Freight has staggered cliffs and a rock overhang on the low road when
+`shape[7]` is below 170. Landing has stepped terraces and two projecting
+wings above dispatch. Shore leaves the deck open across a winding channel
+under the pier, with a single headland on the opposite bank.
+
+The channel uses a rendered water surface at zero elevation. The pier
+and its published terrain select the bank. Water adds no swimming or
+vehicle physics. The banks and bed use ordinary terrain collision.
+
+The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs)
+keeps the radio and deck controls on an older structure. Tents, service
+yards and cranes belong to unshaped fixtures. The opening lookout keeps
+its radio when the Director chooses the facility or terrace.
+
+The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+searches both banks for dry ground off the routes. Groups of cedar and
+alder can occupy separate ledges, up to ten trees per place.
+It uses the starter's retained scenery and keeps acknowledged objects
+for the return trip. The trace records placement, unavailability
+and cleanup. An ambiguous spawn reply stops further planting until the
+next run and can leave an unidentified tree until map teardown.
+
 Studio checks
 the spawn, routes and join before publishing. The opening counts as
 history for the first destination. Later draws use published destinations.

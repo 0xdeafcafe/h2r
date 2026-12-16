@@ -1187,7 +1187,7 @@ impl PaletteUi {
                 if let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key)) {
                     self.stage.hover(ui, app, tag, gpu, pictures, width);
                 } else {
-                    ui.text_wrapped("Open a scenario containing this tag to preview it.");
+                    ui.text_wrapped(crate::ui::tags::preview::OPEN_TO_PREVIEW);
                 }
             } else if let PeekKind::Sound { looping } = kind
                 && let Some(tag) = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))

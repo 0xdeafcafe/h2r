@@ -145,6 +145,8 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("sky.authored" | "sky.cloud" | "sky.repaint" | "atmo.albedo" | "fog.aerial", _) => (0.0, 1.0),
         ("atmo.rayleigh" | "atmo.mie", _) => (0.0, 8.0),
         ("atmo.scale", _) => (0.001, 2.0),
+        ("headlights.range", _) => (1.0, 4.0),
+        ("headlights.scale", _) => (0.0, 16.0),
         ("moon.strength", _) => (0.0, 0.1),
         ("moon.colour", _) => (0.0, 2.0),
         ("moon.offset", _) => (-180.0, 180.0),
@@ -194,7 +196,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "clouds.full_res" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
+        "clouds.full_res" | "moon.on" | "glow.lights" | "emitted.lights" | "flashlight.spot" | "headlights.beam" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
@@ -265,6 +267,9 @@ const PLAIN: &[(&str, &str, &str)] = &[
     ("emitted.lights", "Bolts and shield flashes light the level", ""),
     ("lights.budget", "Lights at full weight", ""),
     ("flashlight.spot", "Flashlight as a spot", ""),
+    ("headlights.beam", "Headlights as soft beams", ""),
+    ("headlights.range", "Headlight reach", "\u{d7}"),
+    ("headlights.scale", "Headlight strength", "\u{d7}"),
     ("nobake.sun", "Sun before the bake", ""),
     ("nobake.sky", "Sky before the bake", "\u{d7}"),
     ("dynamic.detail", "Baked detail share", ""),

@@ -230,7 +230,13 @@ restores that count. Before adoption, `activation` is zero and
 what it sent. Closing releases control. Each connection queues at most
 4096 lines for its client (`OUT_QUEUE` in `crates/extensions/agent/src/server.rs`); a
 client that lets it fill is dropped and its control released, so the game
-thread never waits on a client.
+thread never waits on a client. A request line is at most 1 MiB, its newline
+included (`agent_proto::MAX_REQUEST_LINE`); a longer one closes the
+connection, so a client still writing it sees `Broken pipe`. A client that
+sets `Client::limit_lines(MAX_REQUEST_LINE)` (Studio's link does) never
+writes one: the call fails alone with `-32600`, `data: {line_bytes, limit}`,
+and the connection stays. `agent_proto::request_line_len` measures a call
+ahead.
 
 **Host methods.** A host adds methods with `Agent::add_method(name,
 Access::Read | Act | Claimed, f)` (answered between slices too, where the

@@ -396,7 +396,7 @@ fn table_reads_a_page_with_its_head() {
     assert_eq!(v["columns"], json!(["item", "value"]));
     assert_eq!(v["rows"][0]["title"], "kit");
     assert_eq!(v["rows"][1]["cells"][1], 9);
-    assert_eq!(v["head"], "2 elements \u{b7} full (2 of 2)");
+    assert_eq!(v["head"], "2 elements \u{b7} 0\u{2013}1");
     assert_eq!(v["destination"], "export_map");
     assert_eq!(v["full"], true);
     assert!(v["commands"]["add"].as_str().unwrap().contains("full"));

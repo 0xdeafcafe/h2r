@@ -149,6 +149,27 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "Dynamic flashlight focus (1 original width, 2 tightest)",
         crate::glow_lights::set_spot_focus,
     );
+    // Vehicle headlights as soft beams under Dynamic
+    // (docs/engine/native-render/lighting/headlights.md): on or off for an
+    // A/B, their reach and their strength.
+    hub.declare_param_with(
+        "headlights.beam",
+        1.0,
+        "vehicle headlights as soft beams under Dynamic (1 on, 0 off: retail's program)",
+        crate::glow_lights::set_headlights_enabled,
+    );
+    hub.declare_param_with(
+        "headlights.range",
+        crate::headlights::DEFAULT_RANGE,
+        "Dynamic headlight reach, times the tag's (1 to 4)",
+        crate::glow_lights::set_headlights_range,
+    );
+    hub.declare_param_with(
+        "headlights.scale",
+        crate::headlights::DEFAULT_SCALE,
+        "Dynamic headlight strength, times the tag's colour (0 to 16)",
+        crate::glow_lights::set_headlights_scale,
+    );
     hub.declare_param_with(
         "glow.lights.scale",
         2.0,

@@ -7,6 +7,7 @@ pub mod emitters;
 pub mod slot_visibility;
 pub mod glow;
 pub mod host;
+pub mod outcome;
 mod view;
 pub(crate) use view::{draw_view, visible_handles};
 

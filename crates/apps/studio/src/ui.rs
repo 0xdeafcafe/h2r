@@ -77,6 +77,7 @@ mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
 mod package;
+pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod patches;
@@ -345,6 +346,18 @@ impl Studio {
     #[cfg(test)]
     pub(crate) fn pose_game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
         self.pose.game_picture(ctx)
+    }
+
+    /// The Pose stage's Sky line: its sky loading or why it did not.
+    #[cfg(test)]
+    pub(crate) fn pose_sky_line(&self) -> Option<&str> {
+        self.pose.sky_line()
+    }
+
+    /// The Pose page's Level card line, when there is one.
+    #[cfg(test)]
+    pub(crate) fn pose_level_line(&self) -> Option<&str> {
+        self.pose.level_line()
     }
 
     /// The fonts the shell pushes.
@@ -674,6 +687,9 @@ impl Studio {
         if std::mem::take(&mut app.preview.focus_game) {
             self.play.focus_level_game(app);
         }
+        // What the pointer was on last frame, before the bar and the strip
+        // clear it: an open peek closes when it moves to another row.
+        app.frame.hovered_before = app.frame.hovered.clone();
         let bar_span = span("ui.bar");
         let level = bar::LevelMenu {
             open_menu: self.want_menu.take(),
@@ -1094,6 +1110,8 @@ impl Studio {
                             .clone()
                             .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
                     };
+                    // The card opens where the pointer is (`chain_row::peek_card`).
+                    app.frame.peek_at = app.frame.peek.is_some().then(|| ui.io().mouse_pos());
                 }
                 // The chain's own hops; a refusal (nothing behind, nothing
                 // ahead) leaves it where it is.
@@ -1331,7 +1349,7 @@ impl Studio {
             return;
         }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
-            Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
     }
@@ -2128,9 +2146,7 @@ impl Studio {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, app);
-                // A save that waits on a package gives way to the picker;
-                // the list comes back, as it was, once the picker closes.
-                if app.pending().is_none() || app.edits.picker.is_some() {
+                if app.pending().is_none() {
                     ui.close_current_popup();
                 }
                 return;
@@ -2185,7 +2201,7 @@ impl Studio {
             // Edits a package cannot hold: Save would leave them, so the
             // prompt offers Export map... for them (`App::save_to_edit_target`).
             let beyond = match (tool, app.save_target()) {
-                (Surface::Scene, SaveTarget::EditTarget(Some(id))) => {
+                (Surface::Scene, SaveTarget::EditTarget(id)) => {
                     Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
                 }
                 _ => None,
@@ -2206,7 +2222,7 @@ impl Studio {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
                 let save = match tool {
-                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
+                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)) => {
                         (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
@@ -2233,13 +2249,13 @@ impl Studio {
             });
             if let Some(a) = answer {
                 app.resolve(a);
-                if app.pending().is_none() || app.edits.picker.is_some() {
+                if app.pending().is_none() {
                     ui.close_current_popup();
                 }
             }
         }
 
-        // The first edit's target: a local package, or a new one.
+        // The package picker (the bar's New package...): a local package, or a new one.
         if app.edits.picker.is_some() && !ui.is_popup_open(EDIT_TARGET) {
             ui.open_popup(EDIT_TARGET);
         }
@@ -2249,11 +2265,6 @@ impl Studio {
                 Some(mut picker) => {
                     let width = controls::dialog_width(ui, 400.0);
                     let mut answer = None;
-                    // What waits on the choice: a save, by what it writes.
-                    if let Some(why) = &picker.why {
-                        controls::note(ui, why, None);
-                        ui.spacing();
-                    }
                     let packages = app.local_packages();
                     if !packages.is_empty() {
                         theme::section(ui, "Use a local package");

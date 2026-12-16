@@ -98,9 +98,9 @@ fn still_pages_draw_the_same_frame_again() {
     h.ctx.io_mut().add_key_event(dear_imgui_rs::Key::ModCtrl, false);
     still(&mut h, &mut app, "command bar", &mut found);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-    // The bar's content menu: a popup.
-    h.step(&mut app, &Step::Click("##studio-bar>###bar-content".into(), Button::Left)).unwrap();
-    still(&mut h, &mut app, "content menu", &mut found);
+    // The bar's Maps menu: a popup.
+    h.step(&mut app, &Step::Click("##studio-bar>###bar-menu-maps".into(), Button::Left)).unwrap();
+    still(&mut h, &mut app, "maps menu", &mut found);
     motion::force_reduced(None);
     drop(turn);
     assert!(found.is_empty(), "{found:#?}");
@@ -218,8 +218,8 @@ fn a_settled_window_asks_for_no_redraw() {
     let mut app = App::new();
     h.frames(&mut app, 30).unwrap();
     assert_eq!(h.studio.busy(), None, "a still window idles");
-    // Onto the content menu's button: its hover fill eases in.
-    let (button, at) = h.scene.find("##studio-bar>###bar-content").unwrap();
+    // Onto the Maps menu's button: its hover fill eases in.
+    let (button, at) = h.scene.find("##studio-bar>###bar-menu-maps").unwrap();
     assert!(button[2] > button[0]);
     h.mouse(at, false);
     h.frames(&mut app, 1).unwrap();
