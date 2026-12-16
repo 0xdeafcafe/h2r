@@ -748,7 +748,13 @@ string lookup. A row includes its datum index, text and individual labels.
 On the retail profile picker and action menu, `navigation` identifies a
 verified inspection action in the current list mode.
 A missing widget, an empty string and an unreadable text interface have
-distinct statuses. The list's `item_count` includes off-screen items.
+distinct statuses. A pane's buttons read as a list of `kind` `buttons`
+whose `axis` says which presses move between them: `across` (`right`,
+`left`) when they share one band, `down` (`down`, `up`) when they share
+one column, null for one button or a grid (`ui_audit::button_axis`).
+The pregame lobby's START GAME and GAME SETUP are `across`: `down`
+there is delivered and moves nothing.
+The list's `item_count` includes off-screen items.
 Rows describe the materialized viewport. Moving focus exposes the other
 rows of a scrolling list. The Y menu exposes its materialized tabs and
 marks the selected pane. Source and widget layout are in

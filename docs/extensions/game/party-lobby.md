@@ -294,6 +294,15 @@ own mode changes nothing, and a mode that is off puts its reason on
 the status line for four seconds (`lobby_tabs::Notice`). B closes it
 and changes nothing.
 
+**The lobby's buttons.** START GAME and GAME SETUP are the pane's two
+buttons, side by side in the tag (`pregame_lobby` pane 0: START GAME at
+`[173 -274 153 -118]`, GAME SETUP at `[173 -95 153 61]`). RIGHT and
+LEFT move the focus between them; DOWN and UP do nothing, as in
+retail. No hook of the lobby takes a direction: `lobby_tabs::input`
+takes X and `incursion_menu::start` takes A and Start. `ui.audit`
+names the buttons `axis` `across`
+([agent-api-host.md](../agent/agent-api-host.md#menu-inspection-and-navigation)).
+
 ### Switching
 
 **When.** Not while the countdown runs or the game loads (start states

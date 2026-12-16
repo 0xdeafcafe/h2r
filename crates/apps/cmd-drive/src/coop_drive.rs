@@ -1075,7 +1075,8 @@ impl Driver {
 
     /// The lobby's level, by the rows `ui.audit` reads (run 13, by hand):
     /// the lobby's START GAME and GAME SETUP sit side by side (RIGHT and
-    /// LEFT move between them, DOWN does nothing); GAME SETUP opens dialog
+    /// LEFT move between them, DOWN does nothing: the audit names them
+    /// `axis` `across`, and `Rows::go_to` presses across); GAME SETUP opens dialog
     /// 0x17 (Change Level..., Change Difficulty...); Change Level opens
     /// dialog 0x0b, the campaign's levels, named only up to the host's
     /// progress (`Mission 02` after), so the row is the level's name, else
@@ -1095,20 +1096,6 @@ impl Driver {
         let lobby = |r: &Rows| r.find("Start Game").is_some();
         let setup = |r: &Rows| r.find("Change Level").is_some();
         let confirm = |r: &Rows| r.find("Continue").is_some() && r.find("Cancel").is_some();
-        // The lobby's row `i`: across, not down.
-        let across = |r: &Rows, i: u32, label: &str| -> Vec<Press> {
-            r.go_to(i, label)
-                .into_iter()
-                .map(|mut p| {
-                    p.button = match p.button {
-                        "down" => "right",
-                        "up" => "left",
-                        b => b,
-                    };
-                    p
-                })
-                .collect()
-        };
         let next = |phase| Step::PickLevel { at: now, tries, phase };
         if let Some(r) = &rows {
             match phase {
@@ -1117,7 +1104,7 @@ impl Driver {
                         self.queue = r.go_to(i, "Change Level");
                         self.step = next(LevelPhase::List);
                     } else if let Some(i) = r.find("Game Setup") {
-                        self.queue = across(r, i, "Game Setup");
+                        self.queue = r.go_to(i, "Game Setup");
                         self.step = next(LevelPhase::Setup);
                     } else {
                         self.stuck(format!(
@@ -1160,7 +1147,7 @@ impl Driver {
                 }
                 LevelPhase::Closing if lobby(r) && r.focus.is_some() => {
                     let i = r.find("Start Game").expect("lobby() found it");
-                    let mut q = across(r, i, "Start Game");
+                    let mut q = r.go_to(i, "Start Game");
                     q.pop(); // The Lobby step presses A when the guests are in.
                     self.queue = q;
                     self.say(format!("picked the level {} ({})", target.map, target.name));
