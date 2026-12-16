@@ -130,7 +130,7 @@ case) or index.
   (a floor curving into a backdrop, the character's contact shadow on the
   floor, cast away from the key light), `colour` or `transparent` (a
   checker on the stage, alpha 0 in `pose.render`), by name or label.
-  `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `black`, `stage`, `grey`,
+  `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `stage`, `grey`,
   `white`, `green`, `blue`; `chip` answers the chip it is, null for a
   colour of its own. `floor` and `wall` are the sweep's colours,
   `floor_shown` false leaves the backdrop's colour alone, `shadow` is 0

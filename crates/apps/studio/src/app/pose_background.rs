@@ -47,10 +47,14 @@ impl Kind {
     }
 }
 
-/// The Colour kind's chips: a name, its label and its colour (gamma space).
-pub const CHIPS: [(&str, &str, [f32; 3]); 6] = [
-    ("black", "Black", [0.0, 0.0, 0.0]),
-    ("stage", "Stage", [theme::STAGE[0], theme::STAGE[1], theme::STAGE[2]]),
+/// The stage's own dark, the Colour kind's first chip and its default.
+pub const STAGE: [f32; 3] = [theme::STAGE[0], theme::STAGE[1], theme::STAGE[2]];
+
+/// The Colour kind's chips: a name, its label and its colour (gamma
+/// space), each plainly unlike the others (a black would read as the
+/// stage's dark; the swatch picks one).
+pub const CHIPS: [(&str, &str, [f32; 3]); 5] = [
+    ("stage", "Stage dark", STAGE),
     ("grey", "Mid grey", [0.5, 0.5, 0.5]),
     ("white", "White", [1.0, 1.0, 1.0]),
     ("green", "Chroma green", [0.0, 0.69, 0.25]),
@@ -88,7 +92,7 @@ pub struct Background {
 
 impl Default for Background {
     fn default() -> Self {
-        Background { kind: Kind::Studio, colour: CHIPS[1].2, sweep: Sweep::default() }
+        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default() }
     }
 }
 
@@ -105,7 +109,7 @@ impl Background {
         match self.kind {
             Kind::Colour => self.colour,
             Kind::Studio => self.sweep.wall,
-            Kind::Transparent => CHIPS[1].2,
+            Kind::Transparent => STAGE,
         }
     }
 
@@ -198,8 +202,8 @@ mod tests {
         let b = Background::default();
         assert_eq!(b.kind, Kind::Studio);
         assert_eq!(b.clear(), b.sweep.wall);
-        let c = Background::colour(CHIPS[4].2);
-        assert_eq!((c.clear(), c.chip()), (CHIPS[4].2, Some("green")));
+        let c = Background::colour(CHIPS[3].2);
+        assert_eq!((c.clear(), c.chip()), (CHIPS[3].2, Some("green")));
         let wild = Background { colour: [2.0, -1.0, f32::NAN], sweep: Sweep { shadow: 3.0, ..Sweep::default() }, ..b }.clamped();
         assert_eq!((wild.colour, wild.sweep.shadow), ([1.0, 0.0, 0.0], 1.0));
     }

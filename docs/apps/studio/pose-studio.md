@@ -252,7 +252,7 @@ its settings while another is shown.
 | Kind | The stage | `pose.render` |
 |---|---|---|
 | **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
-| **Colour** | one colour: a swatch and six chips (Black, Stage, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
+| **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
@@ -261,7 +261,7 @@ its settings while another is shown.
 | **Floor** | the floor's swatch and the **Shown** switch: off, the backdrop's colour alone, no floor and no shadow |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
-| **Colour** | the swatch and the chips; the chosen chip wears the accent's ring |
+| **Colour** | the swatch and the chips, wrapping under the swatch in a narrow column; the chosen chip wears the accent's ring |
 | **Reset** (the head) | back to the studio sweep as it comes |
 
 The game's frame clears to the kind's colour (`Background::clear`: the

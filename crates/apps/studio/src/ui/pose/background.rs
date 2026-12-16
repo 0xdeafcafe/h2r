@@ -50,10 +50,22 @@ fn body(ui: &Ui, app: &mut App) {
         }
         Kind::Colour => {
             let column = controls::field_column(ui, &[("Colour", "")]);
-            controls::field_row(ui, "Colour", "", column, |_| {
+            controls::field_row(ui, "Colour", "", column, |w| {
+                // The swatch, a wider gap, then the chips, wrapping under
+                // the swatch when the column is narrow.
+                let left = ui.cursor_screen_pos()[0];
+                let h = theme::control_h();
                 controls::swatch(ui, "pose-background-colour", &mut b.colour, "The colour: click to pick");
-                for (name, label, colour) in CHIPS {
-                    ui.same_line_with_spacing(0.0, 4.0);
+                let mut used = h;
+                for (i, (name, label, colour)) in CHIPS.into_iter().enumerate() {
+                    let gap = if i == 0 { 12.0 } else { 4.0 };
+                    if used + gap + h <= w {
+                        ui.same_line_with_spacing(0.0, gap);
+                        used += gap + h;
+                    } else {
+                        ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
+                        used = h;
+                    }
                     if controls::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label) {
                         b.colour = colour;
                     }
@@ -61,7 +73,7 @@ fn body(ui: &Ui, app: &mut App) {
             });
         }
         Kind::Transparent => {
-            controls::note(ui, "A checker on the stage; pose.render writes the background as alpha 0", None);
+            controls::note(ui, "Shown as a checker. Renders keep the background see-through.", None);
         }
     }
     let b = b.clamped();
