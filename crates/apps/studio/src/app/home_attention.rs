@@ -23,6 +23,7 @@ pub struct Row {
 pub enum Repair {
     Imports { game: Game, map: String },
     Retry(String),
+    Recheck(String),
     Update(String),
     ChooseFolder,
     Package(String),
@@ -33,7 +34,7 @@ impl Repair {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Imports { .. } => "Open Imports",
-            Self::Retry(_) => "Retry",
+            Self::Retry(_) | Self::Recheck(_) => "Retry",
             Self::Update(_) => "Update",
             Self::ChooseFolder => "Choose folder…",
             Self::Package(_) => "Open package",
@@ -57,6 +58,11 @@ impl Repair {
                 app.imports.log = None;
                 app.imports.note = None;
                 app.imports.picked = Some(map);
+            }
+            Self::Recheck(id) => {
+                app.content.reveal = Some(id);
+                app.open_link_page(LinkPage::Games);
+                app.content_rescan();
             }
             Self::Retry(id) | Self::Update(id) => {
                 app.content.reveal = Some(id.clone());
@@ -198,7 +204,7 @@ impl App {
             let (why, action) = if failed {
                 ("installation failed", Repair::Retry(id))
             } else if state == "probe_failed" {
-                ("the installation could not be checked", Repair::Retry(id))
+                ("the installation could not be checked", Repair::Recheck(id))
             } else if state == "stale" {
                 ("the installation is out of date", Repair::Update(id))
             } else {
@@ -276,6 +282,28 @@ mod tests {
         let selected = maps.iter().find(|r| Some(&r.stem) == app.imports.picked.as_ref()).unwrap();
         assert_eq!(selected.source.as_ref(), Some(&id));
         assert_eq!(selected.state, "failed");
+    }
+
+    #[test]
+    fn retrying_a_failed_check_from_home_only_rescans() {
+        let (_root, mut app) = scratch();
+        let source = cmd_import::Source {
+            kind: Kind::Halo3Xbox,
+            path: app.data_root().join("halo3.iso"),
+            maps: vec!["010_jungle".into()],
+            bytes: 42,
+            mtime: 1,
+        };
+        let id = source_id(&source);
+        let scan = Scan { sources: vec![source], unknown: vec![] };
+        app.set_content_for_shot(Found::for_test(app.data_root(), scan, vec![]).with_state(Kind::Halo3Xbox, Install::Failed));
+        let rescan = app.listen_for_rescan();
+        let row = app.home_attention().pop().unwrap();
+        assert_eq!(row.action.label(), "Retry");
+        row.action.run(&mut app);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
+        assert_eq!(app.take_games_source(), Some(id));
+        assert!(rescan() && app.content_progress().is_none());
     }
 
     #[test]

@@ -77,7 +77,8 @@ conversion and expected losses do not count as errors.
 | Problem | Where it comes from | Action |
 |---|---|---|
 | A map failed to convert, has errors or has refused tags | The [Imports](imports.md) report, grouped by source | **Open Imports** selects the game and the most serious affected map, clears the search and shows problems only |
-| An installation failed or could not be checked | The last install result or the Games source check | **Retry** selects the source in Games and starts the install again |
+| An installation failed | The last install result | **Retry** selects the source in Games and starts the install again |
+| Studio could not check an installation | The Games source check | **Retry** selects the source in Games and repeats the check. **Install** is a separate action in Games |
 | An installation is out of date | The Games source check | **Update** selects the source in Games and installs the update |
 | The disc folder is missing or unreadable | The folder scan | **Choose folder…** opens the same picker as Games |
 | A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
@@ -442,6 +443,9 @@ source on the right (`app::content_library`, `app::content_sources`).
 A card opens its map in the editor (`Action::OpenContent`); a content
 package opens the Packages page and a game type script the Game Types
 hub. **Install** and **Update** run the installer `h2 import` runs.
+After **Probe failed**, **Retry** rescans the disc folder without installing
+anything. After **Install failed**, **Retry** repeats the installation.
+
 **File → Imports...** lists Halo 1 and Halo 3 maps with their state,
 errors and gaps ([imports.md](imports.md)). Opening a Campaign Evolved
 container folder starts a read-only background inventory there.

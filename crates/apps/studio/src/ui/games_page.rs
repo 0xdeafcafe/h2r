@@ -121,6 +121,8 @@ enum Zone {
     List,
     /// The detail's header button.
     Button,
+    /// An explicit install alongside a failed check's Retry.
+    Install,
     Cards,
 }
 
@@ -156,6 +158,7 @@ impl GamesUi {
             Zone::Search => "search",
             Zone::List => "list",
             Zone::Button => "button",
+            Zone::Install => "install",
             Zone::Cards => "cards",
         };
         (zone, self.card, self.query.clone(), self.pick.as_ref().map(Pick::key))
@@ -182,6 +185,12 @@ struct Src {
     /// The installer's last error, while it stands.
     fail: Option<String>,
     items: Vec<Item>,
+}
+
+impl Src {
+    fn check_failed(&self) -> bool {
+        self.mark == Mark::Failed && self.fail.is_none()
+    }
 }
 
 /// What the page shows, read from the app each frame.
@@ -305,6 +314,7 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
             let name = library::short(src.s.kind).to_owned();
             let file = src.s.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let state = match src.mark {
+                Mark::Failed if src.check_failed() => "Probe failed",
                 Mark::Failed => "Install failed",
                 other => other.word(),
             };
@@ -425,7 +435,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
         if (model.looked || model.folder.is_none()) && st.pick.as_ref() != Some(&cur) {
             st.pick = Some(cur.clone());
             st.card = 0;
-            if matches!(st.zone, Zone::Button | Zone::Cards) {
+            if matches!(st.zone, Zone::Button | Zone::Install | Zone::Cards) {
                 st.zone = Zone::List;
             }
         }
@@ -716,7 +726,7 @@ fn source(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, cards: &[Group<'_
     card_grid(ui, app, st, cards, gpu, pictures, actions);
 }
 
-/// The source's name, its chip and its one button at a fixed right edge.
+/// A failed check can be repeated without starting an install.
 fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec<Action>) {
     let (word, tone) = chip(app, src);
     let verb = verb_of(src.mark);
@@ -729,7 +739,9 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     let gap = theme::space().item_spacing[0];
     let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
     let chip_w = theme::caption_width(ui, &word) + 2.0 * theme::BADGE_PAD;
-    let chip_at = right - slot - gap - chip_w;
+    let check = src.check_failed();
+    let install_w = theme::action_width(ui, "Install", ButtonKind::Secondary);
+    let chip_at = right - slot - gap - chip_w - if check { install_w + gap } else { 0.0 };
     ui.align_text_to_frame_padding();
     let name = controls::fit_text(ui, src.s.kind.label(), (chip_at - left - 2.0 * gap).max(48.0));
     {
@@ -739,15 +751,39 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     ui.same_line_with_pos(chip_at.max(left));
     theme::link_badge(ui, tone, &word);
     let Some(verb) = verb else { return };
-    ui.same_line_with_pos(right - theme::action_width(ui, verb, ButtonKind::Secondary));
     let other = app
         .content_progress()
         .filter(|p| p.finished.is_none() && p.source != src.id)
         .and_then(|p| app.content_source(&p.source).ok())
         .map(|s| format!("{} is installing", s.kind.game().label()));
     let cancel = src.mark == Mark::Installing;
-    let id = if cancel { format!("games-cancel-{}", src.id) } else { format!("content-install-{}", src.id) };
-    let off = if cancel { None } else { other.as_deref() };
+    let install_id = format!("content-install-{}", src.id);
+    let keyboard = std::mem::take(&mut st.press);
+    if check {
+        ui.same_line_with_pos(right - slot - gap - install_w);
+        let install = controls::action_off(ui, "Install", &install_id, other.as_deref());
+        if st.zone == Zone::Install && !sidebar_has_keys(app) {
+            theme::key_ring(ui);
+        }
+        if other.is_none() && (install || (keyboard && st.zone == Zone::Install)) {
+            actions.push(Action::InstallContent(src.id.clone()));
+        }
+    }
+    ui.same_line_with_pos(right - theme::action_width(ui, verb, ButtonKind::Secondary));
+    let id = if cancel {
+        format!("games-cancel-{}", src.id)
+    } else if check {
+        format!("games-recheck-{}", src.id)
+    } else {
+        install_id
+    };
+    let off = if check {
+        app.content_scanning().then_some("Checking the disc folder")
+    } else if cancel {
+        None
+    } else {
+        other.as_deref()
+    };
     let pressed = if cancel {
         controls::action_off(ui, verb, &id, off)
     } else {
@@ -756,6 +792,8 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     if off.is_none() && ui.is_item_hovered() {
         let tip = if cancel {
             "Stop the install".to_owned()
+        } else if check {
+            "Check the disc folder again without installing anything".to_owned()
         } else {
             format!("Converts the levels of {} into the tag store at {}", library::short(src.s.kind), shown(&app.data_root()))
         };
@@ -768,12 +806,14 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
             theme::primary_key_ring(ui);
         }
     }
-    if pressed || std::mem::take(&mut st.press) {
+    if off.is_none() && (pressed || (keyboard && st.zone == Zone::Button)) {
         if cancel {
             if let Some(p) = app.content_progress() {
                 let _ = app.jobs.stop(p.job);
             }
-        } else if off.is_none() {
+        } else if check {
+            app.content_rescan();
+        } else {
             actions.push(Action::InstallContent(src.id.clone()));
         }
     }
@@ -1129,12 +1169,16 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     }
     let cards = lens.iter().sum::<usize>() > 0;
     let button = has_button && matches!(cur, Pick::Source(_));
+    let install = button && matches!(cur, Pick::Source(id) if model.src(id).is_some_and(Src::check_failed));
+    if st.zone == Zone::Install && !install {
+        st.zone = Zone::List;
+    }
     let at = list.iter().position(|e| e.pick == *cur);
     // Escape: the search, else back out of the cards.
     if once(Key::Escape) {
         if !st.query.is_empty() {
             st.query.clear();
-        } else if matches!(st.zone, Zone::Cards | Zone::Button) {
+        } else if matches!(st.zone, Zone::Cards | Zone::Button | Zone::Install) {
             st.zone = Zone::List;
         }
         return;
@@ -1143,6 +1187,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
         let ring: Vec<Zone> = [Zone::Search, Zone::List]
             .into_iter()
             .chain(button.then_some(Zone::Button))
+            .chain(install.then_some(Zone::Install))
             .chain(cards.then_some(Zone::Cards))
             .collect();
         let here = ring.iter().position(|z| *z == st.zone).unwrap_or(1);
@@ -1184,7 +1229,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
                 }
             }
         }
-        Zone::Button => {
+        Zone::Button | Zone::Install => {
             if once(Key::Enter) {
                 st.press = true;
             } else if again(Key::DownArrow) && cards {
