@@ -1880,7 +1880,11 @@ impl Cx<'_, '_> {
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &r.path);
         }
-        if matches!(f.kind, Kind::Block(_)) {
+        if let Kind::Block(child) = &f.kind {
+            let add = r.read_only.or_else(|| self.doc.block_refusal(self.tag, r.address, child, &BlockOp::Add));
+            self.list_clipboard(r, add);
+            // A block's count and address cannot be reset as a scalar.
+            menu_off(ui, "Reset to saved", Some("Reset individual fields in each element"));
             if theme::MenuEntry::new("Show in Bytes").icon(icon::BINARY).show(ui) {
                 self.select(at, layout, r);
                 self.st.open_bytes.set(true);
