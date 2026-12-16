@@ -41,6 +41,7 @@ fn disc_pose_light_presets_on_master_chief() {
     // pose.light: a preset, an edit (the name says changed), a save, and
     // the saved rig listed; the answers are checked after the shots.
     let mut call = |app: &mut App, m: &str, p: serde_json::Value| api.call(app, m, p);
+    let before = call(app, studio_proto::method::POSE_LIGHTS, serde_json::json!({}));
     let dusk = call(app, studio_proto::method::POSE_LIGHT, serde_json::json!({"preset": "dusk"}));
     let edited = call(app, studio_proto::method::POSE_LIGHT, serde_json::json!({"key": {"strength": 9.0}, "exposure": 0.5}));
     let saved = call(app, studio_proto::method::POSE_LIGHT, serde_json::json!({"save_as": "Hot dusk"}));
@@ -104,7 +105,12 @@ fn disc_pose_light_presets_on_master_chief() {
     assert_eq!((dusk["name"].as_str(), dusk["preset"].as_str()), (Some("Dusk"), Some("dusk")), "{dusk}");
     assert_eq!(edited["name"], "Dusk (changed)", "{edited}");
     assert_eq!(edited["rig"]["key"]["strength"], 4.0, "the strength clamps to the key's 4: {edited}");
+    // The test's own data root (a temp folder): no rig of an earlier run
+    // or of the user's is listed, and the save goes there.
+    let before = before.expect("lights");
+    assert_eq!(before["saved"], serde_json::json!([]), "the run starts with no saved rigs: {before}");
     assert_eq!(saved["name"], "Hot dusk", "{saved}");
+    assert!(saved["saved"].as_str().is_some_and(|p| std::path::Path::new(p).starts_with(&t.0)), "the rig is saved under the test's data root: {saved}");
     assert!(listed["saved"].as_array().is_some_and(|s| s.iter().any(|r| r["name"] == "Hot dusk")), "{listed}");
     assert!(!listed["current"]["record"].is_null(), "{listed}");
     assert!(refused.is_err(), "a fixed preset's name is refused: {refused:?}");

@@ -374,7 +374,14 @@ impl StageLight {
 }
 
 impl App {
+    /// The saved rigs' file under the data root. A test that set no data
+    /// root gets one of its own under the temp folder, so no test reads or
+    /// writes the user's rigs.
     fn lights_path(&self) -> std::path::PathBuf {
+        if cfg!(test) && self.data_root.is_none() {
+            let root = std::env::temp_dir().join(format!("h2studio-test-data-{}", std::process::id()));
+            return root.join(LIGHTS_FILE);
+        }
         self.data_root().join(LIGHTS_FILE)
     }
 
@@ -550,5 +557,19 @@ mod tests {
         assert_eq!(preset("dusk"), Some(5));
         let wild = Rig { exposure: 9.0, key: Lamp { strength: -2.0, yaw: -90.0, ..s.rig.key }, ..s.rig }.clamped();
         assert_eq!((wild.exposure, wild.key.strength, wild.key.yaw), (3.0, 0.0, 270.0));
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn a_test_with_no_data_root_never_touches_the_user_s_rigs() {
+        let app = App::new();
+        let user = content::store::default_data_root().join(LIGHTS_FILE);
+        let path = app.lights_path();
+        assert_ne!(path, user, "a test with no data root has a rigs file of its own");
+        assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
     }
 }
