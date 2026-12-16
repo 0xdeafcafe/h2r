@@ -1434,10 +1434,10 @@ mod tests {
     /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -1445,21 +1445,21 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for line in source.lines() {
+            for (n, line) in source.lines().enumerate() {
                 let code = line.split_once("//").map_or(line, |(code, _)| code);
-                assert!(
-                    !code.contains("child_window("),
-                    "{} calls child_window; use theme::panel_body or theme::bounded_list",
-                    file.display()
-                );
+                if code.contains("child_window(") {
+                    found.push(format!("{}:{}", file.display(), n + 1));
+                }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "these call child_window; use theme::panel_body or theme::bounded_list:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -3068,10 +3068,10 @@ mod tests {
             }
             out
         }
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -3116,22 +3116,27 @@ mod tests {
                             .map(str::trim_start)
                             .collect::<String>();
                         let where_ = format!("{}: tooltip {text:?}", file.display());
-                        assert!(!text.contains("\\n"), "{where_} has a line break");
-                        assert!(
-                            !text.ends_with('.') || text.ends_with("..."),
-                            "{where_} ends in a full stop"
-                        );
-                        assert!(text.chars().count() <= LIMIT, "{where_} is over {LIMIT} characters");
+                        if text.contains("\\n") {
+                            found.push(format!("{where_} has a line break"));
+                        }
+                        if text.ends_with('.') && !text.ends_with("...") {
+                            found.push(format!("{where_} ends in a full stop"));
+                        }
+                        if text.chars().count() > LIMIT {
+                            found.push(format!("{where_} is over {LIMIT} characters"));
+                        }
                     }
                 }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "{} tooltips are not one plain line:\n{}", found.len(), found.join("\n"));
     }
 
     fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
