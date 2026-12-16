@@ -502,7 +502,9 @@ mod tests {
 
     #[test]
     fn a_preset_reference_is_an_entry_of_its_game_types_preset() {
-        let ty = "rules \"Slayer\" 1\ntype slayer\n\npreset \"Pro\" {\n    score_limit = 50\n}\n";
+        // A retail type's game must score, so the preset joins Slayer's own.
+        let ty = format!("{SLAYER}\npreset \"Pro\" {{\n    score_limit = 50\n}}\n");
+        let ty = ty.as_str();
         let r = Registry::from_sources([
             src("slayer", Role::Retail, ty),
             src("slayer/Pro", Role::Variant, ""),
