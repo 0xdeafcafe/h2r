@@ -23,6 +23,10 @@ style: >-
   text, no logo, no border, centred with a margin, transparent background.
 
 styles:
+  mode-icon: >-
+    One solid white silhouette on transparency, centred in a 40 by 40
+    square with the same weight and margin as the reference icons.
+    Keep the cutouts wide and the edges clean. No shading, glow, text or logo.
   vr-control: >-
     Original Xbox HUD pictogram on a square 128 px transparent master. Use
     flat white and alpha, broad cutouts and crisp edges at 32 and 64 px.
@@ -217,6 +221,61 @@ jobs:
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
     prompt: "An original armoured defender behind a broad front-facing riot shield with bevelled corners and a single battlement cutout. Show the angular helmet and shoulders above the shield."
     review: {note: "Compare at 256 by 128 on the Select Game panel beside Slayer, King of the Hill and Oddball."}
+
+  - id: picture-party-games-2
+    title: Party Games Select Game picture
+    uses: "Select Game (screens 60 and 207), Party Games info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "A single chunky die bouncing on one corner, with a star cut through its front face and three round pips on the side. Two short impact ticks kick out beneath it."
+    review: {note: "Check that the star and the bounce read at panel size."}
+
+  - id: picture-firefight-2
+    title: Firefight Select Game picture
+    uses: "Select Game (screens 60 and 207), Firefight info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "A wave of three angular alien helmets facing forwards. One looms large in front, with two smaller helmets rising behind it on either side. Cut a single deep V-shaped eye slit through each face."
+    review: {note: "Keep the three heads distinct at 256 by 128, with the front one dominant."}
+
+  - id: picture-siege-2
+    title: Siege Select Game picture
+    uses: "Select Game (screens 60 and 207), Siege info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "A squat fortress with a split down the middle and a short pennant flying over one tower. A broad arrow cut through the wall points straight up through the breach."
+    review: {note: "Check that the breach reads as an advance through the wall."}
+
+  - id: picture-incursion
+    title: Incursion Select Game picture
+    uses: "Select Game (screens 60 and 207), Incursion info panel"
+    bitmap: 'ui\screens\game_shell\mp_game_select\mp_games'
+    image: new
+    like: 0
+    style: mode-silhouette
+    references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
+    prompt: "A folding map opening in three bold zigzag panels, the last panel still floating a little way off to the right. Cut one broad compass needle through the centre, pointing into the gap."
+    review: {note: "The lone needle and the unfolding edge should read together at panel size."}
+
+  - id: icon-incursion
+    title: Incursion icon
+    uses: "Pregame lobby, Incursion game type icon"
+    bitmap: mp_games2
+    image: new
+    like: 0
+    style: mode-icon
+    references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
+    prompt: "A compact folded map with a zigzag top and bottom edge. Cut one large compass needle through the middle, pointing up and right."
+    review: {note: "Check the needle at 40 pixels beside the other menu icons and against the Incursion picture."}
 
   # Xbox Live hub pane pictures: images added to the xbox_live bitmap, shaped
   # like its image 2. custom_games.rs PANE_PICTURES maps each id to its pane;
