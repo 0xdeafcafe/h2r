@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use h1_store::key::Game;
 
+use super::assets::AssetId;
 use super::content_library::short;
 use super::content_sources::{opens, source_id};
 use super::game_setup::game_type::Lens;
@@ -52,6 +53,7 @@ impl Repair {
                 app.imports_show(true, Some(game));
                 app.imports.query.clear();
                 app.imports.only_problems = true;
+                app.imports.filter_seen.clear();
                 app.imports.log = None;
                 app.imports.note = None;
                 app.imports.picked = Some(map);
@@ -67,9 +69,17 @@ impl Repair {
                 }
             }
             Self::Package(asset) => {
-                if let Err(why) = app.open_page(&asset) {
-                    app.error(why);
+                // The broken item may not build a tag at all. Show it
+                // in the package, which can open without a loaded map.
+                let (page, item) = match AssetId::parse(&asset) {
+                    Ok(AssetId::Item(id, _)) => (format!("package:{id}"), Some(asset)),
+                    _ => (asset, None),
+                };
+                if let Err(why) = app.open_page(&page) {
+                    return app.error(why);
                 }
+                app.package_document.reveal_item = item.is_some();
+                app.package_document.picked_item = item;
             }
             Self::Script(at) => {
                 if let Err(why) = app.open_page("rules") {
@@ -213,4 +223,41 @@ pub(crate) fn failed_import_fixture(app: &mut App) {
     std::fs::write(store.join("errors.txt"), report).unwrap();
     app.set_content_for_shot(Found::for_test(folder, Scan { sources: vec![source], unknown: vec![] }, vec![]));
     app.imports_forget();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::Doc;
+    use crate::app::shell::Page;
+
+    fn scratch() -> (tempfile::TempDir, App) {
+        let root = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(root.path().to_owned());
+        (root, app)
+    }
+
+    #[test]
+    fn failed_package_check_opens_the_affected_item_without_a_map() {
+        let (root, mut app) = scratch();
+        let bad = root.path().join("packages/bad");
+        std::fs::create_dir_all(bad.join("art")).unwrap();
+        std::fs::write(
+            bad.join("package.toml"),
+            "[package]\nformat = 1\nid = \"bad\"\nname = \"Bad\"\n\n[[item]]\nkind = \"bitmap\"\nsource = \"art/bad.png\"\ntag = \"ui\\\\bad\"\n",
+        ).unwrap();
+        std::fs::write(bad.join("art/bad.png"), "not a picture").unwrap();
+        assert!(app.home_attention().is_empty(), "Home must not run a check");
+        app.refresh_problems(Some("package"));
+        let mut rows = app.home_attention();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].action.label(), "Open package");
+        assert!(!rows[0].message.contains('\n'));
+        rows.remove(0).action.run(&mut app);
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package));
+        assert_eq!(app.package_document.id(), Some("bad"));
+        assert_eq!(app.package_document.picked_item.as_deref(), Some("item:bad:0"));
+        assert!(app.package_document.reveal_item);
+    }
 }
