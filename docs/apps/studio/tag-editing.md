@@ -280,7 +280,7 @@ with its name, its count and, at the right end, its commands in one order
 on every list (`Cx::bar_cluster`):
 
 ```text
-v Parts   2 elements · 0–1  of 4   [0  kit] [1]          [+][⧉][🗑][↑][↓][…]
+v Parts   2 elements · 0–1  of 4   [0  kit] [1]       [+][⧉][🗑][↑][↓][…][⋯]
 |   Parts 0  kit  ·  edits need Export map
 |   Item        [kit · Item collection        ] [Open] [Clear] […]
 ```
@@ -291,11 +291,14 @@ v Parts   2 elements · 0–1  of 4   [0  kit] [1]          [+][⧉][🗑][↑][
 | **⧉** | Duplicate the element shown | `##block-duplicate` |
 | **🗑** | Delete the element shown, or the picked chunk | `##block-delete` |
 | **↑** **↓** | Move the element shown, or the chunk, one place | `###block-up`, `###block-down` |
-| **…** | Insert before and after, Copy, Cut, Paste before, after and over, the moves, Delete, the list's own commands and **Move to** an index | `…###block-more` |
+| **…** | **More** for the shown element. The form offers insert, copy, cut, paste, moves, delete, list commands, comparison with other tabs, **Show bytes** and **Open alone** on the open map. The inspector offers **Show bytes** | `…###block-more` |
+| **⋯** | Field actions, including **Copy list** and **Paste at end**. Reset individual fields inside the list | `##row-more` |
 
-They act on the element shown; an off one says why on hover. An open
-list shows them always, a folded one while its line is hovered. An empty
-list has **+** in its place and **Paste** after it. The icon buttons are
+The field menu stays visible. An open list shows the element commands
+always, a folded one while its line is hovered. An empty list has **+**
+and, on the form, **Paste**. A disabled command says why on hover.
+
+The icon buttons are
 `theme::icon_button` squares one control high, 2 points apart
 (`theme::SEGMENT_GAP`). A list too long for tabs has the stepper
 (`< 2 of 5 >`) after the count, whose button lists the elements, with a
