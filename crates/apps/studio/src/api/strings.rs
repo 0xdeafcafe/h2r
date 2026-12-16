@@ -315,8 +315,8 @@ fn put(data: &Path, package: &str, map: &str, o: Override) -> Result<bool, RpcEr
         Some(x) => x.text = o.text,
         None => list.push(o),
     }
-    if package == SCRATCH && doc::read(data, package).is_err() {
-        doc::new(data, SCRATCH, "Scratch").map_err(super::packages::refuse)?;
+    if package == SCRATCH {
+        doc::ensure_unsorted(data).map_err(super::packages::refuse)?;
     }
     write_list(data, package, map, &list)?;
     Ok(true)

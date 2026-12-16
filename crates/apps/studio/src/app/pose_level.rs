@@ -75,7 +75,7 @@ impl PoseLevel {
 
     /// The light on the floor under `p` (`NativeLoad::light_at`): the
     /// first BSP's that has one.
-    pub fn light_at(&self, p: [f32; 3]) -> Option<[f32; 3]> {
+    pub fn light_at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
         self.loads.iter().find_map(|l| l.light_at(p))
     }
 }
@@ -153,21 +153,41 @@ pub(crate) fn cut_near(view: frame_types::RenderCamera, between: [f32; 3]) -> fr
     frame_types::RenderCamera { near: view.near.max(depth + 0.05), ..view }
 }
 
+/// A way in the level (`way`) in the stage's frame, the character faced
+/// to `facing` (degrees about up): [`level_point`]'s turn undone.
+pub(crate) fn stage_way(way: [f32; 3], facing: f32) -> [f32; 3] {
+    let (s, c) = facing.to_radians().sin_cos();
+    [c * way[0] + s * way[1], -s * way[0] + c * way[1], way[2]]
+}
+
 impl Rig {
     /// The light of the level's floor under the character (`light`,
     /// `NativeLoad::light_at`) as a rig: its colour from everywhere, a
-    /// little more from above, and a key from above the front, as the
-    /// game lights an object from the lightmap it stands on. The strengths
+    /// little more from above, and a key from the way the lightmap says
+    /// the light comes (`way`, the stage's frame, [`stage_way`]; from
+    /// above the front with none), as the game lights an object from the
+    /// lightmap it stands on: the light stays with the level as the
+    /// character turns. The strengths
     /// go as the square root of the floor's light: the floor's texel is
     /// what reaches the ground, darker than what reaches a standing figure
     /// under an overhang or by a wall, and a figure in a dim spot still
     /// reads (Coagulation's open field, light 1.3, is lit as the root
     /// gives; Lockout's sheltered start, 0.21, about twice the linear).
-    pub fn level(light: [f32; 3]) -> Rig {
+    pub fn level(light: [f32; 3], way: [f32; 3]) -> Rig {
         let peak = light.iter().copied().fold(0.0f32, f32::max).max(1e-3);
         let colour = light.map(|c| (c / peak).clamp(0.0, 1.0));
         let root = peak.sqrt();
-        let key = Lamp { yaw: 300.0, pitch: 55.0, colour, strength: (root * 0.6).clamp(0.0, 2.0) };
+        // The lamps' frame with the camera not followed: yaw 0 from the
+        // stage's +y, 90 from its -x (`stage_light::frame`); a light from
+        // below is taken as one from above (the vector's sign).
+        let length = (way[0] * way[0] + way[1] * way[1] + way[2] * way[2]).sqrt();
+        let (yaw, pitch) = if length > 1e-3 {
+            let d = way.map(|v| v / length * if way[2] < 0.0 { -1.0 } else { 1.0 });
+            ((-d[0]).atan2(d[1]).to_degrees().rem_euclid(360.0), d[2].clamp(-1.0, 1.0).asin().to_degrees().max(15.0))
+        } else {
+            (300.0, 55.0)
+        };
+        let key = Lamp { yaw, pitch, colour, strength: (root * 0.6).clamp(0.0, 2.0) };
         let off = Lamp { strength: 0.0, ..key };
         Rig {
             key,
@@ -208,7 +228,11 @@ mod tests {
         assert!(near(level_point(view.position, [10.0, 20.0, 5.0], 90.0, -0.5), v.position), "a point goes where the eye goes");
         let cut = cut_near(v, [10.0, 21.0, 6.5]);
         assert!((cut.near - 1.05).abs() < 1e-4, "the near plane just past the wall: {}", cut.near);
-        let rig = Rig::level([0.4, 0.8, 0.2]);
+        let rig = Rig::level([0.4, 0.8, 0.2], [0.0; 3]);
+        // The light from the stage's -x (behind the character) and above.
+        let back = Rig::level([1.0; 3], [-1.0, 0.0, 1.0]);
+        assert!((back.key.yaw - 90.0).abs() < 1e-3 && (back.key.pitch - 45.0).abs() < 1e-3, "{:?}", back.key);
+        assert!(near(stage_way([0.0, 1.0, 0.0], 90.0), [1.0, 0.0, 0.0]), "the level's +y is the stage's +x faced to 90");
         assert!(rig.ambient.strength > 0.0 && rig.key.colour[1] == 1.0);
     }
 }

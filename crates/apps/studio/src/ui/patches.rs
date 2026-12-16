@@ -4,9 +4,9 @@
 //! applies to (drawn in the warning colour when it is one level only), a
 //! maps picker that rescopes it, **Revert** and its on/off switch. The
 //! picker's counts (variants, skips, maps that lack the tag) are computed
-//! before a scope is chosen (`App::picker_rows`). Drawn at the top of the
-//! Patches window (`ui::play`), under [`unsaved`]: the unsaved documents
-//! and drafts, the list Quit asks about, each with Review.
+//! before a scope is chosen (`App::picker_rows`). Drawn folded under a tag's
+//! Changes lens (`ui/frame.rs`); the Changes page lists every package's
+//! rows (`ui/changes_page.rs`).
 use crate::ui::controls;
 use ::workspace::patches;
 use content::package::Maps;
@@ -25,37 +25,8 @@ enum Ask {
     Rescope(String, Maps),
 }
 
-/// The unsaved documents and drafts, the one list Quit asks about
-/// (`App::unsaved_rows`), each a drawer row with **Review**, which goes to
-/// it (as a click on the row does). Whether it drew any.
-pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
-    let rows = app.unsaved_rows();
-    if rows.is_empty() {
-        return false;
-    }
-    drawer::section(ui, "Unsaved: Quit asks about these", Some(rows.len()));
-    let mut review = None;
-    let review_w = theme::action_width(ui, "Review###unsaved-review", ButtonKind::Ghost);
-    for (i, (edit, label)) in rows.iter().enumerate() {
-        let _id = ui.push_id(i);
-        let hit = drawer::Row::new("##unsaved-row", label)
-            .glyph(theme::icon::SAVE, theme::WARN)
-            .trailing(drawer::trailing_width(&[review_w]))
-            .draw(ui);
-        hit.trailing(ui);
-        if controls::ghost(ui, "Review", "unsaved-review") || hit.clicked {
-            review = Some(edit.clone());
-        }
-        hit.end(ui);
-    }
-    if let Some(edit) = review {
-        app.review_pending(&edit);
-    }
-    true
-}
-
 /// The write target's patches, under a section head naming the package,
-/// the count and, at its right, what they reach (`Scratch 5 ── 1 map`):
+/// the count and, at its right, what they reach (`Unsorted 5 ── 1 map`):
 /// each a drawer row of the tag's type glyph, its name, the field and the
 /// change, where it applies, then **Maps…** (the picker), **Revert** and
 /// its switch. `quiet` (rows drawn above)
@@ -63,8 +34,7 @@ pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
 /// nothing.
 pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
     let view = app.patch_view();
-    let mut name = view.package.chars();
-    let name: String = name.next().map_or_else(String::new, |c| c.to_uppercase().chain(name).collect());
+    let name = app.working_summary().name;
     let reach = if view.receipt.is_empty() { "0 maps" } else { view.receipt.as_str() };
     drawer::section_note(ui, &name, (!view.rows.is_empty()).then_some(view.rows.len()), reach);
     if let Some(e) = &view.error {

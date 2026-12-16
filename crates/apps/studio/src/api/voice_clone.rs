@@ -85,7 +85,7 @@ const BATCH_RUN: MethodDef = def(
 );
 const BATCH_SAVE: MethodDef = def(
     m::VOICE_BATCH_SAVE,
-    "Save done rows as sound items of the edit target or an explicit local package, updating the same tag or named clip. Answers NO_TARGET with neither. An explicit repo exports untagged clips; replace permits overwriting an exported clip. ids limits the rows",
+    "Save done rows as sound items of the edit target or an explicit local package, updating the same tag or named clip. With neither, Unsorted (`scratch`). An explicit repo exports untagged clips; replace permits overwriting an exported clip. ids limits the rows",
     r#"{"ids?":"[integer]","repo?":"string","package?":"string","replace?":"boolean"}"#,
     r#"{"saved":"integer","failed":"integer","rows":"[{id,saved?,why?}]"}"#,
     r#"{"repo":"$OUT"}"#,
@@ -374,6 +374,7 @@ fn batch_save(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "saved": saved,
         "failed": rows.len() - saved,
+        "package": target,
         "rows": rows.iter().map(|(id, r)| match r {
             Ok(to) => json!({"id": id, "saved": to}),
             Err(why) => json!({"id": id, "why": why}),

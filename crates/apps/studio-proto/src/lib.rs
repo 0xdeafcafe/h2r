@@ -68,8 +68,6 @@ pub mod code {
     pub const FAILED: i64 = 14;
     /// Nothing renders here (no wgpu adapter).
     pub const NO_GPU: i64 = 15;
-    /// The call writes to the edit target and none is set (`package.target`).
-    pub const NO_TARGET: i64 = 16;
 }
 
 /// Method names, by namespace. `session.methods` lists them with their
@@ -217,6 +215,9 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
+    // The Changes page (docs/apps/studio/changes-page.md; api/change_rows.rs).
+    pub const CHANGE_ROWS: &str = "change.rows";
+    pub const CHANGE_MOVE: &str = "change.move";
     // A package's journal: its changes, named, renamed and reverted
     // (api/changes.rs; docs/tools/workspace/package-journal.md).
     pub const CHANGE_LIST: &str = "change.list";

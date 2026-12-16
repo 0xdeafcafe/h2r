@@ -792,7 +792,7 @@ impl Drawer {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Jobs",
-            Drawer::Patches => "Pending edits",
+            Drawer::Patches => "Game sync",
             Drawer::Review => "Review",
         }
     }

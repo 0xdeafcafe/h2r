@@ -235,4 +235,5 @@ fn keep(app: &mut App, p: &P) -> Reply {
     };
     app.new_asset_keep(id, &package, p.opt_str("tag")?)
         .map_err(super::import::copy_error)
+        .map(|v| super::packages::named(v, &package))
 }

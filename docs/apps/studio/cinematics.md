@@ -983,7 +983,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.title.set` | `{cinematic?, index?, name?, text?, tick?, seconds?}` | `{index, cinematic}`; no `index` adds one |
 | `cinematic.title.remove` | `{cinematic?, index}` | `{index, cinematic}` |
 | `cine.new` | `{title, template?, map?}` | `{name, cinematic}` |
-| `cine.save` | `{name?}` | `{name, package, source, saved, cinematic}`; `NO_TARGET` without an edit target |
+| `cine.save` | `{name?}` | `{name, package, source, saved, cinematic}`; with no edit target, Unsorted (`scratch`) |
 | `cine.shot.import` | `{name?, file, node?, marker?, anchor?, after?}` | `{shot, ticks, source, anchor, frames, frame_rate, node, marker, conjugated, cinematic}` |
 
 On a package cinematic (`cinematic` names it for the point, flag and title
@@ -1127,7 +1127,7 @@ the same the other way.
 | Possess | a named biped or vehicle the scenario's object names place, alive in the game; not the player's own unit; one at a time |
 | Take | at most 18000 ticks (10 minutes); stops when the unit dies or the map changes |
 | Preview | Studio's playhead only: the game is not played; `cine.set {preview}` from an agent moves only while the panel draws |
-| A package cinematic | for the open map only; saved only to the edit target (`NO_TARGET` without one); its shots cut to its own points, so the map's camera point block never grows; not yet played in the game |
+| A package cinematic | for the open map only; saved to the edit target (Unsorted, `scratch`, without one); its shots cut to its own points, so the map's camera point block never grows; not yet played in the game |
 
 ## Slices
 

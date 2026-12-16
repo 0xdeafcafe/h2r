@@ -77,7 +77,10 @@ fn skulls_switch_tune_save_and_open_again() {
     assert_eq!(code_of(r), code::INVALID_PARAMS);
     let list = call(&mut api, &mut app, m::SKULLS_LIST, json!({}));
     assert_eq!(list["on"], json!(["low_gravity"]), "{list}");
-    assert_eq!(code_of(api.call(&mut app, m::SKULLS_SAVE, json!({}))), code::NO_TARGET);
+    // No package and no edit target: Unsorted (`scratch`); nothing asks.
+    let unsorted = call(&mut api, &mut app, m::SKULLS_SAVE, json!({}));
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    assert!(t.path("data/packages/scratch").join(unsorted["path"].as_str().unwrap()).is_file(), "{unsorted}");
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "s", "name": "s"}));
     call(&mut api, &mut app, m::SKULLS_SET, json!({"name": "Floaty"}));
     let saved = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "s"}));

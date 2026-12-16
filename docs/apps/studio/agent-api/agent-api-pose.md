@@ -121,13 +121,15 @@ case) or index.
   by height: below -10 degrees, to 20, above), how many of its `pixels`
   the sky drew, and the parts its layer-15 pass draws (each
   section's `{part, shader}`); null otherwise. Under a level drawn by the game's renderer, `level` is `{spot,
-  facing, light, lit_by_level, spots, sky, eye, forward, far, drawn,
-  pixels, gaps}`: the spot the character stands on (on the floor under
-  the one asked for), the facing drawn, the light of the level's floor
-  under it (null: no lightmapped floor there) and whether it lit the
-  character, how many spots the scenario gives, whether the level's sky
+  facing, light, light_way, lit_by_level, spots, sky, eye, forward, far,
+  drawn, pixels, black_cells, gaps}`: the spot the character stands on
+  (on the floor under the one asked for), the facing drawn, the light of
+  the level's floor under it and the lightmap's lighting vector there
+  (null: no lightmapped floor there) and whether it lit the character, how many spots the scenario gives, whether the level's sky
   loaded, the view of the level's own frame, how many of its `pixels`
-  the level drew, and what of it does not draw; null otherwise; a level
+  the level drew, how many of its 16 by 16 cells are black (holes in its
+  own frame, which holds no character), and what of it does not draw;
+  null otherwise; a level
   that does not load is a note. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,

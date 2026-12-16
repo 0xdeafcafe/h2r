@@ -414,15 +414,15 @@ fn the_edit_target_is_read_set_cleared_and_the_default_id() {
 
     let v = call(&mut api, &mut app, m::PACKAGE_TARGET, json!({}));
     assert_eq!(v["target"], Value::Null);
-    // With no id and no target, a write answers NO_TARGET.
-    assert_eq!(
-        code_of(api.call(&mut app, m::PACKAGE_ITEM_ADD, item.clone())),
-        code::NO_TARGET
-    );
-    assert_eq!(
-        code_of(api.call(&mut app, m::PACKAGE_CHECK, json!({}))),
-        code::NO_TARGET
-    );
+    // With no id and no target, a call goes to Unsorted (`scratch`), made
+    // when it is not there; nothing asks.
+    let v = call(&mut api, &mut app, m::PACKAGE_CHECK, json!({}));
+    assert_eq!(v["id"], "scratch", "{v}");
+    std::fs::write(t.path("data/packages/scratch/note.txt"), "x").unwrap();
+    let v = call(&mut api, &mut app, m::PACKAGE_ITEM_ADD, item.clone());
+    assert_eq!(v["id"], "scratch", "{v}");
+    let read = call(&mut api, &mut app, m::PACKAGE_READ, json!({"id": "scratch"}));
+    assert_eq!(read["items"].as_array().unwrap().len(), 1);
     // A built-in package and one that is not there cannot be the target.
     assert_eq!(
         code_of(api.call(&mut app, m::PACKAGE_TARGET, json!({"id": "pogo"}))),
@@ -449,10 +449,7 @@ fn the_edit_target_is_read_set_cleared_and_the_default_id() {
         json!({"clear": true}),
     );
     assert_eq!(v["target"], Value::Null);
-    assert_eq!(
-        code_of(api.call(&mut app, m::PACKAGE_CHECK, json!({}))),
-        code::NO_TARGET
-    );
+    assert_eq!(call(&mut api, &mut app, m::PACKAGE_CHECK, json!({}))["id"], "scratch");
 }
 
 #[test]

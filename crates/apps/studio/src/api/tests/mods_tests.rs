@@ -129,12 +129,11 @@ fn a_fork_has_something_to_fork_a_local_package_and_a_valid_map() {
         code_of(api.call(&mut app, m::ASSET_FORK, bad)),
         code::INVALID_PARAMS
     );
-    // No package and no edit target.
-    let none = json!({"tag": RIFLE, "map": "alpha"});
-    assert_eq!(
-        code_of(api.call(&mut app, m::ASSET_FORK, none)),
-        code::NO_TARGET
-    );
+    // No package and no edit target: the fork goes to Unsorted (`scratch`).
+    let none = json!({"tag": RIFLE, "map": "alpha", "set": [{"path": "z", "value": 3}]});
+    let v = call(&mut api, &mut app, m::ASSET_FORK, none);
+    assert_eq!(v["package"], "scratch", "{v}");
+    assert!(app.data_root().join("packages/scratch/edits/alpha.yaml").is_file());
     // The edit target is the default package.
     call(
         &mut api,
@@ -403,11 +402,10 @@ fn a_diff_of_a_package_that_is_not_there_or_a_map_that_is_not_open_is_refused() 
         )),
         code::INVALID_PARAMS
     );
-    // With no id and no edit target.
-    assert_eq!(
-        code_of(api.call(&mut app, m::PACKAGE_DIFF, json!({}))),
-        code::NO_TARGET
-    );
+    // With no id and no edit target: Unsorted (`scratch`), made empty.
+    let v = call(&mut api, &mut app, m::PACKAGE_DIFF, json!({}));
+    assert!(v["assets"].is_array(), "{v}");
+    assert!(app.data_root().join("packages/scratch/package.toml").is_file());
     // A baked package reads too, with the rows it has.
     let v = call(&mut api, &mut app, m::PACKAGE_DIFF, json!({"id": "pogo"}));
     assert!(v["assets"].is_array());
@@ -563,7 +561,8 @@ fn a_package_file_that_is_a_raw_resource_of_the_store_is_a_finding_of_check_and_
 fn the_inspectors_fork_and_revert_buttons_act_on_the_open_map_in_the_edit_target() {
     let (t, mut app, mut api) = setup("mods-actions");
     let file = t.path("data/packages/kit-test/edits/example.yaml");
-    // With no edit target the button does nothing but say so.
+    // With no edit target the fork goes to Unsorted, which holds no line of
+    // the tag to fork: refused there, and kit-test is left alone.
     app.dispatch(Action::ForkAsset {
         asset: RIFLE_ID.to_owned(),
     });

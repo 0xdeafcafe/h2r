@@ -326,9 +326,12 @@ fn a_drop_refuses_a_file_that_is_no_source_and_a_second_copy() {
         .call(&mut app, m::ASSET_DROP, json!({"file": t.path("lockout.map").display().to_string(), "package": "mine"}))
         .unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS);
-    // No package and no edit target.
-    let e = api.call(&mut app, m::ASSET_DROP, json!({"file": pic})).unwrap_err();
-    assert_eq!(e.code, code::NO_TARGET);
+    // No package and no edit target: the drop goes to Unsorted (`scratch`).
+    std::fs::write(t.path("loose.png"), png(3, 2)).unwrap();
+    let loose = call(&mut api, &mut app, m::ASSET_DROP, json!({"file": t.path("loose.png").display().to_string()}));
+    assert_eq!(loose["package"], "scratch", "{loose}");
+    let unsorted = ::workspace::Loaded::from_dir(&t.path("data/packages/scratch")).unwrap();
+    assert_eq!(unsorted.package.manifest.items.len(), 1);
     call(&mut api, &mut app, m::ASSET_DROP, json!({"file": pic, "package": "mine"}));
     // The tag is taken: the second drop adds nothing.
     assert!(api.call(&mut app, m::ASSET_DROP, json!({"file": pic, "package": "mine"})).is_err());

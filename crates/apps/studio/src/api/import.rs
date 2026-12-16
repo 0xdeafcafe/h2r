@@ -75,7 +75,7 @@ fn sound(app: &mut App, p: &P) -> Reply {
         tag: p.str("tag")?.to_owned(),
         class,
     };
-    app.create_asset(request, &package).map_err(copy_error)
+    app.create_asset(request, &package).map_err(copy_error).map(|v| super::packages::named(v, &package))
 }
 
 fn model(app: &mut App, p: &P) -> Reply {
@@ -84,7 +84,7 @@ fn model(app: &mut App, p: &P) -> Reply {
         file: p.str("file")?.into(),
         tag: p.str("tag")?.to_owned(),
     };
-    app.create_asset(request, &package).map_err(copy_error)
+    app.create_asset(request, &package).map_err(copy_error).map(|v| super::packages::named(v, &package))
 }
 
 pub(super) fn copy_error(e: CopyRefusal) -> agent_proto::RpcError {

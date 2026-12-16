@@ -783,7 +783,7 @@ impl App {
         }
         let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
         // The save's own reason, as every caller says it (Close page,
-        // Quit, the Pending edits list), never a pointer to the log.
+        // Quit, the Changes page's unsaved list), never a pointer to the log.
         let lines = self.run_logged(action);
         if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
     }

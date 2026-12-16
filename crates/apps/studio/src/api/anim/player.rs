@@ -55,8 +55,8 @@ pub(super) const SAMPLE: MethodDef = def(
 pub(super) const PORT: MethodDef = def(
     m::ANIM_PORT,
     "Port animations from one graph to another: nodes map by name (case-insensitive) with map's pairs first, each clip is retargeted for the rest poses (rotation deltas, bone lengths) and opened as a document on the target, then, with save, written into a package as animation items (a clip of the same name replaces the target's; a new one is placed by its name's mode:class:type:action). labels renames clips on the way. preview answers the node table only. A clip made is drawn on the target's model at frame",
-    r#"{"from":"string (a jmad, or a model whose graph is used)","to":"string (likewise)","animations":"[string] (source clip names)","map?":"[{source: integer, target: integer|null}]","labels?":"[{from: string, to: string}]","from_model?":"string","to_model?":"string","preview?":"boolean (default false)","save?":"boolean (default false: documents only)","package?":"string (with save; default the edit target)","frame?":"number (default 0)","size?":"[w,h]","out?":"string"}"#,
-    r#"{"from":"string","to":"string","nodes":"[{source,source_name,target,target_name}]","unmatched_source":"[integer]","unmatched_target":"[integer]","clips":"[{source,name,doc,replaces,saved,item}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
+    r#"{"from":"string (a jmad, or a model whose graph is used)","to":"string (likewise)","animations":"[string] (source clip names)","map?":"[{source: integer, target: integer|null}]","labels?":"[{from: string, to: string}]","from_model?":"string","to_model?":"string","preview?":"boolean (default false)","save?":"boolean (default false: documents only)","package?":"string (with save; default the working package, else Unsorted `scratch`)","frame?":"number (default 0)","size?":"[w,h]","out?":"string"}"#,
+    r#"{"from":"string","to":"string","package?":"string|null (with save: where the clips were saved, Unsorted `scratch` when none was chosen)","nodes":"[{source,source_name,target,target_name}]","unmatched_source":"[integer]","unmatched_target":"[integer]","clips":"[{source,name,doc,replaces,saved,item}]","png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
     r#"{"from":"jmad:invented\\stickman","to":"jmad:invented\\stickman","animations":["combat:idle"],"labels":[{"from":"combat:idle","to":"combat:idle_ported"}],"out":"$OUT/port.png"}"#,
 );
 
@@ -474,6 +474,7 @@ impl Anim {
         Ok(json!({
             "from": from_name,
             "to": to_name,
+            "package": package,
             "nodes": nodes,
             "unmatched_source": t.report.unmatched_source,
             "unmatched_target": t.report.unmatched_target,

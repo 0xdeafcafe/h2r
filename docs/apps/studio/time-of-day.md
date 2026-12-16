@@ -57,9 +57,8 @@ the draft. It writes one JSON file per map,
 `package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
 
 `package` names the local package the save is for: the edit target, as
-every Studio write takes it (`environment::save_for_target`). A save with
-no edit target is refused, before anything changes; the API answers
-`NO_TARGET`. `env.set` and `env.sky` with `save` answer the package as
+every Studio write takes it (`environment::save_for_target`), and with no
+edit target Unsorted (`scratch`, `App::save_package`). `env.set` and `env.sky` with `save` answer the package as
 `saved_package` beside `saved_to`. A file saved before the field reads as
 it is, with no package, until its next save. The game does not read
 `package`.

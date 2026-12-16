@@ -336,7 +336,7 @@ pub(crate) struct GameStage {
     /// level's first; with the light under it (`PoseLevel::light_at`).
     spot_asked: Option<Spot>,
     spot: Option<Spot>,
-    spot_light: Option<[f32; 3]>,
+    spot_light: Option<([f32; 3], [f32; 3])>,
 }
 
 impl GameStage {
@@ -564,12 +564,13 @@ impl GameStage {
     /// not draw. `None` with no level frame.
     pub(crate) fn level_report(&self, ctx: &gfx::GfxContext, background: Background) -> Option<serde_json::Value> {
         let (frame, level, seen) = (self.level_frame.as_ref()?, self.level_on.as_ref()?, self.level_seen?);
-        let drawn = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
+        let read = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
             for p in rgba.chunks_exact_mut(4) {
                 p[3] = 255;
             }
-            covered(&rgba, background)
+            (covered(&rgba, background), black_cells(&rgba, frame.size.0, frame.size.1))
         });
+        let (drawn, black) = (read.map(|r| r.0), read.map(|r| r.1));
         let l = lock(level);
         let mut gaps = l.gaps.clone();
         if let Some(sky) = &l.sky {
@@ -578,7 +579,8 @@ impl GameStage {
         Some(serde_json::json!({
             "spot": self.spot.as_ref().map(Spot::json),
             "facing": background.level_facing.or(self.spot.as_ref().map(|s| s.facing)),
-            "light": self.spot_light,
+            "light": self.spot_light.map(|l| l.0),
+            "light_way": self.spot_light.map(|l| l.1),
             "lit_by_level": background.level_light && self.spot_light.is_some(),
             "spots": l.spots.len(),
             "sky": l.sky.is_some(),
@@ -588,6 +590,7 @@ impl GameStage {
             "drawn": drawn,
             "pixels": frame.size.0 * frame.size.1,
             "gaps": gaps,
+            "black_cells": black,
         }))
     }
 
@@ -607,8 +610,9 @@ impl GameStage {
         // Under the Level background, the level's light under the spot
         // lights the character (`Rig::level`), unless the page keeps its own.
         let level = self.level_on.clone().filter(|_| background.kind == Kind::Level);
+        let facing = background.level_facing.or(self.spot.as_ref().map(|s| s.facing)).unwrap_or(0.0);
         let light = match self.spot_light {
-            Some(l) if level.is_some() && background.level_light => Rig::level(l),
+            Some((l, way)) if level.is_some() && background.level_light => Rig::level(l, super::pose_level::stage_way(way, facing)),
             _ => light,
         };
         {
@@ -1061,4 +1065,25 @@ impl App {
         let s = self.session.source().ok_or("no scenario is open")?;
         s.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())
     }
+}
+
+/// How many of a frame's 16 by 16 cells (`w` by `h` RGBA) are black: nine
+/// in ten of their pixels with no channel over 24. Of the level's own
+/// frame, where it left a hole (`pose.render`'s `level.black_cells`).
+fn black_cells(rgba: &[u8], w: u32, h: u32) -> usize {
+    let mut black = 0;
+    for cy in 0..16 {
+        for cx in 0..16 {
+            let (mut dark, mut n) = (0usize, 0usize);
+            for y in (cy * h / 16)..((cy + 1) * h / 16) {
+                for x in (cx * w / 16)..((cx + 1) * w / 16) {
+                    let k = ((y * w + x) * 4) as usize;
+                    dark += usize::from(rgba.get(k..k + 3).is_some_and(|p| p.iter().all(|&c| c <= 24)));
+                    n += 1;
+                }
+            }
+            black += usize::from(n > 0 && dark * 10 >= n * 9);
+        }
+    }
+    black
 }

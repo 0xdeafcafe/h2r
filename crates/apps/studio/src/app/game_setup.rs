@@ -281,12 +281,6 @@ impl super::App {
             }
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
             SetupAction::OpenCampaign { package, path } => self.campaign_replace(Replace::Open { package, path }),
-            // With no package to save in, the picker asks which and the
-            // save runs once one is chosen (`App::hold_target_save`).
-            SetupAction::Save(what) if self.edit_target().is_none() => {
-                self.hold_target_save(super::Action::GameSetup(SetupAction::Save(what)));
-                Ok(())
-            }
             SetupAction::Save(what) => {
                 self.game_setup.rows = None;
                 self.save_setup(what)
@@ -324,12 +318,6 @@ impl super::App {
             SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, None, false).map(|said| self.info(said)),
             SetupAction::Lens(lens) => {
                 self.game_type_lens(lens);
-                Ok(())
-            }
-            // Map setup and the Presets shortcut save as Save does: with no
-            // package, the picker asks which first.
-            SetupAction::SaveLens(lens) if self.edit_target().is_none() && self.game_type_save_refusal(lens).is_none() => {
-                self.hold_target_save(super::Action::GameSetup(SetupAction::SaveLens(lens)));
                 Ok(())
             }
             SetupAction::SaveLens(lens) => {
@@ -414,9 +402,10 @@ impl super::App {
         }
     }
 
-    /// Save `what` to the edit target.
+    /// Save `what` to the save package (`App::save_package`: the edit
+    /// target, else Unsorted).
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save(&package),
             Saved::Campaign => self.campaign_save(&package),
@@ -428,11 +417,11 @@ impl super::App {
         Ok(())
     }
 
-    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the edit
-    /// target, as a copy beside a different one saved under its file, or
+    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the save
+    /// package, as a copy beside a different one saved under its file, or
     /// over it.
     fn save_setup_as(&mut self, what: Saved, how: SaveAs) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save_as(&package, how),
             Saved::Campaign => self.campaign_save_as(&package, how),
@@ -474,13 +463,6 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.skulls_replace_now(next),
-            // With no package to save in, the picker asks which and the
-            // answer runs again once one is chosen: Save as every Save.
-            Resolve::Save if self.edit_target().is_none() => {
-                self.game_setup.skulls.pending = Some(next);
-                self.hold_target_save(super::Action::GameSetup(SetupAction::ResolveSkulls(Resolve::Save)));
-                Ok(())
-            }
             Resolve::Save => match self.save_setup(Saved::Skulls) {
                 Ok(()) => self.skulls_replace_now(next),
                 Err(why) => {
@@ -492,10 +474,9 @@ impl super::App {
     }
 
     /// Why Save cannot work now for the open skull set or campaign, as its
-    /// page knows it: a campaign with no mission. The question New or
-    /// another row waits on offers no Save then: it says why and offers to
-    /// go back and fix it. No package to save in is no refusal: Save asks
-    /// which, as every Save does.
+    /// page knows it: a campaign with no mission (with no package chosen it
+    /// saves to Unsorted). The question New or another row waits on offers
+    /// no Save then: it says why and offers to go back and fix it.
     pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
         match what {
             Saved::Campaign => self.game_setup.campaign.refusal(),
@@ -533,11 +514,6 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.campaign_replace_now(next),
-            Resolve::Save if self.edit_target().is_none() && self.setup_save_refusal(Saved::Campaign).is_none() => {
-                self.game_setup.campaign.pending = Some(next);
-                self.hold_target_save(super::Action::GameSetup(SetupAction::ResolveCampaign(Resolve::Save)));
-                Ok(())
-            }
             // The page's own reason, before a save is tried.
             Resolve::Save => match self.setup_save_refusal(Saved::Campaign).map_or_else(|| self.save_setup(Saved::Campaign), Err) {
                 Ok(()) => self.campaign_replace_now(next),
@@ -715,24 +691,22 @@ mod tests {
     }
 
     /// Blind review, pass 4: with no package chosen, the unsaved-changes
-    /// prompt's Save asks which as every Save does, keeps the question,
-    /// and saves then replaces once a package is picked; the written count
-    /// moves only after the write.
+    /// prompt's Save saves to Unsorted as every Save does, nothing asked,
+    /// then replaces; the written count moves with the write.
     #[test]
-    fn a_prompt_save_with_no_package_asks_which_then_saves() {
+    fn a_prompt_save_with_no_package_saves_to_unsorted() {
         let (mut app, dir) = with_package("prompt-target");
         app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Floaty".into())));
         app.run_game_setup(SetupAction::Skulls(SkullsEdit::New));
         assert_eq!(app.game_setup.skulls.pending, Some(Replace::New));
         assert_eq!(app.setup_save_refusal(Saved::Skulls), None, "no package is no refusal");
-        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
-        assert!(app.edits.picker.is_some(), "the picker asks which package");
-        assert_eq!(app.game_setup.skulls.pending, Some(Replace::New), "the question waits");
         assert_eq!(app.game_setup.written, 0);
-        app.dispatch(crate::app::Action::ChooseEditTarget(crate::app::EditChoice::Existing("ux".into())));
-        assert_eq!(app.game_setup.written, 1, "saved once the package is picked");
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
+        assert!(app.edits.picker.is_none(), "nothing asks");
+        assert_eq!(app.game_setup.written, 1, "saved");
         assert!(app.game_setup.skulls.pending.is_none(), "then replaced");
-        assert!(saved_text(&app, "skulls/floaty.skulls.toml").contains("Floaty"));
+        let text = package_doc::item_file(&app.data_root(), crate::app::patch_store::SCRATCH, Kind::Data, "skulls/floaty.skulls.toml").unwrap().expect("saved to Unsorted");
+        assert!(text.contains("Floaty"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

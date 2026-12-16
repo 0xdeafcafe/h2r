@@ -98,7 +98,7 @@ const PLAY: MethodDef = def(
 );
 const KEEP: MethodDef = def(
     m::VOICE_NEWLINE_KEEP,
-    "Keep a take: its WAV becomes a `sound` item of `package` (default the edit target; NO_TARGET with none) under a new tag beside the sound the draft started from (or sound\\dialog\\<character>), and the line's subtitle is written to the package's data item dialogue/new-lines.json (tag, character, text, subtitle). `tag` and `subtitle` override the defaults (the subtitle defaults to the text said). Keeping again with the same tag updates it. The package's build encodes the WAV as import.sound does",
+    "Keep a take: its WAV becomes a `sound` item of `package` (default the edit target; with none, Unsorted (`scratch`)) under a new tag beside the sound the draft started from (or sound\\dialog\\<character>), and the line's subtitle is written to the package's data item dialogue/new-lines.json (tag, character, text, subtitle). `tag` and `subtitle` override the defaults (the subtitle defaults to the text said). Keeping again with the same tag updates it. The package's build encodes the WAV as import.sound does",
     r#"{"draft":"integer","take":"integer (1 to 3)","subtitle?":"string","tag?":"string (a snd! path)","package?":"string"}"#,
     r#"{"draft":"integer","take":"integer","tag":"string","package":"string","file":"string","subtitle":"string"}"#,
     r#"{"draft":1,"take":1}"#,
@@ -298,7 +298,7 @@ fn play(app: &mut App, p: &P) -> Reply {
 
 fn keep(app: &mut App, p: &P) -> Reply {
     let (id, n) = (draft_id(p)?, take_of(p)?);
-    // NO_TARGET, as the batch save answers it.
+    // With no package, Unsorted (`scratch`), as the batch save goes.
     let package = super::packages::save_target(app, p.opt_str("package")?)?;
     let k = app
         .new_line_keep(id, n, p.opt_str("subtitle")?, p.opt_str("tag")?, Some(&package))

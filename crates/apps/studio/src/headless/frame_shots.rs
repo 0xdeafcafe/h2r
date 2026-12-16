@@ -490,21 +490,21 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Review"].iter().any(|tab| label.starts_with(tab))),
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Game sync", "Review"].iter().any(|tab| label.starts_with(tab))),
         "the footer is the console, problems, jobs, pending edits and review: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
 
-    // Packages: the [K] bench.
+    // The Changes page: the [K] bench.
     app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
-    // The kit's header is the page's one title, with its commands.
-    assert!(h.scene.find("Import\u{2026}###packages-import").is_ok());
-    assert!(h.scene.find("New package\u{2026}###packages-new").is_ok());
+    // Its header is the page's one title, with its commands.
+    assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
+    assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
 
     // Game types are global: the bar's Modes menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -533,7 +533,7 @@ fn the_frame_screens_render_with_one_shape() {
     // An Engine page draws its own page, not the bench (9cb94ebf53).
     assert!(rect(&h, "page-body-session").is_some());
 
-    // The Pending edits drawer, at Here on the level: the edits waiting for the
+    // The Game sync drawer, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
     // while an image is picked.
     app.frame.chain.restore(None);
@@ -762,14 +762,14 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // Package: every row shows, none over another.
     // The first click outside the picker only closes it.
     for _ in 0..2 {
-        if h.scene.items.iter().any(|i| i.label.contains("Enabled packages")) {
+        if h.scene.items.iter().any(|i| i.label.contains("All packages")) {
             break;
         }
         h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
     }
     h.step(&mut app, &Step::Wait(5)).unwrap();
     shot(&mut h, &mut app, &dir, "11-writes-to-menu");
-    let menu_window = h.scene.items.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row").window.clone();
+    let menu_window = h.scene.items.iter().find(|i| i.label.contains("All packages")).expect("the All packages row").window.clone();
     let menu = h.scene.windows.iter().find(|w| w.name == menu_window).expect("the menu").clone();
     let rows: Vec<_> = h
         .scene
@@ -777,7 +777,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .iter()
         .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
         .collect();
-    let stack = rows.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row");
+    let stack = rows.iter().find(|i| i.label.contains("All packages")).expect("the All packages row");
     // A selectable's box reaches half the item spacing (3) past its row.
     assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {
@@ -989,7 +989,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
 
     // Open in a tab gives the tag its whole editor in a kept tab, the
-    // write chip in its head, its edits for this map only.
+    // package chip in its head (where its edits apply is the Save
+    // receipt's, not the chip's).
     app.frame.map_tags.text.clear();
     h.step(&mut app, &click("##sidebar-tag-edit-tab")).unwrap();
     h.frames(&mut app, 3).unwrap();
@@ -999,7 +1000,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
-    assert!(words.ends_with(" only"), "edits reach this map only: {words}");
+    assert_eq!(words, "Package: Unsorted", "the chip names the package alone");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
     // Back at the level, another tag picked takes the editor's place, and

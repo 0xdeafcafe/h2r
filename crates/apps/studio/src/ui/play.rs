@@ -1340,11 +1340,13 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
 }
 
 impl PlayUi {
-    /// The Pending edits drawer: the drawer's head (the mark, what waits
-    /// for the game, **Send**, **Reload map**, **Respawn now**), then the
-    /// game's settings, the unsaved documents, the package's patches, what
-    /// the game already holds and the edits waiting for it, each a section
-    /// of drawer rows; one empty state when nothing waits.
+    /// The Game sync drawer (docs/apps/studio/frame-content.md, "Drawer"):
+    /// the drawer's head (the mark, what waits for the game, **Send**,
+    /// **Reload map**, **Respawn now**), then the game's settings, one line
+    /// to the Changes page while anything is unsaved, what the game already
+    /// holds and the edits waiting for it, each a section of drawer rows;
+    /// one empty state when nothing waits. The unsaved edits and the
+    /// packages' rows are the Changes page's (`ui/changes_page.rs`).
     pub fn patches_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
         use super::controls::drawer;
         use crate::play::Apply;
@@ -1356,7 +1358,7 @@ impl PlayUi {
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);
-            let mut head = drawer::head(ui, "Pending edits", Some(&mark));
+            let mut head = drawer::head(ui, "Game sync", Some(&mark));
             if waiting > 0 {
                 head.summary(&[(format!("{waiting} waiting for the game"), theme::ACCENT)]);
             }
@@ -1392,10 +1394,8 @@ impl PlayUi {
                 }
             }
             self.game_details(ui, app);
-            let nothing = waiting == 0
-                && app.pairing.journal.is_empty()
-                && app.unsaved_rows().is_empty()
-                && app.patch_view().rows.is_empty();
+            let unsaved = app.unsaved_count();
+            let nothing = waiting == 0 && app.pairing.journal.is_empty() && unsaved == 0;
             if nothing {
                 // One empty state for the drawer. A panel state other than
                 // empty (no package, a failure) says its own.
@@ -1403,16 +1403,24 @@ impl PlayUi {
                     drawer::empty(
                         ui,
                         icon::LAYERS,
-                        "Nothing pending",
-                        "Edits you make in a package, and edits waiting for the game, are listed here.",
+                        "Nothing waiting for the game",
+                        "Edits waiting for the game, and what it already holds, are listed here. Saved and unsaved changes are on the Changes page.",
                         None,
                     );
                 } else if !move_refused {
                     states::panel(ui, app, Panel::Patches);
                 }
-            } else {
-                let unsaved = super::patches::unsaved(ui, app);
-                super::patches::section(ui, app, unsaved);
+            } else if unsaved > 0 {
+                // The unsaved edits are the Changes page's: one line to it.
+                let line = format!("{} \u{2192} {}", crate::app::frame::plural(unsaved, "unsaved edit", "unsaved edits"), app.working_summary().name);
+                let open_w = theme::action_width(ui, "Open Changes###sync-changes", ButtonKind::Ghost);
+                let hit = drawer::Row::new("##sync-unsaved", &line).glyph(icon::SAVE, theme::WARN).trailing(drawer::trailing_width(&[open_w])).draw(ui);
+                hit.trailing(ui);
+                if super::controls::ghost(ui, "Open Changes", "sync-changes") || hit.clicked {
+                    let target = app.write_target_name();
+                    super::frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+                }
+                hit.end(ui);
             }
             if !app.pairing.journal.is_empty() {
                 drawer::section(ui, "Already in the game", Some(app.pairing.journal.len()));

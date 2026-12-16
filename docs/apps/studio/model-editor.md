@@ -94,7 +94,7 @@ The page has the keys while the pointer is over its canvas or a modal transform 
 | `mesh.stats` | `target?` | the counts, `mode`, `class`, `moved`, `save_refusal` |
 | `mesh.save` | `package?` (default the edit target) | `package`, `map`, `item`, `patch`, `base`, `bytes`, `base_len`, `edited_len`, `changed` |
 
-Each `mesh.select` and `mesh.op` call is one undo step (`doc.undo {doc: "map"}` takes it back). `mesh.save` answers `NO_DOCUMENT` with no map or nothing edited, `NO_TARGET` with no edit target, and `REFUSED` with the save's reason.
+Each `mesh.select` and `mesh.op` call is one undo step (`doc.undo {doc: "map"}` takes it back). `mesh.save` answers `NO_DOCUMENT` with no map or nothing edited, saves to Unsorted (`scratch`) with no edit target, and answers `REFUSED` with the save's reason.
 
 ```sh
 h2 studio mesh.open '{"tag":"warthog"}'

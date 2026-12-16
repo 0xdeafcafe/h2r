@@ -56,7 +56,7 @@ Game content (the whole bench; head and list in one column, 1600 at most)
 Game type page: Slayer, Presets lens
 +-------------------------------------------------------------------------------+
 | ⚔ Slayer  Built-in game type                  [Rules|Presets]  [Save a copy]  |
-| Unsaved changes · Saves a copy to rules/slayer.rules in Local scratch         |
+| Unsaved changes · Saves a copy to rules/slayer.rules in Unsorted              |
 | Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
 | ▌SWAT      11 changed │ Shields: None · Starting weapon: Battle Rifle ·      |
 |  Duel       5 changed │ Motion sensor off · Score to win: 50 · Time limit…   |
@@ -144,10 +144,8 @@ gravity_scale = 0.3
 The Skulls and Campaigns pages show under **Save** the file it writes and
 the package (`App::skulls_destination`, `App::campaign_destination`).
 Why Save is off is said under it in words (`ui::game_setup::save_reason`).
-With no edit target Save stays on and asks which package first, as every
-other Save does (`App::hold_target_save`), from the page, Map setup and
-the Presets shortcut alike (`SetupAction::SaveLens`); **Choose
-package…** under it picks one now (`Action::PickEditTarget`).
+With no edit target Save goes to Unsorted (`scratch`), as every other Save
+does (`App::save_package`), and the place under it names Unsorted.
 
 A page's saved list and where Save writes are read again after a write
 (`GameSetup::written`) and when the edit target changes.
@@ -284,8 +282,8 @@ Under the head, on every lens, one quiet status line says **Unsaved changes** (*
 unsaved changes**) while there are some, and where Save writes
 (`App::rules_save_place`): **Saves to <file> in <package>** for the opened
 file when it is in the edit target, else **Saves a copy to
-rules/<name> in <package>**, or **Save asks which package to keep it in**
-with no edit target. The package is named as the bar names it
+rules/<name> in <package>**; with no edit target the package is Unsorted
+(`scratch`). The package is named as the bar names it
 (`patch_store::package_label`).
 
 A game type opened from text (`rules.open` with `source`) is named by its
@@ -518,8 +516,8 @@ While the Firefight or Siege tool is open and its Overlay is on,
 
 The `game_content.*`, `game_type.*` (with `game_type.preset.*`), `skulls.*`, `campaign.*`, `firefight.*` and `siege.*` methods
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#game-setup)).
-A save goes to `package`, or else to the edit target (`NO_TARGET` when
-there is neither). Map variants are built by `variant_doc::compose`. It
+A save goes to `package`, or else to the edit target, or else to Unsorted
+(`scratch`). Map variants are built by `variant_doc::compose`. It
 writes marks as `forge::Session::place_marker` does and crates as Forge's
 palette does (`forge_variants::spawner_add`), so the game, the lobby and
 the ground build read a Studio variant the same way as one made in Forge.

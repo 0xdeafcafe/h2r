@@ -5,7 +5,7 @@ use crate::app::{Doc, EditChoice, ToolKind};
 use ::content::package::Kind;
 
 #[test]
-fn rules_and_playlist_save_only_in_the_chosen_package() {
+fn rules_and_playlist_save_to_unsorted_then_only_in_the_chosen_package() {
     let t = Temp::new("one-save");
     let mut app = app(&t);
     let mut api = Api::new();
@@ -20,16 +20,21 @@ fn rules_and_playlist_save_only_in_the_chosen_package() {
     app.live_account = crate::app::live_account::tests::admin();
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": playlist}));
 
+    // No package chosen: each save goes to Unsorted (`scratch`), from the
+    // socket and from the window alike, and nothing asks.
+    let unsorted = t.path("data/packages/scratch");
     for (doc, word) in [(Doc::Rules, "rules"), (Doc::Playlists, "playlists")] {
-        assert_eq!(code_of(api.call(&mut app, m::DOC_SAVE, json!({"doc": word}))), code::NO_TARGET);
+        let v = call(&mut api, &mut app, m::DOC_SAVE, json!({"doc": word}));
+        assert_eq!(v["package"], "scratch", "{word}: {v}");
+        assert!(Path::new(v["path"].as_str().unwrap()).starts_with(&unsorted), "{word}: {v}");
         app.dispatch(app.doc_save_action(doc).unwrap());
-        assert!(app.edits.picker.is_some(), "{word}");
-        app.dispatch(Action::ChooseEditTarget(EditChoice::Cancel));
         assert!(app.edits.picker.is_none(), "{word}");
     }
+    let kinds: Vec<_> = ::workspace::Loaded::from_dir(&unsorted).unwrap().package.manifest.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [Kind::Rules, Kind::Playlist], "each save updates its own item");
 
-    app.dispatch(app.doc_save_action(Doc::Rules).unwrap());
     app.dispatch(Action::ChooseEditTarget(EditChoice::New("Save Here".into())));
+    app.dispatch(app.doc_save_action(Doc::Rules).unwrap());
     let dir = t.path("data/packages/save-here");
     assert_eq!(::workspace::Loaded::from_dir(&dir).unwrap().package.manifest.items.len(), 1);
     for word in ["rules", "playlists"] {
@@ -72,13 +77,13 @@ fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
     assert!(!app.doc_dirty(doc));
     app.dispatch(Action::RedoDoc(doc));
 
+    // With no package chosen the save goes to Unsorted; nothing asks.
     app.dispatch(app.doc_save_action(doc).unwrap());
-    app.dispatch(Action::ChooseEditTarget(EditChoice::New("Pose Work".into())));
     let id = app.doc_id(doc);
-    assert_eq!(id, "item:pose-work:0");
+    assert_eq!(id, "item:scratch:0");
     assert!(!app.doc_dirty(doc));
 
-    let dir = t.path("data/packages/pose-work");
+    let dir = t.path("data/packages/scratch");
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     let item = &loaded.package.manifest.items[0];
     assert_eq!(item.kind, Kind::VrGrip);

@@ -117,13 +117,14 @@ fn paths(v: &Value) -> Vec<String> {
 }
 
 #[test]
-fn new_tag_uses_schema_defaults_and_keeps_context_through_package_choice() {
+fn new_tag_uses_schema_defaults_and_keeps_context_in_the_chosen_package() {
     use crate::app::assets::{CreateAsset, NewTagScope};
     use crate::app::{Action, Doc, EditChoice};
     use ::content::package::{MapScope, Maps};
 
     let (t, mut app, _) = setup("assets-new-tag");
     let dir = t.path("data/packages/kit-test");
+    app.dispatch(Action::ChooseEditTarget(EditChoice::Existing("kit-test".into())));
     let requests = [
         (NewTagScope::Repository, FourCC(*b"ligh"), "levels/test_light", Maps::default()),
         (NewTagScope::Map("alpha".into()), FourCC(*b"ligh"), "levels/alpha/light", Maps::Names(vec!["alpha".into()])),
@@ -133,10 +134,7 @@ fn new_tag_uses_schema_defaults_and_keeps_context_through_package_choice() {
     for (scope, group, path, expected_maps) in requests {
         assert!(scope.groups().any(|g| g == group));
         app.dispatch(Action::CreateAsset(CreateAsset::Tag { group, path: path.into(), maps: scope.maps() }));
-        if app.edits.picker.is_some() {
-            assert!(app.front_doc().is_none());
-            app.dispatch(Action::ChooseEditTarget(EditChoice::Existing("kit-test".into())));
-        }
+        assert!(app.edits.picker.is_none(), "nothing asks");
         let doc = app.front_doc().unwrap();
         assert!(matches!(doc, Doc::SourceAsset(_)));
         let path = path.replace('/', "\\");

@@ -86,8 +86,8 @@ impl App {
             | super::assets::CopyRefusal::Refused(m)
             | super::assets::CopyRefusal::Failed(m) => m,
         };
-        if super::sound_import::package_dir(&data, &pkg).is_err() && pkg == super::patch_store::SCRATCH {
-            super::package_doc::new(&data, super::patch_store::SCRATCH, "Scratch").map_err(|e| e.to_string())?;
+        if pkg == super::patch_store::SCRATCH {
+            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let dir = super::sound_import::package_dir(&data, &pkg).map_err(refusal)?;
         Ok((pkg, dir))

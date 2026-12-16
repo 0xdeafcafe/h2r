@@ -818,7 +818,7 @@ impl Studio {
             // The VR workspace has its own scene and test toolbar.
             Bench::Link(l) if l.lens == "primary"
                 && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
-            // The Packages bench owns its one title (`package_bar::stack_screen`).
+            // The Changes page owns its one title (`changes_page::screen`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "pkg") => 0.0,
             // Strings and Fonts own their one title (`controls::page_header`).
             Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
@@ -1308,13 +1308,11 @@ impl Studio {
                     });
                 });
             }
-            (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
+            (Address::Other { kind, rest }, _) if kind == "pkg" || kind == "patch" => {
+                let named = (kind == "pkg").then(|| rest.clone());
                 let dialogs = self.dialogs;
-                let window = pinned(ui.window("Packages###bench-packages"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::package_bar::stack_screen(ui, app, dialogs, actions);
-                    super::patches::section(ui, app, false);
-                });
+                let window = pinned(ui.window("Changes###bench-packages"), r, WindowFlags::empty());
+                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), dialogs, actions));
             }
             _ => {
                 let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());

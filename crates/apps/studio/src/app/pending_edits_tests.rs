@@ -353,7 +353,12 @@ fn a_layout_that_does_not_save_keeps_its_map_open() {
     let mut app = two_maps(&t);
     let (firefight, siege) = edit_layouts(&mut app);
 
-    // The row's own Save: with no edit target it does not save, and says why.
+    // The row's own Save: with no edit target it goes to Unsorted, and with
+    // Unsorted unwritable (a file where its folder goes) it does not save,
+    // and says why.
+    let packages = app.data_root().join("packages");
+    std::fs::create_dir_all(&packages).unwrap();
+    std::fs::write(packages.join("scratch"), "not a package").unwrap();
     app.dispatch(Action::SelectMap("beta".into()));
     app.save_pending_row(&siege);
     assert_eq!(app.loaded_map(), Some("alpha"), "the original map stays open");
@@ -454,11 +459,10 @@ fn a_row_is_its_group_whatever_it_counts() {
 }
 
 /// Blind review #11: an unsaved playlist with no package chosen, its tab
-/// closed and Save all pressed: the list waits and the picker asks where,
-/// headed with what waits; Cancel there leaves the list as it was, and a
-/// package picked saves the file and closes the tab.
+/// closed and Save all pressed: the file saves to Unsorted (`scratch`)
+/// without asking, and the close goes on.
 #[test]
-fn closing_an_unsaved_playlist_asks_for_its_package_then_saves() {
+fn closing_an_unsaved_playlist_with_no_package_saves_to_unsorted_without_asking() {
     let t = Temp::new("close-playlist");
     let mut app = app_with(&t);
     app.edits_to_target();
@@ -466,20 +470,12 @@ fn closing_an_unsaved_playlist_asks_for_its_package_then_saves() {
     app.hoppers.edit(|h| h[0].title.push('X'));
     app.dispatch(Action::CloseDoc(Doc::Playlists));
     let row = PendingEdit::Doc(Doc::Playlists);
-    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![row.clone()]));
+    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![row]));
     app.resolve(Answer::Save);
-    let why = app.edits.picker.as_ref().and_then(|p| p.why.clone()).expect("the picker asks");
-    assert!(why.starts_with("Choose where to save"), "{why}");
-    assert!(app.pending_list().is_some(), "the list waits on the picker");
-    let api_words = |l: &crate::app::LogLine| l.status.is_error() && l.status.text().contains("package.target");
-    assert!(!app.log.iter().any(api_words), "a choice, not the API's refusal in red");
-    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Cancel));
-    assert!(app.pending_list().is_some_and(|l| l.edits == vec![row.clone()]), "back to the unsaved row");
-    app.resolve(Answer::Save);
-    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::New("Here".into())));
+    assert!(app.edits.picker.is_none(), "nothing asks");
     assert!(app.pending().is_none(), "saved, so the close went on");
     assert!(!app.tool_dirty(ToolKind::Playlists));
-    assert!(t.0.join("data/packages/here/playlists/multiplayer_hopper.dat").exists());
+    assert!(t.0.join("data/packages/scratch/playlists/multiplayer_hopper.dat").exists());
 }
 
 /// Blind review #17: an empty playlist title, the tab closed with Save
