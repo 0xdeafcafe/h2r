@@ -936,8 +936,12 @@ mod tests {
         };
         for offset in [-1., 0., 1.] {
             assert!(visible(56., offset, 100.), "56 to the cleft at offset {offset}");
-            assert!(visible(116., offset, 76.), "116 to the cleft at offset {offset}");
+            // On the return the cleft is in view across its width...
+            assert!(visible(116., offset, 89.), "116 to the cleft at offset {offset}");
         }
+        // ...and the spire's slot (`kit/forerunner/approach/spire.rs`) is
+        // open deep along its axis, the walk's: its blades frame the rest.
+        assert!(visible(116., 0., 76.), "116 through the spire's slot");
         // At the dismount the near stone hides even the centre.
         assert!(!visible(68., 0., 89.));
     }
