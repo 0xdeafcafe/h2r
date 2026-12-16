@@ -672,6 +672,16 @@ fn build_file_inner(
     let Prepared { mut tagset, tags, parts, applied, formats, homes } =
         prepare(store, set, level, target, None, edits)?;
     if let Some(name) = name {
+        // The game opens maps/<scenario basename>.map even when Studio
+        // launched the copy by its new cache name. Keep the source's
+        // namespace but give the built scenario its own identity.
+        let path = match tagset.scenario_path.rsplit_once('\\') {
+            Some((dir, _)) => format!("{dir}\\{name}"),
+            None => name.to_owned(),
+        };
+        let root = tagset.slots.get_mut(tagset.scenario.index()).ok_or("missing scenario slot")?;
+        root.name = Some(path.clone());
+        tagset.scenario_path = path;
         tagset.name = name.to_owned();
     }
     let (bytes, layout) = tagset.build().map_err(|e| build_error(level, target, e))?;

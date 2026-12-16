@@ -759,9 +759,14 @@ fn custom_level_resolves_new_references_without_changing_the_store() {
     let built = build_custom_file(&fx.root, &fx.set, &level, "bb", "valley", make("courtyard")).unwrap();
     let map = Map::from_reader(Cursor::new(built.bytes)).unwrap();
     assert_eq!(map.header().name, "valley");
+    let path = r"halo1\levels\a10\valley";
+    assert_eq!(map.header().scenario_path, path);
+    assert!(map.tags().iter().any(|t| t.group == map::FourCC(*b"scnr") && t.name.as_deref() == Some(path)));
     assert!(names(&map).contains("courtyard"));
     let clean = build_file(&fx.root, &fx.set, &level, "bb").unwrap();
-    assert!(!names(&Map::from_reader(Cursor::new(clean.bytes)).unwrap()).contains("courtyard"));
+    let original = Map::from_reader(Cursor::new(clean.bytes)).unwrap();
+    assert_eq!(original.header().scenario_path, A10);
+    assert!(!names(&original).contains("courtyard"));
     assert!(build_custom_file(&fx.root, &fx.set, &level, "bb", "broken", make("missing")).is_err());
 }
 

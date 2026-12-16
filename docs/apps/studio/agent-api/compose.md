@@ -16,6 +16,9 @@ A new palette entry brings the referenced model, its materials and its
 collision into the build. The builder checks the tag memory limit and
 writes a derived package with its own map name.
 
+The header and root scenario tag share a path ending in the map name.
+Live World and Play use that last part to open the map.
+
 ## Interface
 
 `map.compose` accepts a JSON object.
