@@ -3218,6 +3218,26 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
 
+/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
+/// area is its caller's (a card's on box): `hover` and `held` from it.
+pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
+    let [x, top] = at;
+    let h = if hovered { 1.0 } else { 0.0 };
+    let p = if held { 1.0 } else { 0.0 };
+    if on {
+        let fill = motion::blend(motion::blend(ACCENT, TEXT, h * 0.3), FAINT, p);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
+        dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
+    } else {
+        let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
+        let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
+    }
+}
+
+
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 fn focus_ring(ui: &Ui) {
     focus_ring_ink(ui, ACCENT);
