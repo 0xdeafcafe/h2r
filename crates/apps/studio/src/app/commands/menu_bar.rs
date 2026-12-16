@@ -284,13 +284,14 @@ pub(crate) fn bar_target(app: &App, id: &str) -> Option<BarTarget> {
     }
 }
 
-/// The command bar's command rows: every listed command but the agent
-/// methods, under its one label, its place and explanation (or why it is
-/// off) as the detail, and its key.
+/// The command bar's command rows: every listed command this editor is
+/// shown ([`Def::shown`]) but the agent methods, under its one label,
+/// its place and explanation (or why it is off) as the detail, and its
+/// key.
 pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
     catalogue::CATALOGUE
         .iter()
-        .filter(|d| d.listed() && !matches!(d.run, Run::Methods(_)))
+        .filter(|d| d.listed() && !matches!(d.run, Run::Methods(_)) && (d.shown)(app))
         .map(|d| {
             // Undo and Redo name the edit they would take back.
             let now = match d.run {
@@ -336,7 +337,7 @@ mod tests {
         assert_eq!(ids.len(), rows.len());
         let row = |id: &str| rows.iter().find(|r| r.id == format!("menu:{id}")).unwrap_or_else(|| panic!("{id}"));
         assert_eq!(row("engine-vr").label, "VR");
-        assert!(row("engine-vr").detail.starts_with("Engine \u{203a} Interface · "), "{}", row("engine-vr").detail);
+        assert!(row("engine-vr").detail.starts_with("Game \u{203a} Inspect · "), "{}", row("engine-vr").detail);
         assert_eq!(row("text").label, "Strings");
         assert!(matches!(&row("text").target, BarTarget::Action(Action::OpenPage(p)) if p == "strings"));
         let patches = row("engine-patches");
@@ -366,18 +367,21 @@ mod tests {
         let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
         assert_eq!(find("codex")["menu"], "File");
         assert_eq!(find("codex")["group"], "New picture");
-        assert_eq!(find("game-variants")["menu"], "Content");
+        assert_eq!(find("game-content")["menu"], "Modes");
+        assert_eq!(find("playlists")["why"], "Sign in to Live as an admin first");
         assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
         assert_eq!(find("engine-patches")["why"], "Open a scenario first: it is tested in one");
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
         // The old ids still name their command; a label in any case does too.
         assert_eq!(resolve("game-modes").as_deref(), Some("game-content"));
+        assert_eq!(resolve("game-variants").as_deref(), Some("game-content"));
+        assert_eq!(resolve("clips").as_deref(), Some("films"));
         assert_eq!(resolve("NEW SCENARIO...").as_deref(), Some("new-map"));
         assert_eq!(resolve("copy"), None);
     }
 
-    /// Firefight and Siege are the command bar's, on without a map: they
+    /// Firefight and Siege are Modes rows, on without a map: they
     /// open the map mode, or Game content on the mode, which says how to
     /// get one.
     #[test]
@@ -387,7 +391,7 @@ mod tests {
         for id in ["firefight", "siege"] {
             let row = rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id}"));
             assert_eq!(row["enabled"], true, "{id}");
-            assert_eq!(row["menu"], "Command bar", "{id}");
+            assert_eq!(row["menu"], "Modes", "{id}");
         }
         let Some(BarTarget::Action(action)) = bar_target(&app, "siege") else { panic!("siege runs an action") };
         app.dispatch(action);

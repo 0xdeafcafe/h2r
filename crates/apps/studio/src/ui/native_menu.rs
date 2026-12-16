@@ -639,6 +639,14 @@ mod tests {
         for id in ["open-source", "save", "export-map", "close-scenario"] {
             assert_eq!(menu_of(id), Some("File"), "{id}");
         }
+        // File > Sources: Games and Imports, a section between rules.
+        for id in ["games", "imports"] {
+            assert_eq!(menu_of(id), Some("File"), "{id}");
+        }
+        // Game > Inspect: the running game's pages and VR.
+        for id in ["engine-session", "engine-rendering", "engine-objects", "engine-vr"] {
+            assert_eq!(menu_of(id), Some("Game"), "{id}");
+        }
         // Go owns Get Started, the history and the tab moves.
         for id in ["home", "back", "forward", "next-tab", "previous-tab"] {
             assert_eq!(menu_of(id), Some("Go"), "{id}");
@@ -761,8 +769,8 @@ mod tests {
     }
 
     /// An off row always says why, in real words: every system menu row
-    /// and every catalogue row (the bar's menus, Content, the command
-    /// bar), with no scenario open and with one.
+    /// and every catalogue row (the menu bar's, the ribbons', the command
+    /// bar's), with no scenario open and with one.
     #[test]
     fn native_rows_say_why_when_off() {
         let t = crate::app::shell_tests::Temp::new("menu-why");
@@ -798,7 +806,7 @@ mod tests {
             }
         }
         assert!(seen_off > 0, "a fresh window has rows that are off");
-        // The examples the owner named: Content's Forge and Lightmaps.
+        // The examples the owner named: Maps > Forge and Lightmaps.
         let fresh = App::new();
         for id in ["forge", "lightmaps"] {
             let d = catalogue::find(id).unwrap();

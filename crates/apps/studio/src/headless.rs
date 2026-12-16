@@ -1038,24 +1038,24 @@ mod tests {
         let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // With none open, a hover shows a tooltip and opens nothing.
-        h.step(&mut app, &Step::Hover("##studio-bar>###bar-engine".into())).unwrap();
+        h.step(&mut app, &Step::Hover("##studio-bar>###bar-modes-menu".into())).unwrap();
         assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
-        assert!(!has(&h, "###bar-engine-vr"));
+        assert!(!has(&h, "###bar-skulls"));
         // Open one; the pointer over the next opens it and closes the first.
-        h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
-        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
-        h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
-        assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
-        assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
+        h.step(&mut app, &click("##studio-bar>###bar-maps-menu")).unwrap();
+        assert!(has(&h, "###bar-new-map") && !has(&h, "###bar-skulls"));
+        h.step(&mut app, &Step::Move("##studio-bar>###bar-modes-menu".into())).unwrap();
+        assert!(has(&h, "###bar-skulls"), "the hovered menu did not open");
+        assert!(!has(&h, "###bar-new-map"), "the first menu stayed open");
         // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-map"));
-        assert!(!has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-new-map") && has(&h, "###bar-forge"));
+        assert!(!has(&h, "###bar-skulls"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-skulls") && !has(&h, "###bar-new-map"));
     }
 
-    /// Content > Game content (`game-content`) opens a page, not the Browse
+    /// Modes > Game types (`game-content`) opens a page, not the Browse
     /// rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -1064,7 +1064,7 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game content"), "the Content menu names Game content");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game types"), "the Modes ribbon names Game types");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
@@ -2638,9 +2638,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Content > Maps works from the bar before there is a map on the strip.
+        // Maps > Scenarios works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###bar-content", "###bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-maps-menu", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2942,7 +2942,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
-            let content = bar.iter().find(|i| i.label.ends_with("###bar-content")).expect("content menu");
+            let content = bar.iter().find(|i| i.label.ends_with("###bar-maps-menu")).expect("maps menu");
             assert!(
                 search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
                 "{:?}",
@@ -2952,8 +2952,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The Content menu (with Maps) is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###bar-content";
+        // The Maps menu (with Scenarios) is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###bar-maps-menu";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());

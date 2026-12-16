@@ -4,7 +4,7 @@
 //! or every map one after another (`app::light_queue`), at a tier and a
 //! memory profile. Once started it shows each map's bar and the whole
 //! queue's; closing it leaves the queue running. Opened from the
-//! Environment tool's Bake group and the Content menu.
+//! Environment tool's Bake group and the Maps ribbon.
 use dear_imgui_rs::{StyleColor, Ui};
 
 use super::controls;

@@ -162,7 +162,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 id: "document-scripts".to_owned(),
                 glyph: theme::type_glyph::level_tab(LevelTab::Scripts),
                 on: in_scripts,
-                tip: "Scripts: HaloScript for this scenario \u{b7} the command bar's Rules script editor for .rules".to_owned(),
+                tip: "Scripts: HaloScript for this scenario \u{b7} Modes > Rules script for .rules".to_owned(),
             });
             switches.push(Switch {
                 go: Go::Cinematics,
@@ -179,7 +179,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             id: "home-tags".to_owned(),
             glyph: theme::type_glyph::tags_home(),
             on: in_tags,
-            tip: "Tags: every tag across the maps and packages, with filters and previews (Content > Tags)".to_owned(),
+            tip: "Tags: every tag across the maps and packages, with filters and previews (Assets > Tag library)".to_owned(),
         });
         // The link pages, in the order they opened (`App::strip_pages`).
         for link in app.strip_pages().into_iter().filter_map(|p| match p {

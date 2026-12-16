@@ -704,10 +704,10 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
 }
 
-/// Every Rules row is a tab from `shell.menu`: Game content (and Game
-/// variants, which opens Game content), Skulls, Campaigns and the game
+/// Every Modes page row is a tab from `shell.menu`: Game types (and the
+/// old id Game variants, which names it), Skulls, Campaigns and the game
 /// type page; Game content's title, key and mark are its own. Playlists
-/// are no menu row: a Live admin opens them from the Live menu.
+/// are a Live admin's row, off for anyone else.
 #[test]
 fn shell_menu_opens_every_rules_row_as_a_tab() {
     let t = Temp::new("shell-menu-rules");
@@ -891,14 +891,15 @@ fn shell_capture_opens_a_ribbon_in_the_capture_only() {
     let t = Temp::new("ribbon");
     let mut app = app(&t);
     let mut api = Api::new();
-    // The bar has no Rules menu (game types are Content > Game content).
-    for menu in ["unknown", "rules"] {
+    // The bar has no Rules, Content or Engine menu (game types are Modes
+    // > Game types).
+    for menu in ["unknown", "rules", "content", "engine"] {
         let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu": menu}));
         assert_eq!(code_of(invalid), code::INVALID_PARAMS, "{menu}");
     }
-    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"content","chat":100}));
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"maps","chat":100}));
     assert_eq!(code_of(mixed), code::INVALID_PARAMS);
-    for name in ["content", "engine", "closed"] {
+    for name in ["maps", "modes", "assets", "closed"] {
         let mut args = json!({"size":[900,640],"out":t.path("ribbon.png")});
         if name != "closed" {
             args["menu"] = json!(name);

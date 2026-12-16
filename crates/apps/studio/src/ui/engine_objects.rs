@@ -1,4 +1,4 @@
-//! Engine > Objects (docs/apps/studio/frame-world.md, "Engine pages"): a
+//! Game > Objects (docs/apps/studio/frame-world.md, "Engine pages"): a
 //! live memory view of the paired game's engine, never of the open
 //! scenario. The process footprint against its limit and the named probes
 //! (`host.memory`), the data arrays' use against their capacity
