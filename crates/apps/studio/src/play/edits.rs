@@ -640,6 +640,9 @@ impl Play {
         }
         let raw = self.raw_pending(app, &mut pending);
         let collision = self.collision_pending(app, &mut pending);
+        // The blocks whose layout this frame changed go as placement
+        // transactions, not as the reload their layout row asks for.
+        let _ = self.own_placements(app);
         self.objects.publish(&mut pending);
         *app.pairing.pending = pending;
         if !writable || self.edits.sent.is_some() || self.edits.raw.busy()

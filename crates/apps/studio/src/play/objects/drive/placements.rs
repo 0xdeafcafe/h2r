@@ -156,42 +156,19 @@ impl Play {
     /// it owns. Runs every frame, before the object diff that it takes
     /// these blocks' structural changes from.
     pub(in crate::play) fn update_placements(&mut self, app: &mut App) {
+        let Some(active) = self.own_placements(app) else {
+            return;
+        };
         let world = app.session.world_rev();
-        let scope = self.edits.epoch.zip(self.edits.checksum).map(|(e, c)| (e, c, world));
-        self.objects.placements.rescope(scope);
         let base = self.baseline.as_ref()
             .filter(|_| self.edits.world == Some(world))
             .map(|(_, base)| base);
         let (Some(base), Some(scenario)) = (base, app.session.scenario()) else {
             return;
         };
-        let active = scope.is_some()
-            && self.objects.scope.is_some()
-            && self.objects.scope == self.object_scope(app)
-            && self.live_edits
-            && self.reload_copy.is_none()
-            && self.link.is_some()
-            && self.edit_refusal(app).is_none()
-            && self.has_method(method::PLACEMENT_EDIT);
-
         let state = &mut self.objects.placements;
-        // A refusal is moot once the document is back at the game's layout.
-        // A lost reply is not: the game may hold the edit.
-        state.held.retain(|&kind, h| h.unknown || !base.layout_matches(scenario, kind));
-        state.not_created.retain(|key, _| {
-            base.object_rows().contains_key(key)
-                && key_index(scenario, *key).is_some()
-        });
-        let structural = BLOCKS.iter()
-            .map(|b| b.kind)
-            .filter(|&kind| live(kind).is_some() && !base.layout_matches(scenario, kind));
-        state.owned = if active { structural.collect() } else { BTreeSet::new() };
-        state.owned.extend(state.held.keys().copied());
-        if let Some(f) = &state.flight {
-            state.owned.insert(f.transaction.block);
-        }
-
         let mut send = None;
+
         if active && state.flight.is_none() && self.edits.sent.is_none() && self.objects.flight.is_empty() {
             for def in BLOCKS {
                 let Some(objects) = live(def.kind) else { continue };
@@ -219,6 +196,50 @@ impl Play {
             self.objects.placements.rows = rows;
             self.objects.publish(&mut app.pairing.pending);
         }
+    }
+
+    /// Which blocks' adds and removes go to the game as transactions, for
+    /// the document as it is now. `refresh_pending` asks before it
+    /// publishes, so the frame that changes a block's layout already finds
+    /// the block owned and never takes its layout row for a level reload
+    /// (docs/apps/studio/realtime-edits.md, "Placements"). `None` with no
+    /// baseline of the open document; else whether transactions can go.
+    pub(in crate::play) fn own_placements(&mut self, app: &App) -> Option<bool> {
+        let world = app.session.world_rev();
+        let scope = self.edits.epoch.zip(self.edits.checksum).map(|(e, c)| (e, c, world));
+        self.objects.placements.rescope(scope);
+        let base = self.baseline.as_ref()
+            .filter(|_| self.edits.world == Some(world))
+            .map(|(_, base)| base);
+        let (Some(base), Some(scenario)) = (base, app.session.scenario()) else {
+            return None;
+        };
+        let active = scope.is_some()
+            && self.objects.scope.is_some()
+            && self.objects.scope == self.object_scope(app)
+            && self.live_edits
+            && self.reload_copy.is_none()
+            && self.link.is_some()
+            && self.edit_refusal(app).is_none()
+            && self.has_method(method::PLACEMENT_EDIT);
+
+        let state = &mut self.objects.placements;
+        // A refusal is moot once the document is back at the game's layout.
+        // A lost reply is not: the game may hold the edit.
+        state.held.retain(|&kind, h| h.unknown || !base.layout_matches(scenario, kind));
+        state.not_created.retain(|key, _| {
+            base.object_rows().contains_key(key)
+                && key_index(scenario, *key).is_some()
+        });
+        let structural = BLOCKS.iter()
+            .map(|b| b.kind)
+            .filter(|&kind| live(kind).is_some() && !base.layout_matches(scenario, kind));
+        state.owned = if active { structural.collect() } else { BTreeSet::new() };
+        state.owned.extend(state.held.keys().copied());
+        if let Some(f) = &state.flight {
+            state.owned.insert(f.transaction.block);
+        }
+        Some(active)
     }
 
     /// The game's answer to the transaction in flight.

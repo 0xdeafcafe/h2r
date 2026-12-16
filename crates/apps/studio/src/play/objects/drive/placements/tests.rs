@@ -286,3 +286,20 @@ fn a_lost_reply_is_never_sent_twice() {
     assert_eq!(calls(&state).len(), 1);
     assert!(unknown(&app).is_some());
 }
+
+/// In Studio's own game an added weapon is one `world.placement.edit` and
+/// nothing else: the frame that sees the new layout does not take the
+/// block's layout row for a level reload (docs/apps/studio/realtime-edits.md,
+/// "Placements"; docs/apps/studio/live-editors.md, "Own and attached").
+#[test]
+fn an_add_in_the_own_game_is_live_not_a_reload() {
+    let (_t, game, mut app, mut play, state) = pair("placements-own", 4);
+    play.child_endpoint = play.endpoint().cloned();
+    assert_eq!(play.live_target(), crate::app::live::Target::Own);
+    app.session.add_entry_at(WEAPONS, None, [4., 5., 6.]).unwrap();
+    settled(&mut play, &mut app, &state, 1, "the add");
+    idle(&mut play, &mut app);
+    assert_eq!(calls(&state)[0]["create"], json!([2]), "the game made the weapon");
+    assert!(game.calls(agent_proto::sim::method::MAP_RELOAD).is_empty(), "no level reload");
+    assert!(play.reload_copy.is_none());
+}
