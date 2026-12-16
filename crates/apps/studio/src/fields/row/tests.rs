@@ -293,8 +293,10 @@ fn bare(f: &Field) -> Row<'_> {
     }
 }
 
+/// Padding and reserved rows stay behind the card foot, in offset order,
+/// even on a section containing nothing else.
 #[test]
-fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
+fn the_unnamed_group_counts_what_it_holds_and_folds_padding() {
     use map::FourCC;
     let fields = [
         field(0x0, Kind::Unknown { len: 4 }),
@@ -334,11 +336,9 @@ fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
     let (shown, group) = split(&mixed);
     assert_eq!(shown.len(), 1);
     let order: Vec<_> = group.iter().map(|r| r.field.offset).collect();
-    assert_eq!(order, [0x0, 0xc, 0x14], "offset order");
-    // Padding is no row: neither the named rows nor the group hold it (the
-    // Bytes tab shows it).
-    let pad = |r: &&Row| matches!(r.field.kind, Kind::Pad { .. });
-    assert!(!group.iter().any(pad) && !shown.iter().any(pad), "padding is in neither");
+    assert_eq!(order, [0x0, 0x4, 0xc, 0x14, 0x16], "offset order");
+    assert!(!opens(&[group[1], group[4]], false, true, None));
+    assert!(opens(&[group[1], group[4]], true, true, None));
     // A reserved field, named or not, sits in the group.
     let mut cache = field(0x1c, Kind::Unknown { len: 4 });
     cache.named = true;

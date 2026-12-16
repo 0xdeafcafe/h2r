@@ -317,6 +317,54 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
+/// Facts on a Tag data card. The command returned by the band is Copy section.
+#[derive(Clone, Copy)]
+pub struct Section {
+    pub fields: usize,
+    pub changed: usize,
+    pub can_copy: bool,
+}
+
+impl Section {
+    fn top(y: f32, band: f32, height: f32) -> f32 {
+        y + ((band - height) * 0.5).round()
+    }
+
+    pub(super) fn draw(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32, band: f32) -> bool {
+        let mut end = dots - GAP;
+        {
+            let _caption = theme::push_caption(ui);
+            let top = Self::top(y, band, ui.text_line_height());
+            let fields = format!("{} field{}", self.fields, if self.fields == 1 { "" } else { "s" });
+            let changed = format!("{} changed", self.changed);
+            for (text, ink) in [(&changed, theme::ACCENT_BRIGHT), (&fields, theme::FAINT)] {
+                if text == &changed && self.changed == 0 {
+                    continue;
+                }
+                let width = ui.calc_text_size(text)[0];
+                if end - width - GAP >= left + 48.0 {
+                    end -= width;
+                    theme::paint().add_text([end, top], ink, text);
+                    end -= GAP;
+                }
+            }
+        }
+        {
+            let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
+            let top = Self::top(y, band, ui.text_line_height());
+            let shown = super::fit_text(ui, title, (end - left).max(1.0));
+            theme::paint().add_text([left, top], theme::TEXT, &shown);
+        }
+        ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
+        if theme::inset_dots(ui, "##section-more", "Copy section", MENU) {
+            super::open_popup_below(ui, "##section-menu");
+        }
+        let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
+        let why = (!self.can_copy).then_some("This section has no fields to copy");
+        theme::MenuEntry::new("Copy section").icon(theme::icon::COPY).why(why).show(ui)
+    }
+}
+
 /// Where a section head's parts go, from its top-left `at`, `w` wide and
 /// `h` (a control) tall: the title and the count on the `⋯` square's
 /// centre line, the rule between them.
@@ -461,18 +509,16 @@ mod tests {
         assert_eq!(bounds_note(2.0, 2.0), None);
     }
 
-    /// The head's title, count and `⋯` share one centre line (finding 35:
-    /// Copy section sat 5 pt off the title's baseline).
+    /// Card titles, both facts and the menu share the 30 pt band's
+    /// centre, including the half-point rounding of the 15 pt title.
     #[test]
     fn a_section_heads_parts_share_one_centre_line() {
-        let h = 24.0;
-        let line = 16.0;
-        let p = HeadPlace::measured([10.0, 100.0], 600.0, h, 80.0, 12.0, line);
-        let dots_centre = p.dots[1] + h * 0.5;
-        assert_eq!(p.title[1] + line * 0.5, dots_centre);
-        assert_eq!(p.count[1], p.title[1]);
-        assert!(p.rule[0] > p.title[0] + 80.0 && p.rule[1] < p.count[0]);
-        assert_eq!(p.dots[0] + h, 610.0, "at the right edge");
+        let band = theme::CARD_HEAD_H;
+        assert_eq!(band, 30.0);
+        for height in [theme::PANE_TITLE_SIZE, theme::CAPTION_SIZE, MENU] {
+            let centre = Section::top(100.0, band, height) + height * 0.5;
+            assert!((centre - 115.0).abs() <= 0.5);
+        }
     }
 
     #[test]

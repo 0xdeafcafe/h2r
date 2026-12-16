@@ -1732,6 +1732,8 @@ fn tag_elements_are_titled_and_an_element_opens_alone() {
     assert_eq!(view["header"][0], "Weapon  blaster");
 }
 
+/// The foot opens on demand and on focus or edits. Both API views
+/// keep their row shape, including read-only reserved and padding rows.
 #[test]
 fn tag_view_folds_unnamed_fields_and_opens_them_on_request() {
     use crate::app::tag_tests;
@@ -1825,6 +1827,28 @@ fn tag_view_folds_unnamed_fields_and_opens_them_on_request() {
     let rows = unnamed["rows"].as_array().unwrap();
     assert!(!rows.is_empty());
     assert!(rows.iter().all(|r| r["named"] == false && r["editable"] == false));
+
+    static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group weap 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 speed\n  0x4 u32 handle reserved=1\n  0x8 pad 8\n").unwrap();
+        tags::registry::Registry::build(&schema, &defs)
+    });
+    let dir = Temp::new("tag-view-foot");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, tag_tests::map(), registry);
+    let mut api = Api::new();
+    let folded = call(&mut api, &mut app, m::TAG_VIEW, json!({"tag": weap, "unnamed": false}));
+    assert_eq!(paths(&folded), ["speed"]);
+    assert_eq!(folded["unnamed_hidden"], 2);
+    let open = call(&mut api, &mut app, m::TAG_VIEW, json!({"unnamed": true}));
+    assert_eq!(open["unnamed_hidden"], 0);
+    let rows = open["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1]["path"], "handle");
+    assert_eq!(rows[2]["label"], "Padding, 8 bytes at +0x8");
+    assert!(rows[1..].iter().all(|r| r["editable"] == false));
+    assert_eq!(call(&mut api, &mut app, m::TAG_DATA, json!({"tag": weap}))["fields"], open["rows"]);
 }
 
 /// `tag.find` matches the label, the name, the description, the type

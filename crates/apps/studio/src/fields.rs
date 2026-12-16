@@ -380,6 +380,9 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
+    /// Section fold overrides, scoped to this tag and element.
+    sections: HashMap<(TagId, u32, String), bool>,
+    storage_order: bool,
     /// The element open per list, by the address of its `(count,
     /// address)` pair; a list with none open is not in it.
     index: HashMap<(TagId, u32), u32>,
@@ -467,6 +470,7 @@ pub struct PanelState {
 /// (`app::tag_view`).
 #[derive(Clone, Debug, Default)]
 pub struct PanelView {
+    sections: HashMap<(TagId, u32, String), bool>,
     index: HashMap<(TagId, u32), u32>,
     pub selected: Option<Selected>,
     pub bytes: Option<Element>,
@@ -486,6 +490,7 @@ impl PanelState {
             index: std::mem::take(&mut self.index),
             selected: self.selected.take(),
             bytes: self.bytes.take(),
+            sections: std::mem::take(&mut self.sections),
             auto_opened: std::mem::take(&mut self.auto_opened),
             filters: std::mem::take(&mut self.filters),
             show_empty: std::mem::take(&mut self.show_empty),
@@ -497,6 +502,7 @@ impl PanelState {
         self.index = view.index;
         self.selected = view.selected;
         self.bytes = view.bytes;
+        self.sections = view.sections;
         self.auto_opened = view.auto_opened;
         self.filters = view.filters;
         self.show_empty = view.show_empty;
@@ -518,6 +524,7 @@ impl PanelState {
         if !self.settings_changed {
             self.settings = app.tag_fields.clone();
         }
+        self.storage_order = !app.tag_views.live.own_first;
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
         self.recent = app.saved_tags(true);
@@ -886,6 +893,7 @@ fn panel_inner(
         trailing: 0.0,
         form_width: ui.content_region_avail()[0],
         body_x: ui.cursor_screen_pos()[0],
+        jump_y: None,
         ops_right: 0.0,
         scope: Vec::new(),
         form,
@@ -898,6 +906,9 @@ fn panel_inner(
         cx.form_head(&layout);
         let _density = theme::density(ui, theme::Density::Form);
         cx.element(at, &layout);
+        if let Some(y) = cx.jump_y {
+            ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
+        }
     } else {
         // Embedded panels keep their own density.
         let [x, y] = crate::theme::space().item_spacing;
@@ -948,6 +959,8 @@ struct Cx<'a, 'm> {
     /// of its label column, never out of the control's left edge.
     form_width: f32,
     body_x: f32,
+    /// A target in a card scrolls the outer form.
+    jump_y: Option<f32>,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
@@ -1192,7 +1205,6 @@ impl Cx<'_, '_> {
     }
 
     fn element(&mut self, at: u32, layout: &Arc<Layout>) {
-        let ui = self.ui;
         let only = self.only.take();
         let shown = row::rows(
             self.doc,
@@ -1202,31 +1214,78 @@ impl Cx<'_, '_> {
             &self.st.context(&self.prefix),
         );
         let (mut named, mut unnamed) = row::split(&shown);
+        if self.form && self.scope.is_empty() {
+            let own = named.iter().any(|r| r.field.section.is_empty());
+            for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
+                let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();
+                let foot: Vec<_> = unnamed.iter().copied().filter(|r| r.field.section == section).collect();
+                if !here.is_empty() || !foot.is_empty() {
+                    self.section(at, layout, &section, &here, &foot, own);
+                }
+            }
+            return;
+        }
         if let Some(only) = only {
             named.retain(|r| only.contains(&r.field.name.as_str()));
             unnamed.clear();
         }
-        // The form folds an element's empty lists behind one line, unless
-        // a focused field is one of them.
-        let empties: Vec<String> = if self.form {
-            named.iter().filter(|r| empty_list(r)).map(|r| r.label.clone()).collect()
+        self.section_rows(at, layout, &named, &unnamed, false);
+    }
+
+    /// One root card per struct. Navigation into a folded layer opens
+    /// that layer before drawing its target, including a nested list.
+    fn section(&mut self, at: u32, layout: &Arc<Layout>, name: &str, named: &[&Row], foot: &[&Row], own: bool) {
+        let ui = self.ui;
+        let title = if name.is_empty() {
+            self.doc.tag(self.tag).map_or_else(|| "Fields".to_owned(), |t| row::kind_name(self.doc, t.group))
         } else {
-            Vec::new()
+            row::section_label(self.doc, layout, name)
         };
-        let key = (self.tag, at);
-        let no_names = named.is_empty();
-        let focus = self
-            .st
-            .focus_target
-            .filter(|(tag, _)| *tag == self.tag)
-            .map(|(_, a)| a);
+        let key = (self.tag, at, name.to_owned());
+        let target = named.iter().chain(foot).any(|r| {
+            self.st.focus_target == Some((self.tag, r.address))
+                || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
+        });
+        let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
+        let mut head = controls::CardHead::new(&title).fold(&mut open);
+        head.section = Some(sheet::Section {
+            fields: named.len(),
+            changed,
+            can_copy: named.iter().any(|r| !matches!(r.field.kind, Kind::Block(_))),
+        });
+        let pressed = controls::card(ui, &format!("section-{at:x}-{name}"), head, || {
+            self.body_x = ui.cursor_screen_pos()[0];
+            if let Some(text) = form::note(layout, name) {
+                form::note_box(ui, text);
+            }
+            self.section_rows(at, layout, named, foot, true);
+        });
+        self.st.sections.insert(key, open);
+        if pressed.is_some() {
+            let names = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_))).map(|r| r.field.name.clone()).collect();
+            self.copy_section(names);
+        }
+    }
+
+    fn copy_section(&mut self, names: Vec<String>) {
+        self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
+            crate::app::interact::Source::Fields {
+                tag: self.tag,
+                element: self.prefix.trim_end_matches('.').to_owned(),
+                names,
+            },
+        )));
+    }
+
+    fn section_rows(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], unnamed: &[&Row], card: bool) {
+        let ui = self.ui;
+        let empties: Vec<String> = named.iter().filter(|r| self.form && empty_list(r)).map(|r| r.label.clone()).collect();
+        let key = (self.tag, named.first().map_or(at, |r| r.address));
         let fold = empties.len() >= EMPTY_FOLD;
         let hidden = fold
             && !self.st.show_empty.contains(&key)
-            && !named.iter().any(|r| empty_list(r) && focus == Some(r.address));
-        if hidden {
-            named.retain(|r| !empty_list(r));
-        }
+            && !named.iter().any(|r| empty_list(r) && self.st.focus_target == Some((self.tag, r.address)));
         let mut section = String::new();
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
@@ -1234,7 +1293,10 @@ impl Cx<'_, '_> {
         while i < named.len() {
             let r = named[i];
             i += 1;
-            if r.field.section != section {
+            if hidden && empty_list(r) {
+                continue;
+            }
+            if !card && r.field.section != section {
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -1261,13 +1323,7 @@ impl Cx<'_, '_> {
                         let none = names.is_empty().then_some("This section has no fields to copy");
                         let copy = theme::MenuEntry::new("Copy section").icon(icon::COPY).why(none).show(ui);
                         if copy {
-                            self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
-                                crate::app::interact::Source::Fields {
-                                    tag: self.tag,
-                                    element: self.prefix.trim_end_matches('.').to_owned(),
-                                    names,
-                                },
-                            )));
+                            self.copy_section(names);
                         }
                         ui.set_item_tooltip("Copy this section's fields for review and paste");
                     }
@@ -1284,7 +1340,7 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
-            self.unnamed(at, layout, &unnamed, no_names);
+            self.unnamed(at, layout, unnamed, named.is_empty());
         }
     }
 
@@ -1340,7 +1396,11 @@ impl Cx<'_, '_> {
         self.field(at, layout, r);
         (self.mark_field)(self.tag, r.address);
         if focused {
-            ui.set_scroll_here_y(0.5);
+            if self.form {
+                self.jump_y = Some(ui.item_rect_min()[1]);
+            } else {
+                ui.set_scroll_here_y(0.5);
+            }
             self.st.clear_field_focus();
         }
     }
@@ -1350,10 +1410,11 @@ impl Cx<'_, '_> {
     /// opens it once, so it can be folded again.
     fn unnamed(&mut self, at: u32, layout: &Arc<Layout>, group: &[&Row], no_names: bool) {
         let ui = self.ui;
+        let no_names = no_names && group.iter().any(|r| !row::storage(r));
         if no_names {
             ui.text_disabled(row::NO_NAMES);
         }
-        let key = (self.tag, at);
+        let key = (self.tag, group[0].address);
         let focus = self
             .st
             .focus_target
@@ -1362,7 +1423,7 @@ impl Cx<'_, '_> {
         let marked = group.iter().any(|r| r.edited || r.live.is_some());
         // The toggle, an element nothing names and a focus open it every
         // frame (row::opens with the marks left out).
-        let forced = row::opens(&[], self.st.settings.unnamed, no_names, None)
+        let forced = self.st.settings.unnamed || no_names
             || group.iter().any(|r| focus == Some(r.address));
         let open = forced || (marked && !self.st.auto_opened.contains(&key));
         if marked {
@@ -1370,22 +1431,16 @@ impl Cx<'_, '_> {
         } else {
             self.st.auto_opened.remove(&key);
         }
-        // The group is a dim footer under the named rows.
-        if !no_names {
-            ui.spacing();
-            ui.separator();
-        }
-        // Straight before the node: the spacer and rule above would take it.
+        // Keep the footer's hit target inside the card and the rows it
+        // reveals on the same grid as the named fields.
         if open {
             ui.set_next_item_open(true);
         }
-        // Its summary at the group's value column, as its rows' values (it
-        // has no change bar, so its column takes the bar's too).
-        let full = row::group_label(group.len());
-        let lead = self.node_lead(self.grid(), 0.0);
+        let full = hierarchy::foot(group);
+        let mut lead = self.node_lead(self.grid(), 0.0);
+        lead.room = (ui.content_region_avail()[0] - ui.frame_height()).max(1.0);
+        lead.stop = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
-        lead.to_summary(ui);
-        ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
         for r in group {
             self.draw_row(at, layout, r);
