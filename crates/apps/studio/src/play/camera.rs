@@ -386,6 +386,7 @@ impl Play {
         let stepped = pairing.view.step(&mut Queued(self, &pairing.live_camera), eye);
         match stepped {
             Ok(true) => {
+                app.pairing.world_pick.camera_moved();
                 if let Some(picture) = app.pairing.picture.as_mut() {
                     picture.note_input(now);
                 }

@@ -42,13 +42,17 @@ sequenceDiagram
 
 | Step | Rule | Where |
 |---|---|---|
-| Ask | Only while the pointer is over the picture, free, in the objects mode with nothing of Studio's under it. One call in flight; the next takes the newest point, so a moving pointer never queues. A call unanswered after 1.5 s is given up | `WorldPicks::next_call` |
+| Ask | Only while the pointer is over the picture, free, in the objects mode with nothing of Studio's under it. One call is in flight at a time. A call unanswered after 1.5 s is given up | `WorldPicks::next_call` |
 | Hover | The answer is shown while the pointer is within 0.6 % of the picture of its point: the area's outline, or a ring at a light, flare, object or decal, and a chip with the label at the cursor | `viewport/world_pick.rs` `overlay` |
 | Click | A click Studio's pick answers with `Select(None)` takes the hover's record instead; the same spot again takes the next record under it. With no answer yet the click is asked and selected when it answers | `viewport/world_pick.rs` `click` |
 | Source | The record's shader or definition is found by name in the open map, of its group (`shad`, `ligh`, `lens`, `bitm`); a cluster by its index in the BSP's list, an instance's definition from the BSP's placements (`StructureRender::instances`) | `App::world_pick_source` |
 | Select | The area becomes `areas.selected` without framing; the tag is selected (`NavAction::SelectTag`); a record with no tag clears the selection | `App::select_world_pick` |
 | Inspector | **Picked in the World**: the label, kind, shader or tag, definition, part, what made a light, its placement, object and marker, the pick ID; **Edit geometry** and **Frame** for an area; then the tag's chain | `ui/world_pick.rs` `inspector_head` |
 | Outliner | **In the World**: the pick and what is under it, a row each; a row's click selects it | `ui/world_pick.rs` `outliner_rows` |
+
+Moving the camera clears the hover even when the pointer stays still.
+A late hover reply from the old pose is ignored. A click stays pending
+until its reply or timeout.
 
 The pick holds while its tag is the selection (or, with no tag, while
 nothing is selected and its area stays); a click that picks a placement
