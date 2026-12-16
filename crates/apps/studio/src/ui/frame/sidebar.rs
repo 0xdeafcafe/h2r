@@ -118,6 +118,9 @@ impl Studio {
                 app.frame.library.inside = false;
             }
             let _dense = theme::density(ui, theme::Density::Compact);
+            use crate::ui::tags::grid;
+            let top = grid::head_top(ui);
+            grid::head_row(ui);
             ui.align_text_to_frame_padding();
             {
                 let _bold = ui.push_font(self.fonts.bold);
@@ -127,6 +130,12 @@ impl Studio {
             ui.same_line_with_pos((ui.cursor_pos()[0] + ui.content_region_avail()[0] - fold).max(0.0));
             if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library", theme::Chevron::Left) {
                 app.frame.library.fold();
+            }
+            if theme::depth().enabled() {
+                let x = ui.window_pos()[0];
+                let y = top + grid::HEAD_H;
+                theme::paint().add_line([x, y], [x + ui.window_size()[0], y], theme::depth().line()).build();
+                ui.set_cursor_screen_pos([x + grid::EDGE, y + grid::GAP]);
             }
             let off = [(!level).then_some("Open a scenario first"), None];
             let on = usize::from(app.library_scope() == LibraryScope::Everything);

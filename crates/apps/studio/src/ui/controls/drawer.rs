@@ -11,6 +11,7 @@
 //! ▌⚠  Image missing                                          ui · screen/0
 //!  ⚠  Bitmap too large                                       tags · bitmap
 //! ```
+use crate::ui::tags::grid;
 use dear_imgui_rs::{MouseButton, StyleVar, Ui};
 
 use super::{Kind, record};
@@ -100,6 +101,7 @@ pub struct Head<'ui> {
 /// Medium face and the mark's count pill, as its footer tab shows them.
 /// An empty `title` (a pane beside another's head) starts the bar bare.
 pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
+    grid::head_row(ui);
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0];
     let h = theme::control_h();
@@ -142,6 +144,7 @@ const TAB_PAD: f32 = 6.0;
 /// side line up. Each tab keeps the id `{id}-{i}`. The index picked, never
 /// the current one's.
 pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], selected: usize) -> (Head<'ui>, Option<usize>) {
+    grid::head_row(ui);
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0];
     let h = theme::control_h();
@@ -417,11 +420,16 @@ impl<'ui> Head<'ui> {
     pub fn end(self) {
         let ui = self.ui;
         let pad = theme::space().item_spacing[1].max(4.0);
-        let y = (self.bottom + pad).round() + 0.5;
+        let (below, gap) = if theme::depth().enabled() {
+            (grid::head_inset(theme::control_h()), grid::GAP - theme::space().item_spacing[1])
+        } else {
+            (pad, pad)
+        };
+        let y = (self.bottom + below).round() + 0.5;
         let left = ui.window_pos()[0];
         let w = ui.window_size()[0];
-        theme::paint().add_line([left, y], [left + w, y], theme::RULE).build();
-        ui.set_cursor_screen_pos([self.left, y + pad + 1.0]);
+        theme::paint().add_line([left, y], [left + w, y], theme::depth().line()).build();
+        ui.set_cursor_screen_pos([self.left, y + gap + 1.0]);
         ui.dummy([0.0, 0.0]);
     }
 }

@@ -19,6 +19,7 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
 
+use crate::ui::tags::grid;
 use super::drawer::{Act, Segment, segments, segments_width};
 use super::{Kind, record};
 use crate::theme::{self, type_glyph::Glyph};
@@ -32,11 +33,11 @@ const SUB_GAP: f32 = 10.0;
 /// The gap between the glyph and the title.
 const GLYPH_GAP: f32 = 6.0;
 /// The gap under the rule before the body.
-const BODY_GAP: f32 = 8.0;
+const BODY_GAP: f32 = grid::GAP;
 
 /// The band's height: one control's height and [`PAD`] above and below.
 pub fn band_h() -> f32 {
-    theme::control_h() + 2.0 * PAD
+    grid::head_height(theme::control_h() + 2.0 * PAD)
 }
 
 /// What one head drew, for the alignment check: the band's top and centre
@@ -109,12 +110,13 @@ pub struct Band<'ui> {
 /// places next. Static words only: a count or a state that changes goes in
 /// the body's [`stat_line`].
 pub fn page_head<'ui>(ui: &'ui Ui, glyph: Glyph, title: &str, subtitle: &str, right_w: f32) -> Band<'ui> {
-    let [left, top] = ui.cursor_screen_pos();
+    let left = ui.cursor_screen_pos()[0];
+    let top = grid::head_top(ui);
     let avail = ui.content_region_avail()[0].max(1.0);
     let right = left + avail;
     let h = band_h();
     let centre = top + h * 0.5;
-    ui.dummy([avail, h]);
+    ui.dummy([avail, h + top - ui.cursor_screen_pos()[1]]);
     let dl = theme::paint();
     let room = (avail - if right_w > 0.0 { right_w + GAP } else { 0.0 }).max(1.0);
     let mut drawn = Drawn { title: title.to_owned(), top, centre, parts: Vec::new(), baselines: Vec::new() };
@@ -245,7 +247,7 @@ impl Band<'_> {
     pub fn end(self) {
         let ui = self.ui;
         let y = (self.top + band_h()).round() + 0.5;
-        theme::paint().add_line([self.left, y], [self.right, y], theme::RULE).build();
+        theme::paint().add_line([self.left, y], [self.right, y], theme::depth().line()).build();
         ui.set_cursor_screen_pos([self.left, y + 0.5 + BODY_GAP]);
         ui.dummy([0.0, 0.0]);
         keep(ui, self.drawn);

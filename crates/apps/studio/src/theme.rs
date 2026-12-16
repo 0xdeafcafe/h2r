@@ -1094,7 +1094,16 @@ pub fn current_density() -> Density {
 
 /// The current density's spacing.
 pub fn space() -> Space {
-    current_density().space()
+    pane_space(current_density())
+}
+
+fn pane_space(d: Density) -> Space {
+    #[cfg(feature = "native")]
+    if depth().enabled() {
+        use crate::ui::tags::grid;
+        return Space { window_padding: [grid::EDGE, grid::GAP], section_gap: grid::SECTION_GAP, ..d.space() };
+    }
+    d.space()
 }
 
 /// A control's height in the current density (26, 24 or 22).
@@ -1125,7 +1134,7 @@ impl Drop for DensityGuard {
 pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     let _ = ui;
     use dear_imgui_rs::sys as s;
-    let sp = d.space();
+    let sp = pane_space(d);
     push_padding(s::ImGuiStyleVar_FramePadding, sp.frame_padding);
     push_padding(s::ImGuiStyleVar_ItemSpacing, sp.item_spacing);
     push_padding(s::ImGuiStyleVar_ItemInnerSpacing, sp.item_inner_spacing);
@@ -1400,7 +1409,7 @@ pub fn apply(style: &mut Style) {
     // The comfortable density; data surfaces push the compact one
     // (`density`). 13 pt text in a 26 pt control (CONTROL_H).
     let sp = Density::Comfortable.space();
-    style.set_window_padding(WINDOW_PADDING);
+    style.set_window_padding(pane_space(Density::Comfortable).window_padding);
     style.set_frame_padding(sp.frame_padding);
     style.set_item_spacing(sp.item_spacing);
     style.set_item_inner_spacing(sp.item_inner_spacing);
@@ -4518,7 +4527,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
 /// splitter's grip).
 pub fn splitter_line(dl: &DrawListMut<'_>, a: [f32; 2], b: [f32; 2], hot: bool, active: bool) {
     let (h, p) = motion::item_states(hot, active);
-    let colour = motion::blend(motion::blend(RULE, CONTROL_BORDER_HOVER, h), ACCENT, p);
+    let colour = motion::blend(motion::blend(depth().line(), CONTROL_BORDER_HOVER, h), ACCENT, p);
     dl.add_line(a, b, ink(colour)).thickness(1.0 + h).build();
 }
 
@@ -5249,7 +5258,7 @@ pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
 /// Borderless children, the only children Studio draws, ignore it. Take
 /// it first thing in the window's body; it pops when dropped.
 pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
-    ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(WINDOW_PADDING))
+    ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(pane_space(Density::Comfortable).window_padding))
 }
 
 /// How many 1 pt rings a floating surface's shadow has, and the first

@@ -224,6 +224,14 @@ mod tests {
     use crate::headless::{Headless, ONE_CONTEXT};
     use crate::theme::Density;
 
+    fn expected_padding(density: Density) -> [f32; 2] {
+        if theme::depth().enabled() {
+            [crate::ui::tags::grid::EDGE, crate::ui::tags::grid::GAP]
+        } else {
+            density.space().window_padding
+        }
+    }
+
     #[test]
     fn panel_columns_and_bodies_inset_controls_even_in_a_flush_host() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -242,7 +250,7 @@ mod tests {
                         let mut check = || {
                             let [x, y] = ui.window_pos();
                             let [w, h] = ui.window_size();
-                            let [px, py] = density.space().window_padding;
+                            let [px, py] = expected_padding(density);
                             assert_eq!(ui.cursor_screen_pos(), [x + px, y + py]);
                             assert_eq!(ui.content_region_avail(), [w - 2.0 * px, h - 2.0 * py]);
                             list_row(ui, "Select", false);
@@ -273,7 +281,7 @@ mod tests {
                     for density in [Density::Compact, Density::Comfortable] {
                         let _density = theme::density(ui, density);
                         let start = ui.cursor_screen_pos();
-                        let [px, py] = density.space().window_padding;
+                        let [px, py] = expected_padding(density);
                         let pitch = density.space().row_h;
                         let gap = ui.clone_style().item_spacing();
                         theme::inset_pane(ui, &format!("rows-{density:?}"), [360., 180.], || {

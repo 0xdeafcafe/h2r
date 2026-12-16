@@ -324,6 +324,7 @@ const UNFOLD_TIP: &str = "Show the side panel (Alt+Cmd+0)";
 /// under it.
 fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 {
     let h = theme::control_h();
+    let (at, w) = grid::side_head(at, w, h);
     let title = if sound { "Sound" } else { "Preview" };
     let title_w = {
         let _medium = theme::push_medium(ui);
@@ -344,7 +345,7 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
         app.frame.aside_folded = true;
     }
-    h + grid::ASIDE_ROW_GAP
+    grid::head_height(h) + grid::ASIDE_ROW_GAP
 }
 
 /// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
@@ -517,7 +518,9 @@ pub fn fields(
         // panel's top edge.
         theme::panel_rect([ox + a.x, oy], [a.w, height], false);
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
-        pane(ui, "##tag-aside", [ox + a.x, oy + head], [a.w, (height - head).max(1.0)], restore, &mut scroll.aside, || {
+        let inset = if theme::depth().enabled() { grid::EDGE } else { 0.0 };
+        let size = [(a.w - 2.0 * inset).max(1.0), (height - head).max(1.0)];
+        pane(ui, "##tag-aside", [ox + a.x + inset, oy + head], size, restore, &mut scroll.aside, || {
             fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
         });

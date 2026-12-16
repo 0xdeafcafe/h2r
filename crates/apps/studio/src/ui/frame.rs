@@ -1435,7 +1435,7 @@ impl Studio {
         let mut state = std::mem::take(&mut self.inspector);
         let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
-        window.build(|| {
+        side_panel(ui, window, || {
             super::interact::panel(ui, super::interact::Panel::TagData);
             if let Some(view) = app.campaign_evolved_view() {
                 self.campaign_evolved_inspector(ui, app, view);

@@ -70,6 +70,38 @@ pub fn row() -> f32 {
     theme::control_h()
 }
 
+/// The document head is also the comparison's pane head. Only a
+/// wrapped command row can extend it.
+pub fn head_height(original: f32) -> f32 {
+    if theme::depth().enabled() { HEAD_H } else { original }
+}
+
+pub fn head_inset(row: f32) -> f32 {
+    ((head_height(row) - row) * 0.5).round()
+}
+
+/// A head first in a window includes its top padding. Nested heads
+/// start at the cursor. Keep both in the window's scroll coordinates.
+pub fn head_top(ui: &dear_imgui_rs::Ui) -> f32 {
+    let y = ui.cursor_pos()[1];
+    let top = ui.cursor_screen_pos()[1];
+    if theme::depth().enabled() && y <= EDGE { top - y } else { top }
+}
+
+/// Centre a normal control row without changing its hit height.
+pub fn head_row(ui: &dear_imgui_rs::Ui) {
+    if theme::depth().enabled() {
+        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
+    }
+}
+
+/// The outline and preview start flush. Inset their head contents once,
+/// leaving enough width for the menu or fold control at the far end.
+pub fn side_head([x, y]: [f32; 2], width: f32, row: f32) -> ([f32; 2], f32) {
+    let edge = if theme::depth().enabled() { EDGE } else { 0.0 };
+    ([x + edge, y + head_inset(row)], (width - 2.0 * edge).max(1.0))
+}
+
 /// Bound the sheet after reclaiming any unused outline column. The
 /// open aside takes the surplus. A folded rail stays at the right edge.
 pub fn fit_form(panes: &mut super::layout::Panes) {
@@ -87,6 +119,21 @@ pub fn fit_form(panes: &mut super::layout::Panes) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_heads_share_the_document_height_in_every_density() {
+        use theme::{Density, Depth, with_depth};
+        for look in [Depth::Tonal, Depth::Framed] {
+            with_depth(look, || {
+                for d in [Density::Comfortable, Density::Form, Density::Compact] {
+                    let row = d.space().control_h;
+                    assert_eq!(row + 2.0 * head_inset(row), HEAD_H);
+                    assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
+                }
+            });
+        }
+        with_depth(Depth::Default, || assert_eq!(head_height(28.0), 28.0));
+    }
 
     /// One left edge and at most 800 pt, with all spare room given to
     /// the open aside, even if a single section needs no outline.
