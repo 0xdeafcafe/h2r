@@ -290,6 +290,16 @@ impl Headless {
         Ok((rgba, size))
     }
 
+    /// The last [`Headless::draw`]'s frame as tightly packed RGBA8 rows,
+    /// written to `H2_STUDIO_SHOT_DIR` as a PNG when it is set, as
+    /// [`Headless::capture`] does for a whole Studio frame.
+    pub fn shot(&self) -> Result<(Vec<u8>, [u32; 2])> {
+        let size = Self::pixels(self.size, self.scale);
+        let rgba = self.read(&self.target)?;
+        keep_shot(&rgba, size);
+        Ok((rgba, size))
+    }
+
     /// A 2D RGBA8 texture's texels as tightly packed rows (the texture
     /// needs `COPY_SRC`).
     pub fn read(&self, texture: &wgpu::Texture) -> Result<Vec<u8>> {

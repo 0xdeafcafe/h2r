@@ -713,7 +713,12 @@ reads the new bytes and writes its own copy at the same boundary.
   revision on the receipt (`Baseline::placed`);
   `play/objects/drive/placements.rs` sends it, one at a time, and keeps
   the block under Reload with the game's reason when refused or when the
-  answer is lost.
+  answer is lost. Which blocks it owns is worked out for the document as
+  it is now before Pending is published (`Play::own_placements`, from
+  `refresh_pending` and each frame's placement pass), so the frame that
+  adds or removes a placement never leaves the block's layout row under
+  After reload, which the own game's fan-out would load the level for
+  (`placements::tests::an_add_in_the_own_game_is_live_not_a_reload`).
 - `play/raw_sync.rs` diffs the Modeling tool's patches
   (`GeometrySession::changes_live`, each `RawWrite` naming its section and
   each patch carrying the file's bytes as `was`) and the Textures tool's

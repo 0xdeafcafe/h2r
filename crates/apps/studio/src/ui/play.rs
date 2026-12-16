@@ -1072,6 +1072,10 @@ impl PlayUi {
             return;
         }
         if self.show_engine_picture(app) {
+            // A still picture says why when the game stops answering.
+            if let Some(busy) = &app.pairing.busy {
+                recovery::busy(ui, [x, y, w, h], &busy.line());
+            }
             return;
         }
         let Some(level) = app.session.map_name() else {
@@ -1119,6 +1123,7 @@ impl PlayUi {
                 link.paired || link.can_stop,
             );
             let run = app.pairing.run.clone();
+            let busy = app.pairing.busy.as_ref().map(play::recovery::Busy::short);
             let screen = recovery::Screen {
                 recovery: &shown,
                 phase: app.pairing.phase,
@@ -1127,6 +1132,7 @@ impl PlayUi {
                 retry_off: off,
                 reload_off: app.pairing.resolver.may_replace_map().err(),
                 own_game: link.can_stop,
+                busy: busy.as_deref(),
             };
             match recovery::draw(ui, [x, y, w, h], &screen) {
                 Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
