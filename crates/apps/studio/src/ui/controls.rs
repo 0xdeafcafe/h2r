@@ -81,6 +81,10 @@ pub struct Drawn {
     /// Whether what it shows is a label [`fit_text`] cut, so its … is the
     /// cut mark and not a picker's.
     pub cut: bool,
+    /// A form field's control: the field it edits, which names it in place
+    /// of the value it shows ([`field_menu_w`]), so two fields showing one
+    /// value are not one name.
+    pub field: Option<String>,
 }
 
 /// A chip a row of a list drew, with the type its group stands for.
@@ -256,6 +260,7 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
                 shown: shown.to_owned(),
                 window: crate::probe::current_window(),
                 cut,
+                field: None,
             });
         }
     });
@@ -529,9 +534,18 @@ pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> O
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
-/// [`field_menu`] `width` wide, for a form whose fields share one width.
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
-    dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {})
+/// [`field_menu`] `width` wide, for a form whose fields share one width,
+/// named by `field`, the label of the row it edits: two rows may show one
+/// value ("Map Default").
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+    let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
+    // The menu's own record is the last one drawn: the list's rows come after.
+    DRAWN.with(|d| {
+        if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
+            last.field = Some(field.to_owned());
+        }
+    });
+    list
 }
 
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
@@ -1178,7 +1192,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
         && !d.label.contains("###here-tabs-")) {
-        let n = name(&d.shown);
+        let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
         if n.is_empty() {
             continue;
         }
@@ -1443,7 +1457,7 @@ mod tests {
     }
 
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
-        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false }
+        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false, field: None }
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
