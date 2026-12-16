@@ -4,7 +4,7 @@ Status: Partly built. Sounds, models, bitmaps, strings and placements are writte
 Code: `crates/apps/studio/src/app/extract.rs` (`Options`, `App::extract_*`), `app/extract/{sound,wav,model,bitmap,data}.rs` (a kind each), `ui/extract_page.rs` (the page), `api/extract.rs` (`extract.plan`, `extract.run`), `crates/apps/cmd-live/src/live_models.rs` (`write_glb`, `pieces`, `pose_mesh`). Tests: `app/extract_tests.rs`, `app/extract/wav.rs`, `api/tests/extract_tests.rs`.
 Switch: none.
 
-**Tools > Extract** opens a page of the strip that writes tags of the map
+**Assets > Extract** opens a page of the strip that writes tags of the map
 in front (the open level, or the map the Tags tool browses) out as
 standard files: WAV and FLAC, glTF 2.0 and OBJ, PNG and DDS, JSON and CSV.
 It reads the user's own disc and maps through the readers Studio already

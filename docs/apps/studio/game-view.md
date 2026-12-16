@@ -128,7 +128,7 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 
 ### Enable VR
 
-**Engine → VR** opens the VR workspace (`ui::play::vr_editor`, the tabs in
+**Game → VR** opens the VR workspace (`ui::play::vr_editor`, the tabs in
 `ui::play::vr_inspector` and `ui::play::vr_perf`; the calls in
 `play::vr_editor` and `play::vr`, [vr-editor.md](vr-editor.md)). It is one
 header, one picture and one inspector, on the one game session.

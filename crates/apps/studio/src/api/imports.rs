@@ -48,7 +48,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_VIEW,
-                "The Imports page, a page of the strip (Content > Imports...): `open` brings it to the front (opening it in the strip the first time) or closes it, `game` picks its game, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log beside the list. Answers the page's state (`open`: it is the page in front)",
+                "The Imports page, a page of the strip (File > Imports...): `open` brings it to the front (opening it in the strip the first time) or closes it, `game` picks its game, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log beside the list. Answers the page's state (`open`: it is the page in front)",
                 r#"{"open?":"boolean","game?":"halo1|halo3|evolved","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
                 r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null","mode":"overview|map|log"}"#,
                 r#"{"open":true,"game":"halo3"}"#,

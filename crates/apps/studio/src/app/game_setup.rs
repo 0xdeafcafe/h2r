@@ -120,10 +120,10 @@ pub enum OpenLevel {
 pub fn mode_blocker(level: OpenLevel) -> Option<&'static str> {
     match level {
         OpenLevel::Multiplayer => None,
-        OpenLevel::None => Some("Needs a Halo 2 multiplayer map. Open one from Content > Scenarios (Lockout, Coagulation, any custom map)"),
-        OpenLevel::Campaign => Some("This is a campaign mission. Open a Halo 2 multiplayer map from Content > Scenarios"),
-        OpenLevel::Halo1 => Some("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from Content > Scenarios"),
-        OpenLevel::Other => Some("This level is not a multiplayer map. Open one from Content > Scenarios"),
+        OpenLevel::None => Some("Needs a Halo 2 multiplayer map. Open one from Maps > Scenarios (Lockout, Coagulation, any custom map)"),
+        OpenLevel::Campaign => Some("This is a campaign mission. Open a Halo 2 multiplayer map from Maps > Scenarios"),
+        OpenLevel::Halo1 => Some("Halo 1 maps are not supported yet. Open a Halo 2 multiplayer map from Maps > Scenarios"),
+        OpenLevel::Other => Some("This level is not a multiplayer map. Open one from Maps > Scenarios"),
     }
 }
 
@@ -550,7 +550,7 @@ mod tests {
         assert_eq!(mode_blocker(OpenLevel::Multiplayer), None);
         for level in [OpenLevel::None, OpenLevel::Campaign, OpenLevel::Halo1, OpenLevel::Other] {
             let why = mode_blocker(level).unwrap();
-            assert!(why.contains("Content > Scenarios"), "{level:?}: {why}");
+            assert!(why.contains("Maps > Scenarios"), "{level:?}: {why}");
         }
     }
 

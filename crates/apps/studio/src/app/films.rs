@@ -409,7 +409,7 @@ pub enum Kind {
     All,
     Films,
     Shots,
-    /// The films that have saved clips (Content > Clips).
+    /// The films that have saved clips (Assets > Captures).
     Clips,
 }
 

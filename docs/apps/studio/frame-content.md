@@ -1,6 +1,6 @@
 # Studio content and workspace controls
 
-Status: Built. The Content menu, drawer, chain, commands and package stack share the open workspace.
+Status: Built. The bar's ribbons, drawer, chain, commands and package stack share the open workspace.
 Code: `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
@@ -95,23 +95,31 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ## Content
 
-### Content menu
+### Ribbons
 
-**Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag library, Strings, Fonts, Captures), **Game
-content** (Game content, Game variants, Clips, Skulls, Campaigns) and
-**Sources** (Games, Imports). Each row shows its explanation, or why it is
-off, and the page in front is marked ([frame.md](frame.md#menus)).
-**Game content** lists every game type, a row per `.rules` file, with its presets; a Firefight or Siege row also has its
-map setup ([game-setup.md](game-setup.md#game-content)). The sky and water
-are the level's Environment tool's (**View → Environment**, Shift+Cmd+L;
-the command bar finds **Place water**); **File → New picture** holds the
-picture generator and its Codex settings. The rules script editor,
-Firefight and Siege are command bar rows.
+The bar's three ribbons are one list each, with no group headings:
 
-Game variants opens Game content: a game type's presets are on its page,
-under Presets. Playlists are a Live admin's, under the bar's **Live** menu
-([editor-play.md](editor-play.md#playlists)).
+| Ribbon | Rows |
+|---|---|
+| **Maps** | Scenarios, New scenario..., Forge, Lightmaps |
+| **Modes** | Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists |
+| **Assets** | Tag library, Strings, Fonts, UI screens, HUD, Pose, Extract, Captures |
+
+Each row shows its explanation, or why it is off, and the page in front
+is marked ([frame.md](frame.md#menus)). Only Forge and Lightmaps need an
+open scenario. **Game types** lists every game type, a row per `.rules`
+file, with its presets under Presets on its page; a Firefight or Siege
+row also has its map setup ([game-setup.md](game-setup.md#game-content)).
+**Captures** holds Theater's clips. **Playlists** is drawn for a Live
+admin alone, and is also under the bar's **Live** menu
+([editor-play.md](editor-play.md#playlists)). The running game's pages
+(Session, Rendering, Objects, VR) are **Game → Inspect**; Games and
+Imports... are **File → Sources**.
+
+The sky and water are the level's Environment tool's (**View →
+Environment**, Shift+Cmd+L; the command bar finds **Place water**);
+**File → New picture** holds the picture generator and its Codex
+settings.
 
 ### Drawer
 
@@ -207,7 +215,7 @@ The fields are editable at once. The Bench head says which maps an edit
 reaches on its write chip; **Tag actions** picks **This scenario only** or
 **All scenarios**.
 
-**Content → Text** searches **Localized strings** in the open or browsed map
+**Assets → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. The page is a list and a detail, built from the
 data-view kit ([design-standards.md](design-standards.md#data-views)): choose
 a language, then click a row to see and edit its text in that language
@@ -268,10 +276,10 @@ no fonts, or none for an icon, the list and preview draw an outlined box the
 size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
 and the picker says why. The field keeps the token.
 
-**Content → Fonts** opens the Font editor on the open source's `maps/fonts`
+**Assets → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
-**Content → Films & Screenshots** opens the browser of the owner's films and
+**Assets → Captures** opens the browser of the owner's films and
 screenshots, the film player and the screenshot viewer ([films.md](films.md)).
 
 To place editor text, choose **More → Add map text…** in the map viewport
@@ -282,10 +290,9 @@ one to edit it.
 Studio keeps annotations per source map or authored map package in its local
 data under `studio/map-text` (`app/map_text.rs`).
 
-**Engine** is one flat menu in two groups: **Parts** (VR, UI screens, HUD) and
-**Running engine** (the Engine bench, `Action::OpenEngineBench`, and Patches), the
-latter off with no level open. Go to includes the parts' destinations,
-the Text workspace, and New map and New cinematic.
+**Game → Inspect** holds the running game's pages (Session, Rendering,
+Objects, VR); **Assets** holds UI screens and HUD; **Game → Pending
+edits** is off with no level open.
 
 A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties

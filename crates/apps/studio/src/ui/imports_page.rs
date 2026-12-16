@@ -16,7 +16,7 @@
 //!  > Multiplayer        20   │ └───────────────────────────────────────────────────────────┘
 //! ```
 //!
-//! Opened from the Content menu's **Imports...**, `imports.view`, a Halo 1
+//! Opened from File > **Imports...**, `imports.view`, a Halo 1
 //! map's Import card and the footer's activity element while a conversion
 //! runs. The state is the app's (`app::imports`), read from the store's
 //! files and shared with the `imports.*` methods.

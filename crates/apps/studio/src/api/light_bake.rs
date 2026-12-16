@@ -40,7 +40,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_VIEW,
-        "The lightmaps in the World (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open: true` shows the Environment tool's Bake section (each BSP's lightmap, the shading views and Bake) with the side panel, REFUSED with no level open; `shading` sets how the World shades (an id of view.lighting). Bake with lighting.bake (its `ask` is the Bake confirm). Answers whether the Bake section shows (`open`) and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one",
+        "The lightmaps in the World (Maps > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open: true` shows the Environment tool's Bake section (each BSP's lightmap, the shading views and Bake) with the side panel, REFUSED with no level open; `shading` sets how the World shades (an id of view.lighting). Bake with lighting.bake (its `ask` is the Bake confirm). Answers whether the Bake section shows (`open`) and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one",
         r#"{"open?":"true","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"open":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,

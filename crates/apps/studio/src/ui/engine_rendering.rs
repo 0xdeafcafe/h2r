@@ -1,4 +1,4 @@
-//! Engine > Rendering (docs/apps/studio/frame-world.md, "Engine pages"):
+//! Game > Rendering (docs/apps/studio/frame-world.md, "Engine pages"):
 //! the paired game's renderer as it runs. Its pass groups and frame timing
 //! are the bench's rows (`ui::engine`, `render.passes` and
 //! `profile.capture` on the link); its GPU memory is the

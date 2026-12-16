@@ -1,8 +1,8 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding Content, Engine, Devices, Live, Package, command search and the
-//! active game at the right edge. Content and Engine are the command
-//! catalogue's menus (`app::commands::catalogue`), the same rows the
-//! command bar, the menu bar and `shell.menus` list.
+//! holding Maps, Modes, Assets, Devices, Live, Package, command search
+//! and the active game at the right edge. Maps, Modes and Assets are the
+//! command catalogue's ribbons (`app::commands::catalogue`), the same
+//! rows the command bar, the menu bar and `shell.menus` list.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -140,9 +140,9 @@ pub(super) fn draw(
             };
             let spacing = ui.clone_style().item_spacing()[0];
             let nav_width = spacing
-                + controls::menu_width(ui, "Content")
-                + controls::menu_width(ui, "Engine")
-                + controls::menu_width(ui, "Tools")
+                + controls::menu_width(ui, Menu::Maps.title())
+                + controls::menu_width(ui, Menu::Modes.title())
+                + controls::menu_width(ui, Menu::Assets.title())
                 + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -171,19 +171,19 @@ pub(super) fn draw(
             if let Some(id) = level.open_menu {
                 ui.open_popup(id);
             }
-            // The Maps row opens its picker under the Content button.
-            let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
-            catalogue_menu(ui, app, actions, Menu::Content, "Scenarios, the library, game content and sources");
+            // The Scenarios row opens its picker under the Maps button.
+            let maps_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
+            catalogue_menu(ui, app, actions, Menu::Maps, "Scenarios, Forge and the lightmaps");
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
-            super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
+            super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, maps_at);
             ui.same_line();
-            catalogue_menu(ui, app, actions, Menu::Engine, "The game's interface and the running game");
+            catalogue_menu(ui, app, actions, Menu::Modes, "Game types, skulls, campaigns and map modes");
             ui.same_line();
-            catalogue_menu(ui, app, actions, Menu::Tools, "Pose a character; take content out of your maps as files");
+            catalogue_menu(ui, app, actions, Menu::Assets, "Tags, strings, the interface and the workbenches");
             ui.same_line();
-            // A launcher at rest like Content and Engine beside it: the open
+            // A launcher at rest like the ribbons beside it: the open
             // Devices page is marked once, by its tab in the strip.
             if controls::document_tab_marked(ui, device_word, "bar-devices", false, device_glyph, device_badge, false) {
                 command = Some(Command::Devices);
@@ -236,7 +236,7 @@ pub(super) fn draw(
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
                 controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
             };
-            // The session menu holds the engine controls; the bench and patches are in the Engine menu.
+            // The session menu holds the engine controls; Pending edits and the Inspect pages are in the Game menu.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
                 None if link_w < session_width => ui.set_item_tooltip(&view.text),
@@ -250,11 +250,13 @@ pub(super) fn draw(
 /// A bar menu of the command catalogue (`commands::catalogue`): its groups
 /// as columns of rows, each with its one-line explanation, or why it is
 /// off, and the page in front marked. A pick runs the command; Scenarios
-/// opens the Maps picker under the Content button.
+/// opens the scenario picker under the Maps button.
 fn catalogue_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, menu: Menu, tip: &str) {
-    let groups = catalogue::groups(menu);
+    debug_assert!(menu.ribbon(), "{} is no ribbon", menu.title());
+    let groups = catalogue::shown_groups(app, menu);
     let title = menu.title();
-    let id = format!("bar-{}", title.to_lowercase());
+    // `-menu`: the Maps row is `bar-maps`.
+    let id = format!("bar-{}-menu", title.to_lowercase());
     let picked = controls::ribbon(ui, title, &id, tip, &groups, |id| {
         let d = catalogue::get(id);
         MenuItem::new(id, format!("bar-{id}"), d.icon, d.label, d.explain)

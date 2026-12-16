@@ -1,15 +1,16 @@
-//! Grouped command flyout for the app bar (Content, Engine): each group a
-//! column of rich rows under its heading, every row with its one-line
-//! explanation, or why it is off in its place, and the current page
-//! marked. Columns sit side by side while they fit and wrap as units. A
-//! short window scrolls the flyout instead of hiding its last commands.
+//! Grouped command flyout for the app bar (Maps, Modes, Assets): each
+//! group a column of rich rows under its heading (none for a ribbon of
+//! one list), every row with its one-line explanation, or why it is off
+//! in its place, and the current page marked. Columns sit side by side
+//! while they fit and wrap as units. A short window scrolls the flyout
+//! instead of hiding its last commands.
 use super::{MenuItem, Ui, dropdown, next_popup_size, rich_row, theme};
 
 const GUTTER: f32 = 12.0;
 const EDGE: f32 = 8.0;
 
 /// A group's column: room for a row's explanation of about 44 characters
-/// (the catalogue's test keeps Content's and Engine's within it).
+/// (the catalogue's test keeps the ribbons' rows within it).
 pub(crate) const COLUMN: f32 = 300.0;
 
 /// Whether each group sits beside the one before it, and the widest line:
@@ -66,7 +67,12 @@ pub fn ribbon<K: Clone>(
         }
         let colour = theme::RIBBON_INKS[i % theme::RIBBON_INKS.len()];
         ui.group(|| {
-            theme::menu_group(ui, title, COLUMN);
+            // A ribbon of one list has no heading.
+            if title.is_empty() {
+                ui.dummy([COLUMN, 2.0]);
+            } else {
+                theme::menu_group(ui, title, COLUMN);
+            }
             for &id in ids {
                 let item = command(id).colour(colour);
                 if rich_row(ui, &item, COLUMN) && picked.is_none() {
@@ -100,5 +106,13 @@ mod tests {
         }
         // Four groups side by side on a wide window.
         assert_eq!(layout(4, 1300.0).0, [false, true, true, true]);
+        // Maps, Modes and Assets are each one list: one column, on one line
+        // even in the narrowest window.
+        use crate::app::commands::catalogue::{Menu, groups};
+        for menu in Menu::ALL.into_iter().filter(|m| m.ribbon()) {
+            let n = groups(menu).len();
+            assert_eq!(n, 1, "{}", menu.title());
+            assert_eq!(layout(n, 245.0).0, [false], "{}", menu.title());
+        }
     }
 }
