@@ -689,7 +689,6 @@ fn the_game_answers_airborne_and_primed_from_the_chains_bodies() {
 
 use crate::game_variants::GameScripts;
 use crate::game_variants::store::{Origin, Store as VariantStore};
-use live_hle::game_variants::LiveVariant;
 
 const POINTS: &str = "rules \"Double Points\" 1\ntype slayer\n\non kill(victim, killer) { if killer != none { score(killer, 2) } }\n";
 
@@ -706,35 +705,6 @@ fn stored_bundle(blob: Vec<u8>) -> variants::portable::Bundle {
     let mut v = variants::GameVariant::blank(variants::GameType::Slayer);
     v.set_name("Double Points").unwrap();
     variants::portable::port(&v, None, None, variants::portable::PortScript::Ir(blob)).unwrap()
-}
-
-/// A Live variant whose record names `id` and whose IR is not here.
-fn pending(id: &Sha256) -> LiveVariant {
-    let mut v = variants::GameVariant::blank(variants::GameType::Slayer);
-    v.set_name("Double Points").unwrap();
-    let mut e = v.ext();
-    e.script = Script {
-        mode: Mode::Rules,
-        prefix: prefix(id),
-        options: 0,
-    };
-    v.set_ext(&e).unwrap();
-    LiveVariant {
-        id: "v1".into(),
-        name: "Double Points".into(),
-        description: String::new(),
-        author: live_hle::game_variants::Author {
-            xuid: "9000000000000001".into(),
-            gamertag: "Alex".into(),
-        },
-        engine: 2,
-        game_type: "slayer".into(),
-        record_hex: v.bytes().iter().map(|b| format!("{b:02x}")).collect(),
-        script_hash: Some(id.to_string()),
-        script_name: Some("Double Points".into()),
-        visibility: "public".into(),
-        created: String::new(),
-    }
 }
 
 fn scripts_over(vs: VariantStore, fetch: Answer) -> Arc<GameScripts> {
@@ -772,11 +742,11 @@ fn a_stored_script_runs_with_no_live_client_and_on_system_link() {
 }
 
 #[test]
-fn a_live_variants_script_is_fetched_by_its_full_hash_verified_and_run() {
+fn a_script_known_by_its_full_hash_is_fetched_verified_and_run() {
     let ir = ::rules::compile(POINTS).unwrap();
     let (blob, id) = (ir.encode(), ir.id());
     let mut vs = VariantStore::in_memory();
-    vs.add_pending(pending(&id)).unwrap();
+    vs.know_hash(id);
     let asked = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&asked);
     let served = blob.clone();
@@ -829,7 +799,7 @@ fn each_fetch_failure_is_refused_by_name() {
     ];
     for (named, answer, want) in cases {
         let mut vs = VariantStore::in_memory();
-        vs.add_pending(pending(&named)).unwrap();
+        vs.know_hash(named);
         let scripts = scripts_over(vs, answer);
         let store = Local::default();
         let s = composed(&store, &scripts);
