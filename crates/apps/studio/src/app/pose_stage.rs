@@ -287,13 +287,15 @@ pub(crate) struct GameStage {
     /// The map and object the load is for.
     key: Option<(Option<String>, TagId)>,
     load: Option<Loading<CharacterLayer>>,
-    renderer: Option<Renderer>,
+    /// Boxed, as is the sky's: a renderer is some 75 KB, and the stage
+    /// lives inside the page's state.
+    renderer: Option<Box<Renderer>>,
     /// The last frame, kept alive while the stage copies it.
     frame: Option<HostedFrame>,
     /// The Sky background's renderer and its last frame: the sky alone,
     /// seen from the character's camera reaching past the sky
     /// ([`sky_view`]).
-    sky_renderer: Option<Renderer>,
+    sky_renderer: Option<Box<Renderer>>,
     sky_frame: Option<HostedFrame>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
@@ -419,7 +421,7 @@ impl GameStage {
         }
         let renderer = self
             .renderer
-            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+            .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
         let view = stage_view(camera, size);
         let scene = vec![Arc::clone(layer) as SharedScene];
         let frame = LevelFrame { camera: view, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
@@ -434,7 +436,7 @@ impl GameStage {
             let reach = lock(s).reach(view.position);
             let renderer = self
                 .sky_renderer
-                .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+                .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
             let scene = vec![Arc::clone(s) as SharedScene];
             let frame = LevelFrame { camera: sky_view(view, reach), opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
             frame.draw(renderer, (size[0], size[1]), self.tick)

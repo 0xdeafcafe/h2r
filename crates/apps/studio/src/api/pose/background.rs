@@ -58,7 +58,8 @@ pub(super) fn background(app: &mut App, p: &P) -> Reply {
     if p.bool("reset")? {
         app.pose.sky = None;
     }
-    match p.get("sky") {
+    // `P::get` passes over a null; here null is the character's own map.
+    match p.0.get("sky") {
         None => {}
         Some(Value::Null) => app.pose.sky = None,
         Some(Value::String(map)) => app.pose_sky_pick(Some(map)).map_err(|e| err(code::INVALID_PARAMS, e))?,
