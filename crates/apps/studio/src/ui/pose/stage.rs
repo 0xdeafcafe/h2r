@@ -109,7 +109,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light, game: true };
+    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -133,7 +133,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
             }
             let stage = st.stage.as_mut().expect("made above");
             if st.drawn != Some(drawn) {
-                let key_light = app.pose.light.key(&camera);
+                let key_light = app.pose.light.rig.main_toward(&camera);
                 stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.backdrop.colour());
                 st.drawn = Some(drawn);
             }
@@ -201,7 +201,7 @@ fn game_picture(
     if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
         return None;
     }
-    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size) {
+    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light.rig, drawn.size) {
         Ok(drew) => drew,
         Err(why) => {
             st.notice = Notice::Preview(why);
@@ -219,7 +219,7 @@ fn game_picture(
     // The first finished picture of a load and a size is read back: one
     // that holds none of the character is not the game's quality.
     if !drew.warming
-        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size)
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light.rig, drawn.size)
     {
         st.notice = Notice::Preview(why);
         return None;
@@ -781,10 +781,10 @@ fn key_map(ui: &Ui, host: [f32; 4]) -> bool {
 }
 
 /// The stage's mouse: the wheel zooms toward the pointer, a left drag on
-/// nothing orbits (with Space or Shift it pans), a right or middle drag
-/// pans; a click picks the bone under the pointer (Alt cycles through the
-/// bones under it) or, on nothing, deselects; a double-click frames the
-/// bone or the character.
+/// nothing orbits (with Space or Shift it pans, with Alt it turns the key
+/// light), a right or middle drag pans; a click picks the bone under the
+/// pointer (Alt cycles through the bones under it) or, on nothing,
+/// deselects; a double-click frames the bone or the character.
 fn mouse(ui: &Ui, app: &mut App, st: &mut PoseUi, seen: &Seen, points: &[Option<[f32; 2]>], on_picture: bool, bounds: Option<([f32; 3], [f32; 3])>) {
     let io = ui.io();
     let pointer = io.mouse_pos();
@@ -836,7 +836,13 @@ fn mouse(ui: &Ui, app: &mut App, st: &mut PoseUi, seen: &Seen, points: &[Option<
         if moved || dragged {
             st.press = Some((from, true));
             if dx != 0.0 || dy != 0.0 {
-                if io.key_shift() || ui.is_key_down(Key::Space) {
+                if io.key_alt() {
+                    // Alt-drag turns the key light: across is round, up and
+                    // down is its height.
+                    let key = &mut app.pose.light.rig.key;
+                    key.yaw = (key.yaw + dx * KEY_TURN).rem_euclid(360.0);
+                    key.pitch = (key.pitch - dy * KEY_TURN).clamp(-90.0, 90.0);
+                } else if io.key_shift() || ui.is_key_down(Key::Space) {
                     app.pose.view.pan_by(&seen.camera, dx, dy, seen.size[1]);
                 } else {
                     app.pose.view.orbit(dx, dy);
@@ -876,6 +882,9 @@ fn stage_keys(ui: &Ui, app: &mut App, st: &mut PoseUi, face: &FacePose, bounds: 
     }
     if stage_key(ui, Key::H) {
         app.pose.bones_hidden = !app.pose.bones_hidden;
+    }
+    if stage_key(ui, Key::L) {
+        app.pose.light.step(shift);
     }
     if stage_key(ui, Key::F) {
         match (shift, app.pose.selected.and_then(|b| bone_at(face, b))) {

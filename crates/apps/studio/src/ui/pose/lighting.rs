@@ -1,0 +1,274 @@
+//! The Look tab's **Lighting** card (docs/apps/studio/pose-studio.md,
+//! "Lighting"): the presets as lit spheres, the key (a swatch and its
+//! strength, then its direction ball), the fill and the rim (a swatch and a
+//! strength each; their directions under a fold), the ambient's sky and
+//! ground, Follow camera and the exposure; **Save as...** and **Reset** in
+//! the head. Every control sets `app.pose.light` (`app::stage_light`), as
+//! `pose.light` does.
+
+use super::*;
+use crate::app::stage_light::{self, AMBIENT_MAX, EXPOSURE, FILL_MAX, KEY_MAX, Lamp, PRESETS, RIM_MAX, Rig};
+use controls::drawer::Act;
+use controls::Thumb;
+
+/// A preset tile's picture, square, in points.
+const TILE: f32 = 72.0;
+/// The key's direction ball, and the fill's and rim's.
+const BALL: f32 = 96.0;
+const SMALL_BALL: f32 = 64.0;
+/// The sphere's radius in a tile, a share of its side.
+const SPHERE: f32 = 0.42;
+
+/// The card, after the Stage card.
+pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
+    let changed = app.pose.light.changed();
+    let acts = [
+        Act::button("Save as\u{2026}", "pose-light-save", ButtonKind::Ghost).tip("Keep this light under a name of your own"),
+        Act::button("Reset", "pose-light-reset", ButtonKind::Ghost).off((!changed).then_some("The light is as its preset has it")).tip("Back to the preset as it was"),
+    ];
+    let head = controls::CardHead::new("Lighting").acts(&acts);
+    match controls::card(ui, "##pose-lighting-card", head, || body(ui, app, st, gpu)) {
+        Some(0) => st.light_name = Some(String::new()),
+        Some(_) => app.pose.light.reset(),
+        None => {}
+    }
+}
+
+fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
+    presets(ui, app, st, gpu);
+    if st.light_name.as_mut().is_some_and(|name| save_as(ui, app, name)) {
+        st.light_name = None;
+    }
+    let mut rig = app.pose.light.rig;
+    let column = controls::field_column(ui, &[("Key", ""), ("Direction", ""), ("Fill", ""), ("Rim", ""), ("Ambient", ""), ("Exposure", "")]);
+    controls::field_row(ui, "Key", "", column, |w| lamp(ui, "key", "Key", &mut rig.key, KEY_MAX, w));
+    controls::field_row(ui, "Direction", "", column, |_| {
+        let (mut yaw, mut pitch) = (rig.key.yaw, rig.key.pitch);
+        if controls::direction_ball(ui, "pose-light-key-ball", &mut yaw, &mut pitch, BALL, -90.0) {
+            rig.key.yaw = yaw;
+            rig.key.pitch = pitch;
+        }
+        ui.set_item_tooltip("Where the key light comes from: the bottom of the ball is the camera's side (\u{2325} drag on the stage turns it too)");
+    });
+    controls::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
+    controls::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));
+    if theme::fold(ui, "Fill and rim directions##pose-light-more", false) {
+        for (id, l) in [("fill", &mut rig.fill), ("rim", &mut rig.rim)] {
+            let (mut yaw, mut pitch) = (l.yaw, l.pitch);
+            if controls::direction_ball(ui, &format!("pose-light-{id}-ball"), &mut yaw, &mut pitch, SMALL_BALL, -90.0) {
+                l.yaw = yaw;
+                l.pitch = pitch;
+            }
+            ui.set_item_tooltip(format!("Where the {id} light comes from"));
+            if id == "fill" {
+                ui.same_line();
+            }
+        }
+    }
+    controls::field_row(ui, "Ambient", "", column, |w| {
+        controls::swatch(ui, "pose-light-sky", &mut rig.ambient.sky, "The ambient from above (the sky): click to pick");
+        ui.same_line_with_spacing(0.0, 4.0);
+        controls::swatch(ui, "pose-light-ground", &mut rig.ambient.ground, "The ambient from below (the ground): click to pick");
+        ui.same_line_with_spacing(0.0, 6.0);
+        let room = (w - 2.0 * theme::control_h() - 10.0).max(60.0);
+        let bar = ValueBar { label: "Strength", lo: 0.0, hi: AMBIENT_MAX, decimals: 2, unit: "\u{d7}" };
+        controls::value_bar(ui, "pose-light-ambient", &mut rig.ambient.strength, room, bar);
+        ui.set_item_tooltip("How strong the light from everywhere is");
+    });
+    controls::toggle(ui, "Follow camera", "pose-light-follow", &mut rig.follow_camera);
+    ui.set_item_tooltip("On, the lights turn with the camera as it orbits; off, they stay with the stage");
+    controls::field_row(ui, "Exposure", "", column, |w| {
+        let bar = ValueBar { label: "Stops", lo: EXPOSURE[0], hi: EXPOSURE[1], decimals: 1, unit: " EV" };
+        controls::value_bar(ui, "pose-light-exposure", &mut rig.exposure, w, bar);
+        ui.set_item_tooltip("Brighter or darker by stops: every light times 2 to the exposure");
+    });
+    let rig = rig.clamped();
+    if rig != app.pose.light.rig {
+        app.pose.light.rig = rig;
+    }
+}
+
+/// A lamp's swatch (a click opens its colour picker) and its strength
+/// bar, on one row `w` wide, as the Lighting tool's colour and intensity.
+fn lamp(ui: &Ui, id: &str, name: &str, l: &mut Lamp, hi: f32, w: f32) {
+    controls::swatch(ui, &format!("pose-light-{id}-colour"), &mut l.colour, &format!("The {} light's colour: click to pick", name.to_lowercase()));
+    ui.same_line_with_spacing(0.0, 6.0);
+    let room = (w - theme::control_h() - 6.0).max(60.0);
+    let bar = ValueBar { label: "Strength", lo: 0.0, hi, decimals: 2, unit: "\u{d7}" };
+    controls::value_bar(ui, &format!("pose-light-{id}"), &mut l.strength, room, bar);
+    ui.set_item_tooltip(format!("How strong the {} light is (0 is off)", name.to_lowercase()));
+}
+
+/// The fixed presets as tiles, the saved rigs after them, and the name
+/// of the rig under them.
+fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
+    let saved: Vec<stage_light::SavedRig> = app.pose_lights_saved().map(<[_]>::to_vec).unwrap_or_default();
+    let mut tiles: Vec<Thumb> = PRESETS.iter().map(|p| Thumb::new(format!("pose-light-{}", p.id), p.label, p.tip)).collect();
+    tiles.extend(saved.iter().map(|r| Thumb::new(format!("pose-light-saved-{}", r.name), r.name.clone(), "A light of your own")));
+    let rigs: Vec<Rig> = PRESETS.iter().map(|p| p.rig).chain(saved.iter().map(|r| r.rig)).collect();
+    let on = match &app.pose.light.from {
+        stage_light::Source::Preset(i) => Some(*i),
+        stage_light::Source::Saved(n) => saved.iter().position(|r| &r.name == n).map(|i| PRESETS.len() + i),
+    };
+    // Painted at the framebuffer's scale (2 on a Retina screen), so no
+    // pixel of the sphere is bigger than the screen's.
+    let scale = ui.io().display_framebuffer_scale()[0].max(1.0);
+    let px = (TILE * scale).round() as u32;
+    let ids = sphere_textures(gpu, &mut st.light_tiles, &rigs, px);
+    let picked = controls::thumbnail_grid(ui, &tiles, on, [TILE, TILE], |dl, i, a, b| {
+        dl.add_rect(a, b, theme::STAGE).filled(true).build();
+        if let Some(Some(id)) = ids.get(i) {
+            ui.get_window_draw_list().add_image(id.texture_id(), a, b, [0.0; 2], [1.0; 2], theme::IMAGE);
+        }
+    });
+    match picked {
+        Some(i) if i < PRESETS.len() => app.pose.light.pick(i),
+        Some(i) => {
+            let _ = app.pose_light_pick(&saved[i - PRESETS.len()].name);
+        }
+        None => {}
+    }
+    let name = app.pose.light.name();
+    controls::note(ui, &format!("{name} \u{b7} {} steps the presets", keys::keys("light_next")), Some(theme::DIM));
+}
+
+/// The name field and Save, under the presets while Save as is open:
+/// whether the light was saved.
+fn save_as(ui: &Ui, app: &mut App, name: &mut String) -> bool {
+    ui.set_next_item_width((ui.content_region_avail()[0] - 80.0).max(80.0));
+    ui.input_text("##pose-light-name", name).hint("Name this light").build();
+    ui.same_line();
+    let off = name.trim().is_empty().then_some("Name the light first");
+    if controls::action_off(ui, "Save", "pose-light-save-name", off) {
+        let r = app.pose_light_save(name).map(|path| format!("Saved the light {} to {}", name.trim(), path.display()));
+        let done = r.is_ok();
+        app.pose.said = Some(r);
+        return done;
+    }
+    false
+}
+
+/// A preset tile's picture: a sphere lit by `rig`'s record, as the
+/// character's front faces it, `px` pixels square, RGBA, its edge
+/// anti-aliased (each edge pixel's alpha the share of it inside). The
+/// record is the one the game's object shaders take (`Rig::object_light`),
+/// on a grey of half range.
+pub(super) fn sphere_pixels(rig: &Rig, px: u32) -> Vec<u8> {
+    // The stage's frame, so a rig that follows the camera shows as one
+    // that does not: x right, y away from the viewer.
+    let record = Rig { follow_camera: false, ..*rig }.object_light(&Camera::default());
+    let n = px.max(1) as usize;
+    let c = n as f32 * 0.5;
+    let r = n as f32 * SPHERE;
+    let mut out = vec![0u8; n * n * 4];
+    for j in 0..n {
+        for i in 0..n {
+            let (dx, dy) = (i as f32 + 0.5 - c, c - (j as f32 + 0.5));
+            let dist = (dx * dx + dy * dy).sqrt();
+            let cover = (r - dist + 0.5).clamp(0.0, 1.0);
+            if cover <= 0.0 {
+                continue;
+            }
+            // On the rim the normal of the sphere's edge.
+            let k = if dist > r { r / dist } else { 1.0 };
+            let (sx, sy) = (dx * k / r, dy * k / r);
+            let sz = (1.0 - sx * sx - sy * sy).max(0.0).sqrt();
+            // The stage's frame in the world: x = +y, away = -x, up = +z.
+            let lit = stage_light::lit(&record, [sz, sx, sy]);
+            let o = (j * n + i) * 4;
+            for (d, v) in out[o..o + 3].iter_mut().zip(lit) {
+                *d = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+            out[o + 3] = (cover * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
+/// One tile's picture on the GPU: the rig and size it was painted for.
+pub(super) struct SphereTile {
+    rig: Rig,
+    px: u32,
+    texture: wgpu::Texture,
+    id: ExternalTextureId,
+}
+
+/// Each tile's texture, `rigs` painted at `px` (the tile at the
+/// framebuffer's scale): a tile is painted again only when its rig or the
+/// scale changes. `None` for a tile the GPU gave no texture.
+fn sphere_textures(gpu: &mut Gpu<'_>, tiles: &mut Vec<SphereTile>, rigs: &[Rig], px: u32) -> Vec<Option<ExternalTextureId>> {
+    // A new scale paints every tile again; fewer rigs drop the last.
+    if tiles.first().is_some_and(|t| t.px != px) {
+        drop_spheres(gpu, tiles);
+    }
+    while tiles.len() > rigs.len() {
+        if let Some(t) = tiles.pop() {
+            let _ = gpu.renderer.unregister_external_texture(t.id);
+        }
+    }
+    let mut ids = Vec::with_capacity(rigs.len());
+    for (i, rig) in rigs.iter().enumerate() {
+        if tiles.len() <= i {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("pose light tile"),
+                size: wgpu::Extent3d { width: px, height: px, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // Shown as the UI's own colours are, no sRGB decode.
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            let Ok(id) = gpu.renderer.register_external_texture(&view) else {
+                // No texture: this tile and those after it show the bare stage.
+                ids.resize(rigs.len(), None);
+                return ids;
+            };
+            // A rig no tile has, so the first pass paints it.
+            let unpainted = Rig { exposure: f32::NAN, ..*rig };
+            tiles.push(SphereTile { rig: unpainted, px, texture, id });
+        }
+        let t = &mut tiles[i];
+        if t.rig != *rig {
+            let rgba = sphere_pixels(rig, px);
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &t.texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * px), rows_per_image: Some(px) },
+                wgpu::Extent3d { width: px, height: px, depth_or_array_layers: 1 },
+            );
+            t.rig = *rig;
+        }
+        ids.push(Some(t.id));
+    }
+    ids
+}
+
+/// Lets go of the tiles' textures.
+pub(super) fn drop_spheres(gpu: &mut Gpu<'_>, tiles: &mut Vec<SphereTile>) {
+    for t in tiles.drain(..) {
+        let _ = gpu.renderer.unregister_external_texture(t.id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_s_sphere_has_a_soft_edge_and_a_clear_corner() {
+        let px = 144;
+        let rgba = sphere_pixels(&PRESETS[0].rig, px);
+        let alpha = |x: usize, y: usize| rgba[(y * px as usize + x) * 4 + 3];
+        assert_eq!(alpha(0, 0), 0, "the corner is clear");
+        assert_eq!(alpha(72, 72), 255, "the middle is solid");
+        let edge: Vec<u8> = (0..72).map(|x| alpha(x, 72)).filter(|a| *a > 0 && *a < 255).collect();
+        assert!(!edge.is_empty(), "the rim has partly covered pixels");
+        // Flat is one colour all over: the base map whole, 0.5.
+        let flat = sphere_pixels(&PRESETS[9].rig, px);
+        let o = (72 * px as usize + 72) * 4;
+        assert!(flat[o..o + 3].iter().all(|&c| c.abs_diff(128) <= 1), "{:?}", &flat[o..o + 4]);
+    }
+}
