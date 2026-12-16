@@ -33,7 +33,7 @@ behind.
 | Part | What it is |
 |---|---|
 | Packages | A filter, then every local package: Unsorted first (amber while it holds changes), the working one ticked, the rest by when they were last written, each with its count of changes (`App::package_summaries`). A click shows that package |
-| Head | The package's name and `working · on · 12 changes · v2`; Unsorted adds `cannot be released` |
+| Head | The package's name and `working · on · 12 changes · v2`. Unsorted says it cannot be released and explains how to move saved changes to a named package using **Move to…** on **Now** |
 | Tabs | **Now**, [**History**](#the-history-tab), **Against disc** (planned) and **Stack**, the load order with each package's switch, Up, Down and Export (`package_bar::stack_body`) |
 | Unsaved | The edits Quit asks about (`App::unsaved_rows`), each with **Open** (where it is edited); **Save all** saves them to the working package. Listed on every package's Now tab, headed with where they go; one line says when there are none |
 | In this package | Its patches by tag (`App::package_rows`): a tag row with a tick for all its patches, its count and reach and a switch; open, a row per patch (the field and change, its reach and id, a tick and a switch). Then its items no patch lowers to, each with a tick |

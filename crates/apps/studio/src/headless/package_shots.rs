@@ -193,6 +193,31 @@ fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
 }
 
 #[test]
+fn the_unsorted_release_guidance_at_both_sizes() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut move_buttons = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let t = crate::app::graph::tests::Temp::new(&format!("unsorted-release-{w}"));
+        let mut app = changes_app(&t);
+        crate::ui::changes_page::reset();
+        app.frame.world_beside = Some(false);
+        app.open_page("packages").unwrap();
+        h.frames(&mut app, 4).unwrap();
+        crate::ui::changes_page::show(crate::app::patch_store::SCRATCH);
+        h.screenshot(&mut app, 8, &shots().join(format!("unsorted-release-{w}.png"))).unwrap();
+        move_buttons.push((w, h.scene.find("###changes-move-to").is_ok()));
+        crate::ui::changes_page::reset();
+    }
+    for (w, drawn) in move_buttons {
+        assert!(drawn, "{w}: Now offers the move named in the guidance");
+    }
+}
+
+#[test]
 fn the_changes_page_now_tab_with_ticked_rows_and_the_move_dialog() {
     use crate::app::changes_rows::RowKey;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
