@@ -745,6 +745,19 @@ mod tests {
         app
     }
 
+    /// Slayer's own presets' names, in the file's order: they come before
+    /// any a test adds.
+    fn slayers_own() -> Vec<String> {
+        let own: Vec<String> = rules::lang::diagnose(rules::builtin::SLAYER).presets.into_iter().map(|p| p.name).collect();
+        assert!(!own.is_empty() && !own.iter().any(|n| n == "Pro"), "{own:?}");
+        own
+    }
+
+    /// Slayer's own presets' names, then `more`.
+    fn slayers_and(more: &[&str]) -> Vec<String> {
+        slayers_own().into_iter().chain(more.iter().map(|s| s.to_string())).collect()
+    }
+
     /// The record setting the `score_limit` row stores on the open preset's
     /// carrier.
     fn score_limit(app: &mut App) -> SettingId {
@@ -811,14 +824,15 @@ mod tests {
         app.preset_apply(PresetEdit::Rename("Quick".into())).unwrap();
         app.preset_apply(PresetEdit::Duplicate).unwrap();
         let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
-        assert_eq!(names, ["Pro", "Quick", "Quick 2"]);
+        assert_eq!(names, slayers_and(&["Pro", "Quick", "Quick 2"]));
         let why = app.preset_apply(PresetEdit::Rename("pro".into())).unwrap_err();
         assert!(why.contains("taken"), "{why}");
         app.preset_apply(PresetEdit::About("Quick, twice.".into())).unwrap();
         assert!(app.rules.text.contains("about \"Quick, twice.\""));
         app.preset_apply(PresetEdit::Delete).unwrap();
         assert_eq!(app.game_setup.presets.selected.as_deref(), Some("Quick"), "the one before shows");
-        assert_eq!(app.presets_listed().len(), 2);
+        let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
+        assert_eq!(names, slayers_and(&["Pro", "Quick"]));
         assert!(rules::lang::diagnose(&app.rules.text).ir.is_some(), "the file still builds");
     }
 
@@ -833,7 +847,8 @@ mod tests {
         let bundle = portable::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!((bundle.name.as_str(), bundle.description.as_str()), ("Pro", "Fifty kills."));
         app.preset_apply(PresetEdit::Delete).unwrap();
-        assert!(app.presets_listed().is_empty());
+        let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
+        assert_eq!(names, slayers_own(), "Pro is gone; Slayer's own stay");
         let said = app.preset_apply(PresetEdit::Import(file)).unwrap();
         assert_eq!(said, "imported Pro");
         let p = app.preset_selected().expect("Pro is back");
