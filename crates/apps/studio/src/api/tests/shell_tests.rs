@@ -887,16 +887,21 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
 #[test]
 fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
     use crate::app::frame::Drawer;
-    let mut app = App::new();
-    let mut api = Api::new();
-    let scope = app.scope();
-    for d in Drawer::ALL {
+    let check = |app: &mut App| {
+        let mut api = Api::new();
         app.show_home();
-        call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":d.id()}));
-        assert!(!app.home_front());
-        assert_eq!(app.frame.drawer, Some(d));
-        assert_eq!(app.scope(), scope);
-    }
+        let scope = app.scope();
+        for d in Drawer::ALL {
+            call(&mut api, app, m::SHELL_PANEL, json!({"panel": d.id()}));
+            assert!(app.home_front(), "{d:?} stays under Get Started");
+            assert_eq!(app.frame.drawer, Some(d));
+            assert_eq!(app.scope(), scope);
+        }
+    };
+    check(&mut App::new());
+    // With no other page, the Home fallback would hide a change of focus.
+    let t = Temp::new("shell-drawers");
+    check(&mut app(&t));
 }
 
 #[test]
