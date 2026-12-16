@@ -110,6 +110,31 @@ pub fn beam(mut light: LightConstants, range: f32, scale: f32) -> LightConstants
     light
 }
 
+/// The sphere a beam's parts are picked by, from the light's posed
+/// frustum (`frame_scene::LightVolume::Projected`: its apex, unit axis,
+/// far depth and far half-extents) and the lamp's `position`: the
+/// frustum `range` times as deep, apex to far face, in one sphere. The
+/// record's bounds (`+0x18`, `+0x24`) are not read: the beam follows the
+/// pose its constants were made from. `None` for a volume that is not
+/// finite.
+pub fn frustum_reach(
+    apex: [f32; 3],
+    axis: [f32; 3],
+    position: [f32; 3],
+    far: f32,
+    far_extent: [f32; 2],
+    range: f32,
+) -> Option<([f32; 3], f32)> {
+    let range = if range.is_finite() && range > 1.0 { range } else { 1.0 };
+    let back = (0..3).map(|i| (position[i] - apex[i]).powi(2)).sum::<f32>().sqrt();
+    let length = back + far * range;
+    let half = length * 0.5;
+    let centre = [0, 1, 2].map(|i| apex[i] + axis[i] * half);
+    let [x, y] = far_extent.map(|e| e * range);
+    let radius = (half * half + x * x + y * y).sqrt();
+    (centre.iter().all(|v| v.is_finite()) && radius.is_finite() && radius > 0.0).then_some((centre, radius))
+}
+
 /// The sphere a beam's parts are picked by: the light's bounds
 /// (`centre`, `radius`) scaled by `range` about its lamp (`c[32]`, frame
 /// words 4 to 6). The beam's fog reaches a little short of `range` times
@@ -208,6 +233,19 @@ mod tests {
         assert_eq!(b.mode, 2, "from mode 1, over 2: quartered");
         assert_eq!(b.colour_a.map(f32::from_bits), [0.8, 0.82, 0.96]);
         assert_eq!(beam(c, 1.0, 0.0).colour_a, [0; 3], "0 is dark");
+    }
+
+    #[test]
+    fn the_frustum_reach_holds_the_deeper_frustum() {
+        // A lamp at x = 1 pointing along +x, its apex half a unit behind,
+        // 6 deep with half-extents 3 and 2 at the far face.
+        let (centre, radius) = frustum_reach([0.5, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], 6.0, [3.0, 2.0], 1.0).unwrap();
+        assert_eq!(centre, [3.75, 0.0, 0.0]);
+        assert_eq!(radius, (3.25_f32 * 3.25 + 9.0 + 4.0).sqrt());
+        let (centre, radius) = frustum_reach([0.5, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], 6.0, [3.0, 2.0], 2.0).unwrap();
+        assert_eq!(centre, [6.75, 0.0, 0.0], "apex to 12 past the lamp");
+        assert!(radius >= 6.25 && radius > (36.0_f32 + 16.0).sqrt(), "holds the far corners");
+        assert!(frustum_reach([f32::NAN; 3], [1.0, 0.0, 0.0], [0.0; 3], 6.0, [1.0; 2], 1.0).is_none());
     }
 
     #[test]

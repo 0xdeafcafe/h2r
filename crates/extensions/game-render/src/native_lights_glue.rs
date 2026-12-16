@@ -351,6 +351,7 @@ impl Host for Glue {
 
     fn retire_map(&self) {
         self.models.invalidate();
+        render_bridge::native_lights::outcome::clear();
         // A map load or a checkpoint revert (`native_map_work::reset`): the
         // live sun's override belongs to the level it was set on.
         native_render::sun_live::retire();
@@ -1532,6 +1533,10 @@ struct RunPass {
     light: PreparedLight,
     /// Which Lighting values draw the pass ([`Draws`]).
     draws: Draws,
+    /// The light datum whose outcome takes this stage's GPU record
+    /// (`render_bridge::native_lights::outcome::record_gpu`), for a light
+    /// of the game's the host traced.
+    trace: Option<u32>,
 }
 
 /// The Lighting values a light pass draws under, by a `RunPass`.
@@ -1562,18 +1567,29 @@ impl Draws {
     /// Whether the game made no such light: drawn only in frames whose
     /// Lighting emits glow (`native_render::glow_lights::skips`).
     fn beyond_the_game(self) -> bool {
-        matches!(self, Draws::Glow | Draws::Spot | Draws::Host)
+        matches!(self, Draws::Glow 
+    /// Its name in `sim.lights`' `host` stages.
+    fn name(self) -> &'static str {
+        match self {
+            Draws::Every => "every",
+            Draws::Glow => "glow",
+            Draws::Spot => "spot",
+            Draws::Host => "host",
+            Draws::Replaced => "replaced",
+        }
+    }
+| Draws::Spot | Draws::Host)
     }
 }
 
 impl RunPass {
     fn new(light: PreparedLight) -> Self {
-        Self { light, draws: Draws::Every }
+        Self { light, draws: Draws::Every, trace: None }
     }
 
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md).
     fn glow(light: PreparedLight) -> Self {
-        Self { light, draws: Draws::Glow }
+        Self { light, draws: Draws::Glow, trace: None }
     }
 }
 
@@ -1667,7 +1683,17 @@ impl Stage for RunPass {
     }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> StageWork {
-        match self.draws(t, view) {
+        let result = self.draws(t, view);
+        // `sim.lights`' `host` stage record (render_bridge::native_lights::outcome).
+        if let Some(handle) = self.trace {
+            let text = match &result {
+                Ok(d) => format!("drawn {}", d.packets.len()),
+                Err(why) if gpu_pending(why) => format!("pending: {why}"),
+                Err(why) => format!("gap: {why}"),
+            };
+            render_bridge::native_lights::outcome::record_gpu(handle, self.draws.name(), text);
+        }
+        match result {
             Ok(draws) => self.probed(t, view, draws),
             Err(why) if gpu_pending(why) => StageWork::Draws(gfx::external::ExternalDraws {
                 ranges: 0,

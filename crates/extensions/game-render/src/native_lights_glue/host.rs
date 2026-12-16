@@ -1,4 +1,6 @@
-//! The scene's lights drawn as spheres over the structure
+//! The scene's lights drawn as sp        counts.planned = planned.len() as u32;
+        note(counts);
+heres over the structure
 //! ([`Glue::frame_light_items`]): the guest's chosen lights
 //! (`render_bridge::native_lights::chosen`, docs/engine/native-render/lighting/vibey-lighting.md)
 //! and the host's own (`render_bridge::native_lights::host`,
@@ -67,10 +69,75 @@ fn vehicle_owned(mem: &dyn GuestMemory, light: &frame_scene::Light) -> bool {
 /// its constants with the soft disc where it has no gel, its reach and
 /// colour scaled by `headlights.range` and `headlights.scale`
 /// (`native_render::headlights::beam`), and its sphere grown to hold it.
-fn headlight_beam(light: Sphere<'_>, range: f32, scale: f32) -> (LightConstants, [f32; 3], f32) {
-    let constants = native_render::headlights::beam(*light.constants, range, scale);
-    let (origin, radius) = native_render::headlights::reach(light.constants, light.origin, light.radius, range);
+/// The sphere is the posed frustum's (`frame`: the candidate's volume and
+/// the lamp's position, `headlights::frustum_reach`), the pose the
+/// constants were made from; without one, the record's bounds scaled about
+/// the lamp (`headlights::reach`).
+fn headlight_beam(
+    light: Sphere<'_>,
+    frame: Option<(&frame_scene::LightVolume, [f32; 3])>,
+    range: f32,
+    scale: f32,
+) -> (LightConstants, [f32; 3], f32) {
+    use native_render::headlights::{beam, frustum_reach, reach};
+    let constants = beam(*light.constants, range, scale);
+    let posed = match frame {
+        Some((&frame_scene::LightVolume::Projected { origin, axis, far, far_extent, .. }, position)) => {
+            frustum_reach(origin, axis, position, far, far_extent, range)
+        }
+        _ => None,
+    };
+    let (origin, radius) = posed.unwrap_or_else(|| reach(light.constants, light.origin, light.radius, range));
     (constants, origin, radius)
+}
+
+/// The posed volume and lamp position of `light`'s candidate.
+fn posed_frame(light: &frame_scene::Light) -> Option<(&frame_scene::LightVolume, [f32; 3])> {
+    let c = light.candidate.as_ref()?;
+    Some((c.volume.as_ref()?, c.position))
+}
+
+thread_local! {
+    /// The parts the last [`Glue::lit_prepared`] on this thread reached,
+    /// for the light's outcome (`render_bridge::native_lights::outcome`).
+    static LAST_PARTS: std::cell::Cell<Option<Parts>> = const { std::cell::Cell::new(None) };
+}
+
+use render_bridge::native_lights::outcome::{self, Outcome, Parts};
+
+/// What one light's pass tried ([`Glue::one_light`]), for its
+/// [`Outcome`].
+struct Trace {
+    stages: Vec<outcome::Stage>,
+    vehicle: Option<bool>,
+    flags: u32,
+    definition_byte: u8,
+}
+
+impl Trace {
+    /// A shadowed stage, whose parts are not counted.
+    fn push_plain(&mut self, draws: &'static str, light: Sphere<'_>, result: String) {
+        self.stages.push(outcome::Stage {
+            draws,
+            origin: light.origin,
+            radius: light.radius,
+            implementation: None,
+            gel: light.constants.gel,
+            result,
+            parts: None,
+            record: None,
+        });
+    }
+}
+
+/// A stage's result as `sim.lights` names it ([`outcome::Stage::result`]).
+fn stage_text(result: &Result<bool, Keep>) -> String {
+    match result {
+        Ok(true) => "drawn".into(),
+        Ok(false) => "no_part".into(),
+        Err(why) if why.loading() => format!("loading: {why}"),
+        Err(why) => format!("gap: {why}"),
+    }
 }
 
 /// Narrow the gel around its own axis. In the projected frame (0x497a0)
@@ -226,76 +293,28 @@ impl Glue {
             let offered = lights.iter().filter_map(native_render::local_shadows::Candidate::of).collect();
             native_render::local_shadows::offer(view as u8, offered);
         }
+        let view_index = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0)) as u8;
         for light in lights {
-            if dynamic && native_render::local_shadows::Source::of(light).is_some() {
-                let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
-                    unlit(light.handle, "constants or animated gel");
-                    continue;
-                };
-                // A part still loading keeps the light for this frame, as its
-                // other passes are; it never falls back to the guest's map.
-                let _ = scene_drawn(self.shadowed_light(mem, &ready, light, &draw, (clusters, placements), true));
-                continue;
-            }
-            // A light the view step shadowed draws its shadow sequence;
-            // with no caster it draws unshadowed, as the passes drop the
-            // shadow byte (`0x0003119b`).
-            if light.shadowed() {
-                let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
-                    unlit(light.handle, "constants or animated gel");
-                    continue;
-                };
-                let view = (clusters, placements);
-                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false)) != Some(false) {
-                    continue;
-                }
-            }
-            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else {
-                unlit(light.handle, "constants or animated gel");
-                continue;
-            };
-            // A gelled first-person cone (the flashlight) draws retail's
-            // program in Retail frames and its spot, the gel program, in
-            // Dynamic frames
-            // (docs/engine/native-render/lighting/flashlight-spot.md).
-            let sphere = Sphere::from(&draw);
-            if sphere.takes_spot() && native_render::glow_lights::spot_active() {
-                let view = (clusters, placements);
-                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, Draws::Replaced));
-                let constants = focused_spot(*sphere.constants, native_render::glow_lights::spot_focus());
-                let focused = Sphere { constants: &constants, spot: true, ..sphere };
-                let spot = scene_drawn(self.host_light(mem, &ready, focused, view, Draws::Spot));
-                if retail == Some(false) && spot == Some(false) {
-                    no_part(light.handle);
-                }
-                continue;
-            }
-            // A vehicle's headlight draws retail's program in Retail frames
-            // and its beam, the gel program over the soft disc with the
-            // longer reach, in Dynamic frames
-            // (docs/engine/native-render/lighting/headlights.md).
-            if native_render::glow_lights::headlights_active() && sphere.takes_headlight(vehicle_owned(&*mem, light)) {
-                use native_render::glow_lights::{headlights_range, headlights_scale};
-                let view = (clusters, placements);
-                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, Draws::Replaced));
-                let (constants, origin, radius) = headlight_beam(sphere, headlights_range(), headlights_scale());
-                let beam = Sphere { origin, radius, constants: &constants, spot: true };
-                let drawn = scene_drawn(self.host_light(mem, &ready, beam, view, Draws::Spot));
-                if retail == Some(false) && drawn == Some(false) {
-                    no_part(light.handle);
-                }
-                continue;
-            }
-            if scene_drawn(self.host_light(mem, &ready, sphere, (clusters, placements), Draws::Every)) == Some(false) {
-                no_part(light.handle);
-            }
+            // What the host made of the light, for `sim.lights`' `host`
+            // (render_bridge::native_lights::outcome).
+            let mut trace = Trace { stages: Vec::new(), vehicle: None, flags: light.flags, definition_byte: light.definition_flags as u8 };
+            let (branch, why) = self.one_light(mem, &ready, light, (clusters, placements), &no_part, &mut trace);
+            outcome::record(light.handle, Outcome {
+                view: view_index,
+                branch,
+                why,
+                flags: trace.flags,
+                definition_byte: trace.definition_byte,
+                vehicle: trace.vehicle,
+                stages: trace.stages,
+            });
         }
         for light in host_lights {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
                 unlit(light.handle, "host constants");
                 continue;
             };
-            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), Draws::Host)) == Some(false) {
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), Draws::Host, None)) == Some(false) {
                 no_part(light.handle);
             }
         }
@@ -316,6 +335,130 @@ impl Glue {
         }
     }
 
+    /// One of the view's lights ([`Self::frame_light_items`]): the branch
+    /// it takes and, for one that draws nothing, why. Each stage tried goes
+    /// in `trace`.
+    #[allow(clippy::too_many_arguments)]
+    fn one_light(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: &frame_scene::Light,
+        view: (&[u16], &[u16]),
+        no_part: &dyn Fn(u32),
+        trace: &mut Trace,
+    ) -> (&'static str, Option<String>) {
+        let dynamic = native_render::sun_world::receive_enabled();
+        if dynamic && native_render::local_shadows::Source::of(light).is_some() {
+            let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
+                unlit(light.handle, "constants or animated gel");
+                return ("unlit", Some("constants or animated gel".into()));
+            };
+            // A part still loading keeps the light for this frame, as its
+            // other passes are; it never falls back to the guest's map.
+            let result = self.shadowed_light(mem, ready, light, &draw, view, true);
+            trace.push_plain("local_shadow", Sphere::from(&draw), stage_text(&result));
+            let _ = scene_drawn(result);
+            return ("local_shadow", None);
+        }
+        // A light the view step shadowed draws its shadow sequence;
+        // with no caster it draws unshadowed, as the passes drop the
+        // shadow byte (`0x0003119b`).
+        if light.shadowed() {
+            let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
+                unlit(light.handle, "constants or animated gel");
+                return ("unlit", Some("constants or animated gel".into()));
+            };
+            let result = self.shadowed_light(mem, ready, light, &draw, view, false);
+            trace.push_plain("shadowed", Sphere::from(&draw), stage_text(&result));
+            if scene_drawn(result) != Some(false) {
+                return ("shadowed", None);
+            }
+        }
+        let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else {
+            unlit(light.handle, "constants or animated gel");
+            return ("unlit", Some("constants or animated gel".into()));
+        };
+        let sphere = Sphere::from(&draw);
+        trace.flags = sphere.constants.flags;
+        trace.definition_byte = sphere.constants.definition_flags as u8;
+        // A gelled first-person cone (the flashlight) draws retail's
+        // program in Retail frames and its spot, the gel program, in
+        // Dynamic frames
+        // (docs/engine/native-render/lighting/flashlight-spot.md).
+        if sphere.takes_spot() && native_render::glow_lights::spot_active() {
+            let retail = self.traced(mem, ready, sphere, view, Draws::Replaced, light.handle, trace);
+            let constants = focused_spot(*sphere.constants, native_render::glow_lights::spot_focus());
+            let focused = Sphere { constants: &constants, spot: true, ..sphere };
+            let spot = self.traced(mem, ready, focused, view, Draws::Spot, light.handle, trace);
+            if retail == Some(false) && spot == Some(false) {
+                no_part(light.handle);
+                return ("spot", Some("meets no lit part in the view".into()));
+            }
+            return ("spot", None);
+        }
+        // A vehicle's headlight draws retail's program in Retail frames
+        // and its beam, the gel program over the soft disc with the
+        // longer reach, in Dynamic frames
+        // (docs/engine/native-render/lighting/headlights.md).
+        if native_render::glow_lights::headlights_active() {
+            let vehicle = vehicle_owned(&*mem, light);
+            trace.vehicle = Some(vehicle);
+            if sphere.takes_headlight(vehicle) {
+                use native_render::glow_lights::{headlights_range, headlights_scale};
+                let retail = self.traced(mem, ready, sphere, view, Draws::Replaced, light.handle, trace);
+                let (constants, origin, radius) =
+                    headlight_beam(sphere, posed_frame(light), headlights_range(), headlights_scale());
+                let beam = Sphere { origin, radius, constants: &constants, spot: true };
+                let drawn = self.traced(mem, ready, beam, view, Draws::Spot, light.handle, trace);
+                if retail == Some(false) && drawn == Some(false) {
+                    no_part(light.handle);
+                    return ("headlight", Some("meets no lit part in the view".into()));
+                }
+                return ("headlight", None);
+            }
+        }
+        if self.traced(mem, ready, sphere, view, Draws::Every, light.handle, trace) == Some(false) {
+            no_part(light.handle);
+            return ("every", Some("meets no lit part in the view".into()));
+        }
+        ("every", None)
+    }
+
+    /// [`Self::host_light`] for light `handle`, its stage and the parts it
+    /// reached put in `trace`, the result as [`scene_drawn`] takes it.
+    #[allow(clippy::too_many_arguments)]
+    fn traced(
+        &self,
+        mem: &mut dyn GuestMemory,
+        ready: &Arc<Ready>,
+        light: Sphere<'_>,
+        view: (&[u16], &[u16]),
+        draws: Draws,
+        handle: u32,
+        trace: &mut Trace,
+    ) -> Option<bool> {
+        LAST_PARTS.with(|p| p.set(None));
+        let result = self.host_light(mem, ready, light, view, draws, Some(handle));
+        let c = light.constants;
+        let implementation = if light.spot {
+            engine::light_passes::spot_implementation(DIFFUSE_LAYER as u32, c.flags, c.definition_flags as u8, 0, c.gel.is_some())
+        } else {
+            engine::light_passes::implementation(DIFFUSE_LAYER as u32, c.flags, c.definition_flags as u8, 0)
+        };
+        trace.stages.push(outcome::Stage {
+            draws: draws.name(),
+            origin: light.origin,
+            radius: light.radius,
+            implementation,
+            gel: c.gel,
+            result: stage_text(&result),
+            parts: LAST_PARTS.with(|p| p.take()),
+            record: None,
+        });
+        scene_drawn(result)
+    }
+
     /// One sphere light's passes: its parts resolved with its constants,
     /// the whole view as the clip, and the draw pushed as a stage; `false`
     /// when none of its parts in the view draws (nothing is pushed). A part
@@ -329,11 +472,12 @@ impl Glue {
         light: Sphere<'_>,
         view: (&[u16], &[u16]),
         draws: Draws,
+        trace: Option<u32>,
     ) -> Result<bool, Keep> {
         let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
             return Ok(false);
         };
-        let stage = RunPass { light: prepared, draws };
+        let stage = RunPass { light: prepared, draws, trace };
         push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         Ok(true)
     }
@@ -351,6 +495,8 @@ impl Glue {
         let world = ready.lights.get().ok_or(Keep::NoWorld)?;
         let c = light.constants;
         let wanted = parts(view_draws(world, clusters, placements), &world.materials, light);
+        let mut counts = Parts { met: wanted.len() as u32, ..Parts::default() };
+        let note = |counts: Parts| LAST_PARTS.with(|p| p.set(Some(counts)));
         let mut planned: Vec<Planned> = Vec::new();
         let mut pending = false;
         for part in wanted {
@@ -370,12 +516,25 @@ impl Glue {
                         }
                     }
                 }
-                Err(Keep::MaterialPending) => pending = true,
-                Err(why @ Keep::Refused(_)) => super::part_refused(&why),
-                Err(why) => return Err(why),
+                Err(Keep::MaterialPending) => {
+                    pending = true;
+                    counts.pending += 1;
+                }
+                Err(why @ Keep::Refused(_)) => {
+                    super::part_refused(&why);
+                    counts.refused += 1;
+                }
+                Err(why) => {
+                    note(counts);
+                    return Err(why);
+                }
             }
         }
+        counts.planned = planned.len() as u32;
+        note(counts);
         let objects: Vec<FirstPersonPart> = open_objects(light, open)?.into_iter().map(|(_, part)| part).collect();
+        counts.objects = objects.len() as u32;
+        note(counts);
         if !objects.is_empty() {
             let models = self.model_lights(mem, ready)?;
             let int_input = |shader| models.instances.get(&shader).map(|(_, i)| i.ints[4] as u16);
@@ -390,6 +549,8 @@ impl Glue {
                 );
             }
             planned.sort_by_key(|p| p.layer);
+            counts.planned = planned.len() as u32;
+            note(counts);
         }
         if pending {
             return Err(Keep::MaterialPending);
@@ -736,11 +897,27 @@ mod tests {
         let ids = |got: Vec<(usize, usize, WorldDraw)>| got.iter().map(|(l, i, d)| (*l, *i, d.first_index)).collect::<Vec<_>>();
         let retail = parts(draws.iter(), &materials, sphere);
         assert_eq!(ids(retail), [(12, 0, 10)], "retail: the specular program, the near part");
-        let (constants, origin, radius) = headlight_beam(sphere, 2.0, 1.0);
+        let (constants, origin, radius) = headlight_beam(sphere, None, 2.0, 1.0);
         assert_eq!(constants.gel, Some(native_render::headlights::GEL));
         assert_eq!((origin, radius), ([0.0; 3], 4.0));
         let beam = Sphere { origin, radius, constants: &constants, spot: true };
         assert_eq!(ids(parts(draws.iter(), &materials, beam)), [(12, 3, 10), (12, 3, 20)], "the beam: the gel program, both parts");
+        // With the posed frustum, the beam's sphere is the frustum's, not
+        // the record's bounds: a lamp at x = 20 pointing along +x reaches
+        // the part at x = 30 whatever its bounds say.
+        let volume = frame_scene::LightVolume::Projected {
+            kind: 2,
+            origin: [19.5, 0.0, 0.0],
+            axis: [1.0, 0.0, 0.0],
+            near: 0.6,
+            far: 6.0,
+            far_extent: [3.0, 2.0],
+        };
+        let (_, origin, radius) = headlight_beam(sphere, Some((&volume, [20.0, 0.0, 0.0])), 2.0, 1.0);
+        assert_eq!(origin, [25.75, 0.0, 0.0]);
+        let beam = Sphere { origin, radius, constants: &constants, spot: true };
+        let far = [draw(30, 0, 30.0), draw(40, 0, 1.0)];
+        assert_eq!(ids(parts(far.iter(), &materials, beam)), [(12, 3, 30)], "the part ahead, not the bounds' one");
     }
 
     #[test]

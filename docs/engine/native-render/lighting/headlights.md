@@ -1,7 +1,7 @@
 # Vehicle headlights as beams
 
 Status: Built; the live check is pending (see "Not verified").
-Code: `crates/engine/engine/src/light_passes.rs` (`takes_headlight`, `spot_implementation`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`vehicle_owned`, `headlight_beam`, the two stages), `crates/engine/native-render/src/headlights.rs` (`beam`, `reach`, the soft disc), `crates/engine/native-render/src/glow_lights.rs` (the params). Tests: `engine/tests/light_passes.rs` (`an_unshadowed_frustum_on_a_vehicle_takes_the_headlight_beam`), `game_render::native_lights_glue::host::tests::a_headlight_beam_draws_the_gel_program_over_the_parts_it_reaches`, `native_render::headlights::tests`, `native_render::glow_lights::tests`.
+Code: `crates/engine/engine/src/light_passes.rs` (`takes_headlight`, `spot_implementation`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`vehicle_owned`, `headlight_beam`, the two stages), `crates/engine/native-render/src/headlights.rs` (`beam`, `reach`, the soft disc), `crates/engine/native-render/src/glow_lights.rs` (the params). Diagnostics: `sim.lights` `host`, `render_bridge::native_lights::outcome`. Tests: `engine/tests/light_passes.rs` (`an_unshadowed_frustum_on_a_vehicle_takes_the_headlight_beam`), `game_render::native_lights_glue::host::tests::a_headlight_beam_draws_the_gel_program_over_the_parts_it_reaches`, `native_render::headlights::tests`, `native_render::glow_lights::tests`.
 The [live controls](../../../apps/studio/inspect.md) are `headlights.beam`, `headlights.range` and `headlights.scale`.
 
 Under Lighting Dynamic a vehicle's headlight draws as a soft-edged
@@ -47,7 +47,7 @@ headlight.
 | Gel | the tag's gel bitmap, else the soft disc under datum `0xfffe_fffe` (no tag has index `0xfffe`); the world's gels hold it from load | `native_render::headlights::{GEL, gel_image}`, `native_lights_glue::gels` |
 | Program | an unshadowed frustum with a gel bound takes implementation 3 in layer 12 when drawn as a beam; layer 13 is retail's | `light_passes::spot_implementation` |
 | Reach | `c[33]`, `c[34]` and `c[35]` (frame words 8 to 19) divided by the range. The fog word `dph(c[32] - v, c[35])` then reaches that much further, and the gel's projective coordinates (rows `c[33]`, `c[34]` over `c[35]`) are unchanged, so the cone keeps the tag's angles | `headlights::beam` |
-| Parts | the light's bounds scaled by the range about the lamp (`c[32]`): the structure parts and the open view's objects it meets | `headlights::reach`, `host::parts`, `first_person::wanted` |
+| Parts | the posed frustum (the candidate's `LightVolume::Projected`: apex, axis, far depth and far half-extents) made `range` times as deep, in one sphere from apex to far face: the structure parts and the open view's objects it meets. The record's bounds (`+0x18`, `+0x24`) are not read; with no posed volume, those bounds scaled about the lamp (`c[32]`) | `headlights::frustum_reach`, `headlights::reach`, `host::parts`, `first_person::wanted` |
 | Colour | colours A and B times the scale, encoded again as `0x000497a0` does: over 2 quartered (mode 2), over 1 halved (mode 1), clamped to `[0, 1]` | `headlights::beam` |
 | Switch | `headlights.beam` 0 draws the one retail stage under every Lighting | `glow_lights::headlights_active` (the param, and the last walk drew Dynamic) |
 
@@ -107,6 +107,22 @@ leaves the headlights dark at night, beam or not (**S** for 03a: see
   under Retail the frame matches a build without this page's code.
 - That every lit material the beam meets has implementation 3 (no
   `part_refused` lines naming it).
+- That an attached light's record bounds (`bounds_centre`, `bounds_radius`) follow its pose. The retail stage picks its parts by them; `sim.lights` shows them beside `position`, and the light's `host.stages` show the sphere each stage used.
+
+## Checking a headlight live
+
+`sim.lights` carries the host's verdict on each light it was handed
+([agent-api-checks.md](../../../extensions/agent/agent-api-checks.md), "sim.lights", `host`):
+
+| `host` reads | Meaning |
+|---|---|
+| `branch` `every`, `vehicle` false | not taken for a vehicle's: the driving object is not a vehicle |
+| `branch` `every`, `vehicle` null | `headlights.beam` off, or the last walk was not Dynamic |
+| `branch` `headlight`, `spot` stage `result` `no_part` | its sphere met no lit part: compare `origin` and `radius` with `position` |
+| `result` `loading: ...` every frame | a material variant or the model parts never arrive |
+| `parts.refused` equal to `parts.met` | every part's pass is refused by name (the log's `pass refused`) |
+| `record` `pending: ...` | a pipeline or texture group never completes on the GPU |
+| `record` `drawn <n>` and still dark | the draw ran: look at the gel, fog and colour |
 
 ## Related
 
