@@ -385,10 +385,10 @@ When the path is missing, native readers and telemetry check the starter's
 known DVD slot for a matching header before listing the directory. This
 avoids preparing unrelated sandbox images during directory enumeration.
 
-- Only names exactly one level under `maps` ending in `.map` are
-  overridden, and only ones the disc has: a new name stays missing,
-  everything else falls through. Names match ASCII case-insensitively on
-  both sides, like the disc.
+- Only `.map` files directly under `maps` qualify, ignoring ASCII case.
+  Studio's `studio-package-map` marker lets one named play copy appear
+  in the DVD listing and open even if the disc lacks it. Server copies
+  and unmarked files always require an existing map.
 - An override's size is reported by `stat` and in listings of `maps`
   (sector-rounded allocation, the disc's READONLY attributes, zero times).
   `read_at` streams from the host file (seek and read, no buffering, no

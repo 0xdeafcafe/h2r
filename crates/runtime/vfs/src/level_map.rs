@@ -824,7 +824,7 @@ impl<B: Backend> LevelMapBackend<B> {
     }
 }
 
-fn file_meta(len: u64) -> Metadata {
+pub(crate) fn file_meta(len: u64) -> Metadata {
     let mut m = Metadata {
         basic: BasicInfo {
             attributes: ATTR_READONLY,

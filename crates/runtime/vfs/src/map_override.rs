@@ -6,7 +6,8 @@
 //! file is served instead: its size in `stat` and in listings of `maps`, its
 //! bytes in `read_at`, its path in `host_file`. Reads stream from the host
 //! file; nothing is buffered, so a map of any size up to the 4 GiB XDVDFS
-//! limit works. Everything else, and every map with no override, comes from
+//! limit works. Studio's explicitly marked play copy may also introduce
+//! one new map. Everything else, and every map with no override, comes from
 //! the inner backend unchanged.
 //!
 //! A directory override is chosen on first use. A writable host can also
@@ -573,16 +574,34 @@ impl<B: Backend + ?Sized> MapOverrideBackend<B> {
             .or_else(|| self.startup(path).map(f))
     }
 
+    /// Studio may finish its play copy after the renderer starts. Read
+    /// the marker when the map is requested, not when mounting the DVD.
+    fn preview_name(&self) -> Option<String> {
+        if self.server_maps {
+            return None;
+        }
+        let marker = self.dir.as_ref()?.join("studio-package-map");
+        let meta = marker.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() >= 256 {
+            return None;
+        }
+        let text = std::fs::read_to_string(marker).ok()?;
+        let stem = text.trim();
+        if matches!(stem, "" | "." | "..") || stem.contains(['/', '\\', ':']) || stem.chars().any(char::is_control) {
+            return None;
+        }
+        Some(format!("{stem}.map"))
+    }
+
     /// The original directory override, opened and kept on its first lookup.
     fn startup(&mut self, path: &str) -> Option<&mut Override> {
         let name = is_map_path(path)?;
         let dir = self.dir.as_ref()?;
         let key = path.to_ascii_lowercase();
         if !self.files.contains_key(&key) {
-            // Only maps the disc has: a missing name stays missing.
-            let on_disc = self.inner.stat(path).ok().filter(|m| !m.is_directory());
+            let on_disc = self.inner.stat(path);
             let chosen = match on_disc {
-                Some(disc) => match find(dir, name) {
+                Ok(disc) if !disc.is_directory() => match find(dir, name) {
                     Ok(None) => None,
                     Ok(Some(mut o)) => {
                         if self.server_maps {
@@ -619,7 +638,20 @@ impl<B: Backend + ?Sized> MapOverrideBackend<B> {
                         None
                     }
                 },
-                None => None,
+                Err(Error::ObjectNameNotFound) if self.preview_name().is_some_and(|p| p.eq_ignore_ascii_case(name)) => {
+                    match find(dir, name) {
+                        Ok(Some(file)) => {
+                            (self.notice)(&format!("maps\\{name} from Studio play copy {} ({} bytes)", file.path.display(), file.len));
+                            Some(file)
+                        }
+                        Ok(None) => None,
+                        Err(why) => {
+                            (self.notice)(&format!("warning: maps\\{name}: {why}"));
+                            None
+                        }
+                    }
+                }
+                _ => None,
             };
             self.files.insert(key.clone(), chosen);
         }
@@ -829,7 +861,13 @@ impl<B: Backend + ?Sized> Backend for MapOverrideBackend<B> {
             }
             Some(Ok(state.bound.get(key)?.file.len))
         }).transpose()?;
-        let mut meta = self.inner.stat(path)?;
+        let mut meta = match self.inner.stat(path) {
+            Err(Error::ObjectNameNotFound) => {
+                let len = self.startup(path).ok_or(Error::ObjectNameNotFound)?.len;
+                return Ok(crate::level_map::file_meta(published.unwrap_or(len)));
+            }
+            other => other?,
+        };
         if let Some(len) = published.or_else(|| self.startup(path).map(|o| o.len)) {
             resize(&mut meta, len);
         }
@@ -851,6 +889,12 @@ impl<B: Backend + ?Sized> Backend for MapOverrideBackend<B> {
             if let Some(len) = self.with_override(&key, |file| file.len) {
                 resize(&mut entry.metadata, len);
             }
+        }
+        if let Some(name) = self.preview_name()
+            && !entries.iter().any(|e| e.name.eq_ignore_ascii_case(&name))
+            && let Ok(metadata) = self.stat(&format!("{path}\\{name}"))
+        {
+            entries.push(DirectoryEntry { name, metadata });
         }
         Ok(entries)
     }
@@ -1546,6 +1590,24 @@ mod tests {
                 && lines[0].contains("16 bytes; disc 6 bytes"),
             "{lines:?}"
         );
+    }
+
+    #[test]
+    fn only_the_marked_studio_play_copy_can_add_a_map() {
+        let t = Temp::new("studio-map");
+        let (mut b, _) = backend(&t.maps());
+        let bytes = play_copy("vale", 1);
+        std::fs::write(t.maps().join("vale.map"), &bytes).unwrap();
+        std::fs::write(t.maps().join("other.map"), &bytes).unwrap();
+        std::fs::write(t.maps().join("studio-package-map"), "vale").unwrap();
+        let guest = r"maps\VALE.map";
+        assert_eq!(b.stat(guest), Ok(meta(bytes.len() as u64, false)));
+        assert_eq!(read_all(&mut b, guest), bytes);
+        assert!(b.map_id(guest).is_some());
+        assert_eq!(b.read_directory("maps").unwrap().iter().filter(|e| e.name == "vale.map").count(), 1);
+        assert_eq!(b.stat(r"maps\other.map"), Err(Error::ObjectNameNotFound));
+        let mut server = MapOverrideBackend::server_maps(Disc, t.maps());
+        assert_eq!(server.stat(guest), Err(Error::ObjectNameNotFound));
     }
 
     #[test]
