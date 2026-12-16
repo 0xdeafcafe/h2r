@@ -198,6 +198,14 @@ pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     clicked
 }
 
+/// Text committed with Enter in a sheet well, including compact cells
+/// and the index boxes next to a list. A blank well shows its hint.
+pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
+    ui.set_next_item_width(width.max(1.0));
+    let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
+    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).enter_returns_true(true).build())
+}
+
 /// A whole number typed or dragged into an integer box, checked: a
 /// fraction is refused with the reason (`2.75` is never stored as `2`),
 /// and so is a value outside `lo` to `hi`.

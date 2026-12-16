@@ -125,6 +125,49 @@ fn a_list_opens_by_its_count() {
 }
 
 #[test]
+fn nine_fixed_names_open_as_an_editable_title_column() {
+    let t = Temp::new("nine-names");
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("names", "\
+group weap 0x10
+  0x8 block parts 0x20 align 4
+    0x0 u8[32] behavior_name
+").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let mut src = tag_tests::map_at_end();
+    put(&mut src, META_FILE + 0x1108, 1);
+    src[META_FILE + 0x1110..META_FILE + 0x1130].fill(0);
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, src, registry);
+    app.dispatch(Action::SetAllowGrowth(true));
+    let (_, child, pair) = parts(&app, "parts");
+    for _ in 1..9 {
+        app.tags.block_op(weap(), pair, &child, &BlockOp::Add).unwrap();
+    }
+    let (list, child, pair) = parts(&app, "parts");
+    set(&mut app, "parts[8].behavior_name", json!(row::fixed_text_bytes("007", 32).unwrap()));
+    assert_eq!(Opens::of(list.count), Opens::Table);
+    assert_eq!(default_columns(&child), ["behavior_name"]);
+    assert!(name_column(&child, &child.fields));
+    assert!(editable(&child.fields[0]));
+    let view = View { filter: "=007".into(), ..View::default() };
+    let p = page(&app.tags, weap(), pair, &list, &child, &view, 0, 9);
+    assert_eq!(p.columns, ["behavior_name"]);
+    assert_eq!(p.matched, 1);
+    assert_eq!(p.lines[0].index, 8);
+    assert_eq!(p.lines[0].title, "007");
+    assert_eq!(p.lines[0].cells, [json!("007")]);
+    assert!(covers_element(&app.tags, weap(), list.address, &child, &view));
+    let hidden = View { columns: Some(vec![]), ..View::default() };
+    assert!(!covers_element(&app.tags, weap(), list.address, &child, &hidden));
+    let p = page(&app.tags, weap(), pair, &list, &child, &View::default(), 0, 1);
+    assert_eq!(p.lines[0].title, "0", "index for an empty name");
+}
+
+#[test]
 fn only_the_rows_shown_are_built() {
     let t = Temp::new("visible");
     let app = nine_hundred(&t);

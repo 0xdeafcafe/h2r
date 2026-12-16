@@ -205,7 +205,12 @@ impl Cx<'_, '_> {
             let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
             let comparing = self.form
                 && other.is_some_and(|o| self.compare_in_place(r, &list, child, shown, o));
-            if !comparing {
+            let covered = table && r.read_only.is_none()
+                && !self.st.focus_blocks.contains(&pair)
+                && !self.st.selected.as_ref().is_some_and(|s| s.tag == tag && s.at == list.address + shown * child.size)
+                && super::table::covers_element(self.doc, tag, list.address + shown * child.size, child,
+                    &self.st.settings.form.table(tag, &r.path));
+            if !comparing && !covered {
                 self.open_element(r, &list, child, shown);
             }
             self.scope.pop();
@@ -293,7 +298,8 @@ impl Cx<'_, '_> {
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x + DOT, y + crate::ui::tags::grid::ROW_GAP]);
         let tail_width = tail.as_deref().map_or(0.0, |t| ui.calc_text_size(t)[0]);
-        let room = (ui.content_region_avail()[0] - tail_width).max(40.0);
+        let available = ui.content_region_avail()[0].max(1.0);
+        let room = (available - tail_width).max(40.0).min(available);
         ui.text_colored(if table { theme::DIM } else { theme::FAINT }, crate::ui::controls::fit_text(ui, &head, room));
         if ui.is_item_hovered() {
             let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
@@ -306,7 +312,7 @@ impl Cx<'_, '_> {
         }
         if let (Some(dest), Some(tail)) = (dest, tail) {
             ui.same_line_with_spacing(0.0, 0.0);
-            ui.text_colored(theme::FAINT, tail);
+            ui.text_colored(theme::FAINT, controls::fit_text(ui, &tail, ui.content_region_avail()[0].max(1.0)));
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(match dest {
                     structure::Destination::Package => "A package line keeps this list's changes",
@@ -438,12 +444,10 @@ impl Cx<'_, '_> {
         ui.same_line();
         let fixed = r.read_only.or_else(|| self.doc.refusal(tag));
         let mut draft = self.st.settings.form.move_draft(tag, &r.path);
-        ui.set_next_item_width(ui.calc_text_size("00000")[0] + 2.0 * theme::space().bar_control_pad);
+        let width = ui.calc_text_size("00000")[0] + 2.0 * theme::space().bar_control_pad;
         let entered = {
             let _off = theme::off(ui, fixed);
-            ui.input_text("##block-move-to", &mut draft)
-                .enter_returns_true(true)
-                .build()
+            sheet::entry(ui, "##block-move-to", &mut draft, "", width)
         };
         if ui.is_item_hovered() {
             ui.set_item_tooltip("The new index, counted from 0; Enter moves");
@@ -537,16 +541,13 @@ impl Cx<'_, '_> {
         if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##elements") {
             let hits: Vec<u32> = if list.count > FILTER_AFTER {
                 let filter = self.st.filters.entry((tag, pair)).or_default();
-                ui.set_next_item_width(PICKER_WIDTH);
-                ui.input_text("##element-filter", filter)
-                    .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
-                    .build();
+                theme::search(ui, "##element-filter", &format!("Filter {} by title", r.label), filter, PICKER_WIDTH);
                 let filter = filter.clone();
                 row::matching(doc, tag, list, child, &filter)
             } else {
                 (0..list.count).collect()
             };
-            let height = ui.text_line_height_with_spacing();
+            let height = theme::row_h();
             theme::bounded_list(
                 ui,
                 "##element-list",
@@ -561,11 +562,7 @@ impl Cx<'_, '_> {
                         .iter()
                     {
                         let i = hits[k];
-                        if ui
-                            .selectable_config(format!("{}##el{i}", text_of(i)))
-                            .selected(i == shown)
-                            .build()
-                        {
+                        if controls::list_row(ui, &format!("{}##el{i}", text_of(i)), i == shown) {
                             picked = Some(i);
                         }
                         if !self.form {
@@ -787,6 +784,17 @@ impl Cx<'_, '_> {
             for other in (0..n).filter(|&k| k != shown) {
                 self.compare_entry(r, other, other);
             }
+        } else if n > 1 && let Some(_pick) = controls::menu(ui, "Compare with element", "compare-element", "Pick the other element") {
+            let titles = titles::of_list(self.doc, tag, r.address, list, child);
+            theme::bounded_list(ui, "##compare-list", PICKER_WIDTH, theme::row_h(), n as usize, PICKER_ROWS, || {
+                for k in ListClipper::new(n as usize).items_height(theme::row_h()).begin(ui).iter() {
+                    let other = k as u32;
+                    let _off = theme::off_if(ui, other == i, "This element is already shown");
+                    if controls::list_row(ui, &format!("{}##peer{k}", titles::text(&titles, other)), other == i) {
+                        self.compare_with(r, other);
+                    }
+                }
+            });
         }
         ui.separator();
         if item("Show bytes", icon::BINARY, "", false, None) {
@@ -799,11 +807,15 @@ impl Cx<'_, '_> {
     fn compare_entry(&mut self, r: &Row, label: u32, other: u32) {
         let text = format!("Compare with element {label}");
         if theme::MenuEntry::new(&text).icon(icon::DIFF).show(self.ui) {
-            let mut view = self.st.settings.form.table(self.tag, &r.path);
-            view.compare = Some(other);
-            self.st.settings.form.set_table(self.tag, &r.path, view);
-            self.st.settings_changed = true;
+            self.compare_with(r, other);
         }
+    }
+
+    fn compare_with(&mut self, r: &Row, other: u32) {
+        let mut view = self.st.settings.form.table(self.tag, &r.path);
+        view.compare = Some(other);
+        self.st.settings.form.set_table(self.tag, &r.path, view);
+        self.st.settings_changed = true;
     }
 
     /// Clipboard and byte commands on a list field.
