@@ -28,6 +28,9 @@ const GAP: f64 = 0.7;
 pub const MAX_DOORS: usize = 8;
 /// The most faces a rock has, and the fewest.
 pub const ROCK_FACES: (usize, usize) = (8, 14);
+/// The least area (wu²) a rock's face keeps: a cut that would shave off
+/// less leaves a sliver with no use as collision, and is not made.
+const ROCK_FACE_AREA: f64 = 1.0e-3;
 /// Local coordinates stay within this many wu of the site's origin.
 const LOCAL: f32 = 1000.0;
 
@@ -702,6 +705,7 @@ fn rocks(ctx: &Ctx<'_>, ix: usize, at: [f64; 2], radius: f64, count: u32, size: 
             let support: f64 = (0..3).map(|i| l[i].abs() * half[i]).sum();
             if let Some(q) = poly.clip(n, dot(n, mid) + support * depth)
                 && q.faces.len() <= ROCK_FACES.1
+                && q.faces.iter().all(|f| area(f) >= ROCK_FACE_AREA)
             {
                 *poly = q;
             }
@@ -723,6 +727,12 @@ fn rocks(ctx: &Ctx<'_>, ix: usize, at: [f64; 2], radius: f64, count: u32, size: 
         out.push(Solid { poly, role: Role::Rock });
     }
     Ok(())
+}
+
+/// A planar ring's area (Newell).
+fn area(ring: &[V]) -> f64 {
+    let n = (0..ring.len()).fold([0.0; 3], |s, i| add(s, cross(ring[i], ring[(i + 1) % ring.len()])));
+    dot(n, n).sqrt() / 2.0
 }
 
 fn sign(v: f64) -> f64 {
