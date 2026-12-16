@@ -2,8 +2,8 @@ rules "Slayer" 1
 type slayer
 
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
-option suicide_costs: bool = true "Suicide penalty" "A suicide costs a point"
-option death_costs: bool = false "Death penalty" "Every death costs the player a point"
+option suicide_costs: bool = true "Suicide point loss" "A suicide costs a point"
+option death_costs: bool = false "Death point loss" "Every death costs the player a point"
 
 on kill(victim, killer) {
     if killer != none {

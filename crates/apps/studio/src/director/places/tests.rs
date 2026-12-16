@@ -28,6 +28,12 @@ fn every_built_in_bank_parses_and_validates() {
         assert!(!places.is_empty(), "{map}");
         for p in places {
             p.check().unwrap_or_else(|e| panic!("{map}: {e}"));
+            // Opened on flat ground, a place applies: it builds no wall
+            // `terrain::run` would refuse.
+            if !p.spec.allow_walls {
+                let built = crate::director::terrain::build(&p.spec, &p.id, None).unwrap();
+                assert_eq!(built.wall, None, "{map}: {}", p.id);
+            }
         }
     }
 }

@@ -129,36 +129,7 @@ pub fn tick(m: &dyn GuestMemory) -> usize {
 /// parameters from the instructions that carry them) and the tables.
 fn load(m: &impl Memory) -> Option<Library> {
     let w = |at: u32| m.u32(at);
-    let names = BaseNames {
-        random: w(base::NAME_RANDOM)?,
-        bcad0: w(base::NAME_BCAD0)?,
-        facing: w(base::NAME_FACING)?,
-        one: w(base::NAME_ONE)?,
-        zero: w(base::NAME_ZERO)?,
-        flag: w(base::NAME_FLAG)?,
-        variant: w(base::NAME_VARIANT)?,
-        bcbb0: w(base::NAME_BCBB0)?,
-        bca70: w(base::NAME_BCA70)?,
-        body_ec: w(base::NAME_BODY_EC)?,
-        one_b: w(base::NAME_ONE_B)?,
-        bcb10_delta: w(base::DELTA_BCB10)?,
-        component: w(base::NAME_COMPONENT)?,
-        body_f0: w(base::NAME_BODY_F0)?,
-        f0_less_one: w(base::NAME_F0_LESS_ONE)?,
-        c18e0: w(base::NAME_C18E0)?,
-        shield_test: w(base::NAME_SHIELD_TEST)?,
-        one_c: w(base::NAME_ONE_C)?,
-        body_f8: w(base::NAME_BODY_F8)?,
-        body_f4: w(base::NAME_BODY_F4)?,
-        component_lo: w(base::COMPONENT_LO)?,
-        component_hi: w(base::COMPONENT_HI)?,
-        world_78: w(base::NAME_WORLD_78)?,
-        component_b: w(base::NAME_COMPONENT_B)?,
-        world_70_delta: w(base::DELTA_WORLD_70)?,
-        world_7c: w(base::NAME_WORLD_7C)?,
-        component_lo_b: w(base::COMPONENT_LO_B)?,
-        component_hi_b: w(base::COMPONENT_HI_B)?,
-    };
+    let names = base_names(&w)?;
     let constants = Constants {
         globals: Globals {
             objects: OBJECTS,
@@ -217,6 +188,120 @@ fn load(m: &impl Memory) -> Option<Library> {
         },
     };
     Some(Library::new(constants, Tables::read(m, SHAPES, WAVES)?))
+}
+
+
+/// What `bab40` answers for an object's emblem names with no guest: the
+/// base level's names and the component callout's constants (`bc970`,
+/// `bcfa2`), read from the executable image. A host draws an object's
+/// shaders' emblem properties from it (game-render `HostObjects`), as the
+/// lighting callback `0x000be8b0` hands them the evaluator's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostEmblem {
+    names: BaseNames,
+    one: u32,
+    emblem: Emblem,
+}
+
+/// An object's emblem as its body holds it: the foreground index (`+24`),
+/// the background index (`+25`) and the flags (`+26`). A new profile's is
+/// all zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BodyEmblem {
+    pub foreground: u8,
+    pub background: u8,
+    pub flags: u8,
+}
+
+impl HostEmblem {
+    /// The names and constants of the image `read` gives (a virtual
+    /// address to its `u32`); `None` where one does not read.
+    pub fn read(read: impl Fn(u32) -> Option<u32>) -> Option<Self> {
+        Some(Self {
+            names: base_names(&read)?,
+            one: read(ONE)?,
+            emblem: Emblem {
+                foreground_scale: read(EMBLEM_FOREGROUND_SCALE)?,
+                background_scale: read(EMBLEM_BACKGROUND_SCALE)?,
+                clear: read(EMBLEM_CLEAR)?,
+            },
+        })
+    }
+
+    /// The value the lighting callback hands a property reading `name` of
+    /// an object whose body holds `emblem`, when `name` is one of the base
+    /// level's component names (`classify`'s `Component`); `None` for any
+    /// other name. `multiplayer` is the scenario's type (`[scenario +
+    /// 0x10]` non-zero): in a solo scenario the callout answers nothing
+    /// unless the body's flag bit 3 is set, and the callback reads 0. A
+    /// component name the callout does not know answers 0; every value is
+    /// clamped to 0..1 (`bcfc0`).
+    pub fn answer(&self, name: u32, emblem: BodyEmblem, multiplayer: bool) -> Option<f32> {
+        use ::sim_objects::functions::evaluator::{Base, classify};
+        if classify(name, &self.names) != Base::Component {
+            return None;
+        }
+        if emblem.flags & 8 == 0 && !multiplayer {
+            return Some(0.0);
+        }
+        let n = &self.names;
+        let one = f32::from_bits(self.one);
+        let foreground = n.component_lo.wrapping_add(1);
+        let flag_one = n.component_lo_b.wrapping_add(1);
+        let bit = |bits: u8, set: f32, clear: f32| if emblem.flags & bits != 0 { set } else { clear };
+        let clear = f32::from_bits(self.emblem.clear);
+        let value = if name == n.component_b {
+            bit(1, 0.0, one)
+        } else if name == n.component {
+            one
+        } else if name == foreground {
+            f32::from(emblem.foreground) * f32::from_bits(self.emblem.foreground_scale)
+        } else if name == foreground.wrapping_add(1) {
+            f32::from(emblem.background) * f32::from_bits(self.emblem.background_scale)
+        } else if name == flag_one {
+            bit(2, one, clear)
+        } else if name == flag_one.wrapping_add(1) {
+            bit(4, one, clear)
+        } else {
+            0.0
+        };
+        Some(if value < 0.0 { 0.0 } else if value > one { one } else { value })
+    }
+}
+
+/// The base level's names (`bcc20`'s compare tree), from the immediates
+/// of the image `w` reads.
+fn base_names(w: &impl Fn(u32) -> Option<u32>) -> Option<BaseNames> {
+    Some(BaseNames {
+        random: w(base::NAME_RANDOM)?,
+        bcad0: w(base::NAME_BCAD0)?,
+        facing: w(base::NAME_FACING)?,
+        one: w(base::NAME_ONE)?,
+        zero: w(base::NAME_ZERO)?,
+        flag: w(base::NAME_FLAG)?,
+        variant: w(base::NAME_VARIANT)?,
+        bcbb0: w(base::NAME_BCBB0)?,
+        bca70: w(base::NAME_BCA70)?,
+        body_ec: w(base::NAME_BODY_EC)?,
+        one_b: w(base::NAME_ONE_B)?,
+        bcb10_delta: w(base::DELTA_BCB10)?,
+        component: w(base::NAME_COMPONENT)?,
+        body_f0: w(base::NAME_BODY_F0)?,
+        f0_less_one: w(base::NAME_F0_LESS_ONE)?,
+        c18e0: w(base::NAME_C18E0)?,
+        shield_test: w(base::NAME_SHIELD_TEST)?,
+        one_c: w(base::NAME_ONE_C)?,
+        body_f8: w(base::NAME_BODY_F8)?,
+        body_f4: w(base::NAME_BODY_F4)?,
+        component_lo: w(base::COMPONENT_LO)?,
+        component_hi: w(base::COMPONENT_HI)?,
+        world_78: w(base::NAME_WORLD_78)?,
+        component_b: w(base::NAME_COMPONENT_B)?,
+        world_70_delta: w(base::DELTA_WORLD_70)?,
+        world_7c: w(base::NAME_WORLD_7C)?,
+        component_lo_b: w(base::COMPONENT_LO_B)?,
+        component_hi_b: w(base::COMPONENT_HI_B)?,
+    })
 }
 
 /// The unit, biped, vehicle, projectile and device levels' string IDs and

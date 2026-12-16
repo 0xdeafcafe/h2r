@@ -341,7 +341,8 @@ fn fs_sun_disc(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         + block.up.xyz * ((ndc.y + block.proj.w) / block.proj.y);
     let d = normalize(ray);
     let radius = block.sky_disc.w;
-    let x2 = 2.0 * (1.0 - dot(d, block.sky_sun.xyz)) / (radius * radius);
+    // Kept off below 0: a unit d at the sun rounds its dot past 1.
+    let x2 = max(2.0 * (1.0 - dot(d, block.sky_sun.xyz)) / (radius * radius), 0.0);
     if x2 >= 1.0 {
         return vec4f(0.0);
     }

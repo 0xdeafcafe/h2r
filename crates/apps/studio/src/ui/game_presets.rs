@@ -446,7 +446,7 @@ fn setting(
         }
         Control::Menu(menu) => {
             let shown = menu.iter().find(|(v, _)| *v == value).map_or_else(|| value.to_string(), |(_, l)| l.clone());
-            if let Some(_list) = controls::field_menu_w(ui, &shown, &key, &def.help, MENU_W) {
+            if let Some(_list) = controls::field_menu_w(ui, &label, &shown, &key, &def.help, MENU_W) {
                 for (v, l) in &menu {
                     if controls::option_row(ui, format!("{l}##{key}-{v}"), *v == value) && *v != value {
                         edit(actions, PresetEdit::Set { id, value: *v });
@@ -484,7 +484,7 @@ fn options(ui: &Ui, app: &mut App, st: &mut PresetsUi, actions: &mut Vec<Action>
                 }
             }
             OptionKind::Enum { lo, values } => {
-                if let Some(_list) = controls::field_menu_w(ui, &o.text(o.value), &key, &o.description, MENU_W) {
+                if let Some(_list) = controls::field_menu_w(ui, if o.label.is_empty() { &o.name } else { &o.label }, &o.text(o.value), &key, &o.description, MENU_W) {
                     for (i, name) in values.iter().enumerate() {
                         let value = lo + i as i32;
                         if controls::option_row(ui, format!("{name}##{key}-{i}"), value == o.value) {
@@ -538,10 +538,13 @@ mod tests {
         // Shields: every value named.
         let Control::Menu(shields) = control_of(SettingId(19), &[], SLAYER, 0) else { panic!("shields is a menu") };
         assert_eq!(shields.iter().map(|(_, l)| l.as_str()).collect::<Vec<_>>(), ["Normal", "None", "Overshields"]);
-        // Light vehicle 0 has no name: it is listed as itself.
+        // Light vehicle 0 is the map's own; a value the table does not
+        // name (4) is listed as itself.
         let Control::Menu(light) = control_of(SettingId(76), &[], SLAYER, 0) else { panic!("a vehicle set is a menu") };
-        assert_eq!(light.first(), Some(&(0, "0 (unnamed)".to_owned())));
+        assert_eq!(light.first(), Some(&(0, "Map Default".to_owned())));
         assert!(light.iter().any(|(v, l)| *v == 1 && l == "Warthog"));
+        let Control::Menu(odd) = control_of(SettingId(76), &[], SLAYER, 4) else { panic!("a vehicle set is a menu") };
+        assert!(odd.contains(&(4, "4 (unnamed)".to_owned())), "{odd:?}");
         // Score to win and the time limit are numbers.
         assert_eq!(control_of(SettingId(2), &[], SLAYER, 25), Control::Number);
         assert_eq!(control_of(SettingId(10), &[], SLAYER, 480), Control::Number);

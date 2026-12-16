@@ -81,13 +81,29 @@ script's.
 ### Import
 
 `.h2variant` survives as the import from Halo 2 and as the export a
-playlist entry or Live needs. `preset_of(ir, record, name, about)` is the
-preset that makes a record: every row whose value differs from the
-script's own record, every other record setting that differs by number
-(settings that share a field, the score settings 1 to 9, count once),
-and, for a record that names this script, every option off its default.
-It returns what the preset still cannot carry, each by name, so an
-import says so.
+playlist entry or Live needs. `preset_of(ir, script, record, name,
+about)` is the preset that makes a record: every row whose value differs
+from the script's own record, every other record setting that differs by
+number (settings that share a field, the score settings 1 to 9, count
+once), and every option the record sets off `ir`'s default. The options
+are read with `script`, the script the record names, and carried onto
+`ir`'s by name (`options_onto`), since the file's script may have moved
+on. It returns what the preset still cannot carry, each by name and why,
+so an import warns of it:
+
+| Not carried | Warning |
+|---|---|
+| a setting the preset's record cannot hold | `<our name> (setting <n>)` |
+| an option `ir` lacks, of another kind, out of range or not one of its names | `option kill_points = 4: past Count's range 1..3`, `option bonus = true: Count has no such option` |
+| option bits no option of the named script holds | `option bits 0x... that no option of <script> holds` |
+| the options of a script whose source is not at hand | `the options of the script it names (hash prefix ...)` |
+
+Retail Slayer's suicide and death point loss (settings 29 and 30, type
+area bits 1 and 2, read by `SLAYER_KILL`) are the built-in Slayer
+script's options `suicide_costs` and `death_costs` (`TYPE_OPTIONS`): a
+retail record imported into a file whose script declares them sets them.
+A `uses slayer` file's record (with no team play) keeps no type area, so there they are
+warned of as `Slayer's suicide point loss (setting 29)`.
 
 `import` files a variant under its game type: the script its record
 names (the file's own source, else one the caller knows by hash prefix),

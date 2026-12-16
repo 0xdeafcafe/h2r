@@ -534,7 +534,7 @@ mod tests {
         link.objects
             .push(json!({"kind":"vehi","position":[3.75,0.,0.8],"up":[0,0,-1]}));
         assert!(!restore(&mut link, 1, [-4.5, 0., 1.]).unwrap());
-        assert_eq!(link.restored.unwrap()["pos"], json!([-4.5, 0., 1.]));
+        assert_eq!(link.restored, Some(json!([-4.5, 0., 1.])));
         assert_eq!(link.spawn_count, 0);
     }
 

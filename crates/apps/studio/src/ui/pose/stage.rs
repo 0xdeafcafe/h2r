@@ -10,11 +10,12 @@
 //! │                                                            │
 //! │                    (the character)                         │
 //! │                                                            │
-//! │ [! Preview renderer]                                   [?] │
+//! │ [! the renderer's chip]                                [?] │
 //! └────────────────────────────────────────────────────────────┘
 //! ```
 
 use super::*;
+use native_render::frame_graph::targets::COLOUR_FORMAT;
 
 /// How near the pointer must be to a bone's point or line to pick it.
 const PICK: f32 = 9.0;
@@ -108,30 +109,41 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    // The renderer stays resident for one piece at one size.
-    if st.stage.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size) {
-        if let Some(old) = st.stage.take() {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
-        }
-        let portrait = preview::Portrait::new(gpu.device, gpu.queue, &model.piece, size);
-        let view = portrait.texture().create_view(&Default::default());
-        match gpu.renderer.register_external_texture(&view) {
-            Ok(id) => st.stage = Some(Stage { portrait, id, piece: Arc::clone(&model.piece), size }),
-            Err(_) => {
-                stage_failed(ui, app, "The stage could not be shown", "the GPU gave the stage no texture");
-                return;
+    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light, game: true };
+    let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
+        Some(id) => id,
+        None => {
+            // The preview stands in; the renderer's chip says why.
+            let drawn = Drawn { game: false, ..drawn };
+            // The renderer stays resident for one piece at one size.
+            if st.stage.as_ref().is_none_or(|s| !Arc::ptr_eq(&s.piece, &model.piece) || s.size != size) {
+                if let Some(old) = st.stage.take() {
+                    let _ = gpu.renderer.unregister_external_texture(old.id);
+                }
+                let portrait = preview::Portrait::new(gpu.device, gpu.queue, &model.piece, size);
+                let view = portrait.texture().create_view(&Default::default());
+                match gpu.renderer.register_external_texture(&view) {
+                    Ok(id) => st.stage = Some(Stage { portrait, id, piece: Arc::clone(&model.piece), size }),
+                    Err(_) => {
+                        stage_failed(ui, app, "The stage could not be shown", "the GPU gave the stage no texture");
+                        return;
+                    }
+                }
+                st.drawn = None;
             }
+            let stage = st.stage.as_mut().expect("made above");
+            if st.drawn != Some(drawn) {
+                let key_light = app.pose.light.key(&camera);
+                stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.backdrop.colour());
+                st.drawn = Some(drawn);
+            }
+            stage.id
         }
-        st.drawn = None;
+    };
+    if app.pose.shown != st.notice {
+        app.pose.shown = st.notice.clone();
     }
-    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light };
-    let stage = st.stage.as_mut().expect("made above");
-    if st.drawn != Some(drawn) {
-        let key_light = app.pose.light.key(&camera);
-        stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.backdrop.colour());
-        st.drawn = Some(drawn);
-    }
-    ui.image(stage.id.texture_id(), view_size);
+    ui.image(image.texture_id(), view_size);
     let hovered = ui.is_item_hovered();
     let origin = ui.item_rect_min();
     let seen = Seen { camera, origin, size: view_size };
@@ -153,6 +165,105 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let on_picture = hovered && !over && !dock::inside_any(pointer, &bars);
     mouse(ui, app, st, &seen, &points, on_picture, model.bounds);
     stage_keys(ui, app, st, &face, model.bounds);
+}
+
+/// The picture by the game's renderer (`app::pose_stage`), copied into the
+/// stage's own texture: its id, or `None` when the preview stands in, the
+/// renderer's chip ([`Notice`]) saying why. `drawn` is what the picture
+/// shows; a picture already drawn for it is shown again unless a pipeline
+/// was still compiling.
+#[allow(clippy::too_many_arguments)]
+fn game_picture(
+    app: &App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn,
+) -> Option<ExternalTextureId> {
+    use crate::app::pose_stage::Route;
+    let Some(ctx) = gpu.ctx else {
+        st.notice = Notice::Preview("this window has no GPU context for the game's renderer".to_owned());
+        return None;
+    };
+    let layer = match st.game.route(app, c, ctx) {
+        Route::Game(layer) => layer,
+        Route::Loading => {
+            st.notice = Notice::Loading;
+            crate::perf::keep_drawing("pose-game-load");
+            return None;
+        }
+        Route::Preview(why) => {
+            st.notice = Notice::Preview(why);
+            return None;
+        }
+    };
+    if st.drawn == Some(drawn) && !st.game.warming {
+        return st.game_target.as_ref().map(|t| t.id);
+    }
+    // A frame the game's renderer refused for this picture is not tried
+    // again until the picture changes.
+    if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
+        return None;
+    }
+    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size) {
+        Ok(drew) => drew,
+        Err(why) => {
+            st.notice = Notice::Preview(why);
+            return None;
+        }
+    };
+    if drew.warming {
+        crate::perf::keep_drawing("pose-game");
+    }
+    if !drew.any {
+        // Its pipelines are compiling: the preview stands in meanwhile.
+        st.notice = Notice::Loading;
+        return None;
+    }
+    // The first finished picture of a load and a size is read back: one
+    // that holds none of the character is not the game's quality.
+    if !drew.warming
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size)
+    {
+        st.notice = Notice::Preview(why);
+        return None;
+    }
+    let size = drawn.size;
+    if st.game_target.as_ref().is_none_or(|t| t.size != size) {
+        if let Some(old) = st.game_target.take() {
+            let _ = gpu.renderer.unregister_external_texture(old.id);
+        }
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pose stage (game)"),
+            size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // The frame's colour as the graph leaves it: gamma space, shown
+            // as the World viewport shows its own (no sRGB decode).
+            format: COLOUR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let Ok(id) = gpu.renderer.register_external_texture(&view) else {
+            st.notice = Notice::Preview("the GPU gave the game's picture no texture".to_owned());
+            return None;
+        };
+        st.game_target = Some(GameTarget { texture, view, id, size });
+    }
+    let target = st.game_target.as_ref().expect("made above");
+    let (colour, (w, h)) = st.game.colour()?;
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    let extent = wgpu::Extent3d { width: w.min(size[0]), height: h.min(size[1]), depth_or_array_layers: 1 };
+    encoder.copy_texture_to_texture(colour.as_image_copy(), target.texture.as_image_copy(), extent);
+    // The game leaves its own data in the colour's alpha (Chief's pixels
+    // under 1, some 0): the picture is its RGB, shown opaque, not blended
+    // over the panel.
+    native_render::masked_clear::encode(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0]);
+    gpu.queue.submit([encoder.finish()]);
+    st.notice = Notice::Game(drew.gaps);
+    st.drawn = Some(drawn);
+    Some(target.id)
 }
 
 /// The stage's failed state: the cause and the way on.
@@ -537,16 +648,53 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             None => {}
         }
     }));
-    let chips = dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
-        controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview renderer: not as in the game");
-        ui.set_item_tooltip("The stage draws the character with Studio's preview renderer: its shaders, lights and shadows are not the game's");
-        let pins = app.pose.pins.len();
+    // An empty corner bar would draw as a bare strip: with no chip to show
+    // there is none, and the key map stands on the corner itself.
+    let pins = app.pose.pins.len();
+    let quiet = matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty());
+    let chips = if quiet && pins == 0 {
+        [host[0] + dock::CORNER_INSET, host[1] + host[3] - dock::CORNER_INSET, 0.0, 0.0]
+    } else {
+        dock::corner(ui, "##pose-chips", host, Anchor::BottomLeft, || {
+        let mut first = true;
+        let mut next = |ui: &Ui| {
+            if !std::mem::take(&mut first) {
+                ui.same_line();
+            }
+        };
+        match &st.notice {
+            Notice::None => {}
+            Notice::Game(gaps) if gaps.is_empty() => {}
+            Notice::Game(gaps) => {
+                next(ui);
+                let n = gaps.len();
+                controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), &format!("{n} {} not as in game", if n == 1 { "part" } else { "parts" }));
+                ui.set_item_tooltip(gaps.join("\n"));
+            }
+            Notice::Loading => {
+                next(ui);
+                controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview quality while the game's renderer loads");
+                ui.set_item_tooltip("The game's renderer is loading the character and compiling its shaders; the preview stands in until it draws");
+            }
+            Notice::Preview(why) => {
+                next(ui);
+                controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Shown in preview quality");
+                ui.set_item_tooltip(format!("Shown in preview quality: {why}."));
+                ui.same_line();
+                if theme::button(ui, "Try again##pose-renderer-retry", ButtonKind::Secondary) {
+                    st.game.retry();
+                    st.notice = Notice::None;
+                    st.drawn = None;
+                }
+            }
+        }
         if pins > 0 {
-            ui.same_line();
+            next(ui);
             controls::count_badge(ui, Mark::Drawn(theme::tool_glyph::ToolGlyph::Pin), &format!("{pins} pinned"));
             ui.set_item_tooltip("Pinned hands and feet stay where they are while the body moves (P)");
         }
-    });
+        })
+    };
     bars.push(chips);
     let help = dock::corner(ui, "##pose-help", host, Anchor::BottomRight, || {
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(icon::COMMAND), "pose-keymap", keys::tip("Keys and mouse", "keys")).on(st.keymap)) {

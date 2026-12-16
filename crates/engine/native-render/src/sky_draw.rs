@@ -1191,7 +1191,14 @@ mod tests {
                 assert_eq!(drawn, light.to_sun, "{kind:?} {hour}: the drawn sun is the lit sun");
                 if light.to_sun[2] > 0.02 {
                     let disc = crate::atmosphere::sun_disc(&tint, light.to_sun);
-                    assert!(disc.iter().any(|&c| c > 0.0), "{kind:?} {hour}: the disc stands at the lit sun");
+                    let length = light.to_sun.iter().map(|c| c * c).sum::<f32>().sqrt();
+                    assert!(
+                        disc.iter().any(|&c| c > 0.0),
+                        "{kind:?} {hour}: the disc stands at the lit sun (to_sun {:?}, length {length}, tint light {:?}, radius {})",
+                        light.to_sun,
+                        tint.light,
+                        crate::atmosphere::disc_radius()
+                    );
                     let mirrored = [-light.to_sun[0], -light.to_sun[1], light.to_sun[2]];
                     assert_eq!(crate::atmosphere::sun_disc(&tint, mirrored), [0.0; 3], "{kind:?} {hour}: and nowhere else");
                 }

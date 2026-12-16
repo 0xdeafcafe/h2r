@@ -2872,7 +2872,7 @@ pub(crate) fn document_tab_marked(
     let mut at = x + space().bar_control_pad;
     if let Some((shape, ink_colour)) = glyph {
         dl.add_text([at, text_top(ui, y, control_h())], ink(ink_colour), shape);
-        at += ui.calc_text_size(shape)[0] + 4.0;
+        at += ui.calc_text_size(shape)[0] + glyph_gap(text);
     }
     let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
     dl.add_text([at, text_top(ui, y, control_h())], ink(colour), text);
@@ -2904,9 +2904,15 @@ pub(crate) fn document_tab_marked(
     clicked
 }
 
+/// The gap between a document tab's glyph and its name: none for a glyph
+/// alone, so a strip of glyphs packs as tight as its padding.
+fn glyph_gap(text: &str) -> f32 {
+    if text.is_empty() { 0.0 } else { 4.0 }
+}
+
 /// The width [`document_tab_marked`] takes, without the spacing after it.
 pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
-    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + glyph_gap(text));
     let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 8.0 + 6.0);
     // Measured in the selected face, so a tab keeps its width when picked.
     let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));

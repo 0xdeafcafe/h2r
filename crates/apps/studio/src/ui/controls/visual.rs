@@ -404,14 +404,17 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
         if i > 0 && ui.item_rect_max()[0] + theme::SEGMENT_GAP + w <= right {
             ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         }
-        let label = format!("{name}###{id}-{i}");
+        // A tab drawn as its mark alone hides its name (`##`), so the label
+        // says what is drawn; `###` keeps one id either way.
+        let named = on || all_named;
+        let label = if named { format!("{name}###{id}-{i}") } else { format!("##{name}###{id}-{i}") };
         let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
         let [x, y] = ui.item_rect_min();
         let dl = theme::paint();
         theme::paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: on, hovered, held });
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
         paint_mark(ui, &dl, *mark, [x + h * 0.5, y + h * 0.5], ink(ui, colour));
-        if on || all_named {
+        if named {
             let ty = y + ((h - ui.text_line_height()) * 0.5).round();
             dl.add_text([x + h, ty], ink(ui, colour), name);
         }

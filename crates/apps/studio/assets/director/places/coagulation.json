@@ -10,7 +10,7 @@
         "base": 1.2,
         "relief": {"amplitude": 1.6, "scale": 18.0, "octaves": 4},
         "features": [
-          {"kind": "hill", "at": [84.0, -112.0], "radius": 10.0, "height": 3.0},
+          {"kind": "hill", "at": [84.0, -112.0], "radius": 14.0, "height": 5.0},
           {"kind": "pad", "at": [84.0, -112.0], "radius": 5.0, "z": 5.4},
           {"kind": "ramp", "from": [70.0, -120.0, 1.0], "to": [81.0, -113.0, 5.4], "width": 6.0}
         ],

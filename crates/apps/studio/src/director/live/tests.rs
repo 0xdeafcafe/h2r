@@ -496,7 +496,9 @@ impl GameLink for Game {
                     _ => self.tick == 6,
                 };
                 let parent = riding.then_some("0x0002");
-                let z = if matches!(self.fault, Fault::NativeJourney { .. }) {
+                // The native journey crosses on the bed, but starts, as the
+                // game does, with the player standing on the pad.
+                let z = if matches!(self.fault, Fault::NativeJourney { .. }) && self.tick > 0 {
                     4
                 } else {
                     1
@@ -885,7 +887,7 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
     for missing_defender in [false, true] {
         let fault = Fault::NativeJourney { missing_defender };
         let (game, rows, result) = trial_source(false, fault, true, Some(42));
-        assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0));
+        assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0), "{result:?}");
         assert_eq!(game.starts.len(), 4);
         assert_eq!(game.stops, [1, 2, 3, 4]);
         for (i, start) in game.starts.iter().enumerate() {

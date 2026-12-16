@@ -209,7 +209,10 @@ mod tests {
         let mut b = WorldBuilder::new();
         b.add_section(owner, &input, &Placement::IDENTITY, None);
         let world = b.finish();
-        assert_eq!(world.draws.len(), 255);
+        // Every opaque part draws, part 256 too (a wide section's parts
+        // past a byte draw); part 255 is transparent.
+        assert_eq!(world.draws.len(), 256);
+        assert!(world.draws.iter().any(|d| d.part == 256 && d.material == 1));
         assert_eq!(world.transparents[0].part, 255);
         assert_eq!(world.light_parts.len(), 257);
         assert_eq!(world.light_parts[&(owner, 0)].material, 0);

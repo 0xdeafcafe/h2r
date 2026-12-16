@@ -117,6 +117,8 @@ struct Drawn {
     size: [u32; 2],
     backdrop: Backdrop,
     light: Light,
+    /// Drawn by the game's renderer, not the preview.
+    game: bool,
 }
 
 /// A drag of one of the stage's own handles: one undo step.
@@ -162,7 +164,26 @@ pub struct PoseUi {
     /// How much of the stage's left the drawer covers this frame: the
     /// stage's left corner bars stand right of it.
     covered: f32,
+    /// The game's renderer for the stage (`app::pose_stage`) and the
+    /// texture of its own the frame is copied into.
+    game: crate::app::pose_stage::GameStage,
+    game_target: Option<GameTarget>,
+    /// Which renderer drew the picture and what of it is not as in the
+    /// game: the renderer's chip.
+    notice: Notice,
 }
+
+/// The stage's own texture the game's frame is copied into, its alpha
+/// set to 1, registered with the UI renderer.
+struct GameTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    id: ExternalTextureId,
+    size: [u32; 2],
+}
+
+// The renderer's chip: what drew the picture.
+use crate::app::pose_stage::Shown as Notice;
 
 impl Default for PoseUi {
     fn default() -> Self {
@@ -185,6 +206,9 @@ impl Default for PoseUi {
             revealed: None,
             face_h: 190.0,
             covered: 0.0,
+            game: Default::default(),
+            game_target: None,
+            notice: Notice::None,
         }
     }
 }
@@ -194,8 +218,20 @@ impl PoseUi {
         if let Some(stage) = self.stage.take() {
             let _ = gpu.renderer.unregister_external_texture(stage.id);
         }
+        if let Some(target) = self.game_target.take() {
+            let _ = gpu.renderer.unregister_external_texture(target.id);
+        }
         self.drawn = None;
         self.picture = None;
+    }
+
+    /// The stage's own copy of the game's picture, what the page shows,
+    /// read back as RGBA (its alpha as the page draws it), and its size.
+    #[cfg(test)]
+    pub(crate) fn game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+        let target = self.game_target.as_ref().ok_or("the page has no game picture")?;
+        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &target.texture).map_err(|e| format!("{e:#}"))?;
+        Ok((rgba, target.size[0], target.size[1]))
     }
 }
 
