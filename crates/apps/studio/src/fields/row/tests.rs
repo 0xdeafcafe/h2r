@@ -281,6 +281,7 @@ fn bare(f: &Field) -> Row<'_> {
         unit: None,
         edited: false,
         read_only: None,
+        reserved_zero: false,
         effect: Effect::NotKnown,
         why: "",
         chip: None,
@@ -348,6 +349,12 @@ fn the_unnamed_group_counts_what_it_holds_and_folds_padding() {
     let (named, held) = split(&with_cache);
     assert_eq!((named.len(), held.len()), (1, 1));
     assert_eq!(held[0].field.name, "cache");
+
+    let mut zero = bare(&fields[2]);
+    zero.reserved_zero = true;
+    zero.read_only = Some("Read-only tag");
+    assert!(storage(&zero));
+    assert!(!opens(&[&zero], false, true, None));
 
     // Folded unless the toggle, no names, a change, a mark or the focus.
     assert!(!opens(&group, false, false, None));

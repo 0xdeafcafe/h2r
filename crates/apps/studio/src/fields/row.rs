@@ -166,6 +166,8 @@ pub struct Row<'a> {
     pub edited: bool,
     /// Why the field is not edited here, as a sentence.
     pub read_only: Option<&'static str>,
+    /// A zero reference remains storage even when the entire tag is read only.
+    reserved_zero: bool,
     pub effect: Effect,
     pub why: &'static str,
     /// The chip at the row's right edge: only with a game connected; a
@@ -336,6 +338,7 @@ fn row<'a>(
         unit: unit(f),
         edited,
         read_only,
+        reserved_zero: zero,
         effect,
         why,
         chip: shown,
@@ -1046,13 +1049,11 @@ fn bytes(n: u32) -> String {
 /// The same partition drives the card foot and tag.view. Padding,
 /// reserved cache fields and reserved zero references are opt-in.
 pub fn split<'r, 'a>(rows: &'r [Row<'a>]) -> (Vec<&'r Row<'a>>, Vec<&'r Row<'a>>) {
-    rows.iter().partition(|r| {
-        r.field.named && !storage(r)
-    })
+    rows.iter().partition(|r| r.field.named && !storage(r))
 }
 
 pub fn storage(r: &Row) -> bool {
-    r.field.reserved || matches!(r.field.kind, Kind::Pad { .. }) || r.read_only == Some(super::reference::RESERVED_ZERO)
+    r.field.reserved || r.reserved_zero || matches!(r.field.kind, Kind::Pad { .. })
 }
 
 /// The Unnamed fields group's row label.
