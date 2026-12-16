@@ -148,7 +148,7 @@ fn imports_view_opens_the_page_tab() {
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
 }
 
-/// The Content menu's Imports..., `shell.panel` and `shell.open` all
+/// File > Imports..., `shell.panel` and `shell.open` all
 /// bring the one Imports page to the front.
 #[test]
 fn imports_menu_panel_and_page_key_open_the_page() {
@@ -224,7 +224,7 @@ fn lighting_view_shows_the_bake_section_in_the_world() {
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
     assert_eq!(app.env_tab.now, app.lightmaps_section());
     assert!(app.frame.docks[app.dock_index()].side_open());
-    // Content > Lightmaps is the same, and brings the World forward.
+    // Maps > Lightmaps is the same, and brings the World forward.
     app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
     app.frame.home = true;
     app.dispatch(crate::app::Action::OpenLightmaps);

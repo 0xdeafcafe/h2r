@@ -1,4 +1,4 @@
-//! The VR workspace, **Engine → VR** (docs/apps/studio/game-view.md,
+//! The VR workspace, **Game → VR** (docs/apps/studio/game-view.md,
 //! "Enable VR"; the calls in `play::vr_editor`).
 //!
 //! ```text

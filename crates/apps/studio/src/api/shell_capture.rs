@@ -64,9 +64,10 @@ pub(super) fn call(
     let menu = match p.opt_str("menu")? {
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
-        Some("content") => Some("##bar-content-list"),
-        Some("engine") => Some("##bar-engine-list"),
-        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content or engine")),
+        Some("maps") => Some("##bar-menu-maps-list"),
+        Some("modes") => Some("##bar-menu-modes-list"),
+        Some("assets") => Some("##bar-menu-assets-list"),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be maps, modes or assets")),
     };
     if menu.is_some() && p.get("chat").is_some() {
         return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));

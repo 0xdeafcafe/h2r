@@ -104,7 +104,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
 /// The picker's width, points: four cards and a scrollbar.
 const PICKER_WIDTH: f32 = 4.0 * theme::MAP_CARD_W + 3.0 * theme::MAP_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
 
-/// The popup the Content menu's Maps row opens (`ui::bar`).
+/// The popup the Maps ribbon's Scenarios row opens (`ui::bar`).
 pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
 
 /// The Maps picker's own state: the search and the tab shown (a
@@ -120,11 +120,11 @@ pub struct LevelPicker {
     tab: Option<String>,
 }
 
-/// The Maps picker, opened by the Content menu's Maps row: a search, the groups as segments,
+/// The Maps picker, opened by the Maps ribbon's Scenarios row: a search, the groups as segments,
 /// then a grid of level cards, each with its picture (or its kind's glyph),
 /// its name, and its file and kind. The list grows to its rows and then
 /// scrolls. Arrows move between cards; Enter in the search opens the first
-/// match. It opens at `at`, under the Content menu's button.
+/// match. It opens at `at`, under the Maps ribbon's button.
 pub(super) fn maps_popup(
     ui: &Ui,
     app: &mut App,

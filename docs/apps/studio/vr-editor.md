@@ -4,7 +4,7 @@ Status: Built to the game's seams. The workspace, the headset stream, the body v
 Code: `crates/apps/studio/src/ui/play/vr_editor.rs` (the workspace: header, canvas, inspector), `ui/play/vr_inspector.rs` (Hold, Body, Controls, Settings, Test pose), `ui/play/vr_perf.rs` (Performance), `ui/play/vr_scene.rs` (Scene and Start), `ui/controls/pane.rs` (its controls), `src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (the key map), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::ui::play::vr_editor::tests`, `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `studio::headless::frame_shots::the_vr_workspace_shots`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
 Switch: none.
 
-**Engine → VR** opens the [VR workspace](game-view.md#enable-vr). **Scene**
+**Game → VR** opens the [VR workspace](game-view.md#enable-vr). **Scene**
 opens the Maps picker with **Content stage** beside the search. **Headset**,
 **● Rec** and **Screenshot** wrap onto another line when needed.
 

@@ -415,7 +415,7 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** (also **Content > Scenario > New scenario...**, Home's **New
+**File > New scenario…** (also **Maps > New scenario...**, Home's **New
 map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
 the shared controls (`ui/new_map_dialog.rs`):
 
