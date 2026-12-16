@@ -557,6 +557,10 @@ fn preview_fields(root: &campaign_evolved_tags::Struct) -> Value {
             V::Real(value) => value.to_string(),
             V::Flags(value) => format!("{value:#x}"),
             V::StringId(value) => value.to_string(),
+            V::StringIdText { id, bytes } => match std::str::from_utf8(bytes) {
+                Ok(text) => format!("{} ({id})", text.chars().take(512).collect::<String>()),
+                Err(_) => format!("{id} ({} name bytes)", bytes.len()),
+            },
             V::Color(value) => format!("{value:#010x}"),
             V::TagGroup(value) => String::from_utf8_lossy(value).into_owned(),
             V::Point2(value) | V::Euler2(value) | V::Bounds(value) => format!("{value:?}"),

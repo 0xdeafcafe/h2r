@@ -97,7 +97,7 @@ fn policy_one_links_the_structures_reference() {
     let eax = place(&mut f);
     assert_eq!(f.u16(BODY + at::PATH_REFERENCE), 3);
     assert_eq!(body(&f, at::OBJECT_FLAGS), 0x0040_0000 | 0x0080_0000);
-    assert_eq!(f.log, [format!("path_link {OBJECT:#x}"), format!("mark {OBJECT:#x}")]);
+    assert_eq!(f.log, [format!("path_link {OBJECT:#x} {PATH_DATA:#x}"), format!("mark {OBJECT:#x}")]);
     assert_eq!(eax, 0x4242);
 }
 

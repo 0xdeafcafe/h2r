@@ -116,11 +116,14 @@ fn a_function_the_table_does_not_list_is_not_checked() {
 fn campaign_entry_checks_keep_inputs_and_exclude_saves_and_scratch_space() {
     let enter = GuestCall::new(0x000b_8600).args([0x10002, 0]);
     assert_eq!(missing(enter.target, set_by(&enter)).own, 0);
+    // The device overlay entries 0x1086e0/0x1087c0 consume EAX when
+    // called by lifted code, but Rust callers invoke overlay_select
+    // directly (sim-bridge/src/sim_device_slots.rs). They are not
+    // registered Rust-to-guest calls, so have no generated table row;
+    // sim_device_slots' differential tests check their name argument.
     for (target, required) in [
         (0x000b_8600, 0),
         (0x000c_cff0, 0),
-        (0x0010_86e0, EAX),
-        (0x0010_87c0, EAX),
         (0x0014_b360, ECX | EDX | EBX | EDI),
         (0x0014_f820, 0),
         (0x0018_8980, 0),
@@ -138,6 +141,133 @@ fn animation_transition_requires_the_name_and_manager_but_not_saved_registers() 
     assert_eq!(missing(target, set_by(&call)), LiveIn::default());
     assert_eq!(missing(target, ECX).own, EAX);
     assert_eq!(missing(target, EAX).own, ECX);
+}
+
+#[test]
+fn weapon_ready_slot_takes_stack_arguments_and_only_preserves_saved_registers() {
+    let call = GuestCall::new(0x000c_deb0).args([0x10002, u32::MAX, 1, 0]);
+    assert_eq!(not_needed(call.target), EBX | ESI | EDI);
+    assert_eq!(missing(call.target, set_by(&call)), LiveIn::default());
+    assert!(run_one(call).result.is_ok());
+    // The exception is local: a registered weapon call's genuine ECX
+    // input remains required (the may-take helper has no table row).
+    assert_eq!(missing(0x000b_8d30, 0).own & ECX, ECX);
+    assert_eq!(missing(0x000c_d6a0, 0).own, EDX);
+}
+
+#[test]
+fn weapon_fit_and_attach_exclude_saves_but_keep_their_actual_arguments() {
+    for (target, call, required) in [
+        (0x000c_b500, GuestCall::new(0x000c_b500).args([1, 2, 3, 4]), 0),
+        (0x000c_d6a0, GuestCall::new(0x000c_d6a0).edx(2).args([1, u32::MAX]), EDX),
+        (0x000c_d7b0, GuestCall::new(0x000c_d7b0).args([1, 2, 0x1000]), 0),
+        (0x000c_ea70, GuestCall::new(0x000c_ea70).eax(u32::MAX).ecx(2).edx(0).args([1]), EAX | ECX | EDX),
+    ] {
+        assert_eq!(missing(target, 0).own, required, "{target:#x}");
+        assert_eq!(missing(target, set_by(&call)), LiveIn::default(), "{target:#x}");
+        assert!(run_one(call).result.is_ok(), "{target:#x}");
+    }
+}
+
+#[test]
+fn placement_collection_has_no_ebx_argument_but_compaction_requires_edi() {
+    let collect = GuestCall::new(0x000b_f380);
+    assert_eq!(not_needed(collect.target), EBX);
+    assert_eq!(missing(collect.target, set_by(&collect)).own, 0);
+    assert!(run_one(collect).result.is_ok());
+    let compact = GuestCall::new(0x0018_e470).edi(0x1000);
+    assert_eq!(missing(compact.target, 0).own, EDI);
+    assert_eq!(missing(compact.target, set_by(&compact)).own, 0);
+    assert_eq!(missing(0x000b_f0f0, 0).own, EAX);
+    for target in [0x000b_def0, 0x000b_e8e0] {
+        let update = GuestCall::new(target).args([0x10002]);
+        assert_eq!(not_needed(target), EBX | ESI | EDI);
+        assert_eq!(missing(target, set_by(&update)), LiveIn::default());
+        assert!(run_one(update).result.is_ok());
+    }
+}
+
+#[test]
+fn light_cluster_setup_preserves_saves_and_sets_its_crc_helper_inputs() {
+    let call = GuestCall::new(0x001c_abc0).args([0x4e0310, 0x453234, 0]);
+    assert_eq!(not_needed(call.target), EBX | ESI | EDI);
+    assert_eq!(missing(call.target, set_by(&call)), LiveIn::default());
+    assert!(run_one(call).result.is_ok());
+    // The CRC helper consumes EDI for the byte count; the caller sets it
+    // to four itself. This exception must not remove that requirement.
+    assert_eq!(missing(0x0016_3ba0, 0).own & EDI, EDI);
+}
+
+#[test]
+fn device_overlay_held_reserves_ecx_as_output_but_keeps_the_animation_input() {
+    let held = GuestCall::new(0x001c_b4c0).esi(0x1000).edi(0x8000080).args([0x2000, 0x40]);
+    assert_eq!(not_needed(held.target), ECX);
+    assert_eq!(missing(held.target, set_by(&held)).own, 0);
+    assert_eq!(missing(held.target, EDI).own, ESI);
+    assert!(run_one(held).result.is_ok());
+    for (target, supplied, required) in [
+        (0x001d_bc80, EAX | ESI | EDI, EAX),
+        (0x001c_6470, EAX | ECX | EDX, EAX | ECX | EDX),
+        (0x001c_b710, ESI, ESI),
+        (0x001c_d070, EAX | ECX, EAX | ECX),
+    ] {
+        assert_eq!(missing(target, 0).own, required, "{target:#x}");
+        assert_eq!(missing(target, supplied).own, 0, "{target:#x}");
+    }
+}
+
+#[test]
+fn havok_contact_helpers_preserve_saved_registers_and_require_this() {
+    for (target, args) in [(0x002e_96a0, vec![1, 2, 3, 4]), (0x002f_a2f0, vec![1, 2, 3, 4])] {
+        let call = GuestCall::new(target).ecx(0x1000).args(args);
+        assert_eq!(not_needed(target), EBX | ESI | EDI);
+        assert_eq!(missing(target, 0).own, ECX);
+        assert_eq!(missing(target, set_by(&call)), LiveIn::default());
+        assert!(run_one(call).result.is_ok());
+    }
+    // Adjacent array lifecycle calls retain their genuine this input.
+    for target in [0x002f_9c10, 0x002f_9ca0, 0x002f_9e80] {
+        assert_eq!(missing(target, 0).own, ECX);
+        assert_eq!(missing(target, ECX).own, 0);
+    }
+}
+
+#[test]
+fn object_damage_update_loads_ecx_from_its_stack_object() {
+    let update = GuestCall::new(0x000d_5de0).eax(0x1000).ebx(0x2000).esi(0x3000).edi(0x4000).args([0x10002]);
+    assert_eq!(not_needed(update.target), ECX);
+    assert_eq!(missing(update.target, set_by(&update)).own, 0);
+    // Excluding the overwritten ECX does not exempt any other register.
+    assert_eq!(missing(update.target, 0).own, EBX | ESI | EDI);
+    assert!(run_one(update).result.is_ok());
+}
+
+#[test]
+fn machine_wake_and_pose_exclude_ebx_saves_but_keep_their_arguments() {
+    for (target, call, required) in [
+        (0x0011_5b10, GuestCall::new(0x0011_5b10).eax(0x10002).args([0]), EAX),
+        (0x0020_a9a0, GuestCall::new(0x0020_a9a0).eax(0x10002).esi(0x2000), EAX | ESI),
+    ] {
+        assert_eq!(not_needed(target), EBX);
+        assert_eq!(missing(target, 0).own, required, "{target:#x}");
+        assert_eq!(missing(target, set_by(&call)).own, 0, "{target:#x}");
+        assert!(run_one(call).result.is_ok());
+    }
+    // The pathfinding linker consumes both the validated data and object.
+    assert_eq!(missing(0x0021_01d0, EDX).own, EAX);
+    assert_eq!(missing(0x0021_01d0, EAX | EDX).own, 0);
+}
+
+#[test]
+fn aim_cone_flood_initializes_di_and_requires_the_start_cluster() {
+    let flood = GuestCall::new(0x0014_a6d0).edx(3).xmm(5, 0x3f800000).args([0x1000, 0x2000, 0, 0, 0x200, 0x3000, 0]);
+    assert_eq!(not_needed(flood.target), EDI);
+    assert_eq!(missing(flood.target, 0).own, EDX);
+    assert_eq!(missing(flood.target, set_by(&flood)), LiveIn::default());
+    assert!(run_one(flood).result.is_ok());
+    // Other cluster queries' real register arguments remain required.
+    assert_eq!(missing(0x0014_a550, 0).own, EBX | EDI);
+    assert_eq!(missing(0x0014_a5b0, 0).own, EBX);
 }
 
 #[test]

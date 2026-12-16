@@ -15,6 +15,7 @@ static HELP: Help = Help {
         "h2 campaign-evolved list <PAKS-DIR>",
         "h2 campaign-evolved extract <CONTAINER> <NAME> --out FILE",
         "h2 campaign-evolved dump <CONTAINER> <NAME> --definitions <DIR>",
+        "h2 campaign-evolved dependencies <CONTAINER> <NAME>",
     ],
     summary: "List and extract Halo: Campaign Evolved packages, or decode a tag.",
     commands: &[],
@@ -96,6 +97,13 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 .context("dump needs a NAME (see `list`)")?;
             let definitions = definitions.context("dump needs --definitions <DIR>")?;
             dump(&path, name, std::path::Path::new(&definitions))
+        }
+        "dependencies" => {
+            let name = positional.get(2).context("dependencies needs a NAME")?;
+            let mut container = Container::open(&path)?;
+            let closure = campaign_evolved_map::dependencies::discover(&mut container, std::slice::from_ref(name))?;
+            serde_json::to_writer_pretty(io::stdout().lock(), &closure)?;
+            Ok(())
         }
         _ => bail!("unknown command {command}: expected `list`, `extract` or `dump`"),
     }

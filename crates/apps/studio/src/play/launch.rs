@@ -198,28 +198,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
 
 /// The open disc image, or the extracted disc containing the open maps.
 pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
-    use editor_core::MapSource;
-    let maps = match source {
-        MapSource::Disc(disc) => return Some(disc.path().to_owned()),
-        MapSource::Folder(dir) => dir.as_path(),
-        MapSource::Loose(file) => file.parent()?,
-    };
-    if !maps.file_name()?.eq_ignore_ascii_case("maps") {
-        return None;
-    }
-    let root = maps.parent()?;
-    let root = if root.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        root
-    };
-    std::fs::read_dir(root)
-        .ok()?
-        .flatten()
-        .any(|entry| {
-            entry.file_name().eq_ignore_ascii_case("default.xbe") && entry.path().is_file()
-        })
-        .then(|| root.to_owned())
+    crate::app::halo2_disc::source_disc(source)
 }
 
 /// Whether `level` is the main menu (`mainmenu`), a level Studio starts

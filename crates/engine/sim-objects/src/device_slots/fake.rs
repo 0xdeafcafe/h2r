@@ -158,8 +158,8 @@ impl MachineSlotHost for Fake {
         self.log.push(format!("mark {object:#x}"));
         self.mark_answer
     }
-    async fn path_link(&mut self, object: u32) {
-        self.log.push(format!("path_link {object:#x}"));
+    async fn path_link(&mut self, object: u32, data: u32) {
+        self.log.push(format!("path_link {object:#x} {data:#x}"));
     }
     async fn pose_block(&mut self, object: u32) -> (u32, u32) {
         self.log.push(format!("pose_block {object:#x}"));

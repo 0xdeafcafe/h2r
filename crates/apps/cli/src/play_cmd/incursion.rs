@@ -28,7 +28,7 @@ fn identity(sha: &str) -> Result<String> {
         "Incursion requires a known h2 build revision. Rebuild h2 and Ick (h2studio) from the same commit"
     );
     Ok(format!(
-        "incursion-native-v5 {} {} {} {} {sha}\n",
+        "incursion-native-v6 {} {} {} {} {sha}\n",
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,

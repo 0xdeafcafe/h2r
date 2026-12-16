@@ -1,7 +1,7 @@
-//! A Marine holds the crest between landing guards and approach sentries.
+//! A Marine holds the approach behind the player entering the ramp.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
-use agent::hot::region::{LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, defenders};
+use agent::hot::region::{FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, formation};
 use calls::IncursionRegion;
 use guest_layout::entry::Cx;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +18,8 @@ pub(super) struct Intent {
     pub generation: u64,
     pub start: Point,
     pub deck: Point,
+    #[serde(default)]
+    pub formation: u8,
 }
 
 impl Intent {
@@ -26,10 +28,13 @@ impl Intent {
         if i == 0 {
             return self.start;
         }
-        defenders(self.deck)[i - 1]
+        formation(self.deck, self.formation).expect("checked native formation")[i - 1]
     }
 
     pub fn check(self, p: &Plan) -> Result<(), RpcError> {
+        if self.formation >= FORMATIONS {
+            return Err(invalid("unknown native formation"));
+        }
         if !(1..=4).contains(&p.index)
             || self.commit == 0
             || self.generation == 0
@@ -47,7 +52,7 @@ impl Intent {
         if ![23., 34.].contains(&y.abs())
             || p.yard != [x + 96., 0., 4.]
             || p.deck != [x + 116., y, 7.5]
-            || !close(self.start, [x + 99.5, y, 7.0625])
+            || !close(self.start, [x + 63., y, 4.])
             || !close(self.deck, [x + 114., y, 7.5])
             || p.to_deck
                 != [
@@ -398,7 +403,7 @@ impl Job {
             .ok_or("missing native crossing on the live region")?;
         if w.generation != self.intent.generation
             || w.index != self.index
-            || w.crew != self.intent.start
+            || w.start != self.intent.start
             || w.defender != self.intent.deck
         {
             return Err("native crossing generation or floor changed".into());
@@ -742,7 +747,7 @@ mod tests {
     fn plan() -> Plan {
         let y = 23.0_f32;
         serde_json::from_value(json!({"epoch":5,"index":1,"traversal":true,"squad_size":1,
-            "native":{"commit":4,"generation":1,"start":[323.5,y,7.0625],"deck":[338,y,7.5]},
+            "native":{"commit":4,"generation":1,"start":[287.,y,4.051],"deck":[338,y,7.5]},
             "yard":[320,0,4],"deck":[340,y,7.5],"exit":[480,0,4],
             "target":"yard","objective":"deck",
             "to_deck":[[320,0,4],[300,y*0.4,4],[286,y,4],[292,y,4],[328,y,7.5],[340,y,7.5]]
@@ -809,7 +814,8 @@ mod tests {
             (|p: &mut Plan| p.index = 2) as fn(&mut Plan),
             |p| p.native.as_mut().unwrap().deck[2] = 4.,
             |p| p.native.as_mut().unwrap().deck = p.deck,
-            |p| p.native.as_mut().unwrap().start = [287., 23., 4.051],
+            |p| p.native.as_mut().unwrap().start = [323.5, 23., 7.0625],
+            |p| p.native.as_mut().unwrap().formation = FORMATIONS,
             |p| p.native.as_mut().unwrap().generation = 0,
             |p| p.native.as_mut().unwrap().commit = 0,
             |p| p.native.as_mut().unwrap().start[1] = -23.,
@@ -918,7 +924,7 @@ mod tests {
         assert_eq!(members.each_ref().map(|a| a.class_row), [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 3, 3, 3]);
         assert_eq!(intent.post(7), [340., 23., 4.03]);
         assert!(intent.post(13)[2] < intent.post(8)[2]);
-        assert!(intent.post(8)[2] < intent.start[2]);
+        assert!(intent.post(13)[2] > intent.start[2]);
         roster.sample(&m, intent, 1, 0, 13).unwrap();
         assert_eq!(roster.placement.as_ref().unwrap().len(), 14);
         roster.members[8].character = members[13].character;

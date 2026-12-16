@@ -1,0 +1,148 @@
+# Source weapons, player and hands on canonical host routes. Gameplay,
+# HUD and Vehicles remain halo2; Unreal material effects and independent
+# first-person weapon mechanics are unconverted.
+sandbox: campaign-evolved
+name: Campaign Evolved — weapons and player
+prefix: 'campaign-evolved\'
+health: halo2
+movement: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'campaign-evolved\objects\characters\spartans\spartans' }
+  campaign: { group: bipd, path: 'campaign-evolved\objects\characters\spartans\spartans_campaign' }
+  arms: { group: mode, path: 'campaign-evolved\objects\characters\spartans\fp\fp' }
+  campaign_arms: { group: mode, path: 'campaign-evolved\objects\characters\spartans\fp\fp' }
+  campaign_seats:
+    pelican_p_l01: pelican_p_l05
+    pelican_p_r01: pelican_p_r05
+starting: [weapon.rifle.automatic, weapon.pistol]
+donors:
+  unit: player.multiplayer
+# Homes name the registered runtime model, not the source of the numeric
+# artwork. Imported player/weapon forms use source geometry and Blam graphs,
+# with host vitality, melee, grenade and unit HUD routes.
+# Weapon HUD is filled by the selected HUD axis: source zoom differs from
+# the donor, so the ladder must add scope pieces and normalize zoom labels.
+homes:
+  # Initial panels still need the HUD ladder to adapt source zoom ranges.
+  # Omitting this row would inherit hud: halo2 and skip that refit.
+  weapon.hud: [campaign-evolved]
+  unit.hud: [halo2]
+  unit.movement: [halo2]
+  unit.vitality: [halo2]
+  unit.melee: [halo2]
+  unit.grenades: [halo2]
+  unit.camera: [halo2]
+  unit.body: [halo2]
+  weapon.triggers: [halo2]
+  weapon.aim: [halo2]
+  weapon.melee: [halo2]
+  hud.parts: [halo2]
+  hud.sensor: [halo2]
+  hud.alarms: [halo2]
+roles:
+  # Source weapon geometry, textures, animation graphs and tuning. Effects,
+  # damage and panels use host routes; zoom labels follow the HUD axis.
+  weapon.rifle.automatic: { group: weap, path: 'campaign-evolved\objects\weapons\rifle\assault_rifle\assault_rifle' }
+  weapon.pistol: { group: weap, path: 'campaign-evolved\objects\weapons\pistol\magnum\magnum' }
+  weapon.shotgun: { group: weap, path: 'campaign-evolved\objects\weapons\rifle\shotgun\shotgun' }
+  weapon.sniper: { group: weap, path: 'campaign-evolved\objects\weapons\rifle\sniper_rifle\sniper_rifle' }
+  # These alias the existing host tags, with no second payload extraction.
+  equipment.grenade.frag: { group: eqip, path: 'campaign-evolved\borrowed\objects\weapons\grenade\frag_grenade\frag_grenade' }
+  equipment.grenade.plasma: { group: eqip, path: 'campaign-evolved\borrowed\objects\weapons\grenade\plasma_grenade\plasma_grenade' }
+  equipment.over.shield: { group: eqip, path: 'campaign-evolved\borrowed\objects\powerups\over_shield\over_shield' }
+  equipment.camouflage: { group: eqip, path: 'campaign-evolved\borrowed\objects\powerups\active_camouflage\active_camouflage' }
+  equipment.ammo.smg: { group: eqip, path: 'campaign-evolved\borrowed\objects\powerups\smg_ammo\smg_ammo' }
+  equipment.health: none
+  equipment.double.speed: none
+  equipment.vision: none
+  equipment.bubble.shield: none
+  equipment.trip.mine: none
+  equipment.power.drain: none
+  equipment.instant.cover: none
+  equipment.grav.lift: none
+  equipment.flare: none
+  equipment.jammer: none
+  equipment.regenerator: none
+  # Vehicles are outside this port. Select halo2 for the Vehicles axis.
+  vehicle.warthog: none
+  vehicle.warthog.rocket: none
+  vehicle.warthog.troop: none
+  vehicle.mongoose: none
+  vehicle.ghost: none
+  vehicle.scorpion: none
+  vehicle.banshee: none
+  vehicle.wraith: none
+  vehicle.turret.shade: none
+  vehicle.turret.machinegun: none
+  vehicle.turret.plasma: none
+  vehicle.turret.defender: none
+  vehicle.turret.shrine: none
+  vehicle.prowler: none
+  vehicle.chopper: none
+  vehicle.hornet: none
+  vehicle.elephant: none
+  vehicle.camera.security: none
+  weapon.turret.machinegun: none
+  weapon.turret.plasma: none
+# Keep the scenario's own cast. Selecting the player biped does not port
+# enemies or substitute a new actor's behavior for the authored scenario.
+characters:
+  elite: keep
+  grunt: keep
+  jackal: keep
+  hunter: keep
+  marine: keep
+  crewman: keep
+  flood.combat.elite: keep
+  flood.combat.human: keep
+  flood.carrier: keep
+  flood.infection: keep
+  sentinel: keep
+  monitor: keep
+  brute: keep
+  bugger: keep
+# Prefer an installed host weapon for the roles whose source tags are not
+# converted. Each preference keeps an explicit local source-tuned fallback
+# for an installation where that host donor role is unavailable.
+weapon_ports:
+  weapon.rifle.battle: { from: halo2 }
+  weapon.carbine: { from: halo2 }
+  weapon.plasma.pistol: { from: halo2 }
+  weapon.plasma.rifle: { from: halo2 }
+  weapon.plasma.cannon: { from: halo2 }
+  weapon.fuel.rod: { from: halo2 }
+  weapon.needler: { from: halo2 }
+  weapon.rocket.launcher: { from: halo2 }
+  weapon.flamethrower: { from: halo2 }
+  weapon.energy.sword: { from: halo2 }
+  weapon.brute.shot: { from: halo2 }
+  weapon.brute.plasma: { from: halo2 }
+  weapon.sentinel.beam: { from: halo2 }
+  weapon.beam.rifle: { from: halo2 }
+aliases:
+  weapon.smg: weapon.rifle.automatic
+  weapon.rifle.battle: weapon.rifle.automatic
+  weapon.carbine: weapon.pistol
+  weapon.plasma.pistol: weapon.pistol
+  weapon.plasma.rifle: weapon.rifle.automatic
+  weapon.plasma.cannon: weapon.shotgun
+  weapon.fuel.rod: weapon.shotgun
+  weapon.needler: weapon.pistol
+  weapon.rocket.launcher: weapon.shotgun
+  weapon.flamethrower: weapon.shotgun
+  weapon.energy.sword: weapon.shotgun
+  weapon.brute.shot: weapon.shotgun
+  weapon.brute.plasma: weapon.rifle.automatic
+  weapon.sentinel.beam: weapon.rifle.automatic
+  weapon.beam.rifle: weapon.sniper
+  weapon.mauler: weapon.shotgun
+  weapon.spiker: weapon.rifle.automatic
+  weapon.gravity.hammer: weapon.shotgun
+  weapon.spartan.laser: weapon.sniper
+  weapon.missile.pod: weapon.shotgun
+  equipment.grenade.spike: equipment.grenade.plasma
+  equipment.grenade.firebomb: equipment.grenade.plasma
+  equipment.custom.powerup: equipment.over.shield
+keep:
+  - scripted

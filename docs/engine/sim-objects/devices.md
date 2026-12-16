@@ -267,7 +267,8 @@ slots.
 placement (`0x115020`) maps it through a switch to the scenario's own
 enumeration (0 cut out, 1 static, 2 dynamic, 3 none), and acts on the mapped
 value: 1 (the tag's `sectors`) links the structure BSP's reference
-(`0x2101d0`); 2 (`discs`) ends the placement without setting object flag
+(`0x2101d0`, EAX the validated pathfinding data pointer and EDX the object);
+2 (`discs`) ends the placement without setting object flag
 `0x800000`; 0 (`cut_out`) and 3 (`none`) set it with no link.
 `machine_slots::machine_placement` follows the code, and the research
 note's table says the same.

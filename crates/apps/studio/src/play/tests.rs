@@ -706,6 +706,8 @@ fn pairing_accepts_the_cache_identity_of_a_renamed_document() {
     let (_t, game, mut app, mut play) = paired("cache-name", "fixture", SessionKind::Local);
     assert_eq!(app.loaded_map(), Some("example"));
     assert_eq!(play.map_match(&app), MapMatch::Same);
+    assert_eq!(app.game_at(), crate::app::world::GameAt::Here);
+    assert_eq!(crate::app::places::here_map(&app).as_deref(), Some("example"));
     until(&mut play, &mut app, "sample for the cache name", |p, a| {
         p.edit_refusal(a).is_none()
             && a.pairing.shown.as_ref().is_some_and(|s| a.pairing.matches_sample(a, s))

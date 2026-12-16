@@ -97,7 +97,16 @@ custom slot in the embedded layout. Its inline width is zero and it
 still emits an empty `tsgt`. The external definition identifies the
 slot.
 
-The tree exposes the numeric ID of a string ID field.
+The tree preserves both the inline numeric ID and the exact `isgt` text
+bytes in `Value::StringIdText { id, bytes }`. `Struct::string_id` reads the
+numeric ID from that value or an inline-only `Value::StringId`.
+`Struct::string_id_text` exposes the child as text only when it is valid
+UTF-8, returns an empty string for an empty child, and returns `None` for
+an inline-only ID or an unsupported encoding. No NUL trimming or lossy
+replacement is applied. Source node, marker and region names use these
+children even when the inline numeric ID is zero. Converters use the
+serialized name to match skeletons and retain the bytes when they cannot
+interpret the encoding.
 
 Floating-point colours carry three RGB or four ARGB little-endian floats
 in channel order. An integer rectangle carries four signed 16-bit

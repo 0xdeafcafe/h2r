@@ -13,7 +13,7 @@ use std::sync::Arc;
 use settings::{Choice, Def, Store, Value};
 
 use crate::setting_defs::{
-    AXIS_CHOICES, PRESET_CHOICES, SANDBOX_CUSTOM, SANDBOX_FOLLOW, GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    AXIS_CHOICES, CONTENT_AXIS_CHOICES, PRESET_CHOICES, SANDBOX_CUSTOM, SANDBOX_FOLLOW, GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
     GAME_SANDBOX, GAME_SANDBOX_BIPEDS, GAME_SANDBOX_CAMPAIGN, GAME_SANDBOX_CHARACTERS,
     GAME_SANDBOX_CAMPAIGN_BIPEDS, GAME_SANDBOX_CAMPAIGN_GAMEPLAY, GAME_SANDBOX_CAMPAIGN_HUD,
     GAME_SANDBOX_CAMPAIGN_VEHICLES, GAME_SANDBOX_CAMPAIGN_WEAPONS,
@@ -92,7 +92,7 @@ pub static CAMPAIGN_HUD: OptionRow = OptionRow {
 pub static WEAPONS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_WEAPONS,
     label: "Weapons",
-    explain: "Choose weapons, equipment, grenades and first-person arms. Native uses the map's own equipment.",
+    explain: "Choose weapons, equipment, grenades and arms. Native uses the map's own. Campaign Evolved tuning uses source numbers with borrowed Halo 2 assets.",
 };
 pub static CAMPAIGN_WEAPONS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_CAMPAIGN_WEAPONS,
@@ -112,7 +112,7 @@ pub static CAMPAIGN_VEHICLES: OptionRow = OptionRow {
 pub static BIPEDS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_BIPEDS,
     label: "Player",
-    explain: "Choose the player model independently of AI characters. Native uses the map's own player model.",
+    explain: "Choose the player independently of AI characters. Native uses the map's own. Campaign Evolved tuning uses source numbers with a borrowed Halo 2 body.",
 };
 pub static CAMPAIGN_BIPEDS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_CAMPAIGN_BIPEDS,
@@ -141,6 +141,8 @@ pub static CAMPAIGN: &[&OptionRow] = &[
 pub fn choices(row: &OptionRow) -> &'static [Choice] {
     if row == &SANDBOX || row == &CAMPAIGN_SANDBOX {
         PRESET_CHOICES
+    } else if row == &WEAPONS || row == &CAMPAIGN_WEAPONS || row == &BIPEDS || row == &CAMPAIGN_BIPEDS {
+        CONTENT_AXIS_CHOICES
     } else {
         AXIS_CHOICES
     }
@@ -506,6 +508,83 @@ mod tests {
         assert_eq!(names, ["native", "halo1", "halo2", "halo3", "custom"], "the sandbox ids");
         let axis: Vec<&str> = choices(&HUD).iter().map(|c| c.name).collect();
         assert_eq!(axis, ["native", "halo1", "halo2", "halo3"], "an axis has no custom");
+        for row in [&WEAPONS, &BIPEDS, &CAMPAIGN_WEAPONS, &CAMPAIGN_BIPEDS] {
+            let names: Vec<_> = choices(row).iter().map(|c| c.name).collect();
+            assert_eq!(names, ["native", "halo1", "halo2", "halo3", "campaign-evolved"]);
+            assert_eq!(choices(row)[4].value, 6);
+        }
+        for row in [&SANDBOX, &GAMEPLAY, &HUD, &VEHICLES, &MULTIPLAYER_CHARACTERS,
+            &CAMPAIGN_SANDBOX, &CAMPAIGN_GAMEPLAY, &CAMPAIGN_HUD, &CAMPAIGN_VEHICLES, &AI_CHARACTERS] {
+            assert!(!choices(row).iter().any(|c| c.name == "campaign-evolved"), "{}", row.def.key);
+        }
+    }
+
+    #[test]
+    fn campaign_evolved_tuning_is_an_installed_weapon_and_player_choice_for_each_mode() {
+        use vfs::level_map::SandboxOffer;
+        let sources = [SandboxOffer {
+            id: "campaign-evolved".into(), campaign_player: false, multiplayer_player: true,
+        }];
+        let offers = move |id: &str, mode| crate::sandbox::offers_in(Some(&sources), id, mode);
+        let store = Arc::new(Store::defaults(DEFS));
+        for row in [&WEAPONS, &BIPEDS, &CAMPAIGN_WEAPONS] {
+            let pick = pick_with(&store, row, &offers);
+            assert_eq!(pick.values, ["Native", "Campaign Evolved tuning"], "{}", row.def.key);
+        }
+        assert_eq!(pick_with(&store, &CAMPAIGN_BIPEDS, &offers).values, ["Native"]);
+        let unavailable = |_: &str, _: Option<map::CacheType>| false;
+        assert_eq!(pick_with(&store, &WEAPONS, &unavailable).values, ["Native"]);
+    }
+
+    #[test]
+    fn campaign_evolved_authored_screen_constructs_and_selects_the_persisted_content_value() {
+        use crate::ui_kit::spec::Describe;
+        let store = Arc::new(Store::defaults(DEFS));
+        let offers: Arc<Offers> = Arc::new(|id, _| matches!(id, "native" | "halo2" | "campaign-evolved"));
+        // Construct the real authored settings screen. Its builder checks
+        // each YAML value list against the Def before filtering offers.
+        let screen = page_with(Arc::clone(&store), offers);
+        assert!(screen.slots() <= PAGE_IDS.len);
+        for (index, row) in [(3, &WEAPONS), (5, &BIPEDS)] {
+            assert_eq!(screen.press(index), Chosen::Open(crate::ui_kit::picker::NAME));
+            let pick = crate::ui_kit::picker::current().expect("authored content picker");
+            assert_eq!(pick.values, ["Native", "Halo 2", "Campaign Evolved tuning"]);
+            (pick.set)(2);
+            assert_eq!(store.get(row.def.key), Some(Value::Int(6)));
+            assert_eq!(screen.spec().rows[index as usize].shown_value().as_deref(), Some("Campaign Evolved tuning"));
+        }
+        for index in [0, 1, 2, 4, 6] {
+            assert_eq!(screen.press(index), Chosen::Open(crate::ui_kit::picker::NAME));
+            let pick = crate::ui_kit::picker::current().expect("authored other-axis picker");
+            assert!(!pick.values.iter().any(|value| value == "Campaign Evolved tuning"));
+        }
+    }
+
+    #[test]
+    fn campaign_evolved_tuning_persists_without_changing_all_gameplay_or_enemies() {
+        let _held = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = scratch("evolved-tuning");
+        let store = Arc::new(store_at(&dir));
+        install_switches(&store);
+        for row in [&WEAPONS, &BIPEDS, &CAMPAIGN_WEAPONS, &CAMPAIGN_BIPEDS] {
+            choose(&store, row, 4);
+            assert_eq!(current_label(&store, row), "Campaign Evolved tuning");
+            assert_eq!(store.get(row.def.key), Some(Value::Int(6)));
+        }
+        let saved = store_at(&dir);
+        let mix = crate::setting_defs::sandbox_mix(&saved);
+        for mode in [mix.for_multiplayer(), mix.for_campaign()] {
+            assert_eq!(mode.weapons, "campaign-evolved");
+            assert_eq!(mode.bipeds, "campaign-evolved");
+            assert_eq!(mode.hud, "native");
+            assert_eq!(mode.vehicles, "native");
+            assert_eq!(mode.gameplay, "native");
+            assert_eq!(mode.characters, "native");
+        }
+        assert_eq!(current_label(&store, &SANDBOX), "Custom");
+        assert_eq!(current_label(&store, &CAMPAIGN_SANDBOX), "Custom");
+        crate::sandbox::set("native");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -823,10 +902,14 @@ mod tests {
         let weapons = MULTIPLAYER.iter().position(|r| r.def.key == WEAPONS.def.key).unwrap() as i16;
         assert_eq!(p.press(weapons), Chosen::Open(crate::ui_kit::picker::NAME));
         let pick = crate::ui_kit::picker::current().expect("the picker's pick");
-        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"], "no Halo 3: the set has no halo3 sandbox");
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2", "Campaign Evolved tuning"], "no Halo 3: the set has no halo3 sandbox");
         assert!((pick.set)(2).contains("game.sandbox.weapons -> Halo 2"));
         assert_eq!(current_label(&s, &WEAPONS), "Halo 2");
-        // Right from Halo 2 wraps to Native, past Halo 3.
+        // Right from Halo 2 skips Halo 3 and reaches the installed tuning
+        // choice. Its persisted value is 6, independently of this list index.
+        p.sideways(weapons, true).unwrap();
+        assert_eq!(current_label(&s, &WEAPONS), "Campaign Evolved tuning");
+        assert_eq!(s.get(WEAPONS.def.key), Some(Value::Int(6)));
         p.sideways(weapons, true).unwrap();
         assert_eq!(current_label(&s, &WEAPONS), "Native");
         assert_eq!(p.press(0), Chosen::Open(crate::ui_kit::picker::NAME));

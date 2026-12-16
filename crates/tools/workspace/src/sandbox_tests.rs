@@ -14,6 +14,40 @@ use crate::sandbox::{CharSwap, Elite, Error, Game, GlobalSheets, Resolved, Sandb
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
 const H3: &str = include_str!("../../../../content/halo3/sandboxes/halo3.sandbox.yaml");
+const EVOLVED: &str = include_str!("../../../../content/campaign-evolved/sandboxes/campaign-evolved.sandbox.yaml");
+
+#[test]
+fn campaign_evolved_visuals_use_source_hands_host_routes_and_refit_weapon_hud_zoom() {
+    campaign_evolved_game::register();
+    let sandboxes = || vec![
+        Sandbox::parse("halo2.sandbox.yaml", H2).unwrap(),
+        Sandbox::parse("campaign-evolved.sandbox.yaml", EVOLVED).unwrap(),
+    ];
+    let held: BTreeSet<_> = sandboxes().iter().flat_map(|s| s.named()).map(|(_, key)| key).collect();
+    let mut resolved = resolve(sandboxes(), &held).unwrap();
+    let selection = Mix { gameplay: "halo2".into(), characters: "halo2".into(),
+        ..mix("halo2", "campaign-evolved", "halo2", "campaign-evolved") };
+    resolved.add_mix(&selection).unwrap();
+    let target = resolved.get(&selection.id()).unwrap();
+    assert_eq!(target.movement.word(), "halo2");
+    assert_eq!(target.health.word(), "halo2");
+    assert!(target.player_multiplayer.path.starts_with("campaign-evolved\\"));
+    let source_hands = k("mode", r"campaign-evolved\objects\characters\spartans\fp\fp");
+    assert_eq!(target.player_arms, Some(source_hands.clone()));
+    assert_eq!(target.player_campaign_arms, Some(source_hands));
+    assert_eq!(target.roles["vehicle.warthog"], resolved.get("halo2").unwrap().roles["vehicle.warthog"]);
+    let steps = crate::facets::resolve(&resolved, target, true).unwrap();
+    for role in ["weapon.rifle.automatic", "weapon.pistol", "weapon.shotgun", "weapon.sniper"] {
+        let step = steps.iter().find(|step| step.role == role && step.facet == "weapon.hud").unwrap();
+        assert!(step.rung.fills(), "{role} must normalize source zoom through the HUD ladder");
+        assert_eq!(step.home, "halo2");
+        assert!(step.donor.as_ref().unwrap().path.starts_with("objects\\"));
+    }
+    let no_players: BTreeSet<_> = held.into_iter().filter(|key| !key.path.starts_with(r"campaign-evolved\objects\characters\")).collect();
+    let absent = resolve(sandboxes(), &no_players).unwrap();
+    assert!(absent.get("campaign-evolved").is_none());
+    assert!(absent.unoffered.iter().any(|id| id == "campaign-evolved"));
+}
 
 /// The registered game a sandbox word names (`crate::register_games`).
 fn game(word: &str) -> Game {

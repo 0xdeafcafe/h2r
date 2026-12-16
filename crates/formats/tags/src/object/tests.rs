@@ -170,7 +170,8 @@ fn fixture() -> Fixture {
 impl Fixture {
     fn poke(&mut self, addr: u32, v: u32) {
         let at = (addr - BASE) as usize;
-        std::sync::Arc::make_mut(&mut self.ctx.meta.bytes)[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        std::sync::Arc::make_mut(&mut self.ctx.meta.bytes)[at..at + 4]
+            .copy_from_slice(&v.to_le_bytes());
     }
 }
 
@@ -264,7 +265,10 @@ fn only_a_null_permutation_with_a_negative_one_index_hides_the_region() {
     f.poke(perm, 0);
     assert!(hidden(&f));
     f.poke(perm + 4, 0);
-    assert!(!hidden(&f), "a null name alone cannot excuse a missing section");
+    assert!(
+        !hidden(&f),
+        "a null name alone cannot excuse a missing section"
+    );
 }
 
 #[test]
@@ -375,10 +379,12 @@ fn budgets_bound_aliased_amplification() {
     let mut f = fixture();
     // 20 predicted resources all reading the same eight bytes inside the effe.
     let at = (f.effe - BASE) as usize;
-    std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + 4..at + 8].copy_from_slice(&EFFE.0.to_le_bytes());
+    std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + 4..at + 8]
+        .copy_from_slice(&EFFE.0.to_le_bytes());
     let fill = f.ctx.meta.bytes[at..at + 8].to_vec();
     for i in 1..8 {
-        std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + i * 8..at + i * 8 + 8].copy_from_slice(&fill);
+        std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + i * 8..at + i * 8 + 8]
+            .copy_from_slice(&fill);
     }
     f.poke(f.scen + 0xb4, 8);
     f.poke(f.scen + 0xb8, f.effe);
@@ -477,6 +483,69 @@ fn unsupported_group_and_short_tags() {
     ));
     f.ctx.catalog.tags.get_mut(&SCEN.0).unwrap().location = Some((f.scen, 0x40));
     assert!(matches!(f.ctx.decode(SCEN), Err(Error::RecordSize { .. })));
+}
+
+#[test]
+fn object_root_alias_resolves_shared_payload_and_preserves_requested_identity() {
+    let mut f = fixture();
+    let alias = TagId(0xabcd0009);
+    let mut tag = f.ctx.catalog.get(SCEN).unwrap().clone();
+    tag.id = alias;
+    tag.name = Some("invented\\shared_role".into());
+    tag.location = Some((f.scen, 0));
+    f.ctx.catalog.tags.insert(alias.0, tag);
+    assert_eq!(f.ctx.catalog.root_tag(alias).unwrap().id, SCEN);
+    let canonical = f.ctx.resolve_object(SCEN).unwrap();
+    let resolved = f.ctx.resolve_object(alias).unwrap();
+    assert_eq!(resolved.tag.id, alias);
+    assert_eq!(resolved.tag.name.as_deref(), Some("invented\\shared_role"));
+    assert_eq!(resolved.tag.size, canonical.tag.size);
+    assert_eq!(resolved.header.model, canonical.header.model);
+    assert_eq!(resolved.model.unwrap().render_model.unwrap().id, MODE);
+    assert_eq!(
+        f.ctx.catalog.get(alias).unwrap().location,
+        Some((f.scen, 0)),
+        "decoding does not materialize or rewrite the alias"
+    );
+}
+
+#[test]
+fn object_root_alias_refuses_missing_wrong_class_interior_and_ambiguous_owners() {
+    for change in 0..4 {
+        let mut f = fixture();
+        let alias = TagId(0xabcd0009);
+        let mut tag = f.ctx.catalog.get(SCEN).unwrap().clone();
+        tag.id = alias;
+        tag.location = Some((f.scen, 0));
+        f.ctx.catalog.tags.insert(alias.0, tag);
+        match change {
+            0 => {
+                f.ctx.catalog.tags.remove(&SCEN.0);
+            }
+            1 => {
+                f.ctx.catalog.tags.get_mut(&SCEN.0).unwrap().group = FourCC(*b"weap");
+            }
+            2 => {
+                f.ctx.catalog.tags.get_mut(&alias.0).unwrap().location = Some((f.scen + 4, 0));
+            }
+            3 => {
+                let mut other = f.ctx.catalog.get(SCEN).unwrap().clone();
+                other.id = TagId(0xabcd000a);
+                f.ctx.catalog.tags.insert(other.id.0, other);
+            }
+            _ => unreachable!(),
+        }
+        let error = f.ctx.decode(alias).unwrap_err();
+        let expected = if change == 3 {
+            "zero-sized object-family tag has ambiguous root owners"
+        } else {
+            "zero-sized object-family tag has no same-class root owner"
+        };
+        assert!(
+            matches!(error,Error::Invalid(message) if message==expected),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]
@@ -587,7 +656,8 @@ fn element_budget_is_shared_across_blocks() {
     // total, no block larger than three.
     let at = (f.effe - BASE) as usize;
     for i in 0..3 {
-        std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + i * 8 + 4..at + i * 8 + 8].copy_from_slice(&EFFE.0.to_le_bytes());
+        std::sync::Arc::make_mut(&mut f.ctx.meta.bytes)[at + i * 8 + 4..at + i * 8 + 8]
+            .copy_from_slice(&EFFE.0.to_le_bytes());
     }
     f.poke(f.scen + 0xb4, 3);
     f.poke(f.scen + 0xb8, f.effe);

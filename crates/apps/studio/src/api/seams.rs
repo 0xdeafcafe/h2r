@@ -142,6 +142,7 @@ pub fn register(api: &mut Api) {
     // The Extract tool: tags out as standard files.
     api.register(Box::new(super::extract::ExtractApi));
     api.register(Box::new(super::campaign_evolved_import::EvolvedImportApi));
+    api.register(Box::new(super::sandbox_preview::SandboxPreview));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.

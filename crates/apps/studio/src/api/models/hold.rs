@@ -60,7 +60,11 @@ pub(super) fn labels(ctx: &Context, weap: TagId) -> Result<(String, String), Str
 /// The `idle` action the engine's lookup finds for `class` and `kind` in
 /// `tree`, or why there is none (the label asked for, and the classes
 /// the graph has under the mode).
-pub(super) fn pick<'t>(tree: &'t [TreeEntry], class: &str, kind: &str) -> Result<&'t TreeEntry, String> {
+pub(super) fn pick<'t>(
+    tree: &'t [TreeEntry],
+    class: &str,
+    kind: &str,
+) -> Result<&'t TreeEntry, String> {
     if let Some(e) = face::find(tree, [MODE, class, kind], ACTION, false) {
         return Ok(e);
     }
@@ -138,10 +142,12 @@ pub(super) fn sample(
         }
         &inherited
     };
-    let animation = owner
-        .animations
-        .get(index)
-        .ok_or_else(|| Refused::Fails(format!("{path} names animation {index}, past the graph's {}", owner.animations.len())))?;
+    let animation = owner.animations.get(index).ok_or_else(|| {
+        Refused::Fails(format!(
+            "{path} names animation {index}, past the graph's {}",
+            owner.animations.len()
+        ))
+    })?;
     if animation.anim_type != AnimationType::Base {
         return Err(Refused::Fails(format!("{path} is not a base animation")));
     }
@@ -153,12 +159,19 @@ pub(super) fn sample(
         .map_err(|e| Refused::Fails(format!("{path}: {e}")))?;
     let nodes = posed_nodes(&body.skeleton, &pose, &Matrix::IDENTITY)
         .map_err(|e| Refused::Fails(format!("{path} on the biped's model: {e}")))?;
-    Ok(Held { nodes, path, fallback })
+    Ok(Held {
+        nodes,
+        path,
+        fallback,
+    })
 }
 
 /// The `jmad` tag `id`, decoded in the map's metadata.
 fn decode(ctx: &Context, id: TagId) -> Result<AnimationGraph, String> {
-    let tag = ctx.catalog.get(id).ok_or("the animation graph is not in the map")?;
+    let tag = ctx
+        .catalog
+        .get(id)
+        .ok_or("the animation graph is not in the map")?;
     if tag.group != FourCC(*b"jmad") {
         return Err("the model's animation is not a jmad".into());
     }
@@ -196,8 +209,16 @@ mod tests {
     #[test]
     fn the_idle_is_looked_up_by_class_then_type_with_any_after_exact() {
         let t = tree();
-        assert_eq!(pick(&t, "rifle", "smg").unwrap().animation, 1, "exact type first");
-        assert_eq!(pick(&t, "rifle", "br").unwrap().animation, 0, "then any for the type");
+        assert_eq!(
+            pick(&t, "rifle", "smg").unwrap().animation,
+            1,
+            "exact type first"
+        );
+        assert_eq!(
+            pick(&t, "rifle", "br").unwrap().animation,
+            0,
+            "then any for the type"
+        );
         assert_eq!(pick(&t, "pistol", "any").unwrap().animation, 2);
     }
 

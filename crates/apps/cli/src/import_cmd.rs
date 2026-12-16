@@ -168,6 +168,7 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
         parts.insert(0, Part::Halo2);
     }
     if parts.is_empty() {
+        campaign_evolved_at_start(data);
         return Vec::new();
     }
     let mut real = Import::from_snapshot(&snapshot, data.to_owned());
@@ -188,6 +189,7 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
                 });
                 lines.iter().for_each(|line| say(line));
             }
+            campaign_evolved_at_start(data);
             // Multiplayer maps first: they are what a quick game picks.
             let mut later: Vec<String> = real.deferred.iter().cloned().collect();
             later.sort_by_key(|l| crate::h3_store_import::campaign_level(l));
@@ -204,6 +206,25 @@ pub fn at_start(disc: &Path, data: &Path, enable: Enable, no_import: bool) -> Ve
             eprintln!("import: stopped; the game starts with what is there");
             Vec::new()
         }
+    }
+}
+
+/// A source explicitly imported in Studio or the CLI is shared with the game.
+/// This follows the base-store import, and the caller's startup switch check.
+fn campaign_evolved_at_start(data: &Path) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let store = content::store::tags_root(data);
+        let converted = campaign_evolved_import::automatic::import_registered(&store)?;
+        if let Some(report) = converted {
+            let tags = boot::finish_stamp::refresh_levels(data, boot::store_status::build_levels_index)?;
+            eprintln!("import: campaign-evolved: refreshed {} content records; {tags} tags indexed", report.objects.len());
+        }
+        Ok::<(), String>(())
+    }));
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => eprintln!("import: campaign-evolved: {error}; keeping installed content, retrying next start"),
+        Err(_) => eprintln!("import: campaign-evolved: converter stopped; keeping installed content, retrying next start"),
     }
 }
 

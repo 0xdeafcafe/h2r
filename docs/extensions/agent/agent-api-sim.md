@@ -266,10 +266,25 @@ intent, deploys nobody and refuses redirects.
 **Native crews** require `native_ready`. Check `native_refusal` if unavailable.
 Use `traversal: true` to disable the bot pilot, `squad_size` from 1 to 13
 for the defender count, no arrivals,
-the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
+the six solved `to_deck` points and `native: {commit, generation, start, deck, formation?}`.
+
 Use the commit of the last acknowledged portal removal. From the destination's
-original `walk` receipt copy `generation`, `crew` into `native.start` and
+original `walk` receipt copy `generation`, `start` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
+
+The Marine holds the flat start. The `crew` point on the upper ramp
+is a sightline witness. The host checks all distinct selectable positions
+when binding the walk and checks the chosen ones again at placement.
+
+| Formation | Arrival | First three sentry depths below the crest in world units |
+|---|---|---|
+| 0 (default) | Split, deck or relay | 12, 21, 30 |
+| 1 | Split, yard | 27, 33, 21 |
+| 2 | Switchback, deck or relay | 9, 15, 21 |
+| 3 | Switchback, yard | 18, 30, 9 |
+
+Other values are refused. Formation changes preserve the squad bank,
+class assignments and the separate orders for each floor.
 
 Native `reward_room` requests an extra pickup behind the shutter.
 `native.pickups` records room, position, item, tag, object and error for

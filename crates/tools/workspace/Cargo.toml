@@ -108,6 +108,7 @@ tag-defs-data.workspace = true
 h1-game.workspace = true
 h2-game.workspace = true
 h3-game.workspace = true
+campaign-evolved-game.workspace = true
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).

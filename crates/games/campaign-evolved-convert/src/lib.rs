@@ -4,6 +4,16 @@
 //! stand-in exists to develop the conversion route before tag decoding.
 
 pub mod source;
+pub mod player;
+pub mod weapon;
+pub mod texture;
+pub mod animation;
+pub mod visual;
+pub mod rig;
+pub mod rig_compact;
+pub mod rig_attachment;
+pub mod markers;
+pub mod hud;
 
 /// One scenario, with a named structure for each source BSP.
 #[derive(Clone, Debug, PartialEq)]

@@ -7,8 +7,8 @@
 //! Wire records are in `schema.rs` (render_model section). Evidence is in
 //! docs/formats/map/map-format.md, "Render-model geometry". Unknown vertex types are kept
 //! as bytes, never guessed.
-use crate::decode::Payload;
 use crate::bytes::u32_at;
+use crate::decode::Payload;
 use crate::geometry::{
     self, Compression, GeometryBlockInfo, RawSource, SectionLayout, TagView, Vertices,
     decode_section, load_block,
@@ -39,6 +39,13 @@ pub const MODEL_SECTION: SectionLayout = SectionLayout {
 };
 /// Node-map block field in [`MODEL_SECTION`] (u8 elements).
 const NODE_MAP: u16 = 0x64;
+
+/// Region slots available in the canonical native object's permutation state.
+/// This runtime budget does not restrict wire decoding or model inspection.
+pub const NATIVE_OBJECT_REGION_LIMIT: usize = 16;
+/// Node capacity of the native first-person matrix and pose banks. World
+/// object poses use dynamic storage and do not inherit this first-person bound.
+pub const NATIVE_FIRST_PERSON_NODE_LIMIT: usize = 64;
 /// Offset of the geometry block info inside a `ModeSection` record.
 const BLOCK_INFO: usize = 0x38;
 /// V: the block info's runtime block is the 8 bytes at section +0x30, whose
@@ -90,7 +97,11 @@ const PRT_BLOCK: usize = 0x74;
 const PRT_ELEMENT: usize = 0x58;
 const PRT_GEOMETRY: usize = 0x34;
 
-fn read_prt(view: &TagView<'_>, header: &[u8], raw: &mut dyn RawSource) -> Option<std::result::Result<PrtGeometry, String>> {
+fn read_prt(
+    view: &TagView<'_>,
+    header: &[u8],
+    raw: &mut dyn RawSource,
+) -> Option<std::result::Result<PrtGeometry, String>> {
     use crate::geometry::ResourceKind;
     let elements = match view.block(header, PRT_BLOCK, PRT_ELEMENT) {
         Ok(elements) => elements,
@@ -98,9 +109,15 @@ fn read_prt(view: &TagView<'_>, header: &[u8], raw: &mut dyn RawSource) -> Optio
     };
     let element = elements.first()?;
     let mut read = || -> std::result::Result<PrtGeometry, String> {
-        let info = GeometryBlockInfo::decode(view, element, PRT_GEOMETRY).map_err(|e| e.to_string())?;
-        let block = load_block(&info, raw).map_err(|e| e.to_string())?.ok_or("the PRT block names no raw block")?;
-        let descriptor = block.section().get(..12).ok_or("the PRT vertex descriptor is truncated")?;
+        let info =
+            GeometryBlockInfo::decode(view, element, PRT_GEOMETRY).map_err(|e| e.to_string())?;
+        let block = load_block(&info, raw)
+            .map_err(|e| e.to_string())?
+            .ok_or("the PRT block names no raw block")?;
+        let descriptor = block
+            .section()
+            .get(..12)
+            .ok_or("the PRT vertex descriptor is truncated")?;
         let [kind, stride] = [descriptor[0], descriptor[1]];
         let offset = u32_at(descriptor, 8) as usize;
         let resource = block
@@ -109,8 +126,14 @@ fn read_prt(view: &TagView<'_>, header: &[u8], raw: &mut dyn RawSource) -> Optio
             .find(|r| r.kind == ResourceKind::VertexBuffer && r.field_offset == 0)
             .and_then(|r| block.resource(r))
             .ok_or("the PRT block has no vertex buffer resource")?;
-        let vertices = resource.get(offset..).ok_or("the PRT descriptor's offset is past its buffer")?;
-        Ok(PrtGeometry { kind, stride, vertices: vertices.to_vec() })
+        let vertices = resource
+            .get(offset..)
+            .ok_or("the PRT descriptor's offset is past its buffer")?;
+        Ok(PrtGeometry {
+            kind,
+            stride,
+            vertices: vertices.to_vec(),
+        })
     };
     Some(read())
 }
@@ -194,13 +217,8 @@ impl RenderModelGeometry {
         raw: &mut dyn RawSource,
         meta: Option<&crate::object::Metadata>,
     ) -> Result<Self> {
-        let tag = map.tag(id)?.clone();
-        if tag.group.0 != *b"mode" {
-            return Err(Error::UnsupportedGroup(tag.group));
-        }
-        let location = tag.location.ok_or(map::Error::NoTagData)?;
-        let bytes = map.read_tag_bytes(id)?;
-        match Self::decode(map, id, &bytes, location, 0, raw) {
+        let (bytes, location, owner) = model_payload(map, id)?;
+        match Self::decode(map, id, owner, &bytes, location, 0, raw) {
             Err(e) if outside_payload(&e) => {
                 let read;
                 let meta = match meta {
@@ -222,7 +240,7 @@ impl RenderModelGeometry {
                         .map_err(|_| Error::Invalid("metadata too large"))?,
                     space: location.space,
                 };
-                Self::decode(map, id, &meta.bytes, whole, root, raw)
+                Self::decode(map, id, owner, &meta.bytes, whole, root, raw)
             }
             other => other,
         }
@@ -233,6 +251,7 @@ impl RenderModelGeometry {
     fn decode<R: Read + Seek>(
         map: &mut Map<R>,
         id: TagId,
+        owner: TagId,
         bytes: &[u8],
         location: map::TagLocation,
         root: usize,
@@ -326,7 +345,7 @@ impl RenderModelGeometry {
         }
 
         let ctx = SectionContext {
-            owner: id,
+            owner,
             compression: compression.as_ref().map(|c| Compression {
                 position: c.position_bounds,
                 texcoord: c.texcoord_bounds,
@@ -367,7 +386,9 @@ impl RenderModelGeometry {
                 })?;
             sections.push(section);
         }
-        let prt = bytes.get(root..).and_then(|header| read_prt(&view, header, raw));
+        let prt = bytes
+            .get(root..)
+            .and_then(|header| read_prt(&view, header, raw));
         Ok(Self {
             id,
             name,
@@ -383,7 +404,6 @@ impl RenderModelGeometry {
             validation: v,
         })
     }
-
 }
 
 /// A `mode` tag's material shaders, in material order (index `i` is
@@ -397,12 +417,7 @@ pub fn material_shaders<R: Read + Seek>(
     id: TagId,
     meta: Option<&crate::object::Metadata>,
 ) -> Result<Vec<TagId>> {
-    let tag = map.tag(id)?.clone();
-    if tag.group.0 != *b"mode" {
-        return Err(Error::UnsupportedGroup(tag.group));
-    }
-    let location = tag.location.ok_or(map::Error::NoTagData)?;
-    let bytes = map.read_tag_bytes(id)?;
+    let (bytes, location, _) = model_payload(map, id)?;
     let read = |bytes: &[u8], location: map::TagLocation, root: usize| -> Result<Vec<TagId>> {
         let p = Payload {
             bytes,
@@ -413,10 +428,12 @@ pub fn material_shaders<R: Read + Seek>(
         let view = TagView::new(bytes, location.address);
         let mut v = Validation::default();
         let header: ModeGeometryHeader = p.record(root, &mut v)?;
-        Ok(elements::<ModeMaterial>(&p, &view, header.materials, &mut v)?
-            .into_iter()
-            .map(|(m, _)| m.shader.id)
-            .collect())
+        Ok(
+            elements::<ModeMaterial>(&p, &view, header.materials, &mut v)?
+                .into_iter()
+                .map(|(m, _)| m.shader.id)
+                .collect(),
+        )
     };
     match read(&bytes, location, 0) {
         Err(e) if outside_payload(&e) => {
@@ -429,13 +446,52 @@ pub fn material_shaders<R: Read + Seek>(
                 .ok_or(Error::Invalid("render model outside the metadata"))?;
             let whole = map::TagLocation {
                 address: meta.base,
-                size: u32::try_from(meta.bytes.len()).map_err(|_| Error::Invalid("metadata too large"))?,
+                size: u32::try_from(meta.bytes.len())
+                    .map_err(|_| Error::Invalid("metadata too large"))?,
                 space: location.space,
             };
             read(&meta.bytes, whole, root)
         }
         other => other,
     }
+}
+
+/// A zero-sized root alias names the same stored model as an owning tag.
+/// Resolve only an exact same-class/address-space identity, and retain the
+/// actual owner datum for geometry resource validation. The caller's model
+/// identity remains distinct; no payload bytes or raw resources are copied.
+fn model_payload<R: Read + Seek>(
+    map: &mut Map<R>,
+    id: TagId,
+) -> Result<(Vec<u8>, map::TagLocation, TagId)> {
+    let tag = map.tag(id)?.clone();
+    if tag.group.0 != *b"mode" {
+        return Err(Error::UnsupportedGroup(tag.group));
+    }
+    let location = tag.location.ok_or(map::Error::NoTagData)?;
+    let owner = if location.size == 0 {
+        let mut owners = map.tags().iter().filter_map(|candidate| {
+            let other = candidate.location?;
+            (candidate.group == tag.group
+                && other.address == location.address
+                && other.space == location.space
+                && other.size != 0)
+                .then_some(candidate.id)
+        });
+        let owner = owners.next().ok_or(Error::Invalid(
+            "zero-sized render model has no same-class root owner",
+        ))?;
+        if owners.next().is_some() {
+            return Err(Error::Invalid(
+                "zero-sized render model has ambiguous root owners",
+            ));
+        }
+        owner
+    } else {
+        id
+    };
+    let location = map.tag(owner)?.location.ok_or(map::Error::NoTagData)?;
+    Ok((map.read_tag_bytes(owner)?, location, owner))
 }
 
 /// A block the tag points at lies outside the bytes it was decoded from, or
@@ -556,7 +612,10 @@ fn read_section(
         .into_iter()
         .map(|b| b[0])
         .collect();
-    if node_map.iter().any(|&n| usize::from(n) >= ctx.node_count + ctx.max_blends) {
+    if node_map
+        .iter()
+        .any(|&n| usize::from(n) >= ctx.node_count + ctx.max_blends)
+    {
         return Err(Error::Invalid("node map entry out of range"));
     }
     let flags = wire.compression_flags.0;

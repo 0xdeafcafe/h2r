@@ -1,13 +1,12 @@
 //! Halo: Campaign Evolved's manifest: its answer to every engine capability,
 //! as today's code behaves ([game-capabilities.md](../../../../docs/dev/game-capabilities.md)).
 //!
-//! The game's objects are Halo CE's tags under CE's paths, and none is
-//! converted in its own right. The import places the Halo 1 object a
-//! placement's path resolves to, a named Halo 1 stand-in, or nothing
-//! ([import.md](../../../../docs/games/campaign-evolved/import.md)), and the level's
-//! player is Halo 2's. So every capability an object crosses is borrowed from
-//! the game whose object runs, every answer but the world's own is owed, and
-//! the note says what runs instead.
+//! The player-weapons import fills compatible source weapon and player
+//! numbers, geometry, textures and Blam graphs into canonical host forms.
+//! Independent FP weapon mechanics, Unreal effects, damage and HUD retain
+//! explicit host/owed routes. It registers no new simulation step.
+//! E10's world import still places Halo 1 donors under their own identities
+//! ([import.md](../../../../docs/games/campaign-evolved/import.md)).
 
 use game_registry::{Capability, Game, Health, Hud, Reply, Store};
 
@@ -19,7 +18,7 @@ pub struct CampaignEvolved;
 pub static GAME: CampaignEvolved = CampaignEvolved;
 
 /// What stands in for every object capability: the import's placements.
-const PLACED: &str = "no object of this game's own is converted: a placement takes the Halo 1 object its path resolves to, a named stand-in, or nothing (docs/games/campaign-evolved/import.md)";
+const PLACED: &str = "E10 placements take Halo 1 objects or named stand-ins; source player/weapons retain declared host damage, effects and physical routes (docs/games/campaign-evolved/import.md)";
 
 /// Adds Halo: Campaign Evolved to the process's game registry.
 pub fn register() {
@@ -64,13 +63,13 @@ impl Game for CampaignEvolved {
     #[deny(clippy::wildcard_enum_match_arm)]
     fn answer(&self, capability: Capability) -> Reply {
         match capability {
-            Capability::UnitMovement => Reply::borrow(PLACED).owed(),
-            Capability::UnitAnimation => Reply::borrow(PLACED).owed(),
+            Capability::UnitMovement => Reply::host("source player jump, landing and slope numbers in canonical bipd; host motor and inline capsule; source sprint and movement curves unconverted").owed(),
+            Capability::UnitAnimation => Reply::host("source rigs, markers, hands and Blam graphs use canonical host animation; frozen FP weapon attachment aligns declared marker forwards with quaternion-projected up as a host approximation; independent UE weapon mechanics, IK and overlay routing remain owed").owed(),
             Capability::UnitDualWield => {
-                Reply::borrow("the level runs under the halo2 sandbox; a placed object answers by its own game").owed()
+                Reply::host("source player graphs provide single-weapon modes; dual-wield mixes require a compatible named-mode retarget, otherwise the sandbox build refuses; the source Weapons set disables dual wield").owed()
             }
             Capability::UnitHealth => {
-                Reply::borrow("the sandbox's health model on the placed object; none of its bipeds is converted").owed()
+                Reply::host("source player models retain whitelisted host vitality scalars and use the sandbox's health model; source section-based vitality and indexed hit responses are not converted").owed()
             }
             Capability::UnitHitAftermath => Reply::borrow(PLACED).owed(),
             Capability::Gravity => Reply::host("the world's gravity; no scale registered"),
@@ -78,16 +77,16 @@ impl Game for CampaignEvolved {
             Capability::Grenades => Reply::borrow(PLACED).owed(),
             Capability::GrenadeLaunch => Reply::host("Halo 2's release"),
             Capability::Equipment => {
-                Reply::borrow("its equipment placements resolve to Halo 1's (docs/games/campaign-evolved/import.md)").owed()
+                Reply::borrow("E10 places Halo 1 equipment; the weapon/player set aliases existing Halo 2 pickups without duplicating payloads; source equipment is not converted (docs/games/campaign-evolved/import.md)").owed()
             }
-            Capability::WeaponFire => Reply::borrow(
-                "its weapon placements resolve to Halo 1's weapons or a named stand-in; its own weapon tags are not converted (docs/games/campaign-evolved/import.md)",
+            Capability::WeaponFire => Reply::host(
+                "source assault rifle, magnum, shotgun and sniper fill canonical magazines, triggers and barrels; host firing, damage and effects; source Blam arms animation with independent UE weapon mechanics held in rest pose; source curves and other weapons owed (docs/games/campaign-evolved/import.md)",
             )
             .owed(),
             Capability::WeaponDualWield => {
-                Reply::borrow("as the placed weapon's game answers; none of its own dual weapons is converted").owed()
+                Reply::off("the source weapon/player set is single-wield; the sandbox resolver clears dual-wield flags, including borrowed pickups")
             }
-            Capability::Projectiles => Reply::borrow(PLACED).owed(),
+            Capability::Projectiles => Reply::host("source weapon projectiles fill canonical velocity, gravity, range and timer fields; source-only flight rules owed, damage and effects borrowed from host donors").owed(),
             Capability::VehicleDrive => {
                 Reply::borrow("its vehicle placements resolve to Halo 1's vehicles, driven by their own step (docs/games/campaign-evolved/import.md)").owed()
             }
@@ -102,7 +101,7 @@ impl Game for CampaignEvolved {
                 Reply::borrow("its machines and controls are placed as named stand-ins; none of its own device rules is converted (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::Hud => {
-                Reply::host("Halo 2's campaign HUD; its chud tags are not converted (docs/games/campaign-evolved/import.md)").owed()
+                Reply::host("Halo 2's player and weapon HUDs, with scope/label refits; source chud layout is decoded but its Unreal artwork is not converted (docs/games/campaign-evolved/import.md)").owed()
             }
             Capability::HudDualWield => Reply::host("Halo 2's dual panels").owed(),
             Capability::HudHealth => Reply::host("Halo 2's; the level runs without a health model").owed(),
@@ -117,5 +116,7 @@ mod tests {
     #[test]
     fn answers_keep_the_rules() {
         assert_eq!(GAME.problems(), []);
+        assert_eq!(GAME.answer(Capability::WeaponDualWield).answer, game_registry::Answer::Off);
+        assert_eq!(GAME.answer(Capability::UnitDualWield).state, game_registry::State::Owed);
     }
 }

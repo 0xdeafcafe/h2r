@@ -142,10 +142,10 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
             && zone
                 .starts
                 .iter()
-                .zip([-12.5, -11., -8.5, -5.5, -2.5, 0.5])
+                .zip([-51.5, -50.5, -8.5, -5.5, -2.5, 0.5])
                 .all(|(&([px, py, pz], frame), dx)| {
-                    let dz = (dx + 10_f32).min(0.) * (3.5 / 36.);
-                    frame == u16::MAX && px == x + dx && py == y && (pz - z - dz).abs() < 0.001
+                    let floor = if dx < -10. { 4. } else { z };
+                    frame == u16::MAX && px == x + dx && py == y && (pz - floor).abs() < 0.001
                 })
     });
     let zone = matches.next().ok_or("no campaign zone on the bound ramp")?;
@@ -350,11 +350,11 @@ mod tests {
         let deck = [338., 23., 7.5];
         let zone = guest::KitZone {
             index: 0,
-            point: [326., 23., 7.3],
+            point: [287., 23., 4.],
             roles: 0,
             starts: [
-                [325.5, 23., 7.5 - 2.5 * 3.5 / 36.],
-                [327., 23., 7.5 - 3.5 / 36.],
+                [286.5, 23., 4.],
+                [287.5, 23., 4.],
                 [329.5, 23., 7.5],
                 [332.5, 23., 7.5],
                 [335.5, 23., 7.5],

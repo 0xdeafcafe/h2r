@@ -243,6 +243,22 @@ fn stop_is_refused_for_a_game_studio_did_not_start() {
 }
 
 #[test]
+fn stop_accepts_a_tracked_owned_child_before_a_session_connects() {
+    for state in ["connecting", "lost"] {
+        let t = Temp::new(&format!("game-stop-owned-{state}"));
+        let mut app = app(&t);
+        let mut api = Api::new();
+        app.pairing.published = Some(json!({"state":state}));
+        let mut view = crate::play::Play::new().link_view(&app);
+        view.can_stop = true;
+        app.pairing.link = Some(std::sync::Arc::new(view));
+        assert!(app.pairing.resolver.current().is_none());
+        assert_eq!(call(&mut api, &mut app, m::GAME_STOP, Value::Null)["requested"], true);
+        assert_eq!(app.pairing.requests, [crate::play::pair::Request::EndGame]);
+    }
+}
+
+#[test]
 fn start_and_stop_leave_requests_for_the_window() {
     use crate::play::pair::Request;
     let t = Temp::new("game-start-stop");
@@ -544,6 +560,43 @@ fn wait_frame_called_directly_answers_the_picture_now() {
             "{params}"
         );
     }
+}
+
+#[test]
+fn renamed_loose_map_cache_identity_allows_level_frames_and_play_controls() {
+    let t = Temp::new("game-renamed-cache-ready");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(app.loaded_map(), Some("example"));
+    assert_eq!(app.session.source_identity().unwrap().0, "fixture");
+    let (_game, picture) = fake(&t, 2);
+    app.pairing.picture = Some(picture);
+    app.pairing.published = Some(json!({"state":"connected","map":"fixture","stance":"edit"}));
+    let mut view = crate::play::Play::new().link_view(&app);
+    view.paired = true;
+    view.own = Some(crate::play::OwnGame {
+        level: "fixture".into(), socket: t.path("own.sock").display().to_string(),
+        editor: true, forge: false, running: true,
+    });
+    app.pairing.link = Some(std::sync::Arc::new(view));
+    let at = agent_proto::At {
+        tick: Some(100), ticks: 100, activation: 1, map_ticks: 100, present: 1,
+        map: Some("fixture".into()), mode: Some("multiplayer".into()), bsp: Some(0),
+        phase: agent_proto::Phase::Gameplay, paused: false, boundary: agent_proto::Boundary::Tick,
+    };
+    app.pairing.cut.observe(&at, false);
+    let ready = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms":0,"level":true}));
+    assert_eq!(ready["ready"], true, "the frame is on the source cache's native level");
+    assert_eq!(app.world_json()["here"], "example", "document/edit identities keep the file name");
+    assert_eq!(app.world_json()["game"]["map"], "fixture", "the game keeps its reported native identity");
+    assert_eq!(call(&mut api, &mut app, m::GAME_MODE, json!({"mode":"play"}))["requested"], true);
+    app.pairing.requests.clear();
+
+    app.pairing.published.as_mut().unwrap()["map"] = json!("ascension");
+    let other = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms":0,"level":true}));
+    assert_eq!(other["ready"], false, "a different native map is not accepted");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_MODE, json!({"mode":"play"}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
 }
 
 /// The window's loop between frames, while `done` is not yet so.

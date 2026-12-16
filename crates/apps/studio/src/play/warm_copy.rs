@@ -273,7 +273,7 @@ impl Play {
             let disc = app.source().and_then(launch::source_disc);
             let disc_level = disc.is_some() && app.source().is_some_and(|s| s.location(&level).is_ok());
             if (store || disc_level)
-                && disc.or_else(|| editor_core::default_disc(None)).as_ref() == Some(&o.launch.disc)
+                && app.play_disc().as_ref() == Some(&o.launch.disc)
                 && o.launch.socket == launch::socket_for_launch(self.launches + 1)
                 && matches!(o.child.try_wait(), Ok(None))
             {
@@ -315,7 +315,7 @@ impl Play {
         if !store && !disc_level {
             return Ok(None);
         }
-        let Some(disc) = source_disc.or_else(|| editor_core::default_disc(None)) else { return Ok(None) };
+        let Some(disc) = app.play_disc() else { return Ok(None) };
         let Some(h2) = launch::find_h2(Some(Path::new(self.h2_path.trim()))) else { return Ok(None) };
         let n = self.launches + 1;
         let socket = launch::socket_for_launch(n);

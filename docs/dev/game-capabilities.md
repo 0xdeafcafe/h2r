@@ -64,9 +64,17 @@ Built: `game_registry` (`crates/engine/game-registry`, guest-free, names no
 game) and one manifest crate per game, `h1-game`, `h2-game`, `h3-game`,
 `campaign-evolved-game`, each answering as today's code behaves.
 
-Campaign Evolved answers every capability an object crosses `borrow`, and
-owes it: none of its objects is converted in its own right, and a placement
-takes the Halo 1 object its path resolves to
+Campaign Evolved's partial player and weapon fills answer compatible
+movement, firing and projectile flight `host/owed`: source tuning fills canonical Halo 2 fields,
+while source movement curves, weapon accuracy curves and other unconverted
+behaviour remain named gaps. Source geometry, textures, rigs and Blam graphs
+use canonical host rendering and animation. FP weapon geometry attaches in
+its rest pose; independent UE weapon mechanics remain owed. Damage, effects,
+physical routes and HUDs retain declared host dependencies.
+
+No Evolved runtime step is registered.
+The E10 world importer answers its object placements by their donor's game:
+a placement takes the Halo 1 object its path resolves to
 ([../games/campaign-evolved/import.md](../games/campaign-evolved/import.md)).
 
 ```rust

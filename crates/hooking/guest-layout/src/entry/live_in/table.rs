@@ -52,6 +52,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00040890, 0, EBX | ESI | EDI, EBX | ESI | EDI), // render-frame
     (0x00042cf0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // render-frame
     (0x00043740, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // render-frame
+    (0x00043890, 0, 0, ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x0004f010, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
     (0x000501e0, ECX | EDX | ESI, ECX | EDX | ESI, ECX | EDX | ESI), // native-particles
     (0x000508d0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
@@ -66,7 +67,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00067ee0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x00067f60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x0006ac30, EAX | EBX, EAX | EBX, EAX | ECX | EBX | ESI | EDI), // sim-tick
-    (0x0006b380, ESI, ESI, ESI), // render-frame
+    (0x0006b380, ESI, ESI, ESI), // render-frame, sim-native
     (0x0006c7e0, 0, ECX, ECX | EBX), // live-join-link
     (0x0006cb60, 0, EBX | EDI, EAX | EDX | EBX | ESI | EDI), // display
     (0x0006d210, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // live-join-link
@@ -74,7 +75,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00084f30, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-tick
     (0x000850c0, EAX, EAX, EAX), // sim-tick
     (0x000860b0, ECX | EBX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-tick
+    (0x0008a110, 0, 0, EBX | ESI | EDI), // sim-native
     (0x000a5a60, ECX, ECX, ECX | EBX | ESI | EDI), // creature-probe
+    (0x000a74c0, ESI | EDI, ESI | EDI, ESI | EDI), // sim-native
     (0x000a7640, EAX, EAX | EDX, EAX | EDX), // sim-effects-parts
     (0x000a7670, EAX, EAX, EAX | ECX), // sim-native
     (0x000a76b0, 0, EDX, EDX | EBX), // sim-native
@@ -86,9 +89,14 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000a7cd0, EAX, EAX, EAX), // sim-native
     (0x000a7d50, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000a80f0, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000a8360, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000a84e0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000a85c0, EAX | EDX | ESI, EAX | EDX | EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // sim-native
+    (0x000a87a0, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x000a8950, ECX | EDX, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x000a8a30, ECX | EDX, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x000a8e90, 0, ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000a8ee0, ECX | EDX | ESI, ECX | EDX | ESI, ECX | EDX | ESI), // sim-native
     (0x000a9120, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000a91c0, EBX | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000a9440, EAX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
@@ -108,7 +116,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b67a0, ECX, ECX, ECX), // sim-native
     (0x000b7290, EDI, EBX | EDI, EBX | EDI), // hs-runtime
     (0x000b7300, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
-    (0x000b7360, EAX, EAX, EAX), // h1-ai-control, hs-runtime, sim-native, sim-tick, skulls-custom
+    (0x000b7360, EAX, EAX, EAX), // agent-calls, h1-ai-control, hs-runtime, sim-native, sim-tick, skulls-custom
     (0x000b7430, 0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // firefight, h1-ai-control, rules, sim-native
     (0x000b75a0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // agent-calls, cheats, creature-probe, grunt-carry, h1-command-atoms, hs-runtime, sim-native
     (0x000b7740, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
@@ -121,17 +129,19 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b8540, 0, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, firefight, hs-runtime, netgame-equipment, rules, sim-native, sim-tick, skulls-custom
     (0x000b8600, 0, EBX | ESI, ECX | EDX | EBX | ESI), // hs-runtime, native-simulation-physics, sim-native
     (0x000b87b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
-    (0x000b8840, EAX, EAX | EBX | EDI, EAX | EBX | EDI), // hs-runtime
+    (0x000b8840, EAX, EAX | EBX | EDI, EAX | EBX | EDI), // hs-runtime, sim-native
     (0x000b8890, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x000b8940, EBX, EBX, EBX), // sim-native
     (0x000b89b0, EBX, EBX, EBX), // sim-native
+    (0x000b8a10, EBX, EBX, EBX), // sim-native
     (0x000b8b70, ESI, ESI, ESI), // hs-runtime, sim-native
     (0x000b8bd0, EAX, EAX, EAX), // hs-runtime, native-simulation-physics, sim-native
     (0x000b8c00, EAX, EAX, EAX), // sim-native
     (0x000b8c40, EAX | ECX, EAX | ECX, EAX | ECX), // hs-runtime
     (0x000b8d30, ECX | EBX, ECX | EBX, ECX | EBX), // h1-command-atoms, h1-conversations, hs-runtime, sim-native, sim-tick
-    (0x000b8ee0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // h1-hud-text
+    (0x000b8ee0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // h1-hud-text, sim-native
     (0x000b91d0, EAX | ESI | EDI, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native
+    (0x000b92d0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000b93b0, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x000b9890, EAX, EAX, EAX), // sim-native
     (0x000b9a50, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // h1-hud-text, hs-runtime
@@ -144,21 +154,25 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b9ef0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
     (0x000b9fc0, EAX | ESI | EDI, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native, sim-tick
     (0x000ba160, EAX, EAX, EAX), // sim-native, sim-tick
-    (0x000ba1d0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-sound-table, sim-tick
+    (0x000ba1d0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
     (0x000ba300, EAX | ECX, EAX | ECX, EAX | ECX), // hs-runtime, sim-native
     (0x000ba350, ESI, ESI, ESI), // hs-runtime, sim-native
     (0x000ba3d0, EAX, EAX, EAX), // hs-runtime, sim-native
     (0x000ba410, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x000ba540, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x000ba590, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000ba690, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x000ba6f0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000ba7f0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000ba8c0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000badc0, EAX, EAX, EAX), // sim-native, sim-tick
     (0x000bae20, EAX, EAX, EAX), // sim-native
     (0x000baf40, EAX, EAX, EAX), // sim-native, sim-tick
     (0x000baf80, ECX, ECX, ECX), // sim-native, sim-tick
+    (0x000baff0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000bb050, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000bb670, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
+    (0x000bb880, 0, 0, EDI), // sim-native
     (0x000bb950, EAX, EAX, EAX), // hs-runtime, sim-effects-parts, sim-native
     (0x000bba20, EAX, EAX, EAX), // sim-native
     (0x000bba80, EAX, EAX, EAX), // sim-native, sim-tick
@@ -166,31 +180,30 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000bc190, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x000bc1d0, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x000bc380, EAX, EAX, EAX), // sim-native
-    (0x000bc470, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000bc5e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000bc970, EAX | ECX, EAX | ECX, EAX | ECX | EBX), // sim-native
     (0x000bcad0, 0, 0, EDI), // sim-native
     (0x000bcb10, 0, 0, EDI), // sim-native
     (0x000bcb60, 0, 0, EDI), // sim-native
+    (0x000bcc20, EBX, EBX | EDI, EBX | EDI), // sim-native
     (0x000bd020, 0, ESI | EDI, ESI | EDI), // hs-runtime, sim-native
-    (0x000bd970, 0, ECX, ECX), // native-simulation-physics, sim-tick
+    (0x000bd970, 0, ECX, ECX), // native-simulation-physics, sim-native, sim-tick
     (0x000bdb60, EAX | ECX, EAX | ECX | EDX, EAX | ECX | EDX), // native-simulation-physics, sim-native, sim-tick
     (0x000bdc40, EAX | ECX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // sim-native
-    (0x000bdef0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000be1d0, EAX, EAX, EAX | ESI | EDI), // sim-native
     (0x000be240, 0, ECX | EDX, ECX | EDX), // sim-native
     (0x000be690, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000be8e0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000bee60, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000bef30, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x000bf090, EDI, EDI, EDI), // hs-runtime, sim-native
-    (0x000bf1c0, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
-    (0x000bf380, EBX, ECX | EBX, ECX | EBX | ESI | EDI), // sim-native, sim-tick
+    (0x000bf0f0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x000bf380, 0, ECX, ECX | ESI | EDI), // sim-native, sim-tick
     (0x000bf510, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x000bf5a0, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x000bf5d0, EAX, EAX, EAX), // sim-native
     (0x000bf600, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000bf9a0, ECX, ECX, ECX), // sim-native
+    (0x000bfa40, EAX, EAX | EBX, EAX | EBX), // sim-native
     (0x000bfc30, EAX | ECX, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
     (0x000bfc90, ECX, ECX, ECX), // native-simulation-physics, sim-native
     (0x000bfe20, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // native-simulation-physics, sim-native
@@ -198,6 +211,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000bfe80, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x000bfed0, EAX | ESI, EAX | ESI, EAX | ESI), // native-simulation-physics, sim-native
     (0x000bff10, ECX, ECX, ECX), // native-simulation-physics, sim-native
+    (0x000bffa0, 0, 0, ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x000c00a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x000c0110, 0, 0, EBX | ESI), // native-simulation-physics
     (0x000c0350, EBX | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-effects-parts
@@ -208,8 +222,10 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000c2d00, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000c3220, EAX, EAX, EAX), // sim-native
     (0x000c50a0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // h1-scope-zoom, h1-script-builtins
+    (0x000c5460, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000c5740, EAX | ECX, EAX | ECX | EBX, EAX | ECX | EBX), // sim-native
     (0x000c5890, EAX, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native
+    (0x000c6b90, 0, EBX, EBX), // sim-native
     (0x000c6de0, EAX | ECX, EAX | ECX, EAX | ECX), // actor-net, h1-recordings, sim-native, sim-tick
     (0x000c6f80, EAX, EAX, EAX), // sim-native, sim-tick
     (0x000c7070, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
@@ -223,16 +239,19 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000c8b80, 0, EAX | EDX, EAX | EDX), // sim-native, sim-tick
     (0x000c8f60, EAX, EAX, EAX), // sim-native, sim-tick
     (0x000c8fc0, ECX, ECX, ECX), // sim-native
+    (0x000c98a0, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x000c9d00, 0, 0, EBX), // sim-native
     (0x000c9e70, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000ca0b0, 0, EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
+    (0x000ca700, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
+    (0x000caa60, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000caf60, ESI, EAX | ECX | ESI, EAX | ECX | ESI), // render-frame, sim-sound-table
     (0x000cafc0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
-    (0x000cb500, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000cb6d0, EAX, EAX, EAX), // sim-native
     (0x000cb810, EAX, EAX, EAX), // sim-native
     (0x000cba50, EAX, EAX, EAX), // sim-native
     (0x000cbd50, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
+    (0x000cbe60, EAX, EAX, EAX), // sim-native
     (0x000cbf60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000cc010, 0, 0, EBX), // sim-native
     (0x000cc590, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // h1-ai-control, sim-native
@@ -240,9 +259,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000ccd60, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000cce00, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime
     (0x000cd0c0, 0, 0, ECX), // agent-calls, rules, sim-native, sim-tick
+    (0x000cd4e0, EBX, EBX, EBX), // sim-native
+    (0x000cd620, EAX, EAX, EAX), // sim-native
     (0x000cd660, EAX, EAX, EAX), // hs-runtime, sim-native
-    (0x000cdeb0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000d0080, EAX | EBX | ESI, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native
+    (0x000cd6a0, EDX, EDX, EDX), // sim-native
+    (0x000cea70, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x000d03b0, EAX, EAX, EAX | EDX), // native-simulation-physics, sim-native
     (0x000d03e0, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000d05c0, ESI, ESI, ESI), // sim-native
@@ -250,7 +271,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000d0690, EDX, EDX, EDX), // sim-native, sim-tick
     (0x000d0e60, EAX, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native
     (0x000d1210, EAX, EAX, EAX), // sim-native
-    (0x000d1410, EAX, EAX | EBX, EAX | EBX), // sim-native
+    (0x000d4830, 0, 0, EDX | ESI | EDI), // sim-native
     (0x000d4900, 0, 0, EBX | ESI | EDI), // sim-native
     (0x000d4a60, EAX, EAX, EAX | EBX | ESI | EDI), // sim-native
     (0x000d4e30, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics
@@ -258,44 +279,43 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000d5bc0, 0, 0, ECX | EDX | ESI | EDI), // sim-native
     (0x000d5c90, ECX | EBX | EDI, ECX | EBX | EDI, ECX | EBX | EDI), // hs-runtime, sim-native, sim-tick
     (0x000d5d20, EAX, EAX | ESI, EAX | ESI), // sim-native
+    (0x000d5d80, EAX, EAX | ESI, EAX | ESI), // sim-native
+    (0x000d5de0, EBX | ESI | EDI, EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // sim-native
     (0x000d6660, EDX, EDX, EDX), // sim-native
     (0x000d6800, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000d6a70, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000d6bc0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000d74e0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000d7ae0, EAX, EAX, EAX), // sim-native
     (0x000d7b80, EAX | ECX | ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x000d8a40, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x000d8b50, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x000d8cb0, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000d9110, 0, EBX | ESI, EBX | ESI), // sim-native
     (0x000d9640, EDI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
-    (0x000d9f70, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
-    (0x000da110, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x000daaa0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x000dae60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000d9d60, EAX | ECX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x000dbb40, EAX, EAX, EAX), // sim-native
     (0x000dbc80, EBX | ESI | EDI, EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // sim-native
     (0x000dbfb0, ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000dd7d0, EAX, EAX, EAX), // sim-native
+    (0x000dd8e0, EDI, EDI, EBX | EDI), // sim-native
+    (0x000de080, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI), // sim-native
     (0x000de620, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000df380, EAX, EAX, EAX), // sim-native
     (0x000df5f0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
-    (0x000dfa60, EAX, EAX | EBX, EAX | EBX), // sim-native
     (0x000dfdb0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native, sim-tick
-    (0x000e0c70, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
-    (0x000e0e00, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000e1670, EAX, EAX, EAX), // native-simulation-physics, sim-native
-    (0x000e16b0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000e18d0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x000e1a80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x000e2e90, EAX | EBX | EDI, EAX | EBX | EDI, EAX | EBX | EDI), // sim-native
+    (0x000e1c40, EBX | ESI | EDI, EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
+    (0x000e23e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000e3700, EAX, EAX, EAX), // sim-native
-    (0x000e3910, EAX, EAX, EAX), // sim-native
+    (0x000e4050, EAX, EAX, EAX), // sim-native
     (0x000e4300, EAX, EAX, EAX), // sim-native
     (0x000e5040, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000e5280, EBX, EBX, EBX), // sim-native, sim-tick
+    (0x000e5750, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x000e5790, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000e5840, ECX | ESI, ECX | ESI, ECX | ESI), // sim-native
     (0x000e5930, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x000e59e0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x000e5980, EAX, EAX, EAX), // sim-native
     (0x000e5d50, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000e63b0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x000e6800, EAX, EAX, EAX), // sim-native
@@ -307,6 +327,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000e6b00, EBX, EBX, EBX), // sim-native
     (0x000e6f90, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000e6fe0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x000e70b0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x000eaea0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x000ec0d0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000ee680, EAX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000f06e0, 0, EDI, EDI), // sim-native
     (0x000f0760, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
@@ -314,19 +337,24 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000f0fd0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // firefight, hs-runtime, rules, sim-tick
     (0x000f1070, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000f1380, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
-    (0x000f1cd0, EBX, ECX | EDX | EBX, ECX | EDX | EBX), // sim-native
-    (0x000f1f80, 0, ECX | EDX, ECX | EDX), // sim-native
+    (0x000f14f0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x000f1740, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native
+    (0x000f1950, EDI, EDI, EDI), // sim-native
+    (0x000f1c80, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
     (0x000f4250, EAX, EAX, EAX), // sim-native
     (0x000f42f0, EAX, EAX, EAX), // sim-native
     (0x000f4360, EAX | EDI, EAX | EBX | EDI, EAX | EBX | EDI), // sim-native
     (0x000f44a0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x000f5bf0, EDX, EDX, EDX), // sim-native
     (0x000f5d70, EAX, EAX, EAX), // sim-native
+    (0x000f5e00, EAX, EAX, EAX), // sim-native
+    (0x000f5ee0, EAX, EAX, EAX), // sim-native
+    (0x000f6d10, EBX, EBX, EBX), // sim-native
     (0x000f78e0, EAX, EAX, EAX), // sim-native
     (0x000f8070, ECX, ECX, ECX), // sim-native
     (0x000f8110, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000f86f0, ECX | EDI, ECX | EDI, ECX | EDI), // sim-native
     (0x000f87f0, EBX, EBX, EBX), // sim-native
-    (0x000f8eb0, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x000fa100, ECX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // agent-calls
     (0x000fa1a0, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native, sim-tick
     (0x000fa820, EBX | ESI, EBX | ESI, EBX | ESI), // sim-native
@@ -340,10 +368,13 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000fd560, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x000fd740, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI, ECX | EDX | ESI | EDI), // sim-native
     (0x000fd7d0, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI, EAX | ECX | EDX | EDI), // sim-native
-    (0x000fd910, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
+    (0x000fd910, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x000fd980, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x00100390, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
+    (0x001003e0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00100880, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
     (0x00100b40, EAX | EDX, EAX | EDX, EAX | EDX), // native-simulation-physics, sim-tick
+    (0x00100f00, EAX, EAX, EAX), // sim-native
     (0x00101090, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x00101160, EAX, EAX, EAX), // sim-native
     (0x001011d0, EAX, EAX, EAX), // sim-native
@@ -353,17 +384,12 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00101db0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00102070, EAX, EAX, EAX), // sim-native
     (0x00102a00, EAX | EDX, EAX | EDX, EAX | EDX), // hs-runtime
-    (0x00102c60, EAX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x00105a80, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
-    (0x00105be0, EAX, EAX, EAX), // sim-native
     (0x00105c20, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x00105dd0, 0, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x00105fa0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00106030, EAX, EAX, EAX | EBX), // sim-native
     (0x001060a0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
-    (0x001071e0, 0, EBX, EDX | EBX), // sim-native
-    (0x001086e0, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native
-    (0x001087c0, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native
+    (0x001088e0, 0, 0, ECX | EBX | ESI | EDI), // sim-native
     (0x00108960, EBX, EBX, EBX | ESI | EDI), // native-simulation-physics
     (0x001089d0, EBX, EBX, EBX | ESI | EDI), // native-simulation-physics
     (0x00108a40, EBX, EBX, EBX | ESI | EDI), // sim-native
@@ -371,15 +397,16 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00108b80, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x00108bf0, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x00108c60, 0, 0, EBX | ESI | EDI), // sim-native
-    (0x00108cd0, EDI, EDI, ESI | EDI), // sim-native
     (0x00108d90, EBX | EDI, EBX | EDI, EBX | ESI | EDI), // sim-native
     (0x00108fd0, 0, 0, EBX | ESI | EDI), // sim-native
+    (0x00109050, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x001090d0, EBX, EBX, EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x00109140, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x00109220, EBX, EBX, EBX | ESI | EDI), // actor-net, h1-conversations
+    (0x00109290, EDI, EDI, EBX | ESI | EDI), // sim-native
     (0x00109390, EDX, EDX, EDX), // sim-native
-    (0x00109580, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
-    (0x00109660, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
+    (0x00109580, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
+    (0x00109660, EAX | ECX, EAX | ECX, EAX | ECX), // sim-tick
     (0x00109a00, 0, ESI | EDI, ESI | EDI), // sim-native
     (0x0010a250, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x0010a660, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
@@ -391,52 +418,41 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0010af20, ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x0010af80, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x0010b010, ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // agent-calls, hs-runtime
-    (0x0010b850, 0, EAX | ECX, EAX | ECX), // sim-native
+    (0x0010b360, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x0010c850, ECX, ECX, ECX), // sim-native
     (0x0010cf50, ECX, ECX, ECX), // sim-native
     (0x0010cf80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x0010d4e0, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x0010d5f0, EAX, EAX, EAX), // sim-native
-    (0x0010d710, EAX | EDI, EAX | EDI, EAX | EDI), // sim-native
-    (0x0010dc70, EAX, EAX, EAX), // sim-native
+    (0x0010dad0, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native
     (0x0010e9a0, ECX, EAX | ECX, EAX | ECX), // hs-runtime
     (0x0010e9f0, EAX | ESI, EAX | ESI, EAX | ESI), // hs-runtime, sim-native, sim-tick
-    (0x0010eaf0, EAX, EAX, EAX), // sim-native
     (0x0010ee20, ECX, ECX, ECX), // sim-native
-    (0x0010ee70, EDX, EDX, EDX), // sim-native
-    (0x0010eea0, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native
-    (0x0010eef0, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
     (0x0010f1e0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
     (0x0010f340, EAX, EAX, EAX), // sim-native
-    (0x0010f430, EAX, EAX, EAX), // hs-runtime, sim-native
+    (0x0010f430, EAX, EAX, EAX), // hs-runtime
     (0x0010f5f0, EAX, EAX, EAX), // sim-native, sim-tick
     (0x0010f690, EAX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0010f720, EAX | ECX | ESI, EAX | ECX | EBX | ESI, EAX | ECX | EBX | ESI), // sim-native
     (0x0010f890, EAX, EAX, EAX), // sim-native
     (0x0010f9b0, ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0010fd40, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime
-    (0x001103a0, 0, 0, EBX), // sim-native
-    (0x00110fc0, EAX, EAX, EAX), // sim-native
-    (0x00111010, ECX, ECX, ECX), // sim-native
     (0x00111590, EAX | EBX | ESI, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native
     (0x00113410, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00113740, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
-    (0x00113910, EAX, EAX, EAX), // sim-native
     (0x00113e40, EAX, EAX, EAX), // sim-native
     (0x00114330, EAX, EAX, EAX), // hs-runtime, sim-native
     (0x00114680, EAX | EBX, EAX | EBX, EAX | EBX | ESI | EDI), // sim-tick
+    (0x001147e0, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
     (0x00114b60, EAX | EDX, EAX | EDX, EAX | EDX | EBX | ESI | EDI), // h1-conversations, sim-native, sim-tick
     (0x00114c60, EAX, EAX | ECX, EAX | ECX), // h1-conversations
-    (0x00115b10, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x00115b10, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // sim-native
     (0x00115c70, EAX, EAX | ESI, EAX | ESI), // sim-native
     (0x00118e10, EAX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native, sim-tick
     (0x00118e80, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native, sim-tick
     (0x00118f90, EDX, EDX, EDX), // sim-native, sim-tick
     (0x00119020, ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x00119280, EAX | EBX, EAX | EBX | ESI, EAX | EBX | ESI), // sim-native
-    (0x00119380, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
-    (0x00119500, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
-    (0x001195c0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
-    (0x00119bc0, EAX, EAX, EAX), // sim-native
-    (0x0011a140, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0011a220, ECX | EDX, ECX | EDX, ECX | EDX), // hs-runtime
     (0x0011a320, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x0011a430, ECX, ECX | EDI, ECX | EDI), // hs-runtime
@@ -454,6 +470,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0011b4a0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // hs-runtime
     (0x0011b6b0, EAX, EAX | EBX | ESI, EAX | EBX | ESI), // hs-runtime
     (0x0011b710, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime, sim-native
+    (0x0011bd60, 0, 0, EBX), // sim-native
     (0x0011bed0, ESI, EDX | ESI, EDX | ESI), // hs-runtime, sim-native, sim-sound-table, sim-tick
     (0x0011bf30, EAX, EAX, EAX), // sim-native, sim-tick
     (0x0011c010, ECX, ECX, ECX), // sim-native, sim-tick
@@ -461,6 +478,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0011c080, EAX, EAX, EAX), // sim-tick
     (0x0011c120, ECX | EDI, ECX | EDI, ECX | EDI), // sim-native, sim-tick
     (0x0011c5f0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
+    (0x0011c9c0, ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x0011ca20, 0, 0, ECX | EDX), // sim-native
     (0x0011cae0, 0, ECX, ECX | EDX), // sim-native
     (0x0011ce20, EAX | ECX | EDX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x0011d000, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-sound-table
@@ -478,6 +497,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0011e800, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI), // sim-native
     (0x0011ea30, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0011eed0, EAX | EDX | ESI | EDI, EAX | EDX | ESI | EDI, EAX | ECX | EDX | ESI | EDI), // native-simulation-physics, sim-native
+    (0x0011f0d0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001201a0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00120850, EAX, EAX, EAX), // sim-native
     (0x00120ce0, ESI, ESI, ECX | EDX | EBX | ESI), // sim-native
@@ -494,6 +514,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001237a0, EDI, EDI, ECX | EDX | EBX | EDI), // sim-native
     (0x001237e0, EAX, EAX, EAX), // bots, sim-native
     (0x001238f0, 0, 0, EDX), // sim-native
+    (0x00123dd0, EAX, EAX, EAX), // sim-native
     (0x001257b0, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00125f10, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // hs-runtime
     (0x00126360, EBX, EBX, EBX | ESI | EDI), // h1-conversations, sim-tick
@@ -504,6 +525,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0012c190, 0, 0, ESI), // rasterizer
     (0x0012c600, 0, EBX | ESI | EDI, EBX | ESI | EDI), // display
     (0x0012cc10, EAX, EAX, EAX | EBX), // sim-native, sim-tick
+    (0x0012ccf0, EAX | EDX | ESI, EAX | EDX | ESI, EAX | EDX | ESI), // sim-native
+    (0x0012ce00, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0012d400, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x0012d520, ESI, ESI, ESI), // display, render-frame
     (0x0012d8b0, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // rasterizer
@@ -539,7 +562,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0013c780, 0, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // render-frame
     (0x0013cb50, EAX, EAX, EAX | EDX), // hs-runtime
     (0x0013d230, EAX, EAX, EAX), // render-front-end, sim-native
-    (0x0013d830, EBX | EDI, EBX | EDI, EBX | ESI | EDI), // sim-native
+    (0x0013d8b0, EAX, EAX, EAX), // sim-native
     (0x0013e210, EDX, EDX, EDX), // render-front-end
     (0x0013e270, EAX | EBX, EAX | EBX, EAX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0013e2d0, EAX | EDI, EAX | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
@@ -561,11 +584,14 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00142700, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI), // sim-native, sim-tick
     (0x001427f0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native, sim-tick
     (0x00142a60, ECX | EDX, ECX | EDX, ECX | EDX), // hs-runtime, sim-native, sim-tick
+    (0x00142b80, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00142eb0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x00143070, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
+    (0x001462e0, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
     (0x00146320, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
     (0x001469f0, 0, 0, ECX), // native-simulation-physics, sim-effects-parts, sim-native
     (0x00146bf0, EBX, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x00146e30, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0014784e, 0, EBX | ESI | EDI, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x00147920, 0, 0, EDX | EBX | ESI | EDI), // native-simulation-physics
     (0x001479c3, EBX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // forge-screens, lab-takeover, live-join-link, pause-change-map, theater-link, theater-pause-driver, variant-quick-row, vr-headset
@@ -583,6 +609,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0014a280, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native, sim-sound-table, sim-tick
     (0x0014a550, EBX | EDI, EBX | EDI, EBX | EDI), // sim-native
     (0x0014a5b0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x0014a6d0, EDX, EDX, EDX), // sim-native
     (0x0014b360, ECX | EDX | EBX | EDI, ECX | EDX | EBX | EDI, ECX | EDX | EBX | EDI), // render-frame
     (0x0014b6a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x0014be90, EAX, EAX | EDX | EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // appearance
@@ -591,6 +618,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0014d3a0, 0, EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // coop-players
     (0x0014de70, ECX, ECX, ECX), // render-frame
     (0x0014de90, EAX, EAX, EAX), // sim-native
+    (0x0014e0f0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x0014e970, EBX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // agent-calls, coop-players
     (0x0014ef00, ECX, ECX, ECX), // coop-players
     (0x0014f0f0, EAX, EAX | EBX | EDI, EAX | EBX | EDI), // sim-tick
@@ -607,10 +635,14 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001515e0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x001516c0, EAX, EAX, EAX), // sim-native
     (0x00151780, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x001520f0, EAX, EAX, EAX), // sim-native
+    (0x00152cf0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x00153d10, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00154220, EAX, EAX, EAX), // hs-runtime
     (0x00154310, EAX | ESI, EAX | EBX | ESI, EAX | EBX | ESI), // render-frame
     (0x00155760, EAX, EAX, EAX), // native-simulation-physics, render-frame, sim-native
     (0x001557c0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x00155b60, EAX, EAX, EAX), // sim-native
     (0x00155c60, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00155d80, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x00156040, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // render-frame
@@ -630,11 +662,16 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0015b7c0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // firefight, rules
     (0x0015b980, 0, EBX | ESI | EDI, EBX | ESI | EDI), // rules
     (0x0015ba20, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
+    (0x0015cbf0, EAX | ECX, EAX | ECX, EAX | ECX | ESI | EDI), // sim-native
     (0x0015cd90, EAX, EAX, EAX | EBX | ESI | EDI), // sim-native
     (0x0015dec0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x0015e050, 0, 0, EBX | ESI | EDI), // rules
     (0x0015e130, EAX, EAX, EAX | EBX | ESI | EDI), // rules
+    (0x0015e250, 0, 0, EBX | ESI), // sim-native
+    (0x0015e300, ESI, ESI, ESI), // sim-native
     (0x0015e360, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // rules
+    (0x0015e460, EDI, EDI, EBX | ESI | EDI), // sim-native
+    (0x0015e7a0, 0, 0, EBX | EDI), // sim-native
     (0x0015ea50, EAX, EAX, EAX), // render-frame
     (0x0015ebd0, 0, 0, EDI), // sim-tick
     (0x00161b60, ECX, ECX, ECX), // render-frame
@@ -643,8 +680,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00162d00, EAX, EAX, EAX), // sim-tick
     (0x00163b20, 0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // campaign-loading
     (0x00163b60, 0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-tick
-    (0x00163ba0, EAX | EDI, EAX | EDI, EAX | EDI), // netgame-equipment, rasterizer, render-front-end
+    (0x00163ba0, EAX | EDI, EAX | EDI, EAX | EDI), // netgame-equipment, rasterizer, render-front-end, sim-native
     (0x0016640f, ECX, ECX, ECX | EBX), // hs-runtime
+    (0x0016651c, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x00166561, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x001665c2, ECX, ECX, ECX), // sim-native
     (0x0016674e, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native, sim-tick
@@ -661,7 +699,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00168ae0, ECX, ECX, ECX), // sim-native
     (0x00168b40, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x00168d60, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
-    (0x00168f40, EBX, EBX, EBX), // sim-native
     (0x001691a0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x00169510, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001696d0, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
@@ -672,6 +709,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0016a7c0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x0016a8e0, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
     (0x0016b500, ECX, ECX, ECX), // sim-native
+    (0x0016b570, EDI, EAX | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x0016b5f0, ECX | EBX, ECX | EDX | EBX, ECX | EDX | EBX), // sim-native
     (0x0016b7a0, ESI, EAX | ESI, EAX | ESI), // native-simulation-physics, render-front-end, sim-sound-table
     (0x0016b840, EDX, EDX, EDX), // layout-guest-calls, sim-native
@@ -710,7 +748,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00173fd0, EDI, EDI, EDI), // sim-native
     (0x00174420, 0, 0, ESI | EDI), // native-first-person, render-frame
     (0x00175070, EBX | ESI, EBX | ESI, EBX | ESI), // sim-native
+    (0x00175180, ECX, ECX, ECX), // sim-native
     (0x001751d0, ECX, ECX, ECX | ESI), // native-first-person, render-frame, sim-native
+    (0x00175430, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x00175c10, 0, EAX, EAX), // native-simulation-physics
     (0x00175fa0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001763a0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
@@ -720,6 +760,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00176970, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
     (0x00176bb0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-first-person, render-frame
     (0x00176cb0, 0, ESI | EDI, ESI | EDI), // native-first-person, render-frame
+    (0x00177260, EDI, EDI, EDI), // sim-native
     (0x00177590, ESI, ESI, ESI), // sim-effects-parts, sim-tick
     (0x00177610, EAX, EAX, EAX), // sim-native
     (0x00177c20, EAX, EAX, EAX), // sim-native
@@ -732,6 +773,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0017a380, EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x0017add0, EDX, EDX, EDX), // sim-native
     (0x0017afd0, EAX, EAX, EAX | EBX), // native-first-person, render-frame
+    (0x0017b030, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x0017b160, EDI, EDI, EBX | EDI), // sim-native
     (0x0017b1d0, EAX, EAX, EAX), // sim-native
     (0x0017b870, 0, EAX, EAX), // native-simulation-physics
@@ -741,8 +783,10 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0017c880, EAX, EAX, EAX), // sim-native
     (0x0017c900, EAX | ECX | ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x0017ca10, EAX, EAX | ECX | EDX | EBX | EDI, EAX | ECX | EDX | EBX | EDI), // sim-native
-    (0x0017ccd0, EAX, EAX, EAX | EBX), // sim-native
     (0x0017e670, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-effects-parts
+    (0x00181bd0, EAX, EAX, EAX), // sim-native
+    (0x00181db0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x001821d0, 0, 0, ESI), // sim-native
     (0x00182800, EAX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x00183670, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x00183c60, ECX, ECX, ECX), // sim-native
@@ -760,9 +804,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00187510, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
     (0x00187a40, ECX, ECX, ECX), // native-simulation-physics, sim-native
     (0x00187df0, 0, EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
+    (0x00188180, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x001883e0, EBX, EBX, EBX), // sim-native
     (0x00188870, 0, EAX | EDX, EAX | EDX), // native-simulation-physics
     (0x00188dd0, EAX, EAX, EAX), // sim-native
+    (0x00188f90, ESI | EDI, ESI | EDI, ESI | EDI), // sim-native
     (0x00189060, EAX | EBX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime, sim-effects-parts, sim-native, sim-tick
     (0x001891d0, 0, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // actor-net, agent-calls, h1-conversations, rules, sim-native
     (0x00189210, EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
@@ -781,6 +827,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0018a3e0, EAX, EAX | EBX, EAX | EBX), // hs-runtime
     (0x0018a4d0, EDI, EDI, EDI), // hs-runtime
     (0x0018a530, EBX, EBX, EBX), // hs-runtime
+    (0x0018e470, EDI, EDI, EDI), // sim-native
     (0x0018e790, EAX, EAX | ESI | EDI, EAX | EBX | ESI | EDI), // agent-calls, level-boot
     (0x0018f1c0, 0, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // agent-calls, campaign-loading, forge-screens, host-lobby, level-boot, live-join-link
     (0x0018fe9e, EDI, EDI, EDI), // appearance, sim-tick
@@ -919,7 +966,9 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001c4a80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001c4b00, EAX | EBX, EAX | EBX, EAX | EBX), // sim-native
     (0x001c54b0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x001c55e0, EAX, EAX, EAX), // sim-native
     (0x001c62f0, ECX, ECX, ECX), // native-simulation-physics, sim-native
+    (0x001c6390, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x001c63f0, EAX, EAX, EAX), // hs-runtime, native-simulation-physics, sim-native
     (0x001c6440, ECX, ECX | EBX | ESI, ECX | EBX | ESI), // native-simulation-physics, sim-native
     (0x001c6470, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
@@ -946,13 +995,17 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001c7450, EBX, EBX, EBX | ESI | EDI), // sim-native
     (0x001c79e0, 0, 0, EBX), // native-simulation-physics
     (0x001c7b20, 0, ESI | EDI, ESI | EDI), // native-simulation-physics
+    (0x001c7e70, EAX | EDI, EAX | EDI, EAX | EDI), // sim-native
     (0x001c7f60, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x001c8440, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native
     (0x001c84a0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
+    (0x001c95d0, ECX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x001c9830, 0, 0, EBX | ESI | EDI), // sim-tick
     (0x001c9b50, EBX, EBX, EBX), // sim-tick
     (0x001c9c00, EAX | EDI, EAX | EDI, EAX | EDI), // sim-native
     (0x001c9c80, EAX | ECX | EDX | ESI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x001c9e10, EAX, EAX | EDI, EAX | EDI), // sim-native
+    (0x001c9f30, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001ca290, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-effects-parts
     (0x001ca690, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001caa10, ESI, ESI, ESI), // sim-native, sim-tick
@@ -965,15 +1018,18 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001cb3b0, ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001cb410, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001cb490, EAX, EAX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // hs-runtime, native-simulation-physics, sim-native, sim-tick
+    (0x001cb4c0, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001cb520, ECX | EDX | ESI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x001cb5b0, ECX | EDX, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x001cb5f0, EAX, EAX, EAX), // sim-native
     (0x001cb680, EAX, EAX, EAX), // sim-native
     (0x001cb710, ESI, ESI, ESI), // native-simulation-physics, sim-native
+    (0x001cb920, EAX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001cb970, EAX, EAX | EDX, EAX | EDX), // sim-native
     (0x001cb9d0, EAX | EDX | EBX | EDI, EAX | EDX | EBX | EDI, EAX | EDX | EBX | EDI), // sim-native
     (0x001cbad0, ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x001cbb50, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
+    (0x001cbcb0, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x001cbd30, EAX, EAX, EAX), // native-simulation-physics, sim-native
     (0x001cbd50, 0, EAX | ECX | EDX, EAX | ECX | EDX), // native-simulation-physics, sim-tick
     (0x001cbd80, 0, EAX | ECX | EDX, EAX | ECX | EDX), // native-simulation-physics, sim-tick
@@ -994,10 +1050,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001cd070, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x001cd4e0, EAX | ESI, EAX | ESI, EAX | ESI), // native-simulation-physics, sim-native
     (0x001cd510, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
-    (0x001cd590, ESI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // native-simulation-physics, sim-tick
+    (0x001cd590, ESI, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // native-simulation-physics, sim-native, sim-tick
     (0x001cd6c0, EAX | EBX | ESI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001cd8a0, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native
     (0x001cdb00, EAX, EAX | EBX, EAX | EBX), // sim-native
+    (0x001cdcd0, EDI, ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001cdf00, EAX, EAX, EAX), // sim-native
     (0x001ce010, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x001ce110, EBX | EDI, EBX | EDI, EBX | EDI), // sim-native
@@ -1010,7 +1067,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001cfdf0, EDX, EDX, EDX), // sim-native
     (0x001d0870, EAX | ECX | EDI, EAX | ECX | EDI, EAX | ECX | EDI), // sim-native
     (0x001d08e0, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
-    (0x001d09d0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
+    (0x001d09d0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native, sim-sound-table
     (0x001d0ad0, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x001d0b20, EAX | ECX | ESI, EAX | ECX | ESI, EAX | ECX | ESI), // sim-native
     (0x001d0bb0, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
@@ -1020,15 +1077,22 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001d0e50, EAX | ECX, EAX | ECX, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x001d0ee0, EAX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001d1010, ECX | EDX | ESI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x001d1230, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
+    (0x001d1540, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
+    (0x001d1a20, EBX, EBX, EBX), // sim-native
+    (0x001d1b60, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001d1c10, ESI, ESI, ESI), // sim-native
-    (0x001d1c60, ESI, ESI, ESI), // sim-native
+    (0x001d1c60, ESI, ESI, ESI), // agent-calls, sim-native
     (0x001d1ca0, EAX | EDI, EAX | EDI, EAX | ESI | EDI), // sim-native
     (0x001d2460, ECX, ECX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x001d24a0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001d3550, ECX | EDX | ESI, ECX | EDX | ESI, ECX | EDX | ESI), // sim-native
+    (0x001d35d0, EAX | ECX, EAX | ECX | EBX | ESI | EDI, EAX | ECX | EBX | ESI | EDI), // sim-native
     (0x001d3920, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
+    (0x001d3d20, ECX, ECX, ECX), // sim-native
     (0x001d4360, EDI, EDI, EDI), // sim-native
     (0x001d44f0, 0, 0, EBX | ESI | EDI), // sim-native
+    (0x001d5120, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x001d9240, ECX | EBX, ECX | EBX, ECX | EBX), // native-simulation-physics, sim-native
     (0x001d9320, ECX, ECX, ECX), // native-simulation-physics, sim-native
     (0x001d9370, EAX, EAX, EAX), // native-simulation-physics, sim-native, sim-tick
@@ -1042,7 +1106,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001daff0, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x001db120, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native
     (0x001db170, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // agent-calls, sim-native
-    (0x001dbc80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // agent-calls
+    (0x001dbc80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // agent-calls, sim-native
     (0x001dc790, EAX, EAX | EDX | EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // sim-native
     (0x001dc8c0, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001dceb0, EAX | EDX, EAX | EDX | ESI | EDI, EAX | EDX | ESI | EDI), // sim-native
@@ -1060,7 +1124,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001de220, EBX, EBX, EBX), // sim-native
     (0x001de630, EAX, EAX | ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native
     (0x001df3e0, ESI, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime
-    (0x001df560, ECX | ESI, ECX | ESI, ECX | ESI), // sim-native
+    (0x001df560, ECX | ESI, ECX | ESI, ECX | ESI), // agent-calls, sim-native
     (0x001df950, EBX | EDI, EBX | EDI, EBX | EDI), // sim-native, sim-tick
     (0x001e0160, EAX | EDX, EAX | EDX | EBX | ESI | EDI, EAX | EDX | EBX | ESI | EDI), // h1-ai-control
     (0x001e0fe0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
@@ -1075,6 +1139,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001e2990, ECX, ECX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x001e2a90, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x001e31b0, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
+    (0x001e3370, EAX | ECX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x001e3400, EAX, EAX | ESI | EDI, EAX | ESI | EDI), // h1-ai-control
     (0x001e3480, ECX, ECX, ECX), // sim-native, sim-tick
     (0x001e34e0, EAX, EAX | EBX | EDI, EAX | EBX | EDI), // sim-tick
@@ -1095,6 +1160,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001e6120, EAX | EDX, EAX | EDX, EAX | EDX), // sim-native
     (0x001e6360, EAX | EDI, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x001e68a0, EAX | ECX | EBX, EAX | ECX | EBX, EAX | ECX | EBX), // sim-native
+    (0x001e6980, EAX, EAX, EAX), // sim-native
     (0x001e6ae0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
     (0x001e6af0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x001e6bd0, EAX, EAX, EAX), // sim-tick
@@ -1108,6 +1174,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x001ec4c0, EAX, EAX, EAX), // hs-runtime
     (0x001ec500, EDI, EDI, EDI), // sim-native
     (0x001ec570, EAX, EAX, EAX), // sim-native, sim-tick
+    (0x001ec5f0, EAX, EAX, EAX), // sim-native
+    (0x001ec640, EAX, EAX, EAX), // sim-native
     (0x001ecef0, EAX, EAX, EAX), // sim-native
     (0x001ed430, ECX | ESI, ECX | ESI, ECX | ESI), // sim-native
     (0x001efb40, ESI, ESI, ESI), // sim-native, sim-tick
@@ -1163,11 +1231,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00204d30, EAX | ECX, EAX | ECX, EAX | ECX), // sim-native, sim-tick
     (0x00204ec0, EDX | ESI, EDX | ESI, EDX | ESI), // sim-native, sim-tick
     (0x00205010, EDX, EDX, EDX), // sim-native, sim-tick
-    (0x002056e0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x002079f0, EAX, EAX, EAX), // sim-native
     (0x002090a0, 0, EAX | ECX | EDX, EAX | ECX | EDX), // hs-runtime
     (0x00209850, EDI, EDI, EBX | ESI | EDI), // sim-tick
     (0x00209ae0, EAX | ECX, EAX | ECX, EAX | ECX | ESI | EDI), // h1-ai-control, h1-conversations, h1-hud-text, h1-script-builtins
-    (0x0020a9a0, EAX | ESI, EAX | ESI, EAX | EBX | ESI), // sim-native
+    (0x0020a9a0, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native
     (0x0020aa70, EAX | ECX | EDX, EAX | ECX | EDX, EAX | ECX | EDX), // sim-native
     (0x0020ab60, EAX | EDX | EDI, EAX | EDX | EDI, EAX | EDX | EDI), // sim-native
     (0x0020ad40, EAX | EDX | EBX | EDI, EAX | EDX | EBX | EDI, EAX | EDX | EBX | EDI), // sim-native
@@ -1189,6 +1257,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00210a30, EAX | EDI, EAX | EDX | EDI, EAX | EDX | EDI), // sim-native, sim-tick
     (0x00210be0, EAX | ECX | EBX, EAX | ECX | EDX | EBX, EAX | ECX | EDX | EBX), // sim-native, sim-tick
     (0x00211640, EDX, EDX | EBX | EDI, EDX | EBX | EDI), // sim-native, sim-tick
+    (0x002116c0, ECX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // sim-native
     (0x00211830, ECX | EDX, ECX | EDX, ECX | EDX), // sim-native
     (0x00211b30, ECX, ECX | EDI, ECX | EDI), // sim-native
     (0x00211b70, EAX | EDI, EAX | EDI, EAX | EDI), // sim-native
@@ -1232,6 +1301,8 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00225fe0, EBX, EBX, EBX), // hs-runtime
     (0x00226f80, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
     (0x00228770, EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-tick
+    (0x002294a0, EBX, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
+    (0x0022a4b0, EDI, EDI, EDI), // sim-native
     (0x0022c041, EDX, EDX, EDX), // hs-runtime
     (0x0022e315, ECX, ECX, ECX | ESI), // campaign-loading
     (0x0022e335, ECX, ECX, ECX | EDX | ESI), // campaign-loading
@@ -1351,7 +1422,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x0026e750, 0, 0, ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x0026e8a0, 0, 0, EBX | ESI | EDI), // sim-native, sim-tick
     (0x00272020, ESI, ESI, ESI), // sim-native, sim-tick
-    (0x00272700, EDX | ESI, EDX | ESI, EDX | ESI), // sim-native, sim-tick
     (0x00272740, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI, EAX | ECX | EDX | ESI), // sim-native, sim-tick
     (0x00272810, ESI | EDI, EAX | ECX | ESI | EDI, EAX | ECX | ESI | EDI), // sim-native, sim-tick
     (0x00272af0, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native, sim-tick
@@ -1359,11 +1429,11 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00273200, EBX, ECX | EBX, ECX | EBX), // hs-runtime
     (0x002735c0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x00273670, ECX, ECX | EBX | ESI | EDI, ECX | EBX | ESI | EDI), // hs-runtime
-    (0x002736c0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // firefight
+    (0x002736c0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, firefight
     (0x002738a0, ECX | EBX, ECX | EBX, ECX | EBX), // hs-runtime
     (0x00273900, EAX | EBX, EAX | EBX, EAX | EBX), // hs-runtime
     (0x002739d0, EAX | EBX, EAX | EBX, EAX | EBX), // hs-runtime
-    (0x00273d30, EAX, EAX, EAX), // h1-ai-control
+    (0x00273d30, EAX, EAX, EAX), // firefight, h1-ai-control
     (0x00273eb0, 0, ECX, ECX), // hs-runtime
     (0x00273ef0, EBX, ECX | EBX, ECX | EBX), // hs-runtime
     (0x00274140, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
@@ -1421,7 +1491,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00290040, EAX, EAX, EAX), // sim-tick
     (0x002900b0, EBX, EAX | EBX | EDI, EAX | EBX | EDI), // sim-native, sim-tick
     (0x00290190, ECX | ESI, ECX | ESI, ECX | ESI), // sim-native
-    (0x00290250, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
+    (0x002902b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x00290bf0, EAX | ESI, EAX | ESI, EAX | ESI), // sim-native, sim-tick
     (0x00291b40, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x00291ea0, EDX, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // hs-runtime
@@ -1483,9 +1553,19 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x002ca525, 0, EBX | EDI, EBX | ESI | EDI), // tweakers
     (0x002ca580, 0, EBX | EDI, EBX | ESI | EDI), // tweakers
     (0x002cad45, ECX, ECX | EDX | EBX | ESI | EDI, EAX | ECX | EDX | EBX | ESI | EDI), // tweakers
+    (0x002d15da, 0, 0, ECX | EDX), // sim-native
     (0x002d2084, 0, 0, ECX | EDX), // map-copy, sim-native
     (0x002d67c7, 0, EDX | EBX | ESI | EDI, EDX | EBX | ESI | EDI), // sim-native
-    (0x002d91d0, 0, 0, EBX | ESI | EDI), // sim-native
+    (0x002d8910, 0, 0, ESI), // sim-tick
+    (0x002d8ab0, ECX, ECX, ECX | EBX), // sim-tick
+    (0x002d91d0, 0, 0, EBX | ESI | EDI), // native-simulation-physics, sim-native
+    (0x002e96a0, ECX, ECX, ECX), // native-simulation-physics
+    (0x002f9c10, ECX, ECX, ECX | EBX | ESI), // native-simulation-physics
+    (0x002f9ca0, ECX, ECX, ECX | ESI | EDI), // native-simulation-physics
+    (0x002f9e80, ECX, ECX, ECX | EBX | EDI), // native-simulation-physics
+    (0x002fa2f0, ECX, ECX, ECX), // native-simulation-physics
+    (0x00302c70, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics
+    (0x00302eb0, 0, 0, EBX | ESI | EDI), // native-simulation-physics
     (0x0030ca30, ECX, ECX, ECX | EBX | ESI | EDI), // native-simulation-physics
     (0x0030f030, ECX, ECX, ECX | EBX | ESI | EDI), // native-simulation-physics
     (0x0030f800, ECX, ECX | ESI | EDI, ECX | EBX | ESI | EDI), // native-simulation-physics
@@ -1497,7 +1577,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x00321460, 0, 0, ECX | EBX | ESI | EDI), // sim-native
     (0x00321aae, 0, 0, EDX), // sim-tick
     (0x00322bd8, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
-    (0x003312cc, 0, 0, ECX | EDX), // render-front-end
+    (0x003312cc, 0, 0, ECX | EDX), // render-front-end, sim-native
     (0x003312fa, 0, 0, ECX | EDX), // rasterizer
     (0x003728c0, ECX, ECX, ECX | EBX | ESI | EDI), // sim-tick
     (0x00372d48, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native

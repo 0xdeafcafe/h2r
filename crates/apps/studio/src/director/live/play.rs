@@ -82,7 +82,7 @@ struct NativeEncounter {
 const NATIVE_SLOTS: u32 = pathfind::incursion::MAX_DEFENDERS as u32 + 1;
 
 fn approaching_post(pos: Option<[f32; 3]>, dead: bool, riding: bool, [x, _, _]: [f32; 3]) -> bool {
-    let lead = if riding { 80. } else { 44. };
+    let lead = if riding { 44. } else { 12. };
     !dead && pos.is_some_and(|[a, _, _]| a >= x - lead)
 }
 
@@ -264,11 +264,24 @@ impl NativeEncounter {
     }
 }
 
+// The approach chooses how far down the ramp to screen the arrival.
+// On a relay, guard the stores regardless of the eventual drop-off.
+fn formation(plan: &Plan) -> u8 {
+    let forward = plan.sequence != super::gate::Sequence::Relay && plan.objective == Zone::Yard;
+    match (plan.design.approach, forward) {
+        (place::Approach::Split, false) => 0,
+        (place::Approach::Split, true) => 1,
+        (place::Approach::Switchback, false) => 2,
+        (place::Approach::Switchback, true) => 3,
+    }
+}
+
 fn native_intent(
     place: &Place,
     counts: &Value,
     index: u32,
     count: u8,
+    layout: u8,
 ) -> Result<NativeEncounter, String> {
     if !(1..=pathfind::incursion::MAX_DEFENDERS).contains(&usize::from(count)) {
         return Err("native encounter needs one to thirteen defenders".into());
@@ -314,13 +327,14 @@ fn native_intent(
     };
     // The lower stores floor shares dispatch XY. Both elevations must
     // match the independently solved crossing before any web is cut.
-    for key in ["start", "deck", "below"] {
+    for key in ["crew", "deck", "below"] {
         landing(key)?;
     }
     // The entire dispatch strip through the control is checked for
     // support and headroom by place::native. Occupy the control first.
-    let mut landings = vec![landing("crew")?];
-    let posts = pathfind::incursion::defenders(landing("defender")?);
+    let mut landings = vec![landing("start")?];
+    let posts = pathfind::incursion::formation(landing("defender")?, layout)
+        .ok_or("invalid native formation")?;
     landings.extend_from_slice(&posts[..usize::from(count)]);
     Ok(NativeEncounter {
         index,
@@ -1044,6 +1058,7 @@ impl Run {
                 || (why == "canyon_exit" && !sample.in_vehicle));
         }
         let pacing = self.pacing;
+        let layout = formation(&plan);
         self.revision += 1;
         self.index = index;
         self.journey_counts = total;
@@ -1058,7 +1073,7 @@ impl Run {
             state.record(
                 json!({"kind":"reveal","tick":tick,"index":index,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,
-                "pacing":pacing,"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,
+                "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
             state.info["pacing"] = json!(pacing);
@@ -1082,7 +1097,7 @@ impl Run {
         self.spare = spare;
         let mut native = self
             .native
-            .then(|| native_intent(&self.place, &counts, index, plan.squad_size))
+            .then(|| native_intent(&self.place, &counts, index, plan.squad_size, layout))
             .transpose()?;
         // The previous encounter still belongs to this run, even on Stop
         // or a failed frame wait. Never send its cleanup to the new index.
@@ -1135,7 +1150,7 @@ impl Run {
                 request["flyover_role"] = json!("none");
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
-                "start":owned.landings[0],"deck":owned.landings[1]});
+                "start":owned.landings[0],"deck":owned.landings[1],"formation":layout});
             if plan.sequence == super::gate::Sequence::Relay {
                 request["intel"] = json!(self.place.stores_point());
             }
@@ -1412,15 +1427,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_approach_changes_its_screen_for_a_yard_objective() {
+        use super::super::gate::Sequence;
+        for approach in [place::Approach::Split, place::Approach::Switchback] {
+            let mut plan = Plan::default();
+            plan.design.approach = approach;
+            plan.objective = Zone::Deck;
+            let deck = formation(&plan);
+            plan.objective = Zone::Yard;
+            let yard = formation(&plan);
+            assert_ne!(deck, yard);
+            assert!(deck < pathfind::incursion::FORMATIONS);
+            assert!(yard < pathfind::incursion::FORMATIONS);
+            plan.sequence = Sequence::Relay;
+            assert_eq!(formation(&plan), deck);
+        }
+    }
+
+    #[test]
     fn crew_waits_for_a_live_approach_on_either_fork() {
-        let post = [319., 23., 4.];
+        let post = [287., 23., 4.];
         assert!(!approaching_post(Some([239., 23., 1.]), false, false, post));
         assert!(approaching_post(Some([275., -34., 1.]), false, false, post));
         assert!(!approaching_post(None, false, true, post));
         assert!(!approaching_post(Some([209., 23., 1.]), false, true, post));
         assert!(!approaching_post(Some([303., 23., 1.]), true, true, post));
-        assert!(approaching_post(Some([239., 23., 1.]), false, true, post));
-        assert!(approaching_post(Some([239., -34., 1.]), false, true, post));
+        assert!(approaching_post(Some([243., 23., 1.]), false, true, post));
+        assert!(approaching_post(Some([243., -34., 1.]), false, true, post));
         assert!(approaching_post(Some([320., -34., 1.]), false, true, post));
         use place::Scale::{Compact, Wide};
         assert_eq!(defenders(Wide, Pacing::Relief), 6);

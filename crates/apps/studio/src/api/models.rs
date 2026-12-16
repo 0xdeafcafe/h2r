@@ -1534,6 +1534,85 @@ mod checks {
             .unwrap_or_else(|| tag_id(id))
     }
 
+    fn canonical_model_header(ctx: &Context, mode: TagId) -> Option<tags::records::ModeGeometryHeader> {
+        use tags::{records::ModeGeometryHeader, wire::BinaryRecord};
+        let tag = ctx.catalog.root_tag(mode).ok()?;
+        if tag.group != FourCC(*b"mode") { return None; }
+        let (address, size) = tag.location?;
+        if (size as usize) < ModeGeometryHeader::SIZE { return None; }
+        ModeGeometryHeader::decode(ctx.meta.slice(address, ModeGeometryHeader::SIZE as u64).ok()?).ok()
+    }
+
+    /// Validate native permutation-state capacity without redecoding geometry.
+    /// Structurally valid oversized models remain available for inspection.
+    fn native_region_findings(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Some(header) = canonical_model_header(ctx, mode) else { return; };
+        let limit = tags::model::NATIVE_OBJECT_REGION_LIMIT;
+        if header.regions.count as usize <= limit { return; }
+        let target = tag_text(ctx, mode);
+        if out.iter().any(|finding| finding.code == "native_region_limit"
+            && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_region_limit", "error",
+            format!("{} has {} render regions; canonical native object state supports {limit}. Losslessly batch regions before using this model in the game; the inspector can still render it", name(ctx, mode), header.regions.count),
+        ).at(ctx, mode, "regions"));
+    }
+
+    fn native_first_person_node_findings(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Some(header) = canonical_model_header(ctx, mode) else { return; };
+        let limit = tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT;
+        if header.nodes.count as usize <= limit { return; }
+        let target = tag_text(ctx, mode);
+        if out.iter().any(|finding| finding.code == "native_first_person_node_limit"
+            && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_first_person_node_limit", "error",
+            format!("{} has {} first-person nodes; the native first-person matrix and pose banks support {limit}. Compact the first-person rig losslessly before using it in the game; world model poses use dynamic storage", name(ctx, mode), header.nodes.count),
+        ).at(ctx, mode, "nodes"));
+    }
+
+    fn native_first_person_graph_findings(ctx: &Context, graph: TagId, out: &mut Vec<Finding>) {
+        let Some(tag) = ctx.catalog.root_tag(graph).ok().filter(|tag| tag.group == FourCC(*b"jmad")) else { return; };
+        let Some((address,size)) = tag.location else { return; };
+        let end = tags::anim::hdr::NODES + 8;
+        if (size as usize) < end { return; }
+        let Some(count) = ctx.meta.slice(address,end as u64).ok().and_then(|bytes| word(bytes,tags::anim::hdr::NODES)) else { return; };
+        let limit = tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT;
+        if count as usize <= limit { return; }
+        let target = tag_text(ctx,graph);
+        if out.iter().any(|finding| finding.code == "native_first_person_node_limit" && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_first_person_node_limit", "error",
+            format!("{} has {count} first-person animation graph nodes; the native first-person matrix and pose banks support {limit}, even when the render model has fewer nodes. Compact and remap the first-person graph and rig together",name(ctx,graph)),
+        ).at(ctx,graph,"nodes"));
+    }
+
+    fn first_person_graphs_for_model(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Ok(owner) = ctx.catalog.root_tag(mode) else { return; };
+        for weapon in ctx.catalog.tags.values().filter(|tag| tag.group == FourCC(*b"weap")) {
+            if let Some(data) = tag_data(ctx,weapon.id) {
+                for row in elements(ctx,data,WEAP_FIRST_PERSON,FIRST_PERSON_SIZE) {
+                    let same = tag_ref(row,0).and_then(|id|ctx.catalog.root_tag(id).ok()).is_some_and(|tag|tag.id==owner.id);
+                    if same && let Some(graph) = tag_ref(row,8) { native_first_person_graph_findings(ctx,graph,out); }
+                }
+            }
+        }
+    }
+
+    fn first_person_models(ctx: &Context) -> HashSet<TagId> {
+        let mut models: HashSet<_> = (0..player_count(ctx)).filter_map(|character| player_hands(ctx, character)).collect();
+        for weapon in ctx.catalog.tags.values().filter(|tag| tag.group == FourCC(*b"weap")) {
+            if let Some(data) = tag_data(ctx, weapon.id) {
+                models.extend(elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE).into_iter().filter_map(|row| tag_ref(row, 0)));
+            }
+        }
+        models.into_iter().filter_map(|id| ctx.catalog.root_tag(id).ok().map(|tag| tag.id)).collect()
+    }
+
+    fn is_first_person_model(ctx: &Context, mode: TagId) -> bool {
+        ctx.catalog.root_tag(mode).is_ok_and(|tag| first_person_models(ctx).contains(&tag.id))
+    }
+
     /// Every finding for object `object` (a definition, not a collection).
     pub fn run(
         ctx: &Context,
@@ -1544,7 +1623,15 @@ mod checks {
         components: &HashSet<TagId>,
     ) -> Vec<Finding> {
         let mut out = Vec::new();
+        for hands in (0..player_count(ctx)).filter_map(|character| player_hands(ctx, character)) {
+            native_first_person_node_findings(ctx, hands, &mut out);
+        }
         if is_mode(ctx, object) {
+            native_region_findings(ctx, object, &mut out);
+            if is_first_person_model(ctx, object) {
+                native_first_person_node_findings(ctx, object, &mut out);
+                first_person_graphs_for_model(ctx, object, &mut out);
+            }
             match preview::render_model(map, files, object) {
                 Err(e) => out.push(Finding::new("model_fails", "error", e).on(ctx, object)),
                 Ok(piece) => {
@@ -1717,6 +1804,11 @@ mod checks {
             }
             return;
         };
+        native_region_findings(ctx, mode, out);
+        if is_first_person_model(ctx, mode) {
+            native_first_person_node_findings(ctx, mode, out);
+            first_person_graphs_for_model(ctx, mode, out);
+        }
         match preview::markers(ctx, mode) {
             Ok(m) => markers.extend(m.into_iter().map(|mk| mk.name)),
             Err(e) => out.push(Finding::new("unreadable", "warning", format!("{} markers: {e}", name(ctx, mode))).on(ctx, mode)),
@@ -1895,6 +1987,8 @@ mod checks {
                         .at(ctx, weap, model_path),
                     ),
                     Some(_) => {
+                        native_region_findings(ctx, id, out);
+                        native_first_person_node_findings(ctx, id, out);
                         if let Err(err) = preview::render_model(map, files, id) {
                             out.push(
                                 Finding::new("first_person_model_fails", "error", format!("{model_path} ({}) does not load: {err}", name(ctx, id)))
@@ -1918,7 +2012,7 @@ mod checks {
                     Finding::new("unresolved_link", "error", format!("{anim_path} names {}, which the map does not have", tag_id(id)))
                         .at(ctx, weap, anim_path),
                 ),
-                Some(_) => {}
+                Some(id) => native_first_person_graph_findings(ctx, id, out),
             }
         }
         // Each player biped attaches a held weapon at its hand marker.

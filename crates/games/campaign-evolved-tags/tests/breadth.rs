@@ -11,6 +11,42 @@ use campaign_evolved_tags::{Definitions, Struct, Value, decode, read_tag};
 const SCORPION_GRAPH: &str =
     "Meteorite/Content/Tags/objects/vehicles/human/scorpion/scorpion-model_animation_graph.uasset";
 
+#[test]
+fn campaign_evolved_installed_spartan_skeleton_preserves_serialized_names() {
+    let (Some(paks), Some(definitions)) = (
+        std::env::var_os("CAMPAIGN_EVOLVED_PAKS"),
+        std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS"),
+    ) else {
+        return;
+    };
+    let defs = Definitions::load_dir(&PathBuf::from(definitions)).unwrap();
+    let mut container =
+        Container::open(&PathBuf::from(paks).join("pakchunk0-Windows.utoc")).unwrap();
+    let tag = read_tag(
+        &mut container,
+        "Meteorite/Content/Tags/objects/Characters/spartans/spartans-skeleton_model.uasset",
+        &defs,
+    )
+    .unwrap();
+    assert_eq!(tag.group, "skel");
+    let regions = tag.root.block("regions").unwrap();
+    assert_eq!(regions[0].string_id("name"), Some(0));
+    assert_eq!(regions[0].string_id_text("name"), Some("body"));
+    let nodes = tag.root.block("nodes").unwrap();
+    assert_eq!(nodes.len(), 122);
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.string_id_text("name") == Some("root_m"))
+    );
+    assert!(
+        nodes
+            .iter()
+            .any(|node| node.string_id_text("name") == Some("head_m"))
+    );
+    assert_eq!(tag.root.block("marker groups").unwrap().len(), 70);
+}
+
 fn raw_fields(record: &Struct, fields: &mut BTreeSet<String>) {
     for field in &record.fields {
         match &field.value {

@@ -97,7 +97,7 @@ touches.
 
 | Step | What it does |
 |---|---|
-| open | finds `h2` (`play::launch::find_h2`) and the disc (the open source, else `H2_DISC`); refused when either is missing |
+| open | finds `h2` (`play::launch::find_h2`) and the disc (`App::play_disc`: the open source, retained Halo 2 source, then configured disc discovery); refused when either is missing |
 | `prepare` | reads the open map's name; refused while the document has unsaved edits, because the child plays the saved map by name from the disc and the data root |
 | `build` | the build key is the map's name |
 | `nav` | nothing: the sim makes the bots' mesh for the map when a match starts (`bots_nav::ensure`) |

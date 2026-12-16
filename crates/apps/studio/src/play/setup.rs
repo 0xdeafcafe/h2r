@@ -128,8 +128,7 @@ pub fn set(app: &mut App, setup: Setup) -> Result<(), String> {
         // Refuse a missing or incompatible store before retiring the current game.
         let maps = app.session.maps_dir();
         let data = maps.parent().ok_or("No data root")?;
-        let disc = app.source().and_then(super::launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+        let disc = app.play_disc()
             .ok_or("Open the game disc to choose another sandbox")?;
         let (level, _) = super::launch::document_level(&app.session, &disc, data)?
             .map_err(|why| format!("{document} needs Map native. {why}"))?;

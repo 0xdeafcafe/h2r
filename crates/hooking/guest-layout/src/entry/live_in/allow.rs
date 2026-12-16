@@ -109,9 +109,54 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "ebx: push ebx at 0xbeb35 saves it; setne bl at 0xbeb6b writes bl, and only bl is read (0xbeb6e, 0xbeb70, 0xbec4c, 0xbec5f); the full write at 0xbebca comes before [ebx+14h] at 0xbec1a; the recursive call at 0xbeb95 has the same shape",
     ),
     n(
+        0x000bdef0,
+        EBX | ESI | EDI,
+        "ebx: push at 0xbdef7, mov ebx,[edx+eax+8] at 0xbdf21; esi: push at 0xbdf11, mov esi,[ecx+ebp+8] at 0xbdf12. edi: push at 0xbdf37; the early-call path writes it at 0xbdf44 then 0xbdf78 before call 0x1d44f0 at 0xbdf7f; the path skipping that call writes it with lea edi,[esi+30h] at 0xbdfc5 before any use. bounds_entry's only semantic argument is the stack object",
+    ),
+    n(
+        0x000be8e0,
+        EBX | ESI | EDI,
+        "esi: push at 0xbe90d, mov esi,[ecx+edx+8] at 0xbe90e; ebx: push at 0xbe92b, movsx ebx,word [eax+126h] at 0xbe92c. edi: push at 0xbe958; its first loop writes it with mov edi,[ebp+0Ch] at 0xbe9a0 before the first call at 0xbe9bc; the next loop initializes it with xor edi,edi at 0xbea08. Paths skipping either loop do not read its entry value. change_colors_entry takes only the stack object",
+    ),
+    n(
+        0x000bf380,
+        EBX,
+        "ebx: push at 0xbf38a saves it; every active-mode path writes BL with xor bl,bl at 0xbf3b5, 0xbf410 or 0xbf424 before test bl,bl at 0xbf470. Subsequent own uses are BL only (mov bl,1 at 0xbf48a and xor bl,bl at 0xbf4c5); the high bytes are preserved and restored by pop ebx at 0xbf4d7, 0xbf4ef or 0xbf501. The indirect pass callbacks take three or six stack arguments; EBX is not a callback argument. The replacement collect_entry likewise uses the entry high bytes only to preserve the callback register frame",
+    ),
+    n(
+        0x000cb500,
+        EBX | ESI | EDI,
+        "ebx: push at 0xcb50a, mov ebx,[eax+14h] at 0xcb52e; esi: push at 0xcb513, mov esi,[eax+44h] at 0xcb524; edi: push at 0xcb51b, lea edi,[eax+eax*2] at 0xcb51c. All three are written in the entry block before any operational read, branch or call; their entry values are only saved and restored",
+    ),
+    n(
         0x000cd0c0,
         EBX | ESI | EDI,
         "ebx: push ebx at 0xcd0cb saves it; the entry value reaches only 0xcd6a0 (0xcd12e), whose own code reads only edx; mov bx at 0xcd13b is then read only as bx/bl until the full writes at 0xcd265, 0xcd2d7, 0xcd351 and 0xcd36b; 0xcd7b0 (0xcd250) saves ebx and does xor bl,bl (0xcd7c3); esi: push esi at 0xcd0d1 saves it and lea esi at 0xcd0ec writes it before any read; edi: push edi at 0xcd0d2 saves it and mov edi,[esp+68h] at 0xcd0d3 writes it before any read",
+    ),
+    n(
+        0x000cd6a0,
+        EBX | ESI | EDI,
+        "ebx: push at 0xcd6a8, mov ebx,[ecx+edx+8] at 0xcd6e0; esi: push at 0xcd6b0, mov esi,[edi+44h] at 0xcd6bb; edi: push at 0xcd6b4, mov edi,[4E0300h] at 0xcd6b5. All are written before any operational read, branch or call. EDX is the genuine weapon argument and is not excluded",
+    ),
+    n(
+        0x000cd7b0,
+        EBX | ESI | EDI,
+        "esi: push at 0xcd7b4, mov esi,[esp+4Ch] at 0xcd7b5; edi: push at 0xcd7b9, mov edi,[esp+4Ch] at 0xcd7ba, both before any call. ebx: push at 0xcd7b3; xor bl,bl at 0xcd7c3 writes the only part read (0xcd835, 0xcd839, 0xcd87e), before xor ebx,ebx at 0xcd949 or full writes at 0xcd9f1, 0xcdb05, 0xcdb13. Before those full writes, only 0xcd6a0 receives the entry high bytes (call 0xcd7c5); that callee saves EBX and writes it at 0xcd6e0 before reading it. The early return uses only BL at 0xcdea0 and restores EBX at 0xcdea2",
+    ),
+    n(
+        0x000cdeb0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xcdec4 saves it; or ebx,-1 at 0xcded5 writes it before any read; esi: push esi at 0xcded4 saves it; movsx esi,di at 0xcdf10 writes it before any read; edi: push edi at 0xcdedc saves it; mov edi,eax at 0xcdf04 writes it before any read. All paths reach those writes before the only call (0xcd6a0 at 0xcdf2d); pop edi/esi/ebx at 0xcdfda/0xcdfdb/0xcdfe0 restore the saves. The arguments are the four stack words (ret 0x10 at 0xcdfe4), not the saved registers",
+    ),
+    n(
+        0x000cea70,
+        EBX | ESI | EDI,
+        "ebx: push at 0xcea70, mov ebx,ecx at 0xcea73; esi: push at 0xcea72, mov esi,[ecx+ebp+8] at 0xcea97, before any read or call. edi: push at 0xcea75; mov di,dx at 0xcea76 writes the low word; movsx edi,di at 0xceaac or 0xceac6 writes the whole register before any own full read. Only 0x10ca80 and 0x10cd50 receive the entry high word before that: the former is replaced by set_unit_entry (EAX and stack unit only), and the latter saves EDI at 0x10cd69 and writes it at 0x10cd6a before reading. EAX/ECX/EDX remain genuine inputs",
+    ),
+    n(
+        0x000d5de0,
+        ECX,
+        "ecx: sub esp,70h at 0xd5de0 does not read it; mov ecx,[esp+74h] at 0xd5de3 overwrites the entire register with the stack object argument before any use or call (the first call is 0xd5b60 at 0xd5e08). The typed replacement update_entry likewise takes its object from cx.arg(0), not entry ECX",
     ),
     n(
         0x000d6c80,
@@ -127,6 +172,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x00111650,
         ECX | EBX | ESI | EDI,
         "ecx: 0x111656 mov ecx,[esp+84h] (the unit argument) is the first instruction after sub esp, so it is written before any read; ebx: push ebx at 0x11165d saves it; 0x111676 mov ebx,[edi+edx+8] writes it in the entry block before any read; pop at 0x112057; esi: push esi at 0x11165f saves it; 0x111682 movsx esi,[ebx+33Eh] writes it in the entry block before any read; pop at 0x112053; edi: push edi at 0x111667 saves it; 0x111668 lea edi,[eax+eax*2] writes it before any read; pop at 0x112052",
+    ),
+    n(
+        0x00115b10,
+        EBX,
+        "ebx: push at 0x115b79 saves it; xor ebx,ebx at 0x115b7a precedes all loop reads. Before that, the only call is 0x20a9a0 at 0x115b42; that callee saves EBX at 0x20a9c3, initializes BL at 0x20a9d9, and writes full EBX at 0x20a9f6 before any full read. Failure paths use BL only. EAX remains the genuine object input",
     ),
     n(
         0x00115c70,
@@ -327,6 +377,16 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x001ca2d0,
         EBX,
         "ebx: push ebx at 0x1ca2f3 saves it; lea ebx,[ebx] at 0x1ca31a is a no-op; bl is written at 0x1ca3e4 before test bl at 0x1ca460; xor ebx,ebx at 0x1ca46b writes it before [ebx+10h] at 0x1ca4ed",
+    ),
+    n(
+        0x001cabc0,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0x1cabd1 saves it; mov ebx,800h at 0x1cabdb writes it before any read; esi: push esi at 0x1cabda saves it; lea esi,[eax+ecx] at 0x1cabe0 writes it before any read; edi: push edi at 0x1cabe5 saves it; mov edi,4 at 0x1cabf0 writes it before any read. The function is straight-line, and all writes precede the first call (0x163ba0 at 0x1cabfd). Pop edi/esi/ebx at 0x1cac4f/0x1cac50/0x1cac55 restore the saves; its three arguments are on the stack (ret 0xc at 0x1cac5c)",
+    ),
+    n(
+        0x001cb4c0,
+        ECX,
+        "ecx: push ecx at 0x1cb4c0 reserves the local output word; lea ecx,[esp+8] at 0x1cb4d8 passes its address to 0x1dd0b0 at 0x1cb4e4. That helper writes the entire word on every return: 0x1dd18d, 0x1dd1a1 or 0x1dd1b5. The first local read (cmp word [esp+6],-1 at 0x1cb4e9) follows that write. Other ECX uses follow lea at 0x1cb4d8 or mov ecx,[esp+0Ch] at 0x1cb4f5; pop ecx at 0x1cb50e/0x1cb515 discards the local. ESI remains the animation block input; EDI supplies the helper's name stack argument",
     ),
     n(
         0x001cb710,
@@ -587,6 +647,26 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x00278f00,
         ECX | EDX | EBX,
         "Both early exits test only al. The island walk reloads edx at 0x278f51, loads esi from [edx+4] at 0x278f55 and zeroes ecx at 0x278f58. The active and inactive array branches at 0x278f35 and 0x278f44 each load their own world pointer. The code tests only bl after mov bl,[eax+0AEh] at 0x278f67, then sets bl at 0x279025 or 0x27902f. Both object loops define full ebx at 0x2790e7 or 0x279221 before any call. The code zeroes edi at 0x278f88 and 0x2790c1 before use. The pushes of ebx, esi and edi save them for the pops at 0x2792b2, 0x2792a2 and 0x2792a1.",
+    ),
+    n(
+        0x0020a9a0,
+        EBX,
+        "ebx: push at 0x20a9c3 saves it; xor bl,bl at 0x20a9d9 initializes the only part read on failure (mov al,bl at 0x20aa58/0x20aa60). Success writes full EBX with movsx ebx,word [ecx+116h] at 0x20a9f6 before any full read or call (first call 0xba160 at 0x20aa28). Pops at 0x20aa51/0x20aa5a/0x20aa62 restore it. EAX object and ESI output block remain genuine inputs",
+    ),
+    n(
+        0x002e96a0,
+        EBX | ESI | EDI,
+        "ebx: push at 0x2e96c1, mov ebx,[ebp+0Ch] at 0x2e96c2; edi: push at 0x2e96c9, mov edi,[ebp+8] at 0x2e96ca; esi: push at 0x2e96c8, mov esi,ecx at 0x2e96cd. Each is written before any operational read or the first call (0x2da4d0 at 0x2e96e5). ECX is the genuine this pointer",
+    ),
+    n(
+        0x002fa2f0,
+        EBX | ESI | EDI,
+        "esi: push at 0x2fa312, mov esi,ecx at 0x2fa313; edi: push at 0x2fa31b, mov edi,[ebp+0Ch] at 0x2fa349, both before any operational read or call. ebx: push at 0x2fa311; xor ebx,ebx at 0x2fa387 precedes all own reads. The only preceding call (0x2e96a0 at 0x2fa37b) saves EBX at 0x2e96c1 and overwrites it at 0x2e96c2 before any use. ECX remains the genuine agent pointer; the four other arguments are on the stack",
+    ),
+    n(
+        0x0014a6d0,
+        EDI,
+        "edi: push edi at 0x14a6ea saves it; mov di,[esp+ecx*2+20h] at 0x14a720 writes the low word before all own uses (movsx ecx,di at 0x14a725, store di at 0x14a744, cmp dx,di at 0x14a790). The function makes no calls and never reads the entry high word; pop edi at 0x14a8b3 restores the save before ret 0x1c at 0x14a8d8. EDX's start cluster remains a genuine input",
     ),
     n(
         0x00168f40,

@@ -73,6 +73,27 @@ impl Struct {
         }
     }
 
+    /// Read the inline numeric ID, whether or not serialized text is present.
+    /// Numeric IDs can be zero in cooked source tags whose `isgt` child
+    /// carries the actual node, marker or region name.
+    pub fn string_id(&self, name: &str) -> Option<u32> {
+        match self.get(name)? {
+            Value::StringId(id) | Value::StringIdText { id, .. } => Some(*id),
+            _ => None,
+        }
+    }
+
+    /// Read a string ID's serialized text when it is valid UTF-8.
+    /// No encoding is guessed and no bytes are replaced. An empty child is
+    /// `Some("")`; an inline-only ID or non-UTF-8 body is `None`. The
+    /// original bytes remain available in [`Value::StringIdText`].
+    pub fn string_id_text(&self, name: &str) -> Option<&str> {
+        match self.get(name)? {
+            Value::StringIdText { bytes, .. } => std::str::from_utf8(bytes).ok(),
+            _ => None,
+        }
+    }
+
     /// Read an integer, enum or block index.
     pub fn integer(&self, name: &str) -> Option<i64> {
         match self.get(name)? {
@@ -138,7 +159,15 @@ pub enum Value {
     /// Four-character tag group in display order, preserving sentinel bytes.
     TagGroup([u8; 4]),
     Flags(u64),
+    /// An inline numeric string ID with no serialized text child.
     StringId(u32),
+    /// An inline numeric ID and the exact bytes of its `isgt` child.
+    /// The body has no length prefix or NUL terminator. Keep it byte-exact
+    /// so a converter can refuse an unsupported encoding without losing data.
+    StringIdText {
+        id: u32,
+        bytes: Vec<u8>,
+    },
     Str(String),
     TagReference(TagRef),
     Block(Vec<Struct>),

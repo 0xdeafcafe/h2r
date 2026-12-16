@@ -73,8 +73,8 @@ Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first.
 
 A living player
-on either fork activates the encounter 44 world units before the Marine
-on foot or 80 in a vehicle. Both distances are measured
+on either fork activates the encounter 12 world units before the Marine
+on foot or 44 in a vehicle. Both distances are measured
 along the route's X axis.
 
 The host checks each post against the live floor binding, classes and teams.
@@ -110,8 +110,16 @@ Studio reports `mode: "native"`, `native: true` and `traversal: false`.
 The encounter's `native.actors` list identifies the roster. Studio requires
 `area_orders: true` on activation.
 
-The Marine holds the crest and defenders
-contest the ramp, landing and stores. `mobile: false` excludes patrols
+The Marine starts on the flat approach and holds the first navigation
+sector. The upper ramp point remains a sightline check. The Director
+uses the chosen approach and objective to select a formation and records
+it in `reveal.formation`.
+
+This rule varies sentry spacing and the stores
+leader's position within the same flight. Landing guards stay at the
+control. The layout network does not set individual actor coordinates.
+
+`mobile: false` excludes patrols
 between sites. The [Rush pilot](director.md#incursion-pilot)
 uses opposing bots and separate redirect rules.
 

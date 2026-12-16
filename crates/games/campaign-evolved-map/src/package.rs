@@ -63,8 +63,8 @@ pub enum ObjectRef {
     Null,
     /// An export of this package, by index.
     Export(u32),
-    /// A script-path import, by name-map index.
-    ScriptImport(u32),
+    /// A script-path import's complete 62-bit hashed identity.
+    ScriptImport(u64),
     /// An import of another package: the imported-package row and the
     /// imported public-export-hash row.
     PackageImport {
@@ -85,7 +85,7 @@ impl ObjectIndex {
         let value = self.raw & ((1u64 << 62) - 1);
         match ty {
             0 => ObjectRef::Export(value as u32),
-            1 => ObjectRef::ScriptImport(value as u32),
+            1 => ObjectRef::ScriptImport(value),
             _ => ObjectRef::PackageImport {
                 package: (value >> 32) as u32,
                 export_hash: value as u32,
@@ -183,7 +183,7 @@ impl ZenPackage {
             if number == 0 {
                 base
             } else {
-                format!("{base}_{number}")
+                format!("{base}_{}", number - 1)
             }
         };
         let package_name = name(name_index, name_number);

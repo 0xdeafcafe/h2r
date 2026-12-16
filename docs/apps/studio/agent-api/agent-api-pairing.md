@@ -143,7 +143,10 @@ One game session per Studio instance, launched or connected locally or through a
   switch. `play.state` reports the result. `game.stop` ends the game; the Play
   bar has no Stop.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
-  the game this editor launched. `game.control` accepts `pause`, `resume` or
+  the game this editor launched, including a tracked child still starting
+  or lost before its agent socket connects. It cancels automatic restarts
+  until the next start or Retry. A foreign connected game remains refused.
+  `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.

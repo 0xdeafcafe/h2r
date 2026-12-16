@@ -12,6 +12,13 @@ impl Provider for EvolvedImportApi {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
+                "campaign-evolved.content.import",
+                "Import source assault rifle, magnum, shotgun, sniper, player and hands with geometry, textures, Blam graphs and compatible tuning. Runs on a worker; progress reports source keys, host routes and named gaps. Does not rebuild E10.",
+                r#"{"container":"string (pakchunk0-Windows.utoc)","data?":"string","definitions?":"string"}"#,
+                r#"{"id":"integer"}"#,
+                r#"{"container":"/path/pakchunk0-Windows.utoc","definitions":"/path/definitions"}"#,
+            ),
+            def(
                 "campaign-evolved.import",
                 "Start importing one Campaign Evolved level on a worker; answers immediately with an id. Definitions supplied on a call are remembered for later imports. REFUSED if no definitions directory has been set or the request cannot start.",
                 r#"{"container":"string","stem":"string","data?":"string","definitions?":"string"}"#,
@@ -31,6 +38,10 @@ impl Provider for EvolvedImportApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            "campaign-evolved.content.import" => (|| {
+                app.campaign_evolved_content_start(p.str("container")?, p.opt_str("data")?, p.opt_str("definitions")?)
+                    .map_err(|e| err(code::REFUSED, e))
+            })(),
             "campaign-evolved.import" => (|| {
                 app.campaign_evolved_import_start(
                     p.str("container")?,
@@ -84,5 +95,19 @@ mod tests {
             "{}",
             missing.message
         );
+    }
+
+    #[test]
+    fn campaign_evolved_content_import_refuses_missing_source_without_switching_data_root() {
+        let mut provider = EvolvedImportApi;
+        let mut app = App::new();
+        let data = tempfile::tempdir().unwrap();
+        let rejected_data = data.path().join("must-not-be-created");
+        app.set_data_root(data.path().to_path_buf());
+        let reply = provider.call(&mut app, "campaign-evolved.content.import",
+            &json!({"container":data.path().join("missing.utoc"),"data":rejected_data})).unwrap().unwrap_err();
+        assert_eq!(reply.code, code::REFUSED);
+        assert_eq!(app.data_root(), data.path());
+        assert!(!rejected_data.exists());
     }
 }

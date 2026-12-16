@@ -142,11 +142,9 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     // the web build passes `None` and starts from its default layout.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // Without its `[Window]` sections: no window comes back where it was
-        // dragged (docs/apps/studio/design-standards.md, "Views are anchored").
         if let Some(text) = ini.and_then(|path| std::fs::read_to_string(path).ok()) {
-            // `ui` is the native build's; the web feature on a desktop
-            // target (`--no-default-features --features web`) loads it as is.
+            // Native windows are anchored; the web shell retains its docked
+            // layout (docs/apps/studio/design-standards.md, "Views are anchored").
             #[cfg(feature = "native")]
             let text = ui::controls::anchored::without_window_places(&text);
             ctx.load_ini_settings(&text);
