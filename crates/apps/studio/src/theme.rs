@@ -346,6 +346,89 @@ pub const SIDEBAR: [f32; 4] = rgb(22, 27, 35);
 pub const HEADER: [f32; 4] = SIDEBAR;
 /// The content canvas: a document's body, a page (`WindowBg`).
 pub const CANVAS: [f32; 4] = rgb(29, 35, 45);
+
+/// Temporary surface comparison. Captures can select all three looks
+/// without changing the environment of concurrent tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Depth {
+    Default,
+    Tonal,
+    Framed,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SHOT_DEPTH: Cell<Option<Depth>> = const { Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn with_depth<T>(look: Depth, draw: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Depth>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHOT_DEPTH.set(self.0);
+        }
+    }
+    let _restore = Restore(SHOT_DEPTH.replace(Some(look)));
+    draw()
+}
+
+pub(crate) fn depth() -> Depth {
+    #[cfg(test)]
+    if let Some(look) = SHOT_DEPTH.get() {
+        return look;
+    }
+    static LOOK: std::sync::LazyLock<Depth> = std::sync::LazyLock::new(|| {
+        match std::env::var("H2_DEPTH").as_deref() {
+            Ok("tonal") => Depth::Tonal,
+            Ok("framed") => Depth::Framed,
+            _ => Depth::Default,
+        }
+    });
+    *LOOK
+}
+
+const TONAL_PANE: [f32; 4] = rgb(36, 44, 56);
+const FRAMED_PANE: [f32; 4] = rgb(40, 49, 62);
+
+impl Depth {
+    pub(crate) fn enabled(self) -> bool {
+        self != Self::Default
+    }
+
+    /// Chrome, canvas and raised controls share their tokens across the
+    /// two ramps. A panel in front sits halfway to the control face.
+    pub(crate) fn pane(self, original: [f32; 4], front: bool) -> [f32; 4] {
+        let face = match self {
+            Self::Default => return original,
+            Self::Tonal => TONAL_PANE,
+            Self::Framed => FRAMED_PANE,
+        };
+        if front { premix(RAISED, face, 0.5) } else { face }
+    }
+
+    pub(crate) fn line(self) -> [f32; 4] {
+        match self {
+            Self::Default => LINE,
+            Self::Tonal => premix(LINE, LINE_SOFT, 0.65),
+            Self::Framed => LINE_STRONG,
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn depth_steps_rise_from_chrome_to_controls() {
+    for look in [Depth::Tonal, Depth::Framed] {
+        let steps = [CHROME, CANVAS, look.pane(SIDEBAR, false), RAISED];
+        for pair in steps.windows(2) {
+            assert!((0..3).all(|c| pair[0][c] < pair[1][c]), "{look:?} {pair:?}");
+        }
+        let front = look.pane(SIDEBAR, true);
+        assert!((0..3).all(|c| steps[2][c] < front[c] && front[c] < RAISED[c]));
+    }
+}
+
 /// A raised card on the canvas, its 30 pt head band, and the 1 pt light
 /// along its top edge inside the border.
 pub const CARD: [f32; 4] = rgb(39, 47, 59);
