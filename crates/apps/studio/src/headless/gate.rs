@@ -305,6 +305,24 @@ fn check_level_tabs(h: &Headless, at: &str) {
     }
 }
 
+/// Measure the labels in the captured frame itself. Drawing a separate
+/// measurement frame between steps would clear the probe and drop focus.
+pub(super) fn measured_shot(h: &mut Headless, app: &mut App, path: &std::path::Path) -> BTreeMap<String, f32> {
+    h.frames(app, 5).unwrap();
+    let mut widths = BTreeMap::new();
+    h.build(|ui, studio, api, gpu| {
+        studio.frame(ui, app, api, gpu);
+        for item in crate::probe::items() {
+            if let Some(text) = layout_check::visible_text(&item.label) {
+                widths.entry(text.to_owned()).or_insert_with(|| ui.calc_text_size(text)[0]);
+            }
+        }
+    }).unwrap();
+    let (rgba, [w, height]) = h.shot().unwrap();
+    write_png(path, &rgba, w, height).unwrap();
+    widths
+}
+
 /// The width (points) of each shown label text among `items`, in the
 /// frame's body font: measured in a frame of its own, drawn after the
 /// frames checked so it disturbs none of them.

@@ -32,12 +32,11 @@ impl Findings {
 /// Draw `app`, write its PNG and keep what the gate finds.
 fn snap(h: &mut Headless, app: &mut App, found: &mut Findings, name: &str) {
     let size = h.size;
-    h.screenshot(app, 6, &dir().join(format!("{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    let widths = super::gate::measured_shot(h, app, &dir().join(format!("{name}-{}x{}.png", size[0], size[1])));
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut mine: Vec<String> = crate::ui::controls::check(&items, &h.controls);
     mine.extend(crate::ui::controls::check_chips(&h.chips));
     mine.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
-    let widths = super::gate::text_widths(h, items.iter());
     mine.extend(
         crate::layout_check::check(&items, &windows, size)
             .into_iter()

@@ -114,11 +114,10 @@ fn shot(h: &mut Headless, app: &mut App, found_in: &mut Findings, name: &str) {
     let size = h.size;
     let dir = super::frame_shots::out_dir().join("games-tab");
     let _ = std::fs::create_dir_all(&dir);
-    h.screenshot(app, 6, &dir.join(format!("{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    let widths = super::gate::measured_shot(h, app, &dir.join(format!("{name}-{}x{}.png", size[0], size[1])));
     let mine = |w: &str| w.contains("games");
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
-    let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &scene_windows, size)
             .into_iter()
