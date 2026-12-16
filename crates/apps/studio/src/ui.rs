@@ -803,7 +803,6 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
-            app.leave_home();
             app.frame.drawer = Some(d);
             return;
         }
