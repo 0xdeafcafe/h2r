@@ -95,7 +95,7 @@ fn disc_pose_level_behind_master_chief() {
     let level = level.expect("kind level");
     assert_eq!((level["kind"].as_str(), level["level"].as_str(), level["level_picked"].as_bool()), (Some("level"), Some("lockout"), Some(false)), "{level}");
     // From every view: Chief by the game's renderer, the level all round
-    // him (no hole in its own frame, the picture off the stage's clear), Chief on
+    // him (its own frame drawn whole, no hole), Chief on
     // the floor of the first starting location, lit by its lightmap.
     let mut pictures = Vec::new();
     for (view, got) in &views {
@@ -104,16 +104,18 @@ fn disc_pose_level_behind_master_chief() {
         assert!(l.is_object(), "{view}: the level drew: {got}");
         assert_eq!(l["spot"]["name"], "Start 1", "{view}: {l}");
         let (drawn, pixels) = (l["drawn"].as_u64().unwrap_or(0), l["pixels"].as_u64().unwrap_or(1));
-        assert!(drawn * 10 > pixels * 9, "{view}: the level fills the frame: {drawn} of {pixels}");
         assert!(got["covered"].as_u64().unwrap_or(0) > 2000, "{view}: Chief draws: {got}");
         assert!(l["light"].is_array() && l["lit_by_level"] == true, "{view}: the floor's light lights Chief: {l}");
         let ([w, hh], rgba) = read(got).expect("the level picture");
         let (black, spread) = cells(&rgba, w, hh);
         let holes = l["black_cells"].as_u64();
         eprintln!("lockout's level from the {view}: {black} black cells in the picture, {holes:?} in the level's own frame, {spread:.2} off the clear");
-        // Holes are counted on the level's own frame: the picture's black
-        // cells can be Chief's own black undersuit (seen from behind).
-        assert!(holes == Some(0) && spread > 0.95, "lockout's level from the {view}: {holes:?} black cells in the level's frame, {spread:.2} off the clear");
+        // Measured on the level's own frame, which holds no Chief: what it
+        // drew (every pixel off its clear; `level.drawn`, more than 95%) and
+        // its holes (`level.black_cells`). The picture's colours are no
+        // measure: Chief's black undersuit is black, and dark wall and floor
+        // lie near the stage's dark clear.
+        assert!(holes == Some(0) && drawn * 100 > pixels * 95, "lockout's level from the {view}: {holes:?} black cells in the level's frame, {drawn} of {pixels} pixels drawn");
         pictures.push(rgba);
     }
     assert!(differing(&pictures[0], &pictures[3]) > 640 * 640 / 4, "the front and the back see different parts of the level");
@@ -138,7 +140,10 @@ fn disc_pose_level_behind_master_chief() {
     assert_eq!(coag["quality"], "game", "{coag}");
     let ([w, hh], rgba) = read(&coag).expect("the coagulation picture");
     let (black, spread) = cells(&rgba, w, hh);
-    assert!(black == 0 && spread > 0.95, "coagulation's level: {black} black cells, {spread:.2} off the clear");
+    let l = &coag["level"];
+    let (holes, drawn, pixels) = (l["black_cells"].as_u64(), l["drawn"].as_u64().unwrap_or(0), l["pixels"].as_u64().unwrap_or(1));
+    eprintln!("coagulation's level: {black} black cells in the picture, {spread:.2} off the clear; {holes:?} in the level's frame, {drawn} of {pixels} drawn");
+    assert!(holes == Some(0) && drawn * 100 > pixels * 95, "coagulation's level: {holes:?} black cells in the level's frame, {drawn} of {pixels} pixels drawn");
     assert!(differing(&rgba, &pictures[2]) > 640 * 640 / 4, "coagulation is not lockout");
     for (name, line, rows) in &lines {
         assert_eq!(*line, None, "{name}: the level loaded");
