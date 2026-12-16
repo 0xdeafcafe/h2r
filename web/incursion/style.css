@@ -1058,7 +1058,7 @@ dialog:has(#roomGrid) {width: min(810px,94vw)}
 #terrainSeed {background:none;border:none;outline:none;flex:1;min-width:0;font:14px ui-monospace,monospace}
 #circuit {margin-top:18px;border-top:1px solid #ffffff25;padding-top:16px}
 #objective {margin-top:6px}
-#activate {margin-top:10px;width:100%;border-color:#71ead673;color:var(--mint)}
+#activate {pointer-events:auto;margin-top:10px;width:100%;background:var(--mint);color:#082423;font-size:13px;font-weight:700}
 #sights,#cameraHint {position:absolute;bottom:43px;left:50%;transform:translateX(-50%);white-space:nowrap;display:flex;padding:5px;border-radius:10px}
 #sights button {background:none;border-color:transparent;color:#dae6ec}
 #sights button:hover,#sights .active {color:var(--mint);background:#294247}
@@ -1107,3 +1107,24 @@ body:has(#valley:not([hidden])) {height:100dvh;overflow:hidden}
  #survey {max-height:calc(100% - 130px)}
 }
 @media (pointer:coarse){#sights {bottom:9px}}
+
+#map {background:#173536;border-color:#396362;color:var(--mint)}
+#motion {background:none;border:none;color:#b5cbc9;font-size:11px;width:auto;padding:0}
+#motion:hover {color:var(--mint)}
+#location {top:21px;right:22px;max-width:290px;padding:12px 16px;pointer-events:none}
+#location strong {font:700 15px Chakra,sans-serif;letter-spacing:.3px;color:var(--mint)}
+#location span {display:block;margin-top:3px;font-size:12px;line-height:1.55;color:#d4e4eb}
+#hop {grid-column:span 3}
+@media (max-width:900px){#worldShot {display:none}}
+@media (max-width:680px){
+ #location {top:auto;bottom:115px;right:9px;left:9px;max-width:min(242px,100% - 146px)}
+ #worldNav button,#destinations button {padding:0 6px}
+ #worldNav {gap:5px}
+ #touchPad {bottom:105px}
+ #survey:has(#surveyBody:not([hidden]))~#location {display:none}
+}
+@media(max-width:410px){
+ #worldNav button,#destinations button {font-size:11px;padding:0 4px}
+ nav,header {gap:2px}
+ #location {max-width:calc(100% - 146px)}
+}

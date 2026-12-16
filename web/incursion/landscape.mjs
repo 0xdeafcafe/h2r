@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { riverMirror, riverLight, fallingWater } from './river.mjs'
 import { gridAxis as axis, meshHeight, clamp, mix, ramp, sequence } from './valley-plan.mjs'
 
 const color = (hex) => new T.Color(hex)
@@ -48,9 +49,10 @@ function grainTexture() {
   tex.needsUpdate = true
   return tex
 }
-function textured(mat, tex, fragment) {
+function textured(mat, tex, fragment, uniforms = {}, river = false) {
   mat.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: tex }
+    Object.assign(s.uniforms, uniforms)
     s.vertexShader =
       'varying vec3 worldPos;\n' +
       s.vertexShader.replace(
@@ -63,6 +65,16 @@ function textured(mat, tex, fragment) {
  #endif
  worldPos=(modelMatrix*wp).xyz;`,
       )
+    if (uniforms.riverTime)
+      s.fragmentShader = 'uniform float riverTime,crestHeight;\n' + s.fragmentShader
+    if (river) {
+      s.vertexShader =
+        'attribute vec2 shore; varying vec2 shoreData;\n' +
+        s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nshoreData=shore;')
+      s.fragmentShader =
+        'varying vec2 shoreData; uniform mat4 mirrorProjection; uniform sampler2D riverImage; uniform float mirrorLevel;\n' +
+        s.fragmentShader
+    }
     s.fragmentShader =
       'varying vec3 worldPos; uniform sampler2D grain; float noiseAt(vec2 uv){return texture2D(grain,uv/256.).r;}\n' +
       s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + fragment)
@@ -174,7 +186,7 @@ function rockShape(rng) {
   g.computeVertexNormals()
   return g
 }
-function pineShape(rng) {
+function pineShape(rng, spread) {
   const points = [],
     colors = []
   function tri(a, b, c, shade) {
@@ -194,13 +206,13 @@ function pineShape(rng) {
   }
   for (let i = 0; i < 12; i++) {
     const h = 0.14 + i * 0.069,
-      rad = (1 - h) ** 0.72 * 0.188 * (0.85 + rng() * 0.27),
+      rad = (1 - h) ** 0.72 * spread * (0.75 + rng() * 0.43),
       n = 11
     const base = color(0x1b4037).lerp(color(0x6a8548), i / 22 + rng() * 0.13)
     const ring = Array.from({ length: n * 2 }, (_, j) => {
-      const a = (tau * j) / (n * 2) + i * 2,
-        r = rad * (j % 2 ? 0.54 : 0.75 + rng() * 0.42)
-      return [Math.sin(a) * r, h + (j % 2 ? 0.03 : -rng() * 0.069), Math.cos(a) * r]
+      const a = (tau * (j + 0.34 * rng())) / (n * 2) + i * 2,
+        r = rad * (j % 2 ? 0.37 + rng() * 0.22 : 0.64 + rng() * 0.57)
+      return [Math.sin(a) * r, h + (j % 2 ? 0.028 : -rng() * 0.086), Math.cos(a) * r]
     })
     for (let j = 0; j < ring.length; j++) {
       const a = ring[j],
@@ -215,19 +227,29 @@ function instances(scene, geo, material, list, shadows = true) {
     geo.dispose()
     return
   }
-  const batch = new T.InstancedMesh(geo, material, list.length),
-    t = new T.Object3D()
-  list.forEach(([x, y, z, w, h, d, angle, c], i) => {
-    t.position.set(x, y, z)
-    t.rotation.y = angle
-    t.scale.set(w, h, d)
-    t.updateMatrix()
-    batch.setMatrixAt(i, t.matrix)
-    batch.setColorAt(i, c)
-  })
-  batch.castShadow = shadows
-  batch.receiveShadow = true
-  scene.add(batch)
+  // A single valley-wide bounding sphere keeps the entire forest in every
+  // pass, even from the far side of the ridge. Share one mesh per 80 m cell.
+  const chunks = new Map()
+  for (const item of list) {
+    const key = Math.floor(item[0] / 80) + 128 * Math.floor(item[2] / 80)
+    if (!chunks.has(key)) chunks.set(key, [])
+    chunks.get(key).push(item)
+  }
+  for (const chunk of chunks.values()) {
+    const batch = new T.InstancedMesh(geo, material, chunk.length),
+      t = new T.Object3D()
+    chunk.forEach(([x, y, z, w, h, d, angle, c], i) => {
+      t.position.set(x, y, z)
+      t.rotation.y = angle
+      t.scale.set(w, h, d)
+      t.updateMatrix()
+      batch.setMatrixAt(i, t.matrix)
+      batch.setColorAt(i, c)
+    })
+    batch.castShadow = shadows
+    batch.receiveShadow = true
+    scene.add(batch)
+  }
 }
 function scatter(scene, p, stone) {
   const { site, noise, ground, fallZ, rise, river, width } = p
@@ -278,6 +300,7 @@ function scatter(scene, p, stone) {
     const h = ground(x, z),
       d = p.channel(x, z)
     if (
+      p.reserved(x, z) ||
       h < -1.65 ||
       p.gaugeWeight(x, z) > 0.04 ||
       p.trail(x, z) < 3.1 ||
@@ -320,9 +343,23 @@ function scatter(scene, p, stone) {
       ])
     }
   }
-  instances(scene, rockShape(rng), stone, rocks)
+  const placedRocks = rocks.filter(([x, , z]) => !p.reserved(x, z))
+  for (const [x, y, z, w, h, d] of placedRocks) {
+    if (h > 0.56 && Math.min(w, d) > 0.32)
+      p.obstacles.push({ x, z, r: 0.78 * Math.min(w, d), bottom: y - 0.3 * h, top: y + h })
+  }
+  for (const [x, y, z, , h] of trees) p.obstacles.push({ x, z, r: 0.015 * h, bottom: y, top: y + h })
+  instances(scene, rockShape(rng), stone, placedRocks)
   const leaf = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-  instances(scene, pineShape(rng), leaf, trees)
+  // Three silhouettes keep tree groups readable from the deck and the banks.
+  for (const [i, spread] of [0.143, 0.177, 0.217].entries()) {
+    instances(
+      scene,
+      pineShape(sequence(p.seed + 510 + i), spread),
+      leaf,
+      trees.filter((_, k) => k % 3 === i),
+    )
+  }
   const points = [],
     colors = []
   for (let i = 0; i < 17; i++) {
@@ -337,6 +374,7 @@ function scatter(scene, p, stone) {
       z = rng() * 438 - 214,
       y = ground(x, z)
     if (
+      p.reserved(x, z) ||
       y < (z < fallZ ? rise : 0) + 0.3 ||
       p.trail(x, z) < 1.9 ||
       p.gaugeWeight(x, z) > 0.12 ||
@@ -382,18 +420,37 @@ export function landscape(scene, p, materials) {
  `,
   )
   const cliffs = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 })
-  cliffs.onBeforeCompile = stone.onBeforeCompile
-  cliffs.customProgramCacheKey = stone.customProgramCacheKey
+  const compile = stone.onBeforeCompile,
+    key = stone.customProgramCacheKey
+  tex.rock = (material) => {
+    material.onBeforeCompile = compile
+    material.customProgramCacheKey = key
+    materials.apply(material, 'rock')
+  }
   materials.apply(stone, 'terrain')
-  materials.apply(cliffs, 'rock')
+  tex.rock(cliffs)
   groundMesh(scene, p, stone)
   scatter(scene, p, cliffs)
-  woodland(scene, p)
-  water(scene, p, tex)
+  const time = { value: 0 }
+  tex.tick = (seconds) => {
+    time.value = seconds
+  }
+  woodland(scene, p, time)
+  water(scene, p, tex, time)
   return tex
 }
-function water(scene, p, tex) {
+function water(scene, p, tex, time) {
   const { rise, fallZ, river, width } = p
+  const pools = new T.Group()
+  scene.add(pools)
+  const uniforms = {
+    riverTime: time,
+    crestHeight: { value: rise },
+    riverImage: { value: null },
+    mirrorProjection: { value: new T.Matrix4() },
+    mirrorLevel: { value: -100 },
+  }
+  riverMirror(tex, p, pools, uniforms)
   const surface = textured(
     new T.MeshPhongMaterial({
       vertexColors: true,
@@ -402,42 +459,32 @@ function water(scene, p, tex) {
       shininess: 27,
     }),
     tex,
-    `
- vec2 uv=worldPos.xz;
- uv.x+=.12*noiseAt(uv*.74);
- uv.y+=.23*noiseAt(uv*.39);
- vec3 v=normalize(cameraPosition-worldPos);
- float ripple=noiseAt(uv*vec2(.75,4.2))*.51+noiseAt(uv*vec2(2.4,11.3))*.34+noiseAt(uv*vec2(7.7,30.))*.15;
- float horizon=pow(1.-abs(v.y),3.);
- float wave=noiseAt(uv*vec2(1.7,5.2));
- float shore=smoothstep(.35,.52,diffuseColor.g);
- diffuseColor.rgb+=vec3(.39,.48,.47)*shore*smoothstep(.51,.91,wave);
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.64,.76),horizon*.7+ripple*.16);
- diffuseColor.rgb*=.64+ripple*.67;
- diffuseColor.rgb+=vec3(.75,.89,.95)*smoothstep(.76,.94,ripple)*(.26+horizon);
- `,
+    riverLight,
+    uniforms,
+    true,
   )
   for (const upper of [false, true]) {
+    const shore = []
     const g = grid(560, 62, (u, v) => {
       const z = upper ? mix(-490, fallZ - 1.42, v) : mix(fallZ, 490, v)
       const d = (u * 2 - 1) * (width(z) + 6),
         x = river(z) + d
-      const shallow = ramp(-2.2, -0.18, p.ground(x, z) - (upper ? rise : 0))
+      const depth = (upper ? rise + 0.09 : 0.025) - meshHeight(p.ground, x, z)
+      shore.push(d, depth)
+      const shallow = ramp(2.2, 0.18, depth)
       const c = color(0x176266)
         .lerp(color(0x7cc4ae), shallow * 0.84)
         .lerp(color(0xe4f6fb), ramp(10, 4, z - fallZ) * (!upper ? 1 : 0))
       return [x, upper ? rise + 0.09 : 0.025, z, c]
     })
-    mesh(scene, g, surface, false)
+    g.setAttribute('shore', new T.Float32BufferAttribute(shore, 2))
+    mesh(pools, g, surface, false)
   }
   const falls = textured(
     new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }),
     tex,
-    `
- vec2 uv=worldPos.xy;
- uv.x+=noiseAt(uv*vec2(.34,.17))*.23;
- float streak=noiseAt(uv*vec2(2.,.09))*.49+noiseAt(uv*vec2(9.,.48))*.29+noiseAt(uv*vec2(.52,.025))*.22;
- diffuseColor.rgb*=.52+.92*streak;`,
+    fallingWater,
+    { riverTime: time, crestHeight: { value: rise } },
   )
   const waterfall = grid(48, 100, (u, v) => {
     const z = fallZ - 1.6 + 6.6 * v,
@@ -454,27 +501,43 @@ function water(scene, p, tex) {
   })
   mesh(scene, waterfall, falls, false)
   const rng = sequence(p.seed + 783)
-  const spray = []
-  for (let i = 0; i < 240; i++) {
-    const r = rng() * 1.7 + 0.3
-    spray.push([
-      river(fallZ) + (rng() * 2 - 1) * width(fallZ),
-      rng() ** 3 * 1.6,
-      fallZ + 5 + rng() * 3,
+  // Soft spray separates from the impact point and dissipates downriver.
+  const spray = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { riverTime: time, grain: { value: tex } },
+    vertexShader: `varying vec2 v; varying float age;uniform float riverTime;
+    void main(){
+      v=uv-.5;
+      vec4 c=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      age=fract(riverTime*.42+instanceMatrix[3].x*.751);
+      c.xy+=v*vec2(1.6,.96)*instanceMatrix[0].x*(1.+age);
+      c.y+=age*3.1;
+      gl_Position=projectionMatrix*c;
+    }`,
+    fragmentShader: `varying vec2 v;varying float age;uniform sampler2D grain;
+    void main(){
+      float vapor=texture2D(grain,(v*5.+age)/256.).r;
+      float opacity=max(0.,1.-4.*dot(v,v))*sin(age*3.14159)*(.1+vapor*.29);
+      gl_FragColor=vec4(.76,.9,.98,opacity);
+      #include <colorspace_fragment>
+    }`,
+  })
+  const plumes = []
+  for (let i = 0; i < 84; i++) {
+    const r = 2 + rng() * 4
+    plumes.push([
+      river(fallZ) + (rng() * 2 - 1) * width(fallZ) * 0.86,
+      rng() * 0.8,
+      fallZ + 5 + rng() * 4,
       r,
-      r * 0.75,
+      r,
       r,
       0,
-      color(0xe2f8ff),
+      color(0xffffff),
     ])
   }
-  instances(
-    scene,
-    new T.IcosahedronGeometry(1, 0),
-    new T.MeshBasicMaterial({ transparent: true, opacity: 0.23, depthWrite: false }),
-    spray,
-    false,
-  )
+  instances(scene, new T.PlaneGeometry(1, 1), spray, plumes, false)
 }
 
 export function lighting(scene) {
@@ -518,14 +581,15 @@ export function lighting(scene) {
     near: 0.1,
     far: 545,
   })
-  sun.shadow.normalBias = 0.149
+  sun.shadow.normalBias = 0.116
+  sun.shadow.radius = 1.65
   sun.shadow.bias = -0.00015
   sun.shadow.camera.updateProjectionMatrix()
   scene.add(sun)
 }
 
 // Broad leaves and low pockets of mist collect in the downstream shelter.
-function woodland(scene, p) {
+function woodland(scene, p, time) {
   const rng = sequence(p.seed + 617),
     points = [],
     colors = [],
@@ -553,6 +617,7 @@ function woodland(scene, p) {
       x = p.river(z) + (rng() < 0.5 ? -1 : 1) * (p.width(z) + rng() ** 1.8 * 55)
     const h = p.ground(x, z)
     if (
+      p.reserved(x, z) ||
       h < 0.24 ||
       h > 29 ||
       p.trail(x, z) < 2.35 ||
@@ -583,12 +648,13 @@ function woodland(scene, p) {
     false,
   )
   const haze = new T.ShaderMaterial({
+    uniforms: { riverTime: time },
     transparent: true,
     depthWrite: false,
     side: T.DoubleSide,
-    vertexShader: `varying vec2 v; varying float dist; void main(){
+    vertexShader: `varying vec2 v; varying float dist; uniform float riverTime;void main(){
  v=uv-.5; vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.); dist=-c.z;
- c.xy+=v*vec2(65.,10.);
+ c.xy+=v*vec2(65.,10.);c.x+=sin(modelMatrix[3].z*.18+riverTime*.22)*3.5;
  gl_Position=projectionMatrix*c;}`,
     fragmentShader: `varying vec2 v;varying float dist;
  void main(){float a=max(0.,1.-4.*dot(v,v));gl_FragColor=vec4(.71,.81,.81,.2*a*a*smoothstep(12.,40.,dist));}`,

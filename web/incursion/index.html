@@ -6,7 +6,7 @@
 <header>
  <svg class="logo" width="32" height="34" viewBox="0 0 32 34" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M3 9 16 2l13 7-13 7zM3 15v9l13 8 13-8v-9l-13 8z"/><path d="M16 23v9"/></svg>
  <b class="brand">INCURSION</b><span class="divider"></span><div class="segments" id="destinations"><button id="toWorld" class="active">Valley</button><button id="toLab">Facility lab</button></div>
- <nav id="worldNav"><div class="segments"><button data-camera="orbit">Orbit</button><button data-camera="fly">Fly</button><button data-camera="walk">Walk</button></div><button id="worldShot">Save image</button></nav>
+ <nav id="worldNav"><button id="map" title="Valley map (M)">Map</button><div class="segments"><button data-camera="orbit">Orbit</button><button data-camera="fly">Fly</button><button data-camera="walk">Walk</button></div><button id="worldShot">Save image</button></nav>
  <nav id="labNav" hidden><button id="samples">Studio checks</button><button id="load">Open</button><button id="save">Save JSON</button></nav>
 </header>
 <section id="valley">
@@ -24,18 +24,18 @@
     <button type="button" class="generate" id="newValley">New valley</button>
    </form>
    <button id="materials">Materials <span id="surfaceSummary"></span></button>
-   <div id="deckSource"></div>
-   <div id="circuit"><small>RESTORE POWER</small><p id="objective" aria-live="polite"></p></div>
+   <div id="deckSource"></div><button id="motion" class="bare" aria-pressed="true">Pause water</button>
+   <div id="circuit"><small id="mission">RESTORE POWER</small><p id="objective" aria-live="polite"></p></div>
   </div>
-  <button id="activate" hidden></button>
  </div>
  <div id="sights" class="glass"><button data-sight="overview">Overview</button><button data-sight="falls">Falls</button><button data-sight="basin">Meadow</button><button data-sight="grove">Forest</button><button data-sight="gauge">Gauge</button><button data-sight="below">Underpass</button><button data-sight="deck">Deck</button><button data-sight="intake">Intake</button><button data-sight="relay">Relay</button></div>
+ <div id="location" class="glass" hidden><strong></strong><span></span><button id="activate" hidden></button></div>
  <div id="cameraHint"></div>
- <div id="touchPad" class="glass" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
+ <div id="touchPad" class="glass" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button><button id="hop">Jump</button></div>
 </section>
 <dialog id="surfaceDialog">
  <div class="heading"><h2>Valley materials</h2><button id="finishSurfaces" aria-label="Close materials">×</button></div>
- <p>Link your own tiling images. They stay in this tab across regenerations. Reload to clear them.</p>
+ <p>Link a base image and fine detail for each surface. Set repeat size in metres. Only saved sets stay in this browser.</p>
  <div id="surfaceRows"></div>
  <p>PNG, JPEG or WebP · World-space projection</p>
  <p id="surfaceError" role="alert"></p>

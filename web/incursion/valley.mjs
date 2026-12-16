@@ -1,8 +1,12 @@
+import { createAtlas } from './atlas.mjs'
+import { buildSites } from './sites.mjs'
+import { localTask } from './network.mjs'
+import { walker } from './walker.mjs'
 import { gaugeStation } from './gauge.mjs'
 import { surfaces } from './surfaces.mjs'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { extent, meshHeight, valleyPlan, canWalk, clamp, actionAt } from './valley-plan.mjs'
+import { extent, meshHeight, valleyPlan, clamp } from './valley-plan.mjs'
 import { landscape, lighting } from './landscape.mjs'
 import { buildStation } from './station.mjs'
 
@@ -11,7 +15,7 @@ const all = (q) => document.querySelectorAll(q)
 const hints = {
   orbit: 'Drag to orbit · Scroll to zoom · Right-drag to pan',
   fly: 'Drag to look · WASD to fly · Q / E down and up · Shift for speed',
-  walk: 'Drag to look · WASD to walk · Shift to run · E to interact',
+  walk: 'Drag to look · WASD · Shift to run · Space to jump · E to interact · M for map',
 }
 
 export function mountValley(startLab, getDocument) {
@@ -65,10 +69,58 @@ function explorer(getDocument) {
     last,
     frame,
     active = false
+  const completed = new Set()
+  let player,
+    changeSite,
+    notice = '',
+    noticeSite = '',
+    motion = !matchMedia('(prefers-reduced-motion: reduce)').matches,
+    elapsed = 0,
+    previous = 0
+  const modal = () => document.querySelector('dialog[open]')
   const render = () => {
-    if (active) renderer.render(scene, camera)
+    if (!active || !tex) return
+    dirty = false
+    tex.tick(elapsed)
+    tex.reflect(renderer, scene, camera)
+    renderer.render(scene, camera)
   }
-  const materials = surfaces(render)
+  let dirty = false
+  function invalidate() {
+    dirty = true
+  }
+  function animate(now) {
+    if (active && motion && !document.hidden && !modal() && now - previous >= 48) {
+      elapsed += Math.min(0.1, (now - previous) * 0.001)
+      previous = now
+      dirty = true
+    }
+    if (dirty && !frame && active && !document.hidden) {
+      dirty = false
+      render()
+    }
+    requestAnimationFrame(animate)
+  }
+  function motionLabel() {
+    $('motion').textContent = motion ? 'Pause water' : 'Animate water'
+    $('motion').setAttribute('aria-pressed', String(motion))
+  }
+  motionLabel()
+  $('motion').onclick = () => {
+    motion = !motion
+    motionLabel()
+  }
+  requestAnimationFrame(animate)
+  const atlas = createAtlas((id) => choose('walk', id))
+  function map() {
+    if (!active || modal()) return
+    keys.clear()
+    drag = null
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    atlas.open(plan, camera, progress, completed)
+  }
+  $('map').onclick = map
+  const materials = surfaces(invalidate)
   let attachDeck
   async function refreshSource() {
     const current = plan
@@ -81,35 +133,73 @@ function explorer(getDocument) {
     renderer.shadowMap.needsUpdate = true
     render()
   }
-  orbit.addEventListener('change', render)
+  orbit.addEventListener('change', invalidate)
+  let width, height
   function resize() {
     if (!active || !host.clientHeight) return
-    camera.aspect = host.clientWidth / host.clientHeight
+    if (width === host.clientWidth && height === host.clientHeight) return
+    width = host.clientWidth
+    height = host.clientHeight
+    camera.aspect = width / height
     camera.updateProjectionMatrix()
-    renderer.setSize(host.clientWidth, host.clientHeight, false)
-    render()
+    renderer.setSize(width, height, false)
+    invalidate()
   }
   new ResizeObserver(resize).observe(host)
   function controls() {
-    const prompt = mode === 'walk' && actionAt(plan, progress, camera.position.x, camera.position.z)
-    $('activate').hidden = !prompt
-    $('activate').textContent = prompt ? 'E · ' + prompt : ''
-    $('objective').textContent = [
-      'Start the turbines at the intake, then link the opposite bank.',
-      'Power is on. Cross the deck and link the relay.',
-      'Relay online. Both banks have power. The flow gauge downstream is lit.',
-    ][progress]
+    const { x, z } = camera.position
+    const here = mode === 'walk' && plan.places.find((p) => Math.hypot(p.x - x, p.z - z) < 22)
+    const task = here && localTask(plan, completed, progress, x, z)
+    $('location').hidden = !here
+    if (here) {
+      $('location').firstElementChild.textContent =
+        here.name + (completed.has(here.id) ? ' · Complete' : '')
+      $('location').querySelector('span').textContent =
+        noticeSite === here.id ? notice : task && !task.action ? task.message : here.description
+    }
+    $('activate').hidden = !task?.action
+    $('activate').textContent = task?.action ? 'E · ' + task.action : ''
+    $('mission').textContent =
+      progress < 2
+        ? 'Restore power'
+        : completed.has('uplink')
+          ? 'Network online'
+          : completed.has('gauge')
+            ? 'Send the reading'
+            : 'Calibrate the gauge'
+    $('objective').textContent =
+      progress === 0
+        ? 'Start the turbines at the intake, then link the opposite bank.'
+        : progress === 1
+          ? 'Cross the deck and link the relay. The reserve cells can now charge.'
+          : !completed.has('gauge')
+            ? 'Take a reading at the center of the downstream gauge bridge.'
+            : !completed.has('uplink')
+              ? 'Send the reading from the ridge uplink. Use the map to find it.'
+              : 'Flow confirmed. ' + completed.size + ' of ' + plan.places.length + ' sites complete.'
   }
   function activate() {
-    if (mode !== 'walk' || !actionAt(plan, progress, camera.position.x, camera.position.z)) return
-    updatePower(++progress)
+    if (mode !== 'walk' || modal()) return
+    const task = localTask(plan, completed, progress, camera.position.x, camera.position.z)
+    if (!task?.action) return
+    if (task.id === 'intake' || task.id === 'relay') updatePower(++progress)
+    completed.add(task.id)
+    changeSite(task.id)
     attachDeck.power(progress === 2)
+    notice = task.message
+    noticeSite = task.id
+    renderer.shadowMap.needsUpdate = true
     controls()
     render()
   }
   $('activate').onclick = activate
   function choose(next, sight) {
+    cancelAnimationFrame(frame)
+    frame = null
     const old = mode
+    player.reset()
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
+    const place = plan.branches.find((b) => b.id === sight)
     mode = next
     keys.clear()
     drag = null
@@ -122,9 +212,17 @@ function explorer(getDocument) {
       if (host.clientWidth / host.clientHeight < 1.25)
         pos.z += Math.min(126, (71 * host.clientHeight) / host.clientWidth - 50)
       orbit.update()
+    } else if (place) {
+      const u = place.x - place.side * (place.id === 'uplink' ? 21 : 19)
+      pos.set(u, plan.floor(u, place.z) + 1.72, place.z)
+      camera.lookAt(
+        place.x + place.side * 2,
+        place.y + (place.id === 'vault' ? 3.5 : place.id === 'uplink' ? 7 : 4.7),
+        place.z,
+      )
     } else if (sight === 'gauge') {
       const g = plan.gauge
-      pos.set(g.x - g.side * (g.span - 3), g.grade + 1.72, g.z)
+      pos.set(g.x - g.side * 2.45, g.grade + 1.72, g.z)
       camera.lookAt(g.x + g.side * g.span, g.grade + 2.25, g.z)
     } else if (sight === 'grove') {
       const g = plan.gauge
@@ -151,7 +249,7 @@ function explorer(getDocument) {
         old === 'fly' &&
         Math.max(Math.abs(pos.x), Math.abs(pos.z)) <= extent &&
         plan.floor(pos.x, pos.z) > 0.15 &&
-        canWalk(plan, pos.x, pos.z, plan.floor(pos.x, pos.z))
+        player.valid(pos.x, pos.z)
       ) {
         pos.y = plan.floor(pos.x, pos.z) + 1.72
       } else {
@@ -165,8 +263,9 @@ function explorer(getDocument) {
     for (const b of all('[data-sight]')) b.classList.toggle('active', sight === b.dataset.sight)
     $('cameraHint').textContent = hints[mode]
     $('touchPad').hidden = mode === 'orbit'
+    $('hop').hidden = mode !== 'walk'
     controls()
-    render()
+    invalidate()
     canvas.focus({ preventScroll: true })
   }
   function regenerate() {
@@ -187,6 +286,10 @@ function explorer(getDocument) {
     tex = landscape(terrain, plan, materials)
     updatePower = buildStation(terrain, plan)
     attachDeck = gaugeStation(terrain, plan)
+    changeSite = buildSites(terrain, plan, tex.rock)
+    player = walker(plan)
+    noticeSite = ''
+    completed.clear()
     materials.metal(terrain)
     $('deckSource').textContent = 'Gauge · Generated walkway'
     if (active) refreshSource()
@@ -216,7 +319,7 @@ function explorer(getDocument) {
     }
   function move(time) {
     frame = null
-    if (!active || mode === 'orbit' || !keys.size) return
+    if (!active || mode === 'orbit' || modal()) return
     const dt = clamp((time - last) / 1000, 0, 0.09)
     last = time
     const fly = mode === 'fly',
@@ -227,43 +330,58 @@ function explorer(getDocument) {
       dir.applyQuaternion(camera.quaternion)
       dir.y += axis('KeyE', 'KeyQ')
     } else dir.applyAxisAngle(new T.Vector3(0, 1, 0), camera.rotation.y)
-    dir.normalize().multiplyScalar(distance)
+    dir.normalize()
+    let moving = false
     const v = camera.position
     if (fly) {
-      v.add(dir)
+      v.addScaledVector(dir, distance)
       v.x = clamp(v.x, -extent, extent)
       v.z = clamp(v.z, -extent, extent)
       v.y = clamp(v.y, Math.max(0.35, meshHeight(plan.ground, v.x, v.z) + 0.45), 320)
     } else {
-      const steps = Math.max(1, Math.ceil(distance / 0.16))
-      for (let i = 0; i < steps; i++) {
-        for (const ax of ['x', 'z']) {
-          const next = v.clone()
-          next[ax] += dir[ax] / steps
-          if (
-            Math.max(Math.abs(next.x), Math.abs(next.z)) <= extent &&
-            canWalk(plan, next.x, next.z, v.y - 1.72)
-          ) {
-            v[ax] = next[ax]
-            v.y = plan.floor(v.x, v.z) + 1.72
-          }
-        }
-      }
+      moving = player.advance(v, dir.x, dir.z, keys.has('ShiftLeft'), dt)
       controls()
     }
     render()
-    frame = requestAnimationFrame(move)
+    if (keys.size || moving) frame = requestAnimationFrame(move)
   }
-  function press(k) {
-    keys.add(k)
+  function wake() {
     if (!frame) {
       last = performance.now()
       frame = requestAnimationFrame(move)
     }
   }
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('close', () => {
+      if (active && mode === 'walk') wake()
+    })
+  }
+  function press(k) {
+    keys.add(k)
+    wake()
+  }
+  function jump() {
+    if (mode === 'walk') {
+      player.jump()
+      wake()
+    }
+  }
+  $('hop').onclick = jump
   window.addEventListener('keydown', (e) => {
     if (
-      $('surfaceDialog').open ||
+      e.code === 'KeyM' &&
+      active &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.repeat &&
+      e.target.tagName !== 'INPUT'
+    ) {
+      if ($('atlas')?.open) atlas.close()
+      else map()
+      return
+    }
+    if (
+      modal() ||
       !active ||
       mode === 'orbit' ||
       e.target.tagName === 'INPUT' ||
@@ -272,6 +390,11 @@ function explorer(getDocument) {
       e.ctrlKey
     )
       return
+    if (e.code === 'Space' && mode === 'walk' && e.target.tagName !== 'BUTTON') {
+      e.preventDefault()
+      if (!e.repeat) jump()
+      return
+    }
     if (e.code === 'KeyE' && mode === 'walk') {
       if (!e.repeat) activate()
       return
@@ -287,6 +410,15 @@ function explorer(getDocument) {
     }
     b.onlostpointercapture = () => keys.delete(b.dataset.key)
   }
+  canvas.ondblclick = () => {
+    if (mode !== 'orbit' && canvas.requestPointerLock) canvas.requestPointerLock()?.catch(() => {})
+  }
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement !== canvas || mode === 'orbit') return
+    camera.rotation.y -= e.movementX * 0.0025
+    camera.rotation.x = clamp(camera.rotation.x - e.movementY * 0.0025, -1.52, 1.52)
+    invalidate()
+  })
   canvas.addEventListener('pointerdown', (e) => {
     if (mode === 'orbit') return
     canvas.setPointerCapture(e.pointerId)
@@ -294,11 +426,11 @@ function explorer(getDocument) {
   })
   canvas.addEventListener('lostpointercapture', () => (drag = null))
   canvas.addEventListener('pointermove', (e) => {
-    if (!drag || mode === 'orbit') return
+    if (document.pointerLockElement === canvas || !drag || mode === 'orbit') return
     camera.rotation.y -= (e.clientX - drag.clientX) * 0.004
     camera.rotation.x = clamp(camera.rotation.x - (e.clientY - drag.clientY) * 0.004, -1.52, 1.52)
     drag = e
-    render()
+    invalidate()
   })
   $('terrainForm').onsubmit = (e) => {
     e.preventDefault()
@@ -344,6 +476,7 @@ function explorer(getDocument) {
       keys.clear()
       if (on) {
         resize()
+        invalidate()
         refreshSource()
       }
     },

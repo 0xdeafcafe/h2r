@@ -1,3 +1,4 @@
+import { network } from './network.mjs'
 // Metres, Y up. The survey reads unmodified ground. Only the winning crossing
 // can excavate the banks, so earthworks never influence site selection.
 export const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(v, b))
@@ -173,7 +174,7 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
     const ax = Math.abs(x - gauge.x) - gauge.span
     return ramp(-3, 0, ax) * ramp(17, 9, ax) * ramp(10, 4.8, Math.abs(z - gauge.z))
   }
-  function ground(x, z) {
+  function parentGround(x, z) {
     let h = natural(x, z)
     if (z >= cz - 7 && z <= gauge.z + 7) {
       for (const pt of paths(z)) {
@@ -184,6 +185,10 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
     }
     h = mix(h, grade, gradeWeight(x, z))
     return mix(h, threshold(Math.sign(x - gauge.x)), gaugeWeight(x, z))
+  }
+  const additions = network({ site, stations, gauge, path, ground: parentGround, noise, rise })
+  function ground(x, z) {
+    return additions.cut(x, z, parentGround(x, z))
   }
   function onGauge(x, z) {
     return Math.abs(x - gauge.x) <= gauge.span && Math.abs(z - gauge.z) <= 1.44
@@ -199,7 +204,9 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
     threshold,
     gaugeWeight,
     path,
-    trail,
+    trail: (x, z) => Math.min(trail(x, z), additions.spur(x, z)),
+    ...additions,
+    obstacles: [],
     moisture,
     seed,
     forest,

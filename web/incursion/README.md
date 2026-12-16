@@ -19,7 +19,14 @@ Open the file directly for **Valley**. The scene works offline without Studio do
 
 - **Orbit** uses drag, right-drag and scroll to rotate, pan and zoom.
 - **Fly** uses drag to look, WASD to move, Q/E to descend or climb and Shift for speed.
-- **Walk** follows the ground and deck at eye height. Drag to look and use WASD to move. The view buttons jump to inspection positions. Choose **Intake**, press E at the console, cross the deck and press E at the **Relay**. Both banks remain accessible throughout.
+- **Walk** uses WASD to move, Shift to run, Space to jump and E to interact.
+  Drag to look or double-click the view to lock the mouse and press Escape to release it.
+- **Map** or M opens the terrain survey. Drag to pan and zoom with the wheel or
+  the map controls. The arrow shows the current camera. Select a site for its
+  elevation, distance, purpose and connections. **Visit** moves the camera to
+  the approach. Dashed paths lead to optional discoveries.
+- **Pause water** freezes the river and waterfall. Motion starts paused when
+  the browser requests reduced motion.
 
 The walking and flight bounds cover 500 × 500 metres. **Meadow** looks up
 the alpine river above the falls. **Forest** looks back through the damp
@@ -40,22 +47,39 @@ section 07 or 09 when its matching Studio document is linked. The source line
 under **Materials** identifies the active deck. Without that document the
 gauge uses a generated walkway. **Clear linked files** restores that walkway.
 
-The interaction runs locally. The walking camera checks the terrain mesh,
-deck edges, gallery sides and consoles. It has no collision against individual
-trees, boulders or instruments.
+Start the turbines at the **Intake** and link the **Relay** across the deck.
+Read the **Flow gauge** at midspan and transmit from the **Ridge uplink**.
+Intake power also lets you charge the **Reserve bank**. Recover the recording
+at **Echo cavern** and align the **Broken dial** in either order. The sites
+stay open throughout. Regenerating the valley clears local progress.
+
+`network.mjs` surveys each spur for grade, height, backing rock and clearance.
+`sites.mjs` lays out functional bays, roof spans, masts and lights from that
+survey and the seed. `atlas.mjs` samples the same ground at one-metre intervals
+and draws 10 m contours. `river.mjs` projects a reflection for the nearby pool
+and animates the falls, ripples and foam. `walker.mjs` integrates acceleration,
+gravity and jumps and checks simplified footprints for galleries, trees, large
+rocks, instruments and the cave roof. Collision shapes approximate the visible
+surfaces. These are local exploration tasks with no live AI encounters.
 
 ## Link valley materials
 
-Choose **Materials** and link a tileable PNG, JPEG or WebP to **Grass**,
-**Moss**, **Rock** or **Metal**. Each slot accepts an image up to 8192 pixels
-on either axis. Grass follows the horizontal plane. The other slots project
-from three axes in world space so they can cover cliffs and vertical walls.
-The Studio documents contain material indices without the original UVs.
+Choose **Materials** and link tileable PNG, JPEG or WebP images to **Grass**,
+**Moss**, **Rock** and **Metal**. Each slot takes an optional base image and
+a detail image up to 8192 pixels on either axis. Set the width of one repeat
+in metres for each image and adjust detail strength. Mid-grey is neutral on a
+detail map. Detail fades with distance. Ground cover blends by slope, moisture,
+trails and water level. Grass projects horizontally. Other surfaces use
+three-axis world projection. The Studio documents contain material indices
+without the original images or texture coordinates.
 
-Images replace the relevant procedural surface in the valley. The lab retains
-its diagnostic colors. Slot changes apply across seeds in the current tab.
-**Clear** restores a slot. Reloading clears all four. The viewer keeps images
-in memory and omits them from the HTML and layout exports.
+The valley uses procedural materials for unlinked slots. The lab retains its
+diagnostic colors. **×** clears one layer. Edits carry across seeds in the
+current tab. **Save set** keeps the files and settings in IndexedDB for this
+browser and origin. Open **Materials** and select **Load** to restore a set.
+A different host or port has separate storage. **Remove** deletes a saved
+set and leaves the active layers in place. The HTML and layout exports omit
+the images.
 
 ## Link a facility
 
