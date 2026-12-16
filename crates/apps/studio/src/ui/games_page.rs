@@ -466,10 +466,10 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
     let scan_off = if model.folder.is_none() { Some("Choose a disc folder first") } else if app.content_scanning() { Some("A scan is running") } else { None };
     let picker_off = (!dialogs).then_some(NO_WINDOW);
     let folder_acts = [
-        drawer::Act::button("Change...", "games-change", ButtonKind::Ghost).off(picker_off).tip(&tip),
+        drawer::Act::button("Change…", "games-change", ButtonKind::Ghost).off(picker_off).tip(&tip),
         drawer::Act::button("Rescan", "games-rescan", ButtonKind::Ghost).off(scan_off).tip("Look in the disc folder again"),
     ];
-    let open_acts = [drawer::Act::button("Open file...", "games-open-file", ButtonKind::Ghost)
+    let open_acts = [drawer::Act::button("Open file…", "games-open-file", ButtonKind::Ghost)
         .off(picker_off)
         .tip("Open a disc image or a map from anywhere")];
     use controls::page_head::{GAP, acts_width};
@@ -633,7 +633,7 @@ fn disc_state(ui: &Ui, app: &mut App, model: &Model, scanning: bool, dialogs: bo
             ViewState::NoSource,
             "No disc folder yet",
             "Choose the folder that holds your Halo disc images or maps.",
-            Some(("Choose folder...", "games-choose-folder")),
+            Some(("Choose folder…", "games-choose-folder")),
         ),
         (Some(folder), false) if scanning => {
             controls::view_state(ui, ViewState::Loading, &format!("Looking in {}", shown(folder)), "", None);
@@ -644,7 +644,7 @@ fn disc_state(ui: &Ui, app: &mut App, model: &Model, scanning: bool, dialogs: bo
             ViewState::Empty,
             &format!("Nothing found in {}", shown(folder)),
             "Put a Halo disc image or a folder of maps there, then rescan.",
-            Some(("Change...", "games-empty-change")),
+            Some(("Choose another folder…", "games-empty-change")),
         ),
     };
     if pressed {
@@ -868,7 +868,7 @@ fn packages(ui: &Ui, app: &mut App, st: &mut GamesUi, pick: &Pick, model: &Model
 
 /// The files no source matched, each with **Reveal**.
 fn unread(ui: &Ui, app: &mut App, model: &Model) {
-    let reveal = theme::action_width(ui, "Reveal###games-reveal-0", ButtonKind::Ghost);
+    let reveal = theme::control_h();
     for (n, u) in model.unknown.iter().enumerate() {
         let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
         let name = u.path.file_name().unwrap_or_default().to_string_lossy();
@@ -876,7 +876,8 @@ fn unread(ui: &Ui, app: &mut App, model: &Model) {
         let line = controls::fit_text(ui, &format!("{} {name} \u{b7} {}", icon::FILE, u.reason), (right - left - reveal - 12.0).max(48.0));
         ui.text(&line);
         ui.same_line_with_pos(right - reveal);
-        if controls::ghost(ui, "Reveal", &format!("games-reveal-{n}")) {
+        let tip = controls::tooltip(&format!("Reveal {name} in Finder"));
+        if theme::icon_button(ui, icon::FOLDER_OPEN, &format!("games-reveal-{n}"), &tip, false) {
             app.reveal_path(&u.path.display().to_string());
         }
     }
