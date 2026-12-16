@@ -342,7 +342,11 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
         return;
     }
     let label = Label { text: &text, unit: words::unit(f), help: &help, mixed, shipped: was.as_deref() };
-    let hit = props::label(ui, f.name, &label);
+    let hit = if matches!(f.role, Role::Position | Role::Rotation) {
+        props::transform_label(ui, f.name, &label)
+    } else {
+        props::label(ui, f.name, &label)
+    };
     if hit.reset {
         reset(ctx, f, out);
     }
@@ -357,7 +361,7 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
                 tip: "",
             };
             let decimals = if ctx.step < 0.05 { 3 } else { 2 };
-            let e = props::axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], (ctx.step * 0.5).max(0.001), decimals);
+            let e = props::transform_axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], (ctx.step * 0.5).max(0.001), decimals);
             take(e, out, |(k, x)| (f.name, FieldEdit::Component(k, x)));
             menu |= e.menu;
         }
@@ -373,7 +377,7 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
                     tip: tips[axis],
                 }
             };
-            let e = props::axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], 0.5, 1);
+            let e = props::transform_axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], 0.5, 1);
             take(e, out, |(axis, x)| {
                 let (k, sign) = axis_component(true, axis);
                 (f.name, FieldEdit::Component(k, sign * x.to_radians()))

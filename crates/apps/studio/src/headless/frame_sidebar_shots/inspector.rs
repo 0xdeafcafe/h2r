@@ -30,6 +30,12 @@ fn world(t: &crate::play::testing::Temp) -> App {
     map.copy_within(first..first + stride, first + stride);
     for (i, name) in ["plasma_screen_lower", "plasma_screen_upper"].iter().enumerate() {
         let e = first + i * stride;
+        // A signed two-place value and three non-zero rotations exercise the
+        // narrow wells at the same precision as the selected placement.
+        for (k, v) in [2.0, -17.54, 22.64].into_iter().enumerate() {
+            fixture::putf(&mut map, e + 8 + k * 4, v);
+            fixture::putf(&mut map, e + 0x14 + k * 4, [85.0_f32, -90.0, 90.0][k].to_radians());
+        }
         let slot = i + 1;
         map[e + 2..e + 4].copy_from_slice(&(slot as i16).to_le_bytes());
         let n = fixture::sfile(fixture::NAMES_AT + slot * layout::OBJECT_NAME_STRIDE as usize);
@@ -96,6 +102,37 @@ fn new_scenario_keeps_the_example_out_of_the_name_and_explains_build_on_hover() 
         }
         if !h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")) {
             found.0.push("Build map has no tooltip".into());
+        }
+    });
+}
+
+#[test]
+fn transform_keeps_each_axis_clear_of_its_number() {
+    capture("transform", |h, found| {
+        let t = crate::play::testing::Temp::new("transform-axes");
+        let mut app = world(&t);
+        h.frames(&mut app, 6).unwrap();
+        for step in [Step::Move("win:##outliner-properties".into()), Step::Wheel(-3.0), Step::Move("2,2".into())] {
+            if let Err(e) = h.step(&mut app, &step) {
+                found.0.push(format!("scroll Transform into view: {e}"));
+            }
+        }
+        snap(h, &mut app, found, "transform-axes");
+        for (field, order) in [("position", [0, 1, 2]), ("rotation", [2, 1, 0])] {
+            let mut last = None;
+            for k in order {
+                let id = format!("##{field}-{k}");
+                let Ok((r, _)) = h.scene.find(&id) else {
+                    found.0.push(format!("missing {id}"));
+                    continue;
+                };
+                if let Some([_, top, end, _]) = last
+                    && top == r[1] && r[0] - end < 18.0
+                {
+                    found.0.push(format!("{id} has no axis gutter"));
+                }
+                last = Some(r);
+            }
         }
     });
 }

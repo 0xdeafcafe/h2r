@@ -32,7 +32,7 @@ its words and titles `app/props.rs`.
  [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
  Blue team · Netgame flags #14
  Transform
- ■ Position  wu   |[X ▓▓░░] |[Y ▓░░░] |[Z ▓▓▓░]   (number on hover)
+ ■ Position  wu   |X [ 2.00] |Y [-17.54] |Z [22.64]
    Facing    deg  (dial) [▓▓▓░░░░░░]
    Snap to ground   Face camera
    Type           [hill] Hill 2 marker      v
@@ -45,7 +45,7 @@ its words and titles `app/props.rs`.
 |---|---|
 | Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The title and caption wrap rather than cut; when the title does not fit beside the tools, the tools take their own line under it. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
 | Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square. The column is 104 pt, or 45 % of a narrow panel while the value keeps 120 pt; a label that does not fit it, or a row too narrow for both, puts its value on the line under it, never cutting the label (`props::place`) |
-| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number sits in its own well at the right; double-click types one, held to the span |
+| Position | Position and rotation reserve an 18 pt gutter for each axis stripe and letter. Each number has its own well with the fill along the foot, below the digits. The three bars share a span centred on zero that widens fourfold as needed, starting at 60 half nudge steps each side. Double-click to type a value within the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
 | Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
