@@ -32,6 +32,10 @@ use super::map_cards::{Card, MapEntry};
 
 pub use ark_install::discovery::registry;
 
+/// Why a level of a source being imported does not open yet: its
+/// `What::Locked` reason, which Campaigns reads as importing.
+pub const IMPORTING: &str = "Importing now; the level can be opened when it is done";
+
 /// The tab of the packages and our own maps.
 pub const CONTENT: &str = "content";
 
@@ -477,7 +481,7 @@ impl App {
                             (_, Err(why)) => (What::Locked(why.to_owned()), None),
                             (Some(game), Ok(())) if !self.store_holds(game, &l.stem) => {
                                 if state == "installing" {
-                                    (What::Locked("Importing now; the level can be opened when it is done".into()), Some("importing"))
+                                    (What::Locked(IMPORTING.into()), Some("importing"))
                                 } else {
                                     (What::ImportOpen { id: id.clone(), open }, Some("import to open"))
                                 }
