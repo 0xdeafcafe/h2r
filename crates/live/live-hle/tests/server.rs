@@ -810,6 +810,39 @@ fn a_player_logon_runs_the_sign_in_hooks_once_with_the_state_let_go() {
     assert_eq!(runs.load(Ordering::SeqCst), 2);
 }
 #[test]
+fn a_sign_in_hooks_fetch_on_a_thread_of_its_own_finds_the_players_session() {
+    // What the variant store's hook does (game_variants::on_sign_in): ask
+    // for the player's game types and map variants off the game thread,
+    // from the client that signed in, while the title keeps pumping.
+    let server = Server::new();
+    let account = server.account("Fetcher");
+    let mut w = World::new(&server.embedded.url, &[&account]);
+    let (tx, rx) = mpsc::channel();
+    let hle = Arc::downgrade(&w.hle);
+    w.hle.on_sign_in(Arc::new(move || {
+        let (hle, tx) = (hle.upgrade().expect("the HLE is alive"), tx.clone());
+        std::thread::spawn(move || {
+            let wait = Duration::from_secs(3);
+            let _ = tx.send((hle.my_game_types(wait).map(|v| v.len()), hle.my_map_variants(wait).map(|v| v.len())));
+        });
+    }));
+    let h = w.logon();
+    let limit = Instant::now() + Duration::from_secs(10);
+    let (types, maps) = loop {
+        match rx.try_recv() {
+            Ok(got) => break got,
+            Err(mpsc::TryRecvError::Empty) => {
+                assert!(Instant::now() < limit, "the hook's fetch did not answer");
+                assert_eq!(w.call("XOnlineTaskContinue", &[h]), CONNECTED);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => panic!("the hook's fetch ended without an answer: {e}"),
+        }
+    };
+    assert_eq!(types, Ok(0), "the player has published no game types");
+    assert_eq!(maps, Ok(0), "nor map variants");
+}
+#[test]
 fn signout_cleanup_and_user_change_remove_only_the_selected_accounts() {
     let server = Server::new();
     let a = server.account("First");

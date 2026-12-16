@@ -430,7 +430,9 @@ loads the menu again, so a player read made at a menu load answers
 `NotSignedIn`. `Hle::on_sign_in` hooks run once per player logon, when
 its task answers connected (`State::poll_logon`; not a machine logon),
 after the state and guest memory are let go; the variant store's hook
-(`game_variants::on_sign_in`) fetches the game types and map variants.
+(`game_variants::on_sign_in`) fetches the game types and map variants
+from the `Hle` whose hook ran (it holds it weakly), never a client bound
+elsewhere.
 
 ### Host-facing reads
 
