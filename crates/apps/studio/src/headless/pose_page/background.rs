@@ -56,7 +56,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
     let sky_coagulation = render_over(app, &mut api, "chief-bg-sky-coagulation", "game", "sky");
     let skies = api.call(app, studio_proto::method::POSE_SKIES, serde_json::json!({}));
     let bad_sky = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": "nowhere"}));
-    let refused = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"kind": "level"}));
+    let refused = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"kind": "space"}));
     let read = |v: &serde_json::Value| crate::play::vr::read_png(v["png"].as_str().unwrap_or_default()).ok();
 
     // The card on the page, each kind at its widths.
@@ -237,7 +237,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
 /// in ten of their pixels no channel over 24), and what share have a mean
 /// colour off the stage's clear (`pose_background::STAGE`) by more than 20
 /// in a channel.
-fn sky_cells(rgba: &[u8], w: u32, h: u32) -> (usize, f32) {
+pub(super) fn sky_cells(rgba: &[u8], w: u32, h: u32) -> (usize, f32) {
     let clear = crate::app::pose_background::STAGE.map(|c| c * 255.0);
     let (mut black, mut off) = (0usize, 0usize);
     for cy in 0..16 {

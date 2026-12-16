@@ -353,6 +353,12 @@ impl Studio {
         self.pose.sky_line()
     }
 
+    /// The Pose page's Level card line, when there is one.
+    #[cfg(test)]
+    pub(crate) fn pose_level_line(&self) -> Option<&str> {
+        self.pose.level_line()
+    }
+
     /// The fonts the shell pushes.
     pub(crate) fn fonts(&self) -> Fonts {
         self.fonts

@@ -1,6 +1,6 @@
 //! What the Pose stage's character stands against (docs/apps/studio/
 //! pose-studio.md, "Background"): a studio sweep with the character's
-//! contact shadow, a flat colour, or nothing (a checker on the stage,
+//! contact shadow, a flat colour, a map's sky, a map's level, or nothing (a checker on the stage,
 //! alpha 0 in `pose.render`). The game's frame clears to
 //! [`Background::clear`]; the stage's backdrop pass
 //! (`app::pose_backdrop_gpu`) then draws the background where the frame
@@ -23,18 +23,24 @@ pub enum Kind {
     /// character (`app::pose_stage`): the map `PoseStudio::sky` names, else
     /// the character's.
     Sky,
+    /// A map's level, drawn by the game's renderer from the stage's camera
+    /// carried to a spot of it, the character standing there lit by the
+    /// level (`app::pose_level`): the map `PoseStudio::level` names, else
+    /// the character's.
+    Level,
     /// Nothing: a checker on the stage, alpha 0 in a picture.
     Transparent,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Studio, Kind::Colour, Kind::Sky, Kind::Transparent];
+    pub const ALL: [Kind; 5] = [Kind::Studio, Kind::Colour, Kind::Sky, Kind::Level, Kind::Transparent];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Studio => "studio",
             Kind::Colour => "colour",
             Kind::Sky => "sky",
+            Kind::Level => "level",
             Kind::Transparent => "transparent",
         }
     }
@@ -44,6 +50,7 @@ impl Kind {
             Kind::Studio => "Studio",
             Kind::Colour => "Colour",
             Kind::Sky => "Sky",
+            Kind::Level => "Level",
             Kind::Transparent => "Transparent",
         }
     }
@@ -98,11 +105,17 @@ pub struct Background {
     /// for the sky's own view, -180 to 180; `None` the way that sees most
     /// of the sky (`HostSky::best_yaw`).
     pub sky_turn: Option<f32>,
+    /// The Level kind's facing: degrees about up the character faces in
+    /// the level, -180 to 180; `None` the spot's own.
+    pub level_facing: Option<f32>,
+    /// Under the Level kind the character takes the level's light under
+    /// its spot (`Rig::level`); off, the page's own rig.
+    pub level_light: bool,
 }
 
 impl Default for Background {
     fn default() -> Self {
-        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default(), sky_turn: None }
+        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default(), sky_turn: None, level_facing: None, level_light: true }
     }
 }
 
@@ -119,7 +132,7 @@ impl Background {
         match self.kind {
             Kind::Colour => self.colour,
             Kind::Studio => self.sweep.wall,
-            Kind::Sky | Kind::Transparent => STAGE,
+            Kind::Sky | Kind::Level | Kind::Transparent => STAGE,
         }
     }
 
@@ -141,6 +154,7 @@ impl Background {
         self.sweep.wall = unit(self.sweep.wall);
         self.sweep.shadow = if self.sweep.shadow.is_finite() { self.sweep.shadow.clamp(0.0, 1.0) } else { 0.0 };
         self.sky_turn = self.sky_turn.filter(|t| t.is_finite()).map(|t| (t + 180.0).rem_euclid(360.0) - 180.0);
+        self.level_facing = self.level_facing.filter(|t| t.is_finite()).map(|t| (t + 180.0).rem_euclid(360.0) - 180.0);
         self
     }
 
@@ -155,6 +169,8 @@ impl Background {
             "floor_shown": self.sweep.floor_shown,
             "shadow": self.sweep.shadow,
             "sky_turn": self.sky_turn,
+            "level_facing": self.level_facing,
+            "level_light": self.level_light,
         })
     }
 }
@@ -239,7 +255,9 @@ mod tests {
         assert_eq!(Kind::parse("transparent"), Some(Kind::Transparent));
         assert_eq!(Kind::parse("Colour"), Some(Kind::Colour));
         assert_eq!(Kind::parse("Sky"), Some(Kind::Sky));
-        assert_eq!(Kind::parse("level"), None);
+        assert_eq!(Kind::parse("Level"), Some(Kind::Level));
+        assert_eq!(Kind::parse("space"), None);
+        assert_eq!(Background { kind: Kind::Level, level_facing: Some(270.0), ..Background::default() }.clamped().level_facing, Some(-90.0));
         let b = Background::default();
         assert_eq!(b.kind, Kind::Studio);
         assert_eq!(b.clear(), b.sweep.wall);

@@ -113,7 +113,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, light: app.pose.light.rig, game: true };
+    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, level: 0, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -213,7 +213,23 @@ fn game_picture(
             },
         }
     }
-    let drawn = Drawn { sky: st.game.sky_id(), ..drawn };
+    // The Level background's level, loaded off the UI thread; the
+    // character stands over the clear until it is in.
+    st.level_line = None;
+    if drawn.background.kind == crate::app::pose_background::Kind::Level {
+        match app.pose_level_map() {
+            None => st.level_line = Some("Pick a map whose level to stand in".to_owned()),
+            Some(map) => match st.game.level_route(app, &map, app.pose.spot.as_ref(), ctx, false) {
+                SkyRoute::Ready => {}
+                SkyRoute::Loading => {
+                    st.level_line = Some(format!("Loading {}\u{2026}", app.pose_sky_title(&map)));
+                    crate::perf::keep_drawing("pose-level-load");
+                }
+                SkyRoute::Failed(why) => st.level_line = Some(format!("{} did not load: {why}", app.pose_sky_title(&map))),
+            },
+        }
+    }
+    let drawn = Drawn { sky: st.game.sky_id(), level: st.game.level_id(), ..drawn };
     if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
     }
@@ -680,10 +696,16 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
             None => {}
         }
     }));
+    // While the Level background's level loads, a 2 pt activity line along
+    // the stage's top, the card and the chip saying which.
+    let level_loading = st.level_line.clone().filter(|l| l.starts_with("Loading"));
+    if level_loading.is_some() {
+        ui.get_window_draw_list().add_rect([host[0], host[1]], [host[0] + host[2], host[1] + 2.0], theme::ACTIVITY).filled(true).build();
+    }
     // An empty corner bar would draw as a bare strip: with no chip to show
     // there is none, and the key map stands on the corner itself.
     let pins = app.pose.pins.len();
-    let quiet = matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty());
+    let quiet = (matches!(&st.notice, Notice::None) || matches!(&st.notice, Notice::Game(gaps) if gaps.is_empty())) && level_loading.is_none();
     let chips = if quiet && pins == 0 {
         [host[0] + dock::CORNER_INSET, host[1] + host[3] - dock::CORNER_INSET, 0.0, 0.0]
     } else {
@@ -694,6 +716,11 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 ui.same_line();
             }
         };
+        if let Some(line) = &level_loading {
+            next(ui);
+            controls::count_badge(ui, Mark::Font(icon::MAP), line);
+            ui.set_item_tooltip("The level loads off the stage's thread; the character stands over the clear until it is in");
+        }
         match &st.notice {
             Notice::None => {}
             Notice::Game(gaps) if gaps.is_empty() => {}
