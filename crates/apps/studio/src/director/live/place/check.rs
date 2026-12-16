@@ -1033,7 +1033,7 @@ mod tests {
                         let [dx, dy] = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
                         let length = dx.hypot(dy);
                         let steps = (length * 2.).ceil().max(1.) as usize;
-                        let mut last = None;
+                        let mut last: Option<f32> = None;
                         for n in 0..=steps {
                             let t = n as f32 / steps as f32;
                             let (x, y) = (pair[0][0] + t * dx, pair[0][1] + t * dy);
