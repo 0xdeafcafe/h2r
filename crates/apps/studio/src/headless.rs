@@ -1207,8 +1207,10 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
-        let tabs = ["document-Map", "home-tags", "document-scripts", "document-cinematics"]
+        let tabs = ["page-home", "document-Map", "document-scripts", "document-cinematics"]
             .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        assert!(tabs.windows(2).all(|pair| pair[0][2] <= pair[1][0]), "{tabs:?}");
+        h.scene.find("##tag-library-open").expect("the library folds to the rail on a laptop");
         for tab in &tabs[1..] {
             assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
         }
@@ -3019,13 +3021,11 @@ mod tests {
         let dir = crate::app::map_cards_tests::Temp::new("states");
         let mut app = App::new();
         app.set_data_root(dir.0.join("data"));
-        // A store, empty: past the first start.
+        // An empty store still leaves Home in front.
         std::fs::create_dir_all(app.tags_root()).unwrap();
         std::fs::write(app.tags_root().join("repo.txt"), "").unwrap();
         let mut seen = Vec::new();
-        for scope in Scope::ALL {
-            app.set_scope(scope);
-            h.frames(&mut app, 6).unwrap();
+        let mut check_panels = |app: &App, h: &Headless| {
             // The scope the frames drew.
             let scope = app.scope();
             for panel in app.panels_shown() {
@@ -3059,16 +3059,30 @@ mod tests {
                     state.text()
                 );
             }
+        };
+        for scope in Scope::ALL {
+            app.set_scope(scope);
+            h.frames(&mut app, 6).unwrap();
+            assert!(app.home_front());
+            assert_eq!(app.frame.body_drawn, Some("page:home"));
+            h.scene.find("##document-tabs>###page-home").unwrap();
+            h.scene.find("win:##first-start").unwrap();
+            h.scene.find("###get-started-open").unwrap();
+            h.scene.find("tag-library>###tag-library-scope-1").unwrap();
+            assert!(h.scene.find("win:bench-empty").is_err());
+            assert!(h.scene.find("win:bench-head").is_err());
+            check_panels(&app, &h);
         }
-        // With nothing open the frame is Here on the Repository (the
-        // Library) and an empty Bench that says how to fill it.
-        let _ = (&seen, Kind::Empty);
-        app.set_scope(Scope::Level);
-        h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:tag-library").unwrap();
-        // The empty Bench has no head row: its body is the whole pane.
-        h.scene.find("win:bench-empty").unwrap();
-        assert!(h.scene.find("win:bench-head").is_err(), "an empty Bench draws no head");
+        // Changing scope alone keeps Home in front. Open an empty editor
+        // too, so the state checks above always exercise real panels.
+        app.live_account = crate::app::live_account::tests::admin();
+        app.dispatch(Action::OpenPage("playlists".into()));
+        h.frames(&mut app, 6).unwrap();
+        check_panels(&app, &h);
+        for panel in [Panel::PlaylistList, Panel::PlaylistEntries, Panel::PlaylistInspector] {
+            assert!(seen.contains(&(Scope::Engine, panel)), "{panel:?} was never checked");
+            assert_eq!(app.panel_state(panel).kind(), Kind::Empty);
+        }
     }
 
     /// A command that stops the window (a source read from disk) is held
