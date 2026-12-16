@@ -19,7 +19,7 @@ const SMALL_BALL: f32 = 64.0;
 /// The sphere's radius in a tile, a share of its side.
 const SPHERE: f32 = 0.42;
 
-/// The card, after the Stage card.
+/// The card, after the Background card.
 pub(super) fn lighting_card(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
     let changed = app.pose.light.changed();
     let acts = [

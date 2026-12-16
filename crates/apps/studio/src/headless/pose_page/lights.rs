@@ -29,7 +29,7 @@ fn disc_pose_light_presets_on_master_chief() {
     let mut pictures = Vec::new();
     for p in &PRESETS {
         let path = super::super::frame_shots::out_dir().join("pose").join(format!("chief-{}.png", p.id));
-        let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "light": p.id});
+        let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "light": p.id, "background": "colour"});
         let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
         eprintln!("pose shot: {} ({})", path.display(), got["quality"]);
         let (_, rgba) = crate::play::vr::read_png(&path.display().to_string()).unwrap();

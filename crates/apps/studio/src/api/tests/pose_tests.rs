@@ -226,3 +226,35 @@ fn pose_light_picks_edits_saves_and_resets_the_stage_rig() {
     let e = api.call(&mut app, m::POSE_RENDER, json!({"light": "disco"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
 }
+
+#[test]
+fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
+    let (_t, mut app, mut api) = open("pose-background");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({}));
+    assert_eq!(first["kind"], "studio", "the stage starts on the studio sweep: {first}");
+    assert_eq!(first["floor_shown"], true, "{first}");
+    assert_eq!(first["chip"], "stage", "the Colour starts on the stage's own: {first}");
+
+    let green = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "colour", "colour": "green"}));
+    assert_eq!((green["kind"].as_str(), green["chip"].as_str()), (Some("colour"), Some("green")), "{green}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"colour": [0.2, 0.3, 0.4]}));
+    assert_eq!(own["chip"], Value::Null, "a colour of its own is no chip: {own}");
+    let sweep = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "Studio", "shadow": 3.0, "floor_shown": false, "wall": [0.5, 0.5, 0.5]}));
+    assert_eq!(sweep["kind"], "studio", "a kind by its label: {sweep}");
+    assert_eq!(sweep["shadow"], 1.0, "the shadow clamps to 1: {sweep}");
+    assert_eq!(sweep["floor_shown"], false, "{sweep}");
+    let colour = sweep["colour"].as_array().map(|c| c.iter().filter_map(Value::as_f64).map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
+    assert_eq!(colour, Some(vec![0.2, 0.3, 0.4]), "the Colour kind keeps its colour while the sweep shows: {sweep}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(got["view"]["background"]["kind"], "studio", "{got}");
+    let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
+    assert_eq!(back, first, "reset is the stage's own");
+
+    for bad in [json!({"kind": "sky"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
+        let e = api.call(&mut app, m::POSE_BACKGROUND, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "sky"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}

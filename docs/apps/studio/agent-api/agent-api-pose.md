@@ -34,9 +34,10 @@ case) or index.
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
-| `pose.render` | `{path?, size?, view?, backdrop?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
+| `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -95,13 +96,16 @@ case) or index.
   colours, frames, frame}`: the layer-3, layer-1, layer-2 and layer-15 parts
   it drew, each drawn section's parts by layer, the change colours it drew
   with (null: the default colour), the frames it drew for the picture, and
-  the last frame's `{stages, draws, passes}`. The picture is the frame's RGB, opaque:
-  the game keeps its own data in the alpha. `parts` is null for the preview. `renderer: "preview"`
+  the last frame's `{stages, draws, passes}`. The picture is opaque (the game keeps
+  its own data in the frame's alpha), but over Transparent, where alpha 0
+  is the background. `covered` counts the pixels the character covers, on
+  the frame as drawn, the background left out. `parts` is null for the preview. `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
-  `backdrop` is `dark`, `mid` or `light`; `light` is a light preset's id
-  or a saved rig's name (`pose.lights`). Each defaults to the stage's
-  own. With no renderer `png` is null and a note says why.
+  `background` is `studio`, `colour` or `transparent`, drawn with the
+  stage's settings for that kind (`pose.background`); `light` is a light
+  preset's id or a saved rig's name (`pose.lights`). Each defaults to the
+  stage's own. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
   rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
@@ -121,6 +125,19 @@ case) or index.
   `INVALID_PARAMS`. `save_as` keeps the rig in
   `<data root>/studio/pose-lights.json`; a fixed preset's name is
   `REFUSED`. The light is not on the undo stack.
+- `pose.background` is the Look tab's Background card
+  ([pose-studio.md](../pose-studio.md#background)). `kind` is `studio`
+  (a floor curving into a backdrop, the character's contact shadow on the
+  floor, cast away from the key light), `colour` or `transparent` (a
+  checker on the stage, alpha 0 in `pose.render`), by name or label.
+  `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `stage`, `grey`,
+  `white`, `green`, `blue`; `chip` answers the chip it is, null for a
+  colour of its own. `floor` and `wall` are the sweep's colours,
+  `floor_shown` false leaves the backdrop's colour alone, `shadow` is 0
+  to 1. Values clamp; an unknown kind or chip, or a malformed colour, is
+  `INVALID_PARAMS`. `reset` is the stage's own (studio) before the fields.
+  Each kind keeps its settings while another shows; not on the undo
+  stack. `pose.get`'s `view.background` is this reply.
 
 ## Tests
 
@@ -134,7 +151,7 @@ the rest pose read back, a turn as one undo step and its redo, a bone and
 the whole pose reset, the mirror refused for a bone with no side and the
 whole mirror reflecting a turn about z, a preset saved under the data root,
 listed and applied by name in any case, the mouth's weight and its
-refusals, and a render (the PNG only where there is a GPU). The side
+refusals, the background set by kind, chip and colour and its refusals, and a render (the PNG only where there is a GPU). The side
 pairing and the mirror's maths are checked on an invented biped skeleton
 in `app/pose_tests.rs`.
 

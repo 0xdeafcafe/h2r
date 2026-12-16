@@ -1,0 +1,233 @@
+//! What the Pose stage's character stands against (docs/apps/studio/
+//! pose-studio.md, "Background"): a studio sweep with the character's
+//! contact shadow, a flat colour, or nothing (a checker on the stage,
+//! alpha 0 in `pose.render`). The game's frame clears to
+//! [`Background::clear`]; the stage's backdrop pass
+//! (`app::pose_backdrop_gpu`) then draws the background where the frame
+//! holds nothing of the character.
+
+use serde_json::{Value, json};
+
+use crate::theme;
+
+/// The kinds the Background card's switch offers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// A floor curving into a wall, no horizon, the character's contact
+    /// shadow on the floor.
+    #[default]
+    Studio,
+    /// One colour.
+    Colour,
+    /// Nothing: a checker on the stage, alpha 0 in a picture.
+    Transparent,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Studio, Kind::Colour, Kind::Transparent];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Studio => "studio",
+            Kind::Colour => "colour",
+            Kind::Transparent => "transparent",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Studio => "Studio",
+            Kind::Colour => "Colour",
+            Kind::Transparent => "Transparent",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.name() == name || k.label().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The stage's own dark, the Colour kind's first chip and its default.
+pub const STAGE: [f32; 3] = [theme::STAGE[0], theme::STAGE[1], theme::STAGE[2]];
+
+/// The Colour kind's chips: a name, its label and its colour (gamma
+/// space), each plainly unlike the others (a black would read as the
+/// stage's dark; the swatch picks one).
+pub const CHIPS: [(&str, &str, [f32; 3]); 5] = [
+    ("stage", "Stage dark", STAGE),
+    ("grey", "Mid grey", [0.5, 0.5, 0.5]),
+    ("white", "White", [1.0, 1.0, 1.0]),
+    ("green", "Chroma green", [0.0, 0.69, 0.25]),
+    ("blue", "Chroma blue", [0.0, 0.28, 0.73]),
+];
+
+/// The Studio kind's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sweep {
+    /// The floor's colour, where the sweep is level.
+    pub floor: [f32; 3],
+    /// The backdrop's colour, where the sweep stands up behind.
+    pub wall: [f32; 3],
+    /// Off: the backdrop's colour alone, no floor and no shadow.
+    pub floor_shown: bool,
+    /// How dark the contact shadow is at its middle, 0 to 1.
+    pub shadow: f32,
+}
+
+impl Default for Sweep {
+    fn default() -> Self {
+        Sweep { floor: [0.34, 0.35, 0.37], wall: [0.13, 0.14, 0.16], floor_shown: true, shadow: 0.6 }
+    }
+}
+
+/// The stage's background: its kind and every kind's settings, so a
+/// switch back finds them as they were.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Background {
+    pub kind: Kind,
+    /// The Colour kind's colour.
+    pub colour: [f32; 3],
+    pub sweep: Sweep,
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default() }
+    }
+}
+
+impl Background {
+    /// A flat colour.
+    pub fn colour(colour: [f32; 3]) -> Self {
+        Background { kind: Kind::Colour, colour, ..Default::default() }
+    }
+
+    /// The colour the game's frame clears to, gamma space: the Colour
+    /// kind's colour, the sweep's backdrop, and the stage's own for the
+    /// checker.
+    pub fn clear(&self) -> [f32; 3] {
+        match self.kind {
+            Kind::Colour => self.colour,
+            Kind::Studio => self.sweep.wall,
+            Kind::Transparent => STAGE,
+        }
+    }
+
+    /// [`Self::clear`] in the preview's terms.
+    pub fn clear_f64(&self) -> [f64; 3] {
+        self.clear().map(f64::from)
+    }
+
+    /// The chip the Colour kind's colour is, by name.
+    pub fn chip(&self) -> Option<&'static str> {
+        CHIPS.iter().find(|c| c.2 == self.colour).map(|c| c.0)
+    }
+
+    /// Every value in its range.
+    pub fn clamped(mut self) -> Self {
+        let unit = |c: [f32; 3]| c.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 });
+        self.colour = unit(self.colour);
+        self.sweep.floor = unit(self.sweep.floor);
+        self.sweep.wall = unit(self.sweep.wall);
+        self.sweep.shadow = if self.sweep.shadow.is_finite() { self.sweep.shadow.clamp(0.0, 1.0) } else { 0.0 };
+        self
+    }
+
+    /// As `pose.background` and `pose.get` answer it.
+    pub fn json(&self) -> Value {
+        json!({
+            "kind": self.kind.name(),
+            "colour": self.colour,
+            "chip": self.chip(),
+            "floor": self.sweep.floor,
+            "wall": self.sweep.wall,
+            "floor_shown": self.sweep.floor_shown,
+            "shadow": self.sweep.shadow,
+        })
+    }
+}
+
+/// A picture with a transparent background from two frames of the same
+/// draw, one cleared black (`black`) and one white (`white`), RGBA: a
+/// pixel's alpha is one less how much of the clear shows through it (the
+/// most any channel moved, against how far the clear itself moved: the
+/// pixels where it moved most, which the frame's post may have taken off
+/// pure black and white), its colour what it holds over black less the
+/// clear's share, undone by that alpha. A translucent part (a visor) keeps
+/// its share.
+pub fn matte(black: &[u8], white: &[u8]) -> Vec<u8> {
+    let pairs = || black.chunks_exact(4).zip(white.chunks_exact(4));
+    // Per channel, the clear over black and over white: the pixel where
+    // the two frames are furthest apart.
+    let mut clear = [(0u8, 255u8); 3];
+    let mut far = [0u8; 3];
+    for (b, w) in pairs() {
+        for k in 0..3 {
+            let d = w[k].saturating_sub(b[k]);
+            if d > far[k] {
+                far[k] = d;
+                clear[k] = (b[k], w[k]);
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(black.len());
+    for (b, w) in pairs() {
+        let through = (0..3)
+            .map(|k| f32::from(w[k].saturating_sub(b[k])) / f32::from(far[k].max(1)))
+            .fold(0.0f32, f32::max)
+            .min(1.0);
+        let alpha = 1.0 - through;
+        if alpha <= 0.5 / 255.0 {
+            out.extend_from_slice(&[0, 0, 0, 0]);
+            continue;
+        }
+        for k in 0..3 {
+            let held = f32::from(b[k]) - f32::from(clear[k].0) * through;
+            out.push((held / alpha).round().clamp(0.0, 255.0) as u8);
+        }
+        out.push((alpha * 255.0).round() as u8);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_parse_by_name_or_label_and_the_clear_follows_the_kind() {
+        assert_eq!(Kind::parse("transparent"), Some(Kind::Transparent));
+        assert_eq!(Kind::parse("Colour"), Some(Kind::Colour));
+        assert_eq!(Kind::parse("sky"), None);
+        let b = Background::default();
+        assert_eq!(b.kind, Kind::Studio);
+        assert_eq!(b.clear(), b.sweep.wall);
+        let c = Background::colour(CHIPS[3].2);
+        assert_eq!((c.clear(), c.chip()), (CHIPS[3].2, Some("green")));
+        let wild = Background { colour: [2.0, -1.0, f32::NAN], sweep: Sweep { shadow: 3.0, ..Sweep::default() }, ..b }.clamped();
+        assert_eq!((wild.colour, wild.sweep.shadow), ([1.0, 0.0, 0.0], 1.0));
+    }
+
+    #[test]
+    fn the_matte_keeps_opaque_pixels_clears_the_background_and_halves_a_half_glass() {
+        // An opaque olive pixel, the background, and a 50% grey glass.
+        let black = [100, 120, 60, 255, 0, 0, 0, 255, 64, 64, 64, 255];
+        let white = [100, 120, 60, 255, 255, 255, 255, 255, 192, 192, 192, 255];
+        let m = matte(&black, &white);
+        assert_eq!(&m[0..4], &[100, 120, 60, 255]);
+        assert_eq!(&m[4..8], &[0, 0, 0, 0]);
+        assert_eq!(m[11], 127, "{:?}", &m[8..12]);
+        assert!(m[8].abs_diff(128) <= 1, "the glass's own colour: {:?}", &m[8..12]);
+    }
+
+    #[test]
+    fn the_matte_measures_the_clear_as_the_frame_left_it() {
+        // The post took the clear to 4 over black and 250 over white: the
+        // background is still alpha 0 and the opaque pixel still opaque.
+        let black = [100, 120, 60, 255, 4, 4, 4, 255];
+        let white = [100, 120, 60, 255, 250, 250, 250, 255];
+        let m = matte(&black, &white);
+        assert_eq!(&m[0..4], &[100, 120, 60, 255]);
+        assert_eq!(&m[4..8], &[0, 0, 0, 0]);
+    }
+}

@@ -25,6 +25,12 @@ const POINT: f32 = 3.0;
 const BONE_FRAME: f32 = 0.12;
 /// The stage under which the view buttons fold into one menu.
 const VIEWS_FOLD: f32 = 600.0;
+/// The finished frames (none of their pipelines compiling) the game's
+/// picture is drawn for in a row before the page keeps it: a frame that
+/// reports no pipeline compiling can still lack a part whose pipeline
+/// published at its end, so the page draws on until a frame has had one
+/// before it, as `pose.render` reads the frame after its warm-up.
+const SETTLE: u8 = 3;
 
 /// The stage region `size` at the cursor: the well, the picture filling it.
 pub(super) fn stage_region(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, size: [f32; 2]) {
@@ -109,7 +115,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light.rig, game: true };
+    let drawn = Drawn { key, view: shown, size, background: app.pose.background, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -134,7 +140,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
             let stage = st.stage.as_mut().expect("made above");
             if st.drawn != Some(drawn) {
                 let key_light = app.pose.light.rig.main_toward(&camera);
-                stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.backdrop.colour());
+                stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.background.clear_f64());
                 st.drawn = Some(drawn);
             }
             stage.id
@@ -193,15 +199,18 @@ fn game_picture(
             return None;
         }
     };
-    if st.drawn == Some(drawn) && !st.game.warming {
+    if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
+    }
+    if st.drawn != Some(drawn) {
+        st.settled = 0;
     }
     // A frame the game's renderer refused for this picture is not tried
     // again until the picture changes.
     if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
         return None;
     }
-    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light.rig, drawn.size) {
+    let drew = match st.game.draw(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size) {
         Ok(drew) => drew,
         Err(why) => {
             st.notice = Notice::Preview(why);
@@ -209,7 +218,13 @@ fn game_picture(
         }
     };
     if drew.warming {
+        st.settled = 0;
         crate::perf::keep_drawing("pose-game");
+    } else if drew.any {
+        st.settled = st.settled.saturating_add(1);
+        if st.settled < SETTLE {
+            crate::perf::keep_drawing("pose-game-settle");
+        }
     }
     if !drew.any {
         // Its pipelines are compiling: the preview stands in meanwhile.
@@ -219,7 +234,7 @@ fn game_picture(
     // The first finished picture of a load and a size is read back: one
     // that holds none of the character is not the game's quality.
     if !drew.warming
-        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light.rig, drawn.size)
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size)
     {
         st.notice = Notice::Preview(why);
         return None;
@@ -252,14 +267,16 @@ fn game_picture(
         st.game_target = Some(GameTarget { texture, view, id, size });
     }
     let target = st.game_target.as_ref().expect("made above");
-    let (colour, (w, h)) = st.game.colour()?;
+    // The backdrop pass: the frame with the background behind it (the
+    // sweep and its contact shadow, a colour, or the checker), opaque: the
+    // game leaves its own data in the colour's alpha (Chief's pixels under
+    // 1, some 0), so the picture is its RGB, not blended over the panel.
+    let scene = crate::app::pose_stage::backdrop_scene(camera, size, model, &drawn.light);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let extent = wgpu::Extent3d { width: w.min(size[0]), height: h.min(size[1]), depth_or_array_layers: 1 };
-    encoder.copy_texture_to_texture(colour.as_image_copy(), target.texture.as_image_copy(), extent);
-    // The game leaves its own data in the colour's alpha (Chief's pixels
-    // under 1, some 0): the picture is its RGB, shown opaque, not blended
-    // over the panel.
-    native_render::masked_clear::encode(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0]);
+    if let Err(why) = st.game.encode_over(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, size, &drawn.background, &scene) {
+        st.notice = Notice::Preview(why);
+        return None;
+    }
     gpu.queue.submit([encoder.finish()]);
     st.notice = Notice::Game(drew.gaps);
     st.drawn = Some(drawn);
