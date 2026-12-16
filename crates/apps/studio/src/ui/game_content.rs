@@ -2,23 +2,24 @@
 //! game type, one row per `.rules` file, over the whole bench.
 //!
 //! ```text
-//! ⚔ Game content  Game types       [All 33|Built in 28|Examples 2|Packages 3]  [Search]  [Refresh]
-//! ─────────────────────────────────────────────────────────────────────────────────────────
-//! 33 game types · 34 presets · 1 does not build
-//! Name                     Presets                                   In playlists (while one is)
-//! In your packages 3 ───────────────────────────────────────────────────────────
-//! Broken rush [Doesn't build]  rules-example   —                     —
-//! Team Rush  rules-example     Rush, Long rush, Practice             Rumble Pit entry 2   ▢ ▶ ⋯
-//! Built in 28 ──────────────────────────────────────────────────────────────────
-//! Slayer                       SWAT, Duel, Tower of Power +5         —
+//! ⚔ Game content  Game types         [All 30|Built in 25|Examples 2|Packages 3]  [Search]  [Refresh]
+//! ──────────────────────────────────────────────────────────────────────────────────────────────
+//! 30 game types · 13 presets · 1 doesn't build
+//! Name                    From            Presets or description                       In playlists
+//! In your packages 3 ───────────────────────────────────────────────────────────────────────────
+//! Broken rush [Doesn't build]  rules-example  —
+//! ▌Team Rush              rules-example   Rush, Long rush, Practice                    —        ▢ ▶ ⋯
+//! Built in 25 ──────────────────────────────────────────────────────────────────────────────────
+//! Bumper Cars             Built in        No weapons at all, only Warthogs and Ghosts…
+//! Race                    Built in        Rally, Team Race, Team Rally
 //! ```
 //!
 //! The rows are grouped by where they come from (the author's packages
-//! first) while the filter shows them all, in one column at most
-//! [`COLUMN_W`] wide. A click on a row opens its game type page; Open,
-//! Playtest and the row's menu (Map setup, Reveal file) show on the row
-//! under the mouse.
-use dear_imgui_rs::{SelectableFlags, StyleColor, TableColumnFlags, TableColumnWidth, TableRowFlags, Ui};
+//! first) while the filter shows them all. A click selects a row, a double
+//! click opens its game type page; Open, Playtest and the row's menu (Map
+//! setup, Reveal file) stay shown on the selected row and show on the row
+//! under the mouse, in a column of their own.
+use dear_imgui_rs::{MouseButton, SelectableFlags, StyleColor, TableColumnFlags, TableColumnWidth, TableRowFlags, Ui};
 
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::{Origin, Row, RowAction};
@@ -32,7 +33,7 @@ const SEARCH_W: f32 = 220.0;
 const SEARCH_NARROW_W: f32 = 170.0;
 const NARROW: f32 = 1000.0;
 /// The widest the list runs: past it the columns only add empty room.
-const COLUMN_W: f32 = 1120.0;
+const COLUMN_W: f32 = 1600.0;
 /// The gap between the row's commands.
 const ACT_GAP: f32 = 2.0;
 
@@ -52,19 +53,46 @@ fn group_title(o: Origin) -> &'static str {
     }
 }
 
+/// Where a filter's rows are, for "0 of 3 in your packages".
+fn filter_place(o: Origin) -> &'static str {
+    match o {
+        Origin::Package => "in your packages",
+        Origin::BuiltIn => "built in",
+        Origin::Example => "among the examples",
+    }
+}
+
+/// The From cell: the package's id, or Built in or Example.
+fn from_text(r: &Row) -> String {
+    match r.origin {
+        Origin::Package => r.source.trim_start_matches("Package ").to_owned(),
+        Origin::BuiltIn => "Built in".to_owned(),
+        Origin::Example => "Example".to_owned(),
+    }
+}
+
 /// The page: its head, the stat line, then the list or why it is empty.
 pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // The head in the list's column, so its commands end where the data does.
     controls::page_column(ui, "##game-content-head", COLUMN_W, || head(ui, app, actions));
     let rows = app.game_content_shown();
     let all = app.game_content_cached().len();
+    let origin = app.game_setup.content_origin;
     let query = app.game_setup.content_query.trim().to_owned();
     if rows.is_empty() {
-        if !query.is_empty() {
+        let elsewhere = !query.is_empty() && origin.is_some() && app.game_content_cached().iter().any(|r| r.matches(&query));
+        if elsewhere {
+            // The search finds some, under another filter: say so, and
+            // offer them.
+            let place = origin.map_or("", filter_place);
+            if states::empty_action(ui, &format!("Nothing {place} matches \u{201c}{query}\u{201d}. Other game types do"), "Search all") {
+                send(actions, SetupAction::ContentOrigin(None));
+            }
+        } else if !query.is_empty() {
             if states::empty_action(ui, &format!("Nothing matches \u{201c}{query}\u{201d}. Search looks at names, packages and presets"), "Clear search") {
                 app.game_setup.content_query.clear();
             }
-        } else if all > 0 && app.game_setup.content_origin == Some(Origin::Package) {
+        } else if all > 0 && origin == Some(Origin::Package) {
             if states::empty_action(
                 ui,
                 "No game types in your packages yet. Open a built-in one and save a copy, or start one in Rules",
@@ -81,12 +109,15 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         return;
     }
-    let grouped = app.game_setup.content_origin.is_none();
+    let grouped = origin.is_none();
     // In playlists only while a playlist names one of them.
     let used = app.game_content_cached().iter().any(|r| !r.used_by.is_empty());
+    // One From width for every group, so the columns line up.
+    let from_w = app.game_content_cached().iter().map(|r| ui.calc_text_size(&from_text(r))[0]).fold(0.0f32, f32::max).clamp(64.0, 180.0) + 16.0;
+    let layout = Layout { playlists: used, from_w };
     controls::page_column(ui, "##game-content-column", COLUMN_W, || {
         if !grouped {
-            table(ui, app, "all", &rows, true, used, actions);
+            table(ui, app, "all", &rows, true, layout, actions);
             return;
         }
         let mut first = true;
@@ -96,10 +127,10 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 continue;
             }
             if first {
-                head_row(ui, used);
+                head_row(ui, layout);
             }
             drawer::section(ui, group_title(o), Some(of.len()));
-            table(ui, app, o.word(), &of, false, used, actions);
+            table(ui, app, o.word(), &of, false, layout, actions);
             first = false;
         }
     });
@@ -108,6 +139,7 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// The head: the mark and the title, then the origin filter with its
 /// counts, the search and Refresh; the counts of what is shown under it.
 fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let origin = app.game_setup.content_origin;
     let cached = app.game_content_cached();
     let count = |o: Option<Origin>| cached.iter().filter(|r| o.is_none_or(|k| r.origin == k)).count();
     let counts: Vec<usize> = std::iter::once(None).chain(Origin::ALL.map(Some)).map(count).collect();
@@ -115,9 +147,10 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let broken = cached.iter().filter(|r| !r.ok).count();
     let used = cached.iter().filter(|r| !r.used_by.is_empty()).count();
     let total = cached.len();
+    let of_filter = count(origin);
     let labels = ["All", Origin::BuiltIn.plural(), Origin::Example.plural(), Origin::Package.plural()];
     let options: Vec<drawer::Segment<'_>> = labels.iter().zip(&counts).map(|(l, n)| (*l, Some(*n))).collect();
-    let selected = app.game_setup.content_origin.map_or(0, |o| 1 + Origin::ALL.iter().position(|k| *k == o).unwrap_or(0));
+    let selected = origin.map_or(0, |o| 1 + Origin::ALL.iter().position(|k| *k == o).unwrap_or(0));
     let acts = [drawer::Act::button("Refresh", "content-refresh", theme::ButtonKind::Ghost)
         .tip("Read the built-in game types and your packages' again")];
     use controls::page_head::{GAP, acts_width, filter_width};
@@ -135,8 +168,11 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let shown = app.game_content_shown().len();
     let mut parts = Vec::new();
-    if shown != total {
-        parts.push((format!("{shown} of {total} shown"), theme::TEXT));
+    // What is shown out of what the filter holds, in its words.
+    match origin {
+        Some(o) => parts.push((format!("{shown} of {of_filter} {}", filter_place(o)), theme::TEXT)),
+        None if shown != total => parts.push((format!("{shown} of {total} shown"), theme::TEXT)),
+        None => {}
     }
     parts.push((if total == 1 { "1 game type".to_owned() } else { format!("{total} game types") }, theme::DIM));
     parts.push((if presets == 1 { "1 preset".to_owned() } else { format!("{presets} presets") }, theme::DIM));
@@ -149,25 +185,37 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     controls::stat_line(ui, &parts);
 }
 
-/// The columns, the same in every group's table: the same weights over
-/// the same width give the same edges. In playlists only while a playlist
-/// names one of the game types.
-fn columns(ui: &Ui, playlists: bool) {
-    ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.2)));
-    ui.table_setup_column("Presets", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.6)));
-    if playlists {
-        ui.table_setup_column("In playlists", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.6)));
-    }
+/// What every group's table shares, so their columns line up.
+#[derive(Clone, Copy)]
+struct Layout {
+    /// In playlists is shown.
+    playlists: bool,
+    /// The From column's width.
+    from_w: f32,
 }
 
-fn column_count(playlists: bool) -> usize {
-    if playlists { 3 } else { 2 }
+/// The columns, the same in every group's table: the same widths and
+/// weights over the same width give the same edges. The last, unnamed,
+/// holds the row's commands.
+fn columns(ui: &Ui, l: Layout) {
+    let size = theme::control_h() - 4.0;
+    ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.0)));
+    ui.table_setup_column("From", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(l.from_w)));
+    ui.table_setup_column("Presets or description", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(3.4)));
+    if l.playlists {
+        ui.table_setup_column("In playlists", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+    }
+    ui.table_setup_column("##acts", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(acts_w(size))));
+}
+
+fn column_count(l: Layout) -> usize {
+    if l.playlists { 5 } else { 4 }
 }
 
 /// The columns' names once, over the first group.
-fn head_row(ui: &Ui, playlists: bool) {
-    let Some(_t) = ui.begin_table_with_flags("##game-content-head", column_count(playlists), theme::table_flags()) else { return };
-    columns(ui, playlists);
+fn head_row(ui: &Ui, l: Layout) {
+    let Some(_t) = ui.begin_table_with_flags("##game-content-head", column_count(l), theme::table_flags()) else { return };
+    columns(ui, l);
     theme::table_head(ui, &[]);
 }
 
@@ -198,18 +246,19 @@ pub(crate) fn presets_fit(ui: &Ui, names: &[String], room: f32) -> String {
     shown
 }
 
-/// The width the row's commands take at the end of its last cell.
+/// The width the row's commands take: their own column.
 fn acts_w(size: f32) -> f32 {
     3.0 * size + 2.0 * ACT_GAP
 }
 
-/// One group's table: a row per game type; the commands of the row under
-/// the mouse at the end of it. `header` draws the columns' names first.
-fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, playlists: bool, actions: &mut Vec<Action>) {
+/// One group's table: a row per game type, the selected one's commands
+/// and the hovered one's in the last column. `header` draws the columns'
+/// names first.
+fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout, actions: &mut Vec<Action>) {
     let row_h = theme::control_h();
     let size = row_h - 4.0;
-    let Some(_t) = ui.begin_table_with_flags(format!("##game-content-{id}"), column_count(playlists), theme::table_flags()) else { return };
-    columns(ui, playlists);
+    let Some(_t) = ui.begin_table_with_flags(format!("##game-content-{id}"), column_count(l), theme::table_flags()) else { return };
+    columns(ui, l);
     if header {
         theme::table_head(ui, &[]);
     }
@@ -218,11 +267,13 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, playlists
         ui.table_next_column();
         let menu = format!("##content-more-{}-menu", r.id);
         let name_room = ui.content_region_avail()[0].max(8.0);
-        let open = {
+        let selected = app.game_setup.content_selected.as_deref() == Some(r.id.as_str());
+        let clicked = {
             // The cells are painted over it.
             let _hidden = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
             ui.selectable_config(format!("{}###content-row-{}", r.title, r.id))
-                .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
+                .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP | SelectableFlags::ALLOW_DOUBLE_CLICK)
+                .selected(selected)
                 .size([0.0, row_h])
                 .build()
         };
@@ -232,65 +283,67 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, playlists
         if row_hovered && app.game_content_replaces(r, RowAction::Open).is_some() {
             ui.set_item_tooltip("The open game type has unsaved changes: you'll be asked to save or discard them first");
         }
-        if open {
-            send(actions, SetupAction::ContentOpen { id: r.id.clone(), act: RowAction::Open });
+        if clicked {
+            app.game_setup.content_selected = Some(r.id.clone());
+            if ui.is_mouse_double_clicked(MouseButton::Left) {
+                send(actions, SetupAction::ContentOpen { id: r.id.clone(), act: RowAction::Open });
+            }
         }
         let text_y = lo[1] + ((row_h - ui.text_line_height()) * 0.5).round();
-        // Name: the title, a Doesn't build mark, a package's id faint.
+        // Name: the title, then a Doesn't build mark.
         {
             let x = lo[0];
             let mark = (!r.ok).then_some("Doesn't build");
             let mark_w = mark.map_or(0.0, |m| theme::caption_width(ui, m) + 2.0 * theme::BADGE_PAD + 8.0);
-            let meta = (r.origin == Origin::Package).then(|| r.source.trim_start_matches("Package ").to_owned());
-            let meta_w = meta.as_deref().map_or(0.0, |m| ui.calc_text_size(m)[0].min(name_room * 0.4) + 10.0);
-            let title_w = paint_cut(ui, [x, text_y], &r.title, theme::TEXT, name_room - mark_w - meta_w);
-            let mut at = x + title_w + 8.0;
+            let title_w = paint_cut(ui, [x, text_y], &r.title, theme::TEXT, name_room - mark_w);
             if let Some(m) = mark {
+                let at = x + title_w + 8.0;
                 let pill_y = lo[1] + ((row_h - 18.0) * 0.5).round();
-                at += theme::pill_at(ui, [at, pill_y], theme::ERROR, m) + 10.0;
-                if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [at, hi[1]]) {
+                let end = at + theme::pill_at(ui, [at, pill_y], theme::ERROR, m);
+                if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [end, hi[1]]) {
                     ui.set_item_tooltip(controls::tooltip(&r.checks));
                 }
-            } else {
-                at += 2.0;
-            }
-            if let Some(m) = &meta {
-                paint_cut(ui, [at, text_y], m, theme::FAINT, (x + name_room - at).max(8.0));
-            }
-            if row_hovered && mark.is_none() && ui.is_mouse_hovering_rect([x, lo[1]], [x + title_w, hi[1]]) && title_w + 1.0 < ui.calc_text_size(&r.title)[0] {
+            } else if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [x + title_w, hi[1]]) && title_w + 1.0 < ui.calc_text_size(&r.title)[0] {
                 ui.set_item_tooltip(controls::tooltip(&r.title));
             }
         }
-        // The last column leaves the row's commands their room while hot.
-        let room_in = |ui: &Ui, last: bool| {
-            let room = ui.content_region_avail()[0];
-            if hot && last { room - acts_w(size) - 8.0 } else { room }
-        };
+        // From: the package, or Built in or Example.
         ui.table_next_column();
-        let [mut x, _] = ui.cursor_screen_pos();
-        let mut room = ui.content_region_avail()[0];
         {
-            let text_room = room_in(ui, !playlists);
-            let text = presets_fit(ui, &r.presets, text_room);
-            let ink = if r.presets.is_empty() { theme::FAINT } else { theme::TEXT };
+            let [x, _] = ui.cursor_screen_pos();
+            paint_cut(ui, [x, text_y], &from_text(r), theme::DIM, ui.content_region_avail()[0]);
+        }
+        // Its presets, else what it is.
+        ui.table_next_column();
+        {
+            let [x, _] = ui.cursor_screen_pos();
+            let room = ui.content_region_avail()[0];
+            let (text, ink, tip) = if !r.presets.is_empty() {
+                (presets_fit(ui, &r.presets, room), theme::TEXT, r.presets.join(", "))
+            } else if !r.about.is_empty() {
+                (controls::fit_text(ui, &r.about, room.max(8.0)), theme::DIM, r.about.clone())
+            } else {
+                ("\u{2014}".to_owned(), theme::FAINT, String::new())
+            };
             theme::paint().add_text([x, text_y], ink, &text);
-            if row_hovered && !r.presets.is_empty() && ui.is_mouse_hovering_rect([x, lo[1]], [x + text_room, hi[1]]) {
-                ui.set_item_tooltip(controls::tooltip(&r.presets.join(", ")));
+            if row_hovered && !tip.is_empty() && text != tip && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
+                ui.set_item_tooltip(controls::tooltip(&tip));
             }
         }
-        if playlists {
+        if l.playlists {
             ui.table_next_column();
-            [x, _] = ui.cursor_screen_pos();
-            room = ui.content_region_avail()[0];
-            let text_room = room_in(ui, true);
+            let [x, _] = ui.cursor_screen_pos();
+            let room = ui.content_region_avail()[0];
             let used = r.used_text();
-            paint_cut(ui, [x, text_y], &used, if r.used_by.is_empty() { theme::FAINT } else { theme::DIM }, text_room);
-            if row_hovered && r.used_by.len() > 1 && ui.is_mouse_hovering_rect([x, lo[1]], [x + text_room, hi[1]]) {
+            paint_cut(ui, [x, text_y], &used, if r.used_by.is_empty() { theme::FAINT } else { theme::DIM }, room);
+            if row_hovered && r.used_by.len() > 1 && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
                 ui.set_item_tooltip(controls::tooltip(&r.used_by.join("\n")));
             }
         }
-        if hot {
-            row_acts(ui, app, r, [x + room - acts_w(size), lo[1] + ((row_h - size) * 0.5).round()], size, &menu, actions);
+        ui.table_next_column();
+        if hot || selected {
+            let [x, _] = ui.cursor_screen_pos();
+            row_acts(ui, app, r, [x, lo[1] + ((row_h - size) * 0.5).round()], size, &menu, actions);
         }
     }
 }

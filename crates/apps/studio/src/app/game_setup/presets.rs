@@ -75,6 +75,8 @@ pub struct Parsed {
     pub presets: Vec<Preset>,
     /// Why the text gives no presets: its first error, with its line.
     pub problem: Option<String>,
+    /// That error alone, and its line and column (from 1) when it has one.
+    pub error: Option<(String, Option<(u32, u32)>)>,
 }
 
 /// The lens's state. The form's editor is made when the lens is first used,
@@ -153,11 +155,75 @@ pub fn values_text(n: usize) -> String {
 /// The text's presets and its IR, or why it has none.
 pub fn parse(text: &str) -> Parsed {
     let c = rules::lang::diagnose(text);
-    let problem = (c.ir.is_none()).then(|| match c.errors().next() {
-        Some(d) => format!("line {}: {}", d.pos.line, d.message),
+    let error = c.ir.is_none().then(|| match c.errors().next() {
+        Some(d) => (d.message.clone(), Some((d.pos.line, d.pos.col))),
+        None => ("The script does not build".to_owned(), None),
+    });
+    let problem = error.as_ref().map(|(message, at)| match at {
+        Some((line, _)) => format!("line {line}: {message}"),
         None => "the script does not build".to_owned(),
     });
-    Parsed { ir: c.ir, presets: c.presets, problem }
+    Parsed { ir: c.ir, presets: c.presets, problem, error }
+}
+
+/// The values the rounds setting (0) holds, by name: the round resolution
+/// ends the game after 1, 2, 4 or 6 rounds, or when a player or team has
+/// won 2, 3 or 4 (docs/formats/rules/notes/2026-11-27-next-round.md, "The
+/// round resolution").
+pub const ROUNDS: [(i32, &str); 7] =
+    [(0, "1 round"), (1, "2 rounds"), (2, "4 rounds"), (3, "6 rounds"), (4, "First to 2"), (5, "First to 3"), (6, "First to 4")];
+
+/// What a number setting's value means, said beside its field: "No limit"
+/// for a score or time limit of 0, "Off" for another setting whose 0 is
+/// none (a hill that never moves), "Unlimited" lives at 0 (the round start
+/// gives a player -1 lives for 0: docs/formats/rules/notes/
+/// 2026-11-23-round-start-and-player-quit.md), a time of a minute or more
+/// in words. `None` where the number says it all.
+pub fn number_meaning(id: SettingId, carrier: u8, value: i32) -> Option<String> {
+    let index = rules::settings::TABLE.iter().position(|r| r.setting(carrier) == Some(id.0))?;
+    let row = &rules::settings::TABLE[index];
+    if value == 0 {
+        if row.name == "lives" {
+            return Some("Unlimited".into());
+        }
+        if row.zero_is_none {
+            return Some(if row.name.ends_with("_limit") { "No limit" } else { "Off" }.into());
+        }
+    }
+    match row.kind {
+        rules::settings::Kind::Seconds { .. } if value >= 60 => Some(rules::settings::value_label(index as u16, value)),
+        _ => None,
+    }
+}
+
+/// One line of what preset `p` changes, in plain words and the file's
+/// order: "First to 50 · 8 minutes · Overshields · Motion sensor off".
+/// The script's options and values with no row are counted at the end.
+pub fn preset_summary(p: &Preset) -> String {
+    use rules::settings::Kind;
+    let mut parts: Vec<String> = Vec::new();
+    for s in &p.settings {
+        let Some(row) = rules::settings::row_at(s.index) else { continue };
+        let label = row.label.to_lowercase();
+        let label = label[..1].to_uppercase() + &label[1..];
+        let words = rules::settings::value_label(s.index, s.value);
+        parts.push(match (row.name, row.kind) {
+            ("score_limit", _) if s.value == 0 => "No score limit".into(),
+            ("score_limit", _) => format!("First to {}", s.value),
+            ("time_limit", _) if s.value == 0 => "No time limit".into(),
+            ("time_limit", _) => words,
+            ("lives", _) if s.value == 0 => "Unlimited lives".into(),
+            ("lives", _) => format!("{} {}", s.value, if s.value == 1 { "life" } else { "lives" }),
+            (_, Kind::Bool) => format!("{label} {}", if s.value != 0 { "on" } else { "off" }),
+            (_, Kind::Choice { .. }) if words != s.value.to_string() => words,
+            _ => format!("{label} {words}"),
+        });
+    }
+    let more = p.raw.len() + p.options.len();
+    if more > 0 {
+        parts.push(if more == 1 { "1 more".into() } else { format!("{more} more") });
+    }
+    parts.join(" \u{b7} ")
 }
 
 impl App {

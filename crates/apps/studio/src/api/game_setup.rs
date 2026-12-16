@@ -181,7 +181,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         m::GAME_CONTENT_LIST,
         "Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
         r#"{"search?":"string","origin?":"built-in|example|package"}"#,
-        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
+        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
         r#"{"search":"fire"}"#,
     ),
     (

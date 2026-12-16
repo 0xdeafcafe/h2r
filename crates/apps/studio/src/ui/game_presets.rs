@@ -5,21 +5,24 @@
 //! the file, rules and presets together.
 //!
 //! ```text
-//! Presets 2 ─────────────       │ Pro  Sets 1 value     [▶ Playtest] [Export…] [⋯]
-//! ▌Pro              1 value     │ Name          [Pro            ]
-//!  Team Pro         5 values    │ About         [Fifty kills.                       ]
-//! [+ New preset] [Import…]      │ ▾ Match options 6
-//!                               │ ▌Score to win          [50]  ↺
-//!                               │  Time limit (seconds)  [480]
-//!                               │ ▾ Weapon options 8
-//!                               │  Starting weapon       [Magnum …]
-//!                               │  Grenades on map       (●)
+//! Presets 2 ─────────────       │ Long rush  [All 30|Changed 5]   [▶ Playtest] [Export…] [⋯]
+//! ▌Pro              1 value     │ First to 50 · Overshields · Magnum · Motion sensor off · Ghost
+//!  Long rush        5 values    │ Name          [Long rush      ]
+//! [+ New preset] [Start from…]  │ About         [                                   ]
+//!                               │ ▾ Match options 5
+//!                               │  Rounds                [1 round      ▾]
+//!                               │ ▌Score to win          [50]                  ↺ Default 25
+//!                               │  Time limit (seconds)  [480]  8 minutes
+//!                               │ ▾ Player options 9
+//!                               │  Lives per round       [0]    Unlimited
 //! ```
 //!
-//! A value the preset sets has the accent bar at its left, a bright label
-//! and ↺, which puts back the game type's own value; the rest are the game
-//! type's, their labels dim. A choice of more than [`LONG_MENU`] names
-//! opens a searchable picker, never a long menu.
+//! A value the preset sets has the accent bar at its left, a bright label,
+//! and in one column after the controls ↺, which puts back the game type's
+//! own value, and that value, dim; the rest are the game type's, their
+//! labels dim. Changed shows only the values the preset sets. A number
+//! whose value means more than itself says so beside it. A choice of more
+//! than [`LONG_MENU`] names opens a searchable picker, never a long menu.
 use std::collections::BTreeMap;
 
 use dear_imgui_rs::{Key, Ui};
@@ -29,8 +32,9 @@ use variants::record::SettingId;
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_type::Lens;
 use crate::app::game_setup::presets::{self, PresetEdit};
+use crate::app::panel_state::Fix;
 use crate::app::{Action, App};
-use crate::theme::{self, ButtonKind, icon};
+use crate::theme::{self, ButtonKind, Fonts, icon};
 use crate::ui::controls::{self, drawer};
 use crate::ui::states;
 
@@ -42,16 +46,19 @@ const VALUE_W: f32 = 280.0;
 const WIDE_W: f32 = 560.0;
 /// The most names a choice lists as a menu; past it, a searchable picker.
 const LONG_MENU: usize = 10;
-/// The gap between a control and its row's ↺.
-const RESET_GAP: f32 = 6.0;
+/// The gap between the values' column and the ↺ column.
+const RESET_GAP: f32 = 12.0;
+/// The lines of the script shown above an error's.
+const EXCERPT_BEFORE: u32 = 2;
 
 const DELETE_POPUP: &str = "Delete preset###preset-delete";
 const MORE_MENU: &str = "##preset-more-menu";
+const START_MENU: &str = "##preset-start-menu";
 const PICK_POPUP: &str = "Choose a value###preset-pick";
 
 /// The lens's own state between frames: the text of the Name and About
-/// fields while they are typed in, the script options' typed numbers, and
-/// the long choice being picked.
+/// fields while they are typed in, the script options' typed numbers, the
+/// long choice being picked, and whether only the changed values show.
 #[derive(Default)]
 pub struct PresetsUi {
     name: Option<Held>,
@@ -59,6 +66,8 @@ pub struct PresetsUi {
     options: BTreeMap<usize, String>,
     delete: bool,
     pick: Option<Pick>,
+    /// Changed: only the values the preset sets.
+    changed_only: bool,
 }
 
 /// A long choice open in the picker: what it sets, its names, the value
@@ -116,14 +125,12 @@ fn commit_field(ui: &Ui, id: &str, width: f32, held: &mut Option<Held>, now: &st
     (ui.is_item_deactivated_after_edit() && h.text != now).then(|| h.text.clone())
 }
 
-/// The lens: why the presets can't be read, or the list and the form.
-pub fn lens(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut Vec<Action>) {
+/// The lens: the script's error first when it has one, else the list and
+/// the form.
+pub fn lens(ui: &Ui, app: &mut App, fonts: &Fonts, st: &mut PresetsUi, dialogs: bool, actions: &mut Vec<Action>) {
     app.presets_sync();
-    if let Some(why) = app.presets_parsed().problem.clone() {
-        let failure = crate::app::panel_state::Failure::new("This game type's script has an error, so its presets can't be read", why);
-        if states::error_action(ui, &failure, "Show in Rules") {
-            actions.push(Action::GameSetup(SetupAction::Lens(Lens::Rules)));
-        }
+    if let Some((message, at)) = app.presets_parsed().error.clone() {
+        script_error(ui, app, fonts, &message, at, actions);
         return;
     }
     let listed = app.presets_listed();
@@ -133,16 +140,16 @@ pub fn lens(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: 
     drawer::beside(ui);
     theme::inset_pane(ui, "##presets-form", [0.0, 0.0], || {
         if listed.is_empty() {
-            // The list is quiet: this is the page's one question.
-            if drawer::empty(
-                ui,
-                icon::SLIDERS,
-                "No presets yet",
-                "A preset is a named set of this game type's values. Players pick it like a game variant",
-                Some(("New preset", "preset-new-empty")),
-            ) {
-                edit(actions, PresetEdit::New);
+            // The page's one question: New preset, or where to start one.
+            let labels = ["New preset###preset-new-empty", "Start from\u{2026}###preset-start-empty"];
+            let hint = "A preset is a named set of this game type's values. Players pick it like a game variant";
+            let centre = Some(ui.content_region_avail()[1]);
+            match theme::empty_state_actions(ui, icon::SLIDERS, "No presets yet", hint, &labels, centre) {
+                Some(0) => edit(actions, PresetEdit::New),
+                Some(_) => controls::open_popup_below(ui, START_MENU),
+                None => {}
             }
+            start_menu(ui, &listed, dialogs, actions);
         } else {
             form(ui, app, st, dialogs, actions);
         }
@@ -151,22 +158,114 @@ pub fn lens(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: 
     pick_dialog(ui, st, app.game_setup.presets.selected.as_deref(), actions);
 }
 
-fn import_button(ui: &Ui, row: &mut controls::ActionGroup, dialogs: bool, id: &str, actions: &mut Vec<Action>) {
-    let off = (!dialogs).then_some("Open Studio's window to pick a file");
-    if row.action_off("Import\u{2026}", id, off) {
-        if let Some(path) = rfd::FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file() {
-            edit(actions, PresetEdit::Import(path));
-        }
+/// The script's first error, before anything else: what it is and where,
+/// the lines it is on, and Go to line, which shows it in the Rules lens.
+fn script_error(ui: &Ui, app: &mut App, fonts: &Fonts, message: &str, at: Option<(u32, u32)>, actions: &mut Vec<Action>) {
+    let title = match at {
+        Some((line, _)) => format!("Line {line}: {message}"),
+        None => message.to_owned(),
+    };
+    let detail = "The presets can't be read until the script builds. Fix it in Rules";
+    let action = match at {
+        Some((line, _)) => (format!("Go to line {line}"), "presets-error-goto"),
+        None => ("Show in Rules".to_owned(), "presets-error-rules"),
+    };
+    let go = controls::view_state(ui, controls::ViewState::Failed, &title, detail, Some((&action.0, action.1)));
+    if let Some((line, col)) = at {
+        ui.spacing();
+        excerpt(ui, fonts, &app.rules.text, line, col);
     }
-    if off.is_none() {
-        ui.set_item_tooltip("Make a preset from a .h2variant file");
+    if go {
+        if let Some((line, col)) = at {
+            app.rules.jump(byte_at(&app.rules.text, line, col));
+        }
+        actions.push(Action::GameSetup(SetupAction::Lens(Lens::Rules)));
     }
 }
 
-/// The presets, a row each with how many values it sets; New and Import
-/// under them.
+/// The byte of `text` at `line` and `col` (from 1; a column counts
+/// characters), or the end of the text past it.
+fn byte_at(text: &str, line: u32, col: u32) -> usize {
+    let mut start = 0;
+    for (n, l) in text.split_inclusive('\n').enumerate() {
+        if n + 1 == line as usize {
+            let into = l.char_indices().nth(col.saturating_sub(1) as usize).map_or(l.trim_end_matches('\n').len(), |(i, _)| i);
+            return start + into;
+        }
+        start += l.len();
+    }
+    text.len()
+}
+
+/// The script's lines up to `line`, numbered, in the code font: the
+/// error's own bright with a caret under `col`, the ones before it dim.
+fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let last = (line as usize).min(lines.len()).max(1);
+    let first = last.saturating_sub(EXCERPT_BEFORE as usize).max(1);
+    let _font = ui.push_font(fonts.code);
+    let number_w = ui.calc_text_size(format!("{last}"))[0] + 16.0;
+    // A well behind the lines, as the Rules lens's text sits in.
+    let [x, y] = ui.cursor_screen_pos();
+    let rows = (last - first + 2) as f32;
+    let h = rows * ui.text_line_height_with_spacing() + 12.0;
+    let w = ui.content_region_avail()[0].min(720.0);
+    theme::paint().add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    ui.set_cursor_pos([ui.cursor_pos()[0], ui.cursor_pos()[1] + 6.0]);
+    let left = ui.cursor_pos()[0] + 12.0;
+    for n in first..=last {
+        let body = lines.get(n - 1).copied().unwrap_or("").trim_end_matches('\r');
+        let here = n == line as usize;
+        ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
+        ui.text_colored(if here { theme::ERROR } else { theme::FAINT }, format!("{n:>width$}", width = format!("{last}").len()));
+        ui.same_line_with_pos(left + number_w);
+        ui.text_colored(if here { theme::TEXT } else { theme::DIM }, if body.is_empty() { " " } else { body });
+        if here {
+            // The caret under the column the error is at.
+            let before: String = body.chars().take(col.saturating_sub(1) as usize).collect();
+            let x = left + number_w + ui.calc_text_size(&before)[0];
+            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+            ui.text_colored(theme::ERROR, "^");
+        }
+    }
+    ui.dummy([w, 6.0]);
+}
+
+/// Start from…'s menu: the game type's own values (a new preset), a copy
+/// of one of the file's presets, or a `.h2variant` file.
+fn start_menu(ui: &Ui, listed: &[presets::Listed], dialogs: bool, actions: &mut Vec<Action>) {
+    let Some(_menu) = controls::begin_popup_below(ui, START_MENU) else { return };
+    if ui.selectable("The game type's own values##preset-start-own") {
+        edit(actions, PresetEdit::New);
+    }
+    for p in listed {
+        if ui.selectable(format!("A copy of {}##preset-start-copy-{}", p.name, p.name)) {
+            edit(actions, PresetEdit::Select(p.name.clone()));
+            edit(actions, PresetEdit::Duplicate);
+        }
+    }
+    let off = (!dialogs).then_some("Open Studio's window to pick a file");
+    let picked = {
+        let _off = theme::off(ui, off);
+        ui.selectable("A .h2variant file\u{2026}##preset-start-import")
+    };
+    if picked
+        && off.is_none()
+        && let Some(path) = rfd::FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file()
+    {
+        edit(actions, PresetEdit::Import(path));
+    }
+}
+
+/// The presets, a row each with how many values it sets; New and Start
+/// from under them while there is one (with none, the form's empty state
+/// holds them).
 fn list(ui: &Ui, app: &App, listed: &[presets::Listed], dialogs: bool, actions: &mut Vec<Action>) {
     drawer::section(ui, "Presets", Some(listed.len()));
+    if listed.is_empty() {
+        controls::readout(ui, "None yet", Some(theme::FAINT));
+        return;
+    }
     let selected = app.game_setup.presets.selected.clone();
     for p in listed {
         let on = selected.as_deref() == Some(p.name.as_str());
@@ -187,8 +286,14 @@ fn list(ui: &Ui, app: &App, listed: &[presets::Listed], dialogs: bool, actions: 
         if row.action_off(&format!("{} New preset", icon::PLUS), "preset-new", off.as_deref()) {
             edit(actions, PresetEdit::New);
         }
-        import_button(row.ui(), row, dialogs, "preset-import", actions);
+        if off.is_none() {
+            row.ui().set_item_tooltip("A preset with the game type's own values");
+        }
+        if row.action_off("Start from\u{2026}", "preset-start", off.as_deref()) {
+            controls::open_popup_below(row.ui(), START_MENU);
+        }
     });
+    start_menu(ui, listed, dialogs, actions);
 }
 
 /// Every label the form shows, for its one label column.
@@ -213,31 +318,45 @@ fn form_labels(app: &mut App) -> Vec<String> {
     labels
 }
 
-/// The selected preset: its head and commands, Name and About, then its
-/// settings by page and the script's options, every value on one column.
+/// Where a form's values go: the label column, the values' column's width,
+/// and the ↺ column after it, from the form's left.
+#[derive(Clone, Copy)]
+struct Columns {
+    label: f32,
+    value: f32,
+    reset: f32,
+}
+
+/// The selected preset: its head and commands, what it changes in a line,
+/// Name and About, then its settings by page and the script's options,
+/// every value on one column and every ↺ on the next.
 fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut Vec<Action>) {
     let Some(p) = app.preset_selected() else {
         states::empty(ui, "Select a preset. Its values show here");
         return;
     };
-    head(ui, app, &p, dialogs, st, actions);
+    let total = shown_values(app);
+    head(ui, app, &p, total, dialogs, st, actions);
     let labels = form_labels(app);
     let fields: Vec<(&str, &str)> = labels.iter().map(|l| (l.as_str(), "")).collect();
-    let column = controls::section_column(ui, &fields).max(96.0);
-    let room = (ui.content_region_avail()[0] - column).max(120.0);
+    let label = controls::section_column(ui, &fields).max(96.0);
+    let avail = ui.content_region_avail()[0];
+    // The ↺ column wants its button and the game type's value after it.
+    let value = (avail - label - RESET_GAP - 150.0).clamp(NUMBER_W + 90.0, VALUE_W);
+    let cols = Columns { label, value, reset: label + value + RESET_GAP };
     let left = ui.cursor_pos()[0];
     ui.align_text_to_frame_padding();
     ui.text_colored(theme::DIM, "Name");
-    ui.same_line_with_pos(left + column);
-    if let Some(name) = commit_field(ui, "##preset-name", room.min(VALUE_W), &mut st.name, &p.name) {
+    ui.same_line_with_pos(left + label);
+    if let Some(name) = commit_field(ui, "##preset-name", (avail - label).min(VALUE_W), &mut st.name, &p.name) {
         edit(actions, PresetEdit::Rename(name));
     }
     ui.set_item_tooltip("Type a new name, then Enter");
     ui.align_text_to_frame_padding();
     ui.text_colored(theme::DIM, "About");
-    ui.same_line_with_pos(left + column);
+    ui.same_line_with_pos(left + label);
     let about = p.about.clone().unwrap_or_default();
-    if let Some(text) = commit_field(ui, "##preset-about", room.min(WIDE_W), &mut st.about, &about) {
+    if let Some(text) = commit_field(ui, "##preset-about", (avail - label).min(WIDE_W), &mut st.about, &about) {
         edit(actions, PresetEdit::About(text));
     }
     ui.set_item_tooltip("One line players see under its name");
@@ -247,21 +366,57 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         return;
     }
     if let Some(note) = app.game_setup.presets.note {
-        let (title, detail) = if note == editor_core::variant_sources::NO_DISC {
-            ("Built-in settings", "Open a disc for the game's own names and ranges")
+        let pressed = if note == editor_core::variant_sources::NO_DISC {
+            controls::notice(
+                ui,
+                icon::INFO,
+                "Built-in settings",
+                "A disc gives the game's own names and ranges",
+                Some("Open disc or map\u{2026}###preset-open-disc"),
+            )
         } else {
-            ("Settings", note)
+            controls::notice(ui, icon::INFO, "Settings", note, None)
         };
-        controls::notice(ui, icon::INFO, title, detail, None);
+        if pressed {
+            states::press_fix(Fix::OpenSource);
+        }
         ui.spacing();
     }
-    settings(ui, app, &p, column, st, actions);
-    options(ui, app, &p, column, st, actions);
+    if st.changed_only && p.is_empty() {
+        if states::empty_action(ui, "This preset changes nothing yet. Every value is the game type's own", "Show all values") {
+            st.changed_only = false;
+        }
+        return;
+    }
+    settings(ui, app, &p, cols, st, actions);
+    options(ui, app, &p, cols, st, actions);
 }
 
-/// The preset's name and what it sets, then Playtest, Export and the menu
-/// of Duplicate and Delete.
-fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, dialogs: bool, st: &mut PresetsUi, actions: &mut Vec<Action>) {
+/// How many values the form shows with All: the named settings of the
+/// record and the script's options.
+fn shown_values(app: &mut App) -> usize {
+    let ir = app.presets_parsed().ir.clone();
+    let Some(e) = app.game_setup.presets.editor() else { return 0 };
+    let Some(v) = e.current() else { return 0 };
+    let settings: usize = e
+        .schema()
+        .pages_for(v.game_type())
+        .iter()
+        .map(|page| {
+            page.settings
+                .iter()
+                .filter(|id| e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(**id, &d.title)) && v.get(**id).is_some())
+                .count()
+        })
+        .sum();
+    let options = ir.map_or(0, |ir| variants::panel::script_view(&ir, v).options.len());
+    settings + options
+}
+
+/// The preset's name, All and Changed, then Playtest, Export and the menu
+/// of Duplicate and Delete; under them what it changes, in a line.
+#[allow(clippy::too_many_arguments)]
+fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, total: usize, dialogs: bool, st: &mut PresetsUi, actions: &mut Vec<Action>) {
     let no_level = (!app.session.is_open()).then_some("Open a level first: the game plays it there");
     let no_picker = (!dialogs).then_some("Open Studio's window to pick a file");
     let size = theme::control_h();
@@ -277,15 +432,14 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, dialogs: bool, st: &mut P
             let shown = controls::fit_text(ui, &title, w);
             ui.text(&shown);
         });
-        let count = match p.len() {
-            0 => "Sets nothing yet".to_owned(),
-            n => format!("Sets {}", presets::values_text(n)),
-        };
-        let w = row.ui().calc_text_size(&count)[0];
-        row.item(w, |ui| {
-            ui.align_text_to_frame_padding();
-            ui.text_colored(theme::DIM, &count);
-        });
+        let options: [drawer::Segment<'_>; 2] = [("All", Some(total)), ("Changed", Some(p.len()))];
+        let w = drawer::segments_width(row.ui(), &options);
+        let mut picked = None;
+        row.item(w, |ui| picked = drawer::segments(ui, "preset-show", &options, usize::from(st.changed_only)));
+        if let Some(i) = picked {
+            st.changed_only = i == 1;
+        }
+        row.ui().set_item_tooltip("Changed shows only the values this preset sets");
         if row.action_off(&format!("{} Playtest", icon::PLAY), "preset-playtest", no_level) {
             edit(actions, PresetEdit::Playtest);
         }
@@ -314,6 +468,14 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, dialogs: bool, st: &mut P
         if ui.selectable("Delete\u{2026}##preset-delete") {
             st.delete = true;
         }
+    }
+    // What it changes, in words, cut to the line (whole on hover).
+    let summary = presets::preset_summary(p);
+    let line = if summary.is_empty() { "Changes nothing: every value is the game type's own".to_owned() } else { summary.clone() };
+    let shown = controls::fit_text(ui, &line, ui.content_region_avail()[0]);
+    ui.text_colored(theme::DIM, &shown);
+    if shown != line && ui.is_item_hovered() {
+        ui.set_item_tooltip(controls::tooltip(&line));
     }
     ui.spacing();
 }
@@ -457,6 +619,14 @@ fn control_of(id: SettingId, choices: &[(i32, String)], carrier: u8, now: i32) -
     if row.is_some_and(|r| r.kind == rules::settings::Kind::Bool) || presets::setting_bounds(id) == Some((0, 1)) {
         return Control::Switch(0, 1);
     }
+    // Rounds is a count in the table, but each value is a named length.
+    if row.is_some_and(|r| r.name == "rounds") {
+        let mut menu: Vec<(i32, String)> = presets::ROUNDS.iter().map(|(v, l)| (*v, (*l).to_owned())).collect();
+        if !menu.iter().any(|(v, _)| *v == now) {
+            menu.push((now, format!("{now} (unnamed)")));
+        }
+        return Control::Menu(menu);
+    }
     let names = row.map(|r| r.kind.names()).unwrap_or_default();
     if names.is_empty() {
         return Control::Number;
@@ -491,31 +661,48 @@ struct Typed {
 
 /// A row's start: the change bar in the gutter left of it while the
 /// preset sets the value, then its label, bright when set and dim when the
-/// value is the game type's own, cut to `column` (whole on hover). Leaves
-/// the cursor at the value's column.
-fn row_label(ui: &Ui, label: &str, set: bool, column: f32) {
+/// value is the game type's own, cut to the label column (whole on hover).
+/// Leaves the cursor at the values' column; answers the row's left.
+fn row_label(ui: &Ui, label: &str, set: bool, cols: Columns) -> f32 {
     let left = ui.cursor_pos()[0];
     ui.align_text_to_frame_padding();
     let [x, y] = ui.cursor_screen_pos();
     if set {
         let h = theme::control_h();
-        theme::paint().add_rect([x - 6.0, y], [x - 4.0, y + h], theme::ACCENT).filled(true).build();
+        theme::paint().add_rect([x - 7.0, y], [x - 4.0, y + h], theme::ACCENT).filled(true).build();
     }
-    let room = (column - 8.0).max(24.0);
+    let room = (cols.label - 8.0).max(24.0);
     let shown = controls::fit_text(ui, label, room);
     ui.text_colored(if set { theme::TEXT } else { theme::DIM }, &shown);
     if shown != label && ui.is_item_hovered() {
         ui.set_item_tooltip(label);
     }
-    ui.same_line_with_pos(left + column);
+    ui.same_line_with_pos(left + cols.label);
+    left
 }
 
-/// ↺ after a value the preset sets: a click puts back the game type's own
-/// value `was` (said in its tip), which takes the line out of the preset.
-fn reset_button(ui: &Ui, key: &str, was: &str) -> bool {
-    ui.same_line_with_spacing(0.0, RESET_GAP);
+/// What a number means beside its field ("No limit", "8 minutes"), faint.
+fn meaning(ui: &Ui, text: &str) {
+    ui.same_line_with_spacing(0.0, 10.0);
+    ui.text_colored(theme::FAINT, text);
+}
+
+/// The ↺ column of a row whose value the preset changes: ↺, which puts
+/// back the game type's own value `was`, and that value, dim. Whether ↺
+/// was clicked.
+fn reset_column(ui: &Ui, left: f32, cols: Columns, key: &str, was: &str) -> bool {
+    ui.same_line_with_pos(left + cols.reset);
     let size = theme::control_h();
-    theme::icon_button_sized(ui, icon::UNDO, &format!("{key}-reset"), &format!("Use the game type's own value: {was}"), false, size)
+    let clicked = theme::icon_button_sized(ui, icon::UNDO, &format!("{key}-reset"), &format!("Use the game type's own value: {was}"), false, size);
+    ui.same_line_with_spacing(0.0, 6.0);
+    ui.align_text_to_frame_padding();
+    let text = format!("Default {was}");
+    let shown = controls::fit_text(ui, &text, ui.content_region_avail()[0].max(24.0));
+    ui.text_colored(theme::FAINT, &shown);
+    if shown != text && ui.is_item_hovered() {
+        ui.set_item_tooltip(&text);
+    }
+    clicked
 }
 
 /// A choice's control: a menu of its names, or past [`LONG_MENU`] names a
@@ -543,12 +730,14 @@ fn choice_field(ui: &Ui, st: &mut PresetsUi, target: Target, title: &str, menu: 
 
 /// The record's settings by section, each a fold: the first open, and the
 /// ones holding a value the preset sets; a section's settings each a
-/// control of its own kind. A setting no source names (`Setting <n>`) is
-/// not shown: the form leaves its value as the preset has it, and the Rules
-/// lens shows any line that sets one.
-fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: &mut PresetsUi, actions: &mut Vec<Action>) {
+/// control of its own kind. With Changed, only the values the preset sets,
+/// every section that holds one open. A setting no source names
+/// (`Setting <n>`) is not shown: the form leaves its value as the preset
+/// has it, and the Rules lens shows any line that sets one.
+fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, cols: Columns, st: &mut PresetsUi, actions: &mut Vec<Action>) {
     let drafts = app.game_setup.presets.drafts.clone();
     let defaults = app.preset_defaults().cloned();
+    let changed_only = st.changed_only;
     let mut typed = Typed::default();
     {
         let Some(e) = app.game_setup.presets.editor() else { return };
@@ -562,7 +751,7 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: 
                 .copied()
                 .filter(|id| {
                     let named = e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(*id, &d.title));
-                    named && v.get(*id).is_some()
+                    named && v.get(*id).is_some() && (!changed_only || set.contains(&id.0))
                 })
                 .collect();
             if shown.is_empty() {
@@ -570,9 +759,11 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: 
             }
             let sets = shown.iter().filter(|id| set.contains(&id.0)).count();
             let open = n == 0 || sets > 0;
-            if theme::fold_count(ui, &format!("{}##preset-page-{}", page.title, page.id), shown.len(), open) {
+            // Changed's folds are their own, so each opens with it.
+            let fold = if changed_only { format!("{}##preset-page-{}-changed", page.title, page.id) } else { format!("{}##preset-page-{}", page.title, page.id) };
+            if theme::fold_count(ui, &fold, shown.len(), open) {
                 for id in shown {
-                    let row = Row { id, carrier, set: set.contains(&id.0), was: defaults.as_ref().and_then(|d| d.get(id)), column };
+                    let row = Row { id, carrier, set: set.contains(&id.0), was: defaults.as_ref().and_then(|d| d.get(id)), cols };
                     setting(ui, e, v, &row, &drafts, &mut typed, st, actions);
                 }
             }
@@ -595,18 +786,19 @@ fn settings(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: 
 }
 
 /// One setting's place in the form: what it is, whether the preset sets
-/// it, the game type's own value, and the label column.
+/// it, the game type's own value, and the form's columns.
 struct Row {
     id: SettingId,
     carrier: u8,
     set: bool,
     was: Option<i32>,
-    column: f32,
+    cols: Columns,
 }
 
 /// One setting's row: its label, then a switch, its named values, or a
-/// number field that keeps its typed text and says under it what it holds
-/// only while the text is not one of its values; ↺ when the preset sets it.
+/// number field that keeps its typed text, says beside it what its value
+/// means, and says under it what it holds only while the text is not one
+/// of its values; ↺ and the game type's value when the preset changes it.
 #[allow(clippy::too_many_arguments)]
 fn setting(
     ui: &Ui,
@@ -626,8 +818,7 @@ fn setting(
         Control::Number => number_label(&def.title, presets::table_row(id, row.carrier)),
         _ => def.title.clone(),
     };
-    row_label(ui, &label, row.set, row.column);
-    let room = (ui.content_region_avail()[0] - theme::control_h() - RESET_GAP).max(NUMBER_W);
+    let left = row_label(ui, &label, row.set, row.cols);
     let key = format!("preset-set-{}", id.0);
     let mut problem = None;
     match &control {
@@ -647,6 +838,11 @@ fn setting(
                 ui.set_item_tooltip(controls::tooltip(&def.help));
             }
             problem = held.and_then(|t| presets::draft_problem(id, t));
+            if problem.is_none()
+                && let Some(m) = presets::number_meaning(id, row.carrier, value)
+            {
+                meaning(ui, &m);
+            }
         }
         Control::Switch(off, on) => {
             let now = value == *on;
@@ -658,7 +854,7 @@ fn setting(
             }
         }
         Control::Menu(menu) => {
-            choice_field(ui, st, Target::Setting(id), &label, menu, value, &key, &def.help, room.min(VALUE_W), actions);
+            choice_field(ui, st, Target::Setting(id), &label, menu, value, &key, &def.help, row.cols.value, actions);
         }
     }
     if row.set
@@ -668,35 +864,38 @@ fn setting(
         let text = match &control {
             Control::Switch(_, on) => if was == *on { "On" } else { "Off" }.to_owned(),
             Control::Menu(menu) => menu.iter().find(|(v, _)| *v == was).map_or_else(|| was.to_string(), |(_, l)| l.clone()),
-            Control::Number => was.to_string(),
+            Control::Number => presets::number_meaning(id, row.carrier, was).map_or_else(|| was.to_string(), |m| format!("{was} ({m})")),
         };
-        if reset_button(ui, &key, &text) {
+        if reset_column(ui, left, row.cols, &key, &text) {
             edit(actions, PresetEdit::Set { id, value: was });
         }
     }
     if let Some(why) = problem {
-        controls::field_note(ui, &format!("{why}. Esc puts back {value}"), row.column, Some(theme::ERROR));
+        controls::field_note(ui, &format!("{why}. Esc puts back {value}"), row.cols.label, Some(theme::ERROR));
     }
 }
 
 /// The script's own options, in its terms: a switch, its named values, or
-/// a number committed on Enter; ↺ when the preset sets one.
-fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: &mut PresetsUi, actions: &mut Vec<Action>) {
+/// a number committed on Enter; ↺ and the script's own value when the
+/// preset changes one. With Changed, only those.
+fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, cols: Columns, st: &mut PresetsUi, actions: &mut Vec<Action>) {
     let Some(ir) = app.presets_parsed().ir.clone() else { return };
     let Some(view) = app.game_setup.presets.editor().and_then(|e| e.current()).map(|v| variants::panel::script_view(&ir, v)) else {
         return;
     };
-    if view.options.is_empty() {
+    let set = |name: &str| p.options.iter().any(|(n, _)| n == name);
+    let shown: Vec<_> = view.options.iter().filter(|o| !st.changed_only || set(&o.name)).collect();
+    if shown.is_empty() {
         return;
     }
-    if !theme::fold_count(ui, "Script options##preset-options", view.options.len(), true) {
+    let fold = if st.changed_only { "Script options##preset-options-changed" } else { "Script options##preset-options" };
+    if !theme::fold_count(ui, fold, shown.len(), true) {
         return;
     }
-    for o in &view.options {
+    for o in shown {
         let label = if o.label.is_empty() { o.name.clone() } else { o.label.clone() };
-        let set = p.options.iter().any(|(n, _)| *n == o.name);
-        row_label(ui, &label, set, column);
-        let room = (ui.content_region_avail()[0] - theme::control_h() - RESET_GAP).max(NUMBER_W);
+        let set = set(&o.name);
+        let left = row_label(ui, &label, set, cols);
         let key = format!("preset-option-{}", o.index);
         let mut problem = None;
         match &o.kind {
@@ -708,7 +907,7 @@ fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: &
             }
             OptionKind::Enum { lo, values } => {
                 let menu: Vec<(i32, String)> = values.iter().enumerate().map(|(i, n)| (lo + i as i32, n.clone())).collect();
-                choice_field(ui, st, Target::Option(o.index), &label, &menu, o.value, &key, &o.description, room.min(VALUE_W), actions);
+                choice_field(ui, st, Target::Option(o.index), &label, &menu, o.value, &key, &o.description, cols.value, actions);
             }
             OptionKind::Int { lo, hi } => {
                 let mut text = st.options.get(&o.index).cloned().unwrap_or_else(|| o.value.to_string());
@@ -740,11 +939,11 @@ fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: &
         if !o.description.is_empty() && ui.is_item_hovered() {
             ui.set_item_tooltip(controls::tooltip(&o.description));
         }
-        if set && o.default != o.value && reset_button(ui, &key, &o.text(o.default)) {
+        if set && o.default != o.value && reset_column(ui, left, cols, &key, &o.text(o.default)) {
             edit(actions, PresetEdit::Option { index: o.index, value: o.default });
         }
         if let Some(why) = problem {
-            controls::field_note(ui, &why, column, Some(theme::ERROR));
+            controls::field_note(ui, &why, cols.label, Some(theme::ERROR));
         }
     }
 }
@@ -753,7 +952,8 @@ fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, column: f32, st: &
 mod tests {
     use variants::record::SettingId;
 
-    use super::{Control, control_of, number_label, switch_values};
+    use super::{Control, byte_at, control_of, number_label, switch_values};
+    use crate::app::game_setup::presets::{number_meaning, preset_summary};
 
     /// Slayer's engine index.
     const SLAYER: u8 = 2;
@@ -782,6 +982,42 @@ mod tests {
         // A disc's choices win.
         let disc = [(0, "Off".to_owned()), (1, "On".to_owned())];
         assert_eq!(control_of(SettingId(10), &disc, SLAYER, 0), Control::Switch(0, 1));
+    }
+
+    /// Rounds is a menu of lengths; a 0 that means more than 0 says so; a
+    /// time of a minute or more is said in words.
+    #[test]
+    fn a_number_says_what_its_value_means() {
+        let Control::Menu(rounds) = control_of(SettingId(0), &[], SLAYER, 0) else { panic!("rounds is a menu") };
+        assert_eq!(rounds.first(), Some(&(0, "1 round".to_owned())));
+        assert_eq!(rounds.last(), Some(&(6, "First to 4".to_owned())));
+        assert_eq!(number_meaning(SettingId(2), SLAYER, 0).as_deref(), Some("No limit"));
+        assert_eq!(number_meaning(SettingId(2), SLAYER, 25), None);
+        assert_eq!(number_meaning(SettingId(10), SLAYER, 0).as_deref(), Some("No limit"));
+        assert_eq!(number_meaning(SettingId(10), SLAYER, 480).as_deref(), Some("8 minutes"));
+        assert_eq!(number_meaning(SettingId(16), SLAYER, 0).as_deref(), Some("Unlimited"));
+        assert_eq!(number_meaning(SettingId(16), SLAYER, 3), None);
+        assert_eq!(number_meaning(SettingId(17), SLAYER, 5), None);
+    }
+
+    /// A preset in one line, in plain words.
+    #[test]
+    fn a_preset_is_summed_up_in_a_line() {
+        let parsed = crate::app::game_setup::presets::parse(
+            "rules \"T\" 1\ntype slayer\nuses slayer\n\npreset \"Long\" {\n    score_limit = 50\n    time_limit = 600s\n    shields = overshields\n    motion_sensor = false\n}\n",
+        );
+        let p = parsed.presets.first().expect("one preset");
+        assert_eq!(preset_summary(p), "First to 50 \u{b7} 10 minutes \u{b7} Overshields \u{b7} Motion sensor off");
+    }
+
+    /// Go to line lands on the error's line and column.
+    #[test]
+    fn an_error_s_line_and_column_is_a_byte_of_the_text() {
+        assert_eq!(byte_at("ab\ncd\nef\n", 2, 2), 4);
+        // A column counts characters, not bytes.
+        assert_eq!(byte_at("\u{e9}1\nxy", 1, 2), 2);
+        // Past the end, the end.
+        assert_eq!(byte_at("ab\ncd\n", 9, 1), 6);
     }
 
     #[test]

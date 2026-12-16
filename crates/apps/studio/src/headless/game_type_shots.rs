@@ -90,6 +90,18 @@ fn item_at(h: &Headless, what: &str) -> Option<[f32; 4]> {
     h.scene.items.iter().find(|i| i.label.contains(what)).map(|i| i.rect)
 }
 
+/// Click the item whose label holds `what`, and let the click land.
+fn click(h: &mut Headless, app: &mut App, what: &str) {
+    h.frames(app, 2).unwrap();
+    let r = item_at(h, what).unwrap_or_else(|| panic!("{what} is drawn"));
+    let at = [(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5];
+    h.mouse(at, true);
+    h.frames(app, 1).unwrap();
+    h.mouse(at, false);
+    h.frames(app, 2).unwrap();
+    h.mouse([-1.0e4, -1.0e4], false);
+}
+
 #[test]
 fn game_content_and_the_presets_lens_draw_on_real_data() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -99,10 +111,13 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
-        // Game content: the built-ins, the examples and the package's, a
-        // row under the mouse showing its commands.
+        // Game content: the built-ins, the examples and the package's,
+        // Team Rush selected and another row under the mouse, each showing
+        // its commands.
         let mut app = with_package(&t.0.join(format!("data-{}", size[0])));
         app.open_page("game-content").unwrap();
+        let rush = app.game_content_rows().into_iter().find(|r| r.title == "Team Rush").expect("Team Rush is listed").id;
+        app.game_setup.content_selected = Some(rush);
         h.frames(&mut app, 3).unwrap();
         let row = item_at(&h, "content-row-").expect("a row is drawn");
         written.push(shot(&mut h, &mut app, "content", "game-content", Some([row[0] + 40.0, (row[1] + row[3]) * 0.5])));
@@ -112,6 +127,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         written.push(shot(&mut h, &mut app, "content-packages", "game-content", None));
         app.game_setup.content_query = "no such game type".into();
         written.push(shot(&mut h, &mut app, "content-no-match", "game-content", None));
+        // A search that finds built-in rows only, under Packages: Search all.
+        app.game_setup.content_query = "slayer".into();
+        written.push(shot(&mut h, &mut app, "content-no-match-filter", "game-content", None));
+        app.game_setup.content_query.clear();
         // A data root with no package: Packages has none.
         let mut bare = App::new();
         bare.set_data_root(t.0.join(format!("bare-{}", size[0])));
@@ -124,6 +143,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets", "rules-script", None));
+        // Changed: only the five values Long rush sets.
+        click(&mut h, &mut app, "preset-show-1");
+        written.push(shot(&mut h, &mut app, "presets-changed", "rules-script", None));
+        click(&mut h, &mut app, "preset-show-0");
         // The starting weapon's menu, open: the names the script writes.
         // The form scrolls down to it first.
         h.frames(&mut app, 2).unwrap();
