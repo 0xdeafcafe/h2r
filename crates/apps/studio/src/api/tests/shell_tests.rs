@@ -862,7 +862,8 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     assert_eq!(app.env_tab.now, "bounce");
     assert!(app.lightmaps_shown());
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
-    assert!(app.home_front());
+    assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
+    assert_eq!(app.page_key(app.front_page()), "games");
     let mut blank = App::new();
     let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);

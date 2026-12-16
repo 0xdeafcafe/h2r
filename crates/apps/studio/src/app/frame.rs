@@ -729,9 +729,6 @@ pub struct Frame {
     /// Home opens on its Set up tag library page next (the Tags home's **Set up
     /// repository**); `ui/workspace.rs` `first_start` takes it once.
     pub home_extract: bool,
-    /// Home opens on its Disc and maps page next (File > Games);
-    /// `ui/workspace.rs` `first_start` takes it once.
-    pub home_maps: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
