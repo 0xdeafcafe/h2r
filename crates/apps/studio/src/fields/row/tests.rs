@@ -294,7 +294,7 @@ fn bare(f: &Field) -> Row<'_> {
 }
 
 #[test]
-fn the_unnamed_group_counts_what_it_holds_padding_last() {
+fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
     use map::FourCC;
     let fields = [
         field(0x0, Kind::Unknown { len: 4 }),
@@ -334,11 +334,20 @@ fn the_unnamed_group_counts_what_it_holds_padding_last() {
     let (shown, group) = split(&mixed);
     assert_eq!(shown.len(), 1);
     let order: Vec<_> = group.iter().map(|r| r.field.offset).collect();
-    assert_eq!(
-        order,
-        [0x0, 0xc, 0x14, 0x4, 0x16],
-        "offset order, padding last"
-    );
+    assert_eq!(order, [0x0, 0xc, 0x14], "offset order");
+    // Padding is no row: neither the named rows nor the group hold it (the
+    // Bytes tab shows it).
+    let pad = |r: &&Row| matches!(r.field.kind, Kind::Pad { .. });
+    assert!(!group.iter().any(pad) && !shown.iter().any(pad), "padding is in neither");
+    // A reserved field, named or not, sits in the group.
+    let mut cache = field(0x1c, Kind::Unknown { len: 4 });
+    cache.named = true;
+    cache.name = "cache".into();
+    cache.reserved = true;
+    let with_cache = [bare(&speed), bare(&cache)];
+    let (named, held) = split(&with_cache);
+    assert_eq!((named.len(), held.len()), (1, 1));
+    assert_eq!(held[0].field.name, "cache");
 
     // Folded unless the toggle, no names, a change, a mark or the focus.
     assert!(!opens(&group, false, false, None));
