@@ -1405,7 +1405,7 @@ pub fn apply(style: &mut Style) {
     // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(if depth().enabled() { 0.0 } else { CHILD_R });
-    style.set_frame_rounding(CONTROL_R);
+    style.set_frame_rounding(if depth().enabled() { 0.0 } else { CONTROL_R });
     style.set_popup_rounding(popup_radius());
     style.set_scrollbar_rounding(SCROLLBAR_R);
     style.set_grab_rounding(GRAB_R);
@@ -1575,8 +1575,9 @@ impl Drop for QuietFields {
 /// so a column of values reads as values, not a stack of boxes.
 pub fn quiet_fields(ui: &Ui) -> QuietFields {
     let _ = ui;
+    let border = if depth().enabled() { 1.0 } else { 0.0 };
     // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, border) };
     QUIET.with(|q| q.set(q.get() + 1));
     QuietFields
 }
@@ -1972,12 +1973,6 @@ pub fn placed_pane(
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
     inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, false, body);
-}
-
-/// The selected item beside a browser list takes the rest of the row.
-pub(crate) fn detail_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
-    let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), ChildFlags::NONE, true, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {

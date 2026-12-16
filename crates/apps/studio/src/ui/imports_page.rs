@@ -124,7 +124,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, mut preview: Option<Preview<'_, '_>>,
         list(ui, app, game, &rows);
     });
     drawer::beside(ui);
-    theme::detail_pane(ui, "##imports-detail", || {
+    theme::panel_body(ui, "##imports-detail", || {
         let row = app.imports.picked.as_deref().and_then(|stem| rows.iter().find(|r| r.stem == stem));
         match (app.imports.picked.is_some(), row) {
             (true, Some(row)) => detail(ui, app, game, row, &rows, preview.as_mut(), dialogs),
