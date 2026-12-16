@@ -59,7 +59,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_APPLY_EDITS,
-        "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_rows sets how many rows the picture shows of the list (the rows our hooks add to the Xbox Live hub, at the game's pitch for that count); a bitmap's set_rect gives its top and left, as the package build takes it. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
+        "Show the retail screen picked with a retail edit file's edits made on it, as the package build makes them, so ui.render draws a package's design: every edit of the file is put back to the loaded map first, then made in order (set_rect, hide, duplicate, set_string, set_image, set_list_skin, set_list_y) as undo steps in the open mainmenu map's tag document. The file must edit the screen shown and pane 0 (the pane the picture draws). set_string draws the file's `shows` text for its name. set_list_y moves the first list vertically in the preview. set_list_rows sets how many rows the picture shows of the list (the rows our hooks add to the Xbox Live hub, at the game's pitch for that count); a bitmap's set_rect gives its top and left, as the package build takes it. art maps an image index the file's set_image edits name to a PNG path drawn for that image (the package's appended art, which the disc's bitmap lacks)",
         r#"{"file":"string (a retail edit file)","art?":"{\"<image index>\":\"<png path>\"}"}"#,
         r#"{"file":"string","screen":"string","applied":"[string]","skipped":"[string]","art":"[integer]","dirty":"boolean"}"#,
         r#"{"file":"content/ui/retail-edits/pregame_lobby.yaml"}"#,
@@ -300,6 +300,15 @@ fn apply_edits(app: &mut App, p: &P) -> Reply {
                 },
             )?,
             Edit::SetListSkin { skin, .. } => edit(app, EditAction::SetListSkin { skin: *skin })?,
+            Edit::SetListY { y, .. } => {
+                // Studio draws pane zero. Its list handle starts at the tag's anchor.
+                let id = "list.0".to_owned();
+                let w = app.ui_screens.edit_widget(&id).map_err(|e| super::err(code::FAILED, e))?;
+                let dy = y.checked_sub(w.rect[0]).ok_or_else(|| {
+                    super::err(code::INVALID_PARAMS, "list move exceeds the UI coordinate range")
+                })?;
+                edit(app, EditAction::Move { id, dx: 0, dy, merge: false })?
+            }
             Edit::SetListRows { rows, .. } => {
                 edit(app, EditAction::SetListRows { rows: *rows })?
             }
