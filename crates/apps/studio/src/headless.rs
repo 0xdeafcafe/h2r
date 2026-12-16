@@ -655,6 +655,9 @@ mod tag_types_shots;
 mod tagdata_1;
 
 #[cfg(all(test, unix))]
+mod tagdata_3;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -2251,7 +2254,13 @@ mod tests {
 
         // A reference in the list's first element: No tag, then the kit
         // again.
-        // The header's left end: the element's title shares its row.
+        // The full list still offers Add while folded, with the refusal
+        // on hover. Clicking it must leave the count and fold alone.
+        h.step(&mut app, &Step::Hover("###block-add".into())).unwrap();
+        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")));
+        h.step(&mut app, &click("###block-add")).unwrap();
+        assert_eq!(crate::app::tag_structure::list(&app.tags, tag_tests::weap_id(), "parts").unwrap().count, 2);
+        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")));
         h.step(&mut app, &click("Parts@8,8")).unwrap();
         h.step(&mut app, &click("###ref-pick")).unwrap();
         let item = api
