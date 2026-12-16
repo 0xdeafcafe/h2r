@@ -16,8 +16,6 @@ pub struct CardHead<'a> {
     pub title: &'a str,
     /// A faint count after the title (the rows the body lists).
     pub count: Option<usize>,
-    /// A field sheet adds its facts and Copy section menu to the band.
-    pub section: Option<super::sheet::Section>,
     /// Whether the body shows: with one, the band's chevron and a click on
     /// the band fold and unfold it.
     pub fold: Option<&'a mut bool>,
@@ -27,7 +25,7 @@ pub struct CardHead<'a> {
 
 impl<'a> CardHead<'a> {
     pub fn new(title: &'a str) -> Self {
-        CardHead { title, count: None, section: None, fold: None, acts: &[] }
+        CardHead { title, count: None, fold: None, acts: &[] }
     }
 
     pub fn count(mut self, n: usize) -> Self {
@@ -80,20 +78,14 @@ pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, bod
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
 fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
-    let plain = head.section.is_some();
     let spacing = ui.clone_style().item_spacing()[1];
     if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
-        let gap = if plain { theme::space().section_gap } else { card_gap() };
-        let h = gap - 2.0 * spacing;
+        let h = card_gap() - 2.0 * spacing;
         if h > 0.0 {
             ui.dummy([0.0, h]);
         }
     }
-    let (band, pad) = if plain {
-        (super::sheet::TITLE_H, super::sheet::SECTION_PAD)
-    } else {
-        card_metrics()
-    };
+    let (band, pad) = card_metrics();
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
     let open = head.fold.as_deref().is_none_or(|o| *o);
@@ -128,13 +120,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
                 flags |= ChildFlags::AUTO_RESIZE_Y;
             }
             let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
-            let mut window = dear_imgui_rs::WindowFlags::empty();
-            if plain {
-                // Off-screen rows still take part in outline jumps and
-                // path tracking. Only the enclosing form scrolls.
-                flags |= ChildFlags::ALWAYS_AUTO_RESIZE;
-                window |= dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
-            }
+            let window = dear_imgui_rs::WindowFlags::empty();
             crate::theme::scroll_region(ui, "##card-body", [w, h], window, flags, "the card's body", body);
         },
         |_, _| {
@@ -163,40 +149,24 @@ fn band_parts(
 ) -> Option<usize> {
     const GAP: f32 = 8.0;
     const CHEVRON: f32 = 16.0;
-    let acts_w = if head.section.is_some() { super::sheet::MENU } else { super::page_head::acts_width(ui, head.acts) };
+    let acts_w = super::page_head::acts_width(ui, head.acts);
     let acts_x = x + w - pad[0] - acts_w;
-    let plain = head.section.is_some();
-    let mut left = if plain { x } else { x + pad[0] };
+    let mut left = x + pad[0];
     if head.fold.is_some() {
         // The band left of the commands is the fold's one hit area.
         ui.set_cursor_screen_pos([x, y]);
         let hit_w = (acts_x - GAP - x).max(1.0);
-        if plain {
-            // A tag type in the sidebar can have the same title as this
-            // section. Name the fold for its role and keep the short title.
-            let name = format!("{} section", head.title);
-            let label = format!("{name}###card-fold");
-            *toggled = theme::press_box(ui, &label, [hit_w, band]).0;
-            super::record_shown(Kind::Toggle, &label, head.title);
-            super::name_last_control(&name);
-        } else {
-            *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
-            record(Kind::Toggle, head.title);
-        }
-        if ui.is_item_hovered() && !plain {
+        *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
+        record(Kind::Toggle, head.title);
+        if ui.is_item_hovered() {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())
                 .filled(true)
                 .build();
         }
         let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
-        let ink = if plain && ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
-        let size = if plain { 6.0 } else { 8.0 };
-        theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, size, ink);
+        theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, 8.0, theme::DIM);
         left += CHEVRON;
-    }
-    if let Some(section) = head.section {
-        return section.draw(ui, head.title, left, acts_x, y, band).then_some(0);
     }
     let count = head.count.map(|n| n.to_string());
     let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + 6.0);

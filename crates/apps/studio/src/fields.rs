@@ -1283,13 +1283,12 @@ impl Cx<'_, '_> {
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
         let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
-        let mut head = controls::CardHead::new(&title).fold(&mut open);
-        head.section = Some(sheet::Section {
+        let section = sheet::Section {
             fields: named.len(),
             changed,
             can_copy: named.iter().any(|r| !matches!(r.field.kind, Kind::Block(_))),
-        });
-        let pressed = controls::card(ui, &format!("section-{at:x}-{name}"), head, || {
+        };
+        let copy = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
             self.body_x = ui.cursor_screen_pos()[0];
             if let Some(text) = form::note(layout, name) {
                 form::note_box(ui, text);
@@ -1297,7 +1296,7 @@ impl Cx<'_, '_> {
             self.section_rows(at, layout, named, foot, true);
         });
         self.st.sections.insert(key, open);
-        if pressed.is_some() {
+        if copy {
             let names = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_))).map(|r| r.field.name.clone()).collect();
             self.copy_section(names);
         }
@@ -3419,7 +3418,8 @@ mod tests {
 
         /// A short label in an inherited struct and the kind's own
         /// choices and flags use one control x, including at the 720 pt
-        /// breakpoint. At 380 each control clears the label above it.
+        /// breakpoint. Both sections draw in the form's own window.
+        /// At 380 each control clears the label above it.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3459,6 +3459,9 @@ group weap 0x10
                     }).unwrap();
                 }
                 assert_eq!(st.sections.len(), 2);
+                for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
+                    assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
+                }
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };

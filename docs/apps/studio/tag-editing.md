@@ -142,8 +142,11 @@ toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 `ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
 [design-standards.md](design-standards.md#the-tag-document-grid)). Back,
 Forward, the history menu and the tag library (Cmd+L) find the next tag.
-The form's first section starts within 180 points of the page's top at every reference
-window (`headless/tag_page.rs`).
+
+With no notice above the toolbar, the first section starts 150 pt down
+the page, or 184 pt when the commands wrap below 560 pt of page width.
+The title and top inset put the first field 32 pt below that
+(`headless.rs`, `headless/tag_page.rs`).
 
 | Zone | Height | Holds |
 |---|---|---|
