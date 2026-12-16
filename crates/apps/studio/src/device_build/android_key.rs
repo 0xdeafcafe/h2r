@@ -119,17 +119,104 @@ pub struct Imported {
     pub backup: Option<PathBuf>,
 }
 
+/// The two ways a key moves between Macs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyOp {
+    /// Copy this Mac's key to a file.
+    Export,
+    /// Make a keystore file this Mac's key.
+    Import,
+}
+
+impl KeyOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Export => "export",
+            Self::Import => "import",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "export" => Some(Self::Export),
+            "import" => Some(Self::Import),
+            _ => None,
+        }
+    }
+
+    /// What the Review panel calls an export or an import of the key.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Export => "Export Android debug key",
+            Self::Import => "Import Android debug key",
+        }
+    }
+}
+
+/// What an export or an import comes to once its file is checked: what
+/// the owner's Accept would do, and the certificate the file holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    Export(Certificate),
+    Import(Certificate),
+    /// The keystore is this Mac's key already: nothing to ask.
+    AlreadyThere(Certificate),
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Where [`path`] answers in a test: that thread's own key, so no
+    /// test reads or replaces the user's.
+    static TEST_KEY: std::cell::RefCell<Option<PathBuf>> =
+        const { std::cell::RefCell::new(None) };
+}
+
 /// Where the recipes on this Mac sign from.
 pub fn path() -> PathBuf {
+    #[cfg(test)]
+    {
+        let set = TEST_KEY.with(|slot| slot.borrow().clone());
+        if set.is_some() {
+            return set.unwrap_or_default();
+        }
+    }
     std::env::var_os("HOME").map_or_else(
         || PathBuf::from(".android").join("debug.keystore"),
         |home| PathBuf::from(home).join(".android").join("debug.keystore"),
     )
 }
 
+/// Makes [`path`] answer `key` until the returned guard is dropped. Tests
+/// only: the recipes read `~/.android/debug.keystore` whatever this says.
+#[cfg(test)]
+pub(crate) fn use_key_for_test(key: PathBuf) -> impl Drop {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_KEY.with(|slot| *slot.borrow_mut() = None);
+        }
+    }
+    TEST_KEY.with(|slot| *slot.borrow_mut() = Some(key));
+    Reset
+}
+
 /// The debug key on this Mac.
 pub fn key() -> Key {
     at(&path())
+}
+
+/// Check an export or an import without doing it, for the owner's verdict.
+pub fn ask(op: KeyOp, path: &Path) -> Result<Ask, Refusal> {
+    match op {
+        KeyOp::Export => check_export(&self::path(), path).map(Ask::Export),
+        KeyOp::Import => {
+            let certificate = read(path)?;
+            Ok(match at(&self::path()).state {
+                State::Present(here) if here == certificate => Ask::AlreadyThere(certificate),
+                _ => Ask::Import(certificate),
+            })
+        }
+    }
 }
 
 /// The key at `path`: what is there, or what is wrong with it.
@@ -287,9 +374,9 @@ fn day(text: &str) -> Option<String> {
     Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
-/// Copy the debug key at `key` to `to`, for this user alone to read. The
-/// destination stays out of Git and away from the key's own folder.
-pub fn export(key: &Path, to: &Path) -> Result<Exported, Refusal> {
+/// Check a destination for the key at `key`: the key is a debug key, and
+/// `to` is a file path outside Git and away from the key's own folder.
+pub fn check_export(key: &Path, to: &Path) -> Result<Certificate, Refusal> {
     let certificate = read(key)?;
     if !to.is_absolute() {
         return Err(Refusal::Relative);
@@ -307,6 +394,14 @@ pub fn export(key: &Path, to: &Path) -> Result<Exported, Refusal> {
             parent.display()
         )));
     }
+    Ok(certificate)
+}
+
+/// Copy the debug key at `key` to `to`, for this user alone to read. The
+/// destination stays out of Git and away from the key's own folder
+/// ([`check_export`]).
+pub fn export(key: &Path, to: &Path) -> Result<Exported, Refusal> {
+    let certificate = check_export(key, to)?;
     write_private(to, &std::fs::read(key).map_err(io)?)?;
     Ok(Exported {
         certificate,
@@ -399,6 +494,65 @@ fn io(error: std::io::Error) -> Refusal {
     Refusal::Io(error.to_string())
 }
 
+/// A debug keystore made the way Android's tools make one: PKCS12, the
+/// debug password, a key and its certificate. For the tests, here and in
+/// the API's.
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) fn test_keystore(dir: &Path, name: &str, password: &str) -> PathBuf {
+    fn text(path: &Path) -> &str {
+        path.to_str().unwrap()
+    }
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(OPENSSL)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    let (key, cert, file) = (
+        dir.join(format!("{name}.key")),
+        dir.join(format!("{name}.crt")),
+        dir.join(format!("{name}.p12")),
+    );
+    let pass = format!("pass:{password}");
+    run(&[
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-keyout",
+        text(&key),
+        "-out",
+        text(&cert),
+        "-days",
+        "2",
+        "-subj",
+        "/CN=Android Debug/O=Android/C=US",
+    ]);
+    run(&[
+        "pkcs12",
+        "-export",
+        "-inkey",
+        text(&key),
+        "-in",
+        text(&cert),
+        "-out",
+        text(&file),
+        "-passout",
+        &pass,
+        "-name",
+        "androiddebugkey",
+    ]);
+    file
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,64 +608,6 @@ mod tests {
         }
     }
 
-    /// A debug keystore made the way Android's tools make one: PKCS12,
-    /// the debug password, a key and its certificate.
-    #[cfg(target_os = "macos")]
-    fn keystore(dir: &Path, name: &str, password: &str) -> PathBuf {
-        fn text(path: &Path) -> &str {
-            path.to_str().unwrap()
-        }
-        let run = |args: &[&str]| {
-            let out = std::process::Command::new(OPENSSL)
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
-        let (key, cert, file) = (
-            dir.join(format!("{name}.key")),
-            dir.join(format!("{name}.crt")),
-            dir.join(format!("{name}.p12")),
-        );
-        let pass = format!("pass:{password}");
-        run(&[
-            "req",
-            "-x509",
-            "-newkey",
-            "ec",
-            "-pkeyopt",
-            "ec_paramgen_curve:prime256v1",
-            "-nodes",
-            "-keyout",
-            text(&key),
-            "-out",
-            text(&cert),
-            "-days",
-            "2",
-            "-subj",
-            "/CN=Android Debug/O=Android/C=US",
-        ]);
-        run(&[
-            "pkcs12",
-            "-export",
-            "-inkey",
-            text(&key),
-            "-in",
-            text(&cert),
-            "-out",
-            text(&file),
-            "-passout",
-            &pass,
-            "-name",
-            "androiddebugkey",
-        ]);
-        file
-    }
-
     /// What `apksigner verify --print-certs` reports for a certificate.
     #[cfg(target_os = "macos")]
     fn fingerprint(cert: &Path) -> String {
@@ -542,7 +638,7 @@ mod tests {
     #[test]
     fn a_debug_keystore_reads_with_its_certificate_and_days() {
         let t = tempfile::tempdir().unwrap();
-        let file = keystore(t.path(), "one", PASSWORD);
+        let file = test_keystore(t.path(), "one", PASSWORD);
         let cert = read(&file).unwrap();
         assert_eq!(cert.fingerprint, fingerprint(&t.path().join("one.crt")));
         assert_eq!(cert.fingerprint.len(), 64);
@@ -575,7 +671,7 @@ mod tests {
     #[test]
     fn another_password_or_another_file_is_not_a_debug_key() {
         let t = tempfile::tempdir().unwrap();
-        let locked = keystore(t.path(), "locked", "secret");
+        let locked = test_keystore(t.path(), "locked", "secret");
         assert_eq!(read(&locked), Err(Refusal::NotADebugKey));
         assert!(matches!(at(&locked).state, State::Unusable(_)));
         let text = b"not a keystore at all, but long enough to be checked";
@@ -597,7 +693,7 @@ mod tests {
     fn export_copies_the_key_outside_git_for_this_user_alone() {
         use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
-        let key = keystore(t.path(), "key", PASSWORD);
+        let key = test_keystore(t.path(), "key", PASSWORD);
         let out = t.path().join("out");
         std::fs::create_dir(&out).unwrap();
         let to = out.join("quest-debug.keystore");
@@ -651,9 +747,9 @@ mod tests {
         let key = t.path().join("home/.android/debug.keystore");
         let backup = key.with_file_name("debug.keystore.backup");
         let (a, b, c) = (
-            keystore(t.path(), "a", PASSWORD),
-            keystore(t.path(), "b", PASSWORD),
-            keystore(t.path(), "c", PASSWORD),
+            test_keystore(t.path(), "a", PASSWORD),
+            test_keystore(t.path(), "b", PASSWORD),
+            test_keystore(t.path(), "c", PASSWORD),
         );
         // No key yet: the first one needs no backup.
         let imported = import(&a, &key).unwrap();
@@ -694,5 +790,49 @@ mod tests {
         assert_eq!(import(&junk, &key), Err(Refusal::NotADebugKey));
         assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&c).unwrap());
         assert!(!key.with_file_name(".debug.keystore.incoming").exists());
+    }
+
+    /// What an export or an import comes to before anything moves: the
+    /// question for the owner, or none when the key is already here.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_ask_checks_the_file_and_moves_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let key = t.path().join("home/.android/debug.keystore");
+        let _own = use_key_for_test(key.clone());
+        assert_eq!(path(), key);
+        let (a, b) = (
+            test_keystore(t.path(), "a", PASSWORD),
+            test_keystore(t.path(), "b", PASSWORD),
+        );
+        let out = t.path().join("out");
+        std::fs::create_dir(&out).unwrap();
+        let to = out.join("quest-debug.keystore");
+        // No key here yet: there is nothing to export.
+        assert!(matches!(ask(KeyOp::Export, &to), Err(Refusal::Missing)));
+        assert_eq!(
+            ask(KeyOp::Import, &a).unwrap(),
+            Ask::Import(read(&a).unwrap())
+        );
+        assert!(!key.exists());
+        assert!(!to.exists());
+        // With a key here, the same file again is no question.
+        import(&a, &key).unwrap();
+        let here = read(&a).unwrap();
+        assert_eq!(
+            ask(KeyOp::Import, &a).unwrap(),
+            Ask::AlreadyThere(here.clone())
+        );
+        assert_eq!(
+            ask(KeyOp::Import, &b).unwrap(),
+            Ask::Import(read(&b).unwrap())
+        );
+        assert_eq!(ask(KeyOp::Export, &to).unwrap(), Ask::Export(here));
+        assert_eq!(
+            ask(KeyOp::Export, Path::new("quest.keystore")),
+            Err(Refusal::Relative)
+        );
+        assert!(!to.exists());
+        assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&a).unwrap());
     }
 }

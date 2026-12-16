@@ -331,7 +331,11 @@ the place of this Mac's, which is kept beside it as `debug.keystore.backup`.
 Other Android debug apps on this Mac that the previous key signed then
 need installing again. When an install is refused with
 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the device was signed with
-another Mac's key: export it there and import it here.
+
+An agent asks the same way with `device.signing`: the call puts the
+export or the import in the Review panel, and its **Accept** there does
+what these buttons do
+([Device builds](agent-api/agent-api-workspace.md#devicesigning)).
 
 Apple builds default to **Bundled**. For a smaller app, choose **ISO in
 Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use

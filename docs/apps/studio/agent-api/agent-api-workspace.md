@@ -145,12 +145,25 @@ APK. An unusable file has `why`. A headset keeps an app's data only for
 updates signed with the key that installed it, so before a Mac updates an
 app another Mac installed, its key has to come across.
 
-The key moves only from the Devices page on this Mac
-([Android signing](../home.md#device-builds)): `{"op":"export"}` and
-`{"op":"import"}` are REFUSED, and no call returns key material. Ask the
-owner to **Export key** on the Mac that signed the app and **Import key**
-here, then call status again and compare `fingerprint` with the other
-Mac's.
+`device.signing {"op":"import","path":"/absolute/h2-quest-debug.keystore"}`
+and `{"op":"export","path":"/absolute/file"}` ask for the key to move. The
+call checks the file, a debug keystore to make this Mac's or a
+destination outside Git, and puts a `device_key` item to review
+([Reviews](agent-api-media.md#reviews)): it answers the item's `review`
+id, `state: "pending"` and the certificate's `fingerprint`, and nothing
+moves. A relative path, a control character or an unknown field is
+INVALID_PARAMS; a file that is no debug keystore and a destination inside
+Git are REFUSED; a destination folder that is not there is FAILED. A
+keystore that is this Mac's key already answers
+`{"op":"import","done":true}` and puts nothing up.
+
+The verdict is the owner's, in the Review panel: `review.resolve` refuses
+the item, and `review.wait {"id"}` reads it. Accept does the export or the
+import on the file as it was checked; one that changed since is `REFUSED`
+and the call is made again. Discard moves nothing, and
+`device.signing {"op":"status"}` then shows the key; no call returns key
+material. The Devices page's **Export key** and **Import key** do the same
+without a review ([Android signing](../home.md#device-builds)).
 
 `device.build` uses the last look. For Apple run, debug, install, data and
 reload, a blank `device` becomes the one available device's UDID, a name or

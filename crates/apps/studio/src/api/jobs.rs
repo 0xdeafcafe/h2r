@@ -28,9 +28,9 @@ impl Provider for JobApi {
             ),
             def(
                 m::DEVICE_SIGNING,
-                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`: whether it is a usable debug key, and the SHA-256 of its signing certificate, the digest `apksigner verify --print-certs` prints for an APK. A headset keeps an app's data only for updates signed with the key that installed it, so a Mac that updates an app another Mac installed needs that Mac's key first. The key moves only from the Devices page on this Mac (Export key there, Import key here): `export` and `import` are REFUSED, and no key material is ever returned.",
-                r#"{"op":"status|export|import","path?":"a keystore file, for export or import: refused"}"#,
-                r#"{"op":"status","path":"where the recipes sign from","state":"missing|present|unusable","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why":"what is wrong with an unusable file|null"}"#,
+                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`. A headset keeps an app's data only for updates signed with the key that installed it, so a Mac that updates an app another Mac installed needs that Mac's key first. `status` says whether the key is a usable debug key and gives the SHA-256 of its certificate, the digest `apksigner verify --print-certs` prints for an APK. `export` (copy this Mac's key to a file outside Git) and `import` (make a keystore file this Mac's key) are checked and put to the owner as a `device_key` review item: nothing moves until the owner accepts it in the Review panel, `review.wait {id}` reads the verdict, and no key material is ever returned",
+                r#"{"op":"status|export|import","path?":"for export or import: the keystore file's absolute path"}"#,
+                r#"{"op":"status","path":"where the recipes sign from","state":"missing|present|unusable","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why":"what is wrong with an unusable file|null"}; for export or import {"op","review":"the review item's id","state":"pending","path","fingerprint","from","until","item":"review item","next":"what to tell the owner"}; or {"op":"import","done":true} when the file is this Mac's key already"#,
                 r#"{"op":"status"}"#,
             ),
             def(
@@ -83,7 +83,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     match method {
         m::DEVICE_BUILD => device(app, p),
         m::DEVICES_LIST => devices(app, p),
-        m::DEVICE_SIGNING => android_signing(p),
+        m::DEVICE_SIGNING => android_signing(app, p),
         m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list(), "activity": app.activity_json()})),
         m::JOB_START => {
             let key = p.str("key")?;
@@ -134,30 +134,112 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
     Ok(reply)
 }
 
-/// The Android debug key on this Mac. Only the Devices page moves it: a
-/// private key goes where the operator puts it, never where a caller does.
-fn android_signing(p: &P<'_>) -> Reply {
-    use crate::device_build::android_key::{self, State};
-    let invalid = |why| err(code::INVALID_PARAMS, why);
-    match p.str("op")? {
-        "status" => {}
-        "export" | "import" => {
-            return Err(err(
-                code::REFUSED,
-                "The debug key moves only from Device builds on this Mac: Export key there, \
-                 Import key on the other Mac.",
-            ));
-        }
+/// The Android debug key on this Mac. An export or an import is checked
+/// and put to the owner: only the Review panel's Accept moves the key.
+fn android_signing(app: &mut App, p: &P<'_>) -> Reply {
+    use crate::app::review::{Kind, Target};
+    use crate::device_build::android_key::{self, Ask, KeyOp, State};
+    let op = match p.str("op")? {
+        "status" => None,
+        "export" => Some(KeyOp::Export),
+        "import" => Some(KeyOp::Import),
         _ => return Err(invalid("op must be status, export or import")),
+    };
+    if let Some(fields) = p.0.as_object() {
+        let allowed: &[&str] = match op.is_some() {
+            true => &["op", "path"],
+            false => &["op"],
+        };
+        if let Some(field) = fields.keys().find(|k| !allowed.contains(&k.as_str())) {
+            return Err(invalid(format!(
+                "Signing {} does not take {field}.",
+                p.str("op")?
+            )));
+        }
     }
-    if let Some(fields) = p.0.as_object()
-        && let Some(field) = fields.keys().find(|k| k.as_str() != "op")
-    {
-        return Err(err(
-            code::INVALID_PARAMS,
-            format!("Signing status does not take {field}."),
-        ));
+    let Some(op) = op else {
+        return Ok(android_key_status());
+    };
+    let path = p
+        .opt_str("path")?
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| {
+            invalid(format!(
+                "A key {} takes path: the keystore file's absolute path.",
+                op.name()
+            ))
+        })?
+        .to_owned();
+    if path.chars().any(char::is_control) {
+        return Err(invalid("path must fit on one line."));
     }
+    if !std::path::Path::new(&path).is_absolute() {
+        return Err(invalid("path must be absolute."));
+    }
+    let asked = android_key::ask(op, std::path::Path::new(&path)).map_err(key_refused)?;
+    let certificate = match asked {
+        Ask::AlreadyThere(certificate) => {
+            return Ok(json!({
+                "op": "import",
+                "done": true,
+                "path": path,
+                "fingerprint": certificate.fingerprint,
+                "message": "That is already this Mac's debug key.",
+            }));
+        }
+        Ask::Export(certificate) | Ask::Import(certificate) => certificate,
+    };
+    let note = match op {
+        KeyOp::Export => format!(
+            "Accept copies this Mac's Android debug key ({}) to {}. Move that file to the \
+             other Mac and import it there.",
+            certificate.groups(),
+            path
+        ),
+        KeyOp::Import => {
+            let here = match android_key::key().state {
+                State::Missing => "This Mac has no debug key yet.",
+                State::Unusable(_) => "The file that is there now is kept beside it as a backup.",
+                State::Present(_) => {
+                    "The key this Mac has is kept beside it as a backup; other Android debug \
+                     apps it signed need installing again."
+                }
+            };
+            format!(
+                "Accept makes the keystore at {} this Mac's Android debug key ({}), so Quest \
+                 APKs built here update an app it installed. {here}",
+                path,
+                certificate.groups()
+            )
+        }
+    };
+    let target = Target::DeviceKey {
+        op,
+        path: path.clone(),
+        fingerprint: certificate.fingerprint.clone(),
+    };
+    let id = app
+        .review_add(Kind::DeviceKey, op.title(), &note, Some(target), None)
+        .map_err(super::review::refused)?;
+    Ok(json!({
+        "op": op.name(),
+        "review": id,
+        "state": "pending",
+        "path": path,
+        "fingerprint": certificate.fingerprint,
+        "from": certificate.from,
+        "until": certificate.until,
+        "item": app.review_json(app.reviews.get(id).expect("just added")),
+        "next": format!(
+            "Nothing moves until the owner accepts review {id} in the Review panel. \
+             review.wait reads the verdict, then device.signing status shows the key."
+        ),
+    }))
+}
+
+/// The key as `device.signing {op: status}` answers it.
+fn android_key_status() -> Value {
+    use crate::device_build::android_key::{self, State};
     let key = android_key::key();
     let mut reply = json!({
         "op": "status",
@@ -178,7 +260,24 @@ fn android_signing(p: &P<'_>) -> Reply {
         State::Unusable(why) => reply["why"] = json!(why),
         State::Missing => reply["why"] = Value::Null,
     }
-    Ok(reply)
+    reply
+}
+
+/// A call's own mistake.
+fn invalid(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::INVALID_PARAMS, why)
+}
+
+/// A key file that cannot be used: a path that is not absolute is the
+/// caller's to fix, a file that will not write is a failure, the rest is
+/// refused.
+fn key_refused(why: crate::device_build::android_key::Refusal) -> agent_proto::RpcError {
+    use crate::device_build::android_key::Refusal;
+    match why {
+        Refusal::Relative => err(code::INVALID_PARAMS, why.words()),
+        Refusal::Io(text) => err(code::FAILED, text),
+        _ => err(code::REFUSED, why.words()),
+    }
 }
 
 fn device(app: &mut App, p: &P<'_>) -> Reply {
