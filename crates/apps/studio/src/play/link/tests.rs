@@ -257,3 +257,30 @@ fn a_request_the_game_holds_is_unanswered_until_it_answers() {
     assert!(answered);
     assert!(link.unanswered().is_none_or(|(m, _)| m != "test.hold"), "answered: no longer waiting");
 }
+
+/// A call whose request line passes the game's 1 MiB limit would close the
+/// connection while it is still being written (`Broken pipe`, the World's
+/// "The link to the game dropped"). The link refuses it unsent: it fails
+/// alone, and the next call is answered on the same connection.
+#[test]
+fn a_call_over_the_games_line_limit_fails_alone_and_the_link_stays() {
+    let game = fake::Game::start("link-long-line", "example", SessionKind::Local);
+    game.agent.add_method("test.echo", agent::Access::Read, |p| Ok(p));
+    let link = Link::open(Endpoint::Unix(game.path.clone()), Options::default());
+    let big = json!({"bytes": "x".repeat(agent_proto::MAX_REQUEST_LINE)});
+    link.call("test.echo", big, Purpose::Other);
+    link.call("test.echo", json!({"after": true}), Purpose::Other);
+    let mut answers = Vec::new();
+    while answers.len() < 2 {
+        match link.next(Duration::from_secs(10)) {
+            Some(Event::Lost(why)) => panic!("the link dropped: {why}"),
+            Some(Event::Answer { method, result, .. }) if method == "test.echo" => answers.push(result),
+            Some(_) => {}
+            None => panic!("no answer to the calls"),
+        }
+    }
+    let refused = answers[0].as_ref().unwrap_err();
+    assert_eq!(refused.code, agent_proto::code::INVALID_REQUEST, "{refused:?}");
+    assert!(refused.message.contains("line limit"), "{}", refused.message);
+    assert_eq!(answers[1].as_ref().unwrap()["after"], true);
+}
