@@ -303,8 +303,8 @@ pub fn takes_spot(flags: u32, definition_byte: u8, has_gel: bool) -> bool {
 /// [`flag::CONTEXT_ZERO`]) that casts no shadow (no [`flag::SHADOW`]), is
 /// not a first-person light (no [`DEFINITION_BIT_5`]: that is the
 /// flashlight's [`takes_spot`]) and is attached to a vehicle
-/// (`vehicle_owner`: the light record's parent object, `+0x58`,
-/// `render::light::LightRecord::parent_object`, is of object type 1).
+/// (`vehicle_owner`: the light record's driving object `+0x4c`, else its
+/// parent `+0x58`, is of object type 1).
 /// The tag need not have a gel: the beam binds the renderer's soft disc
 /// where it has none. No tag is named: any vehicle's lamp of this shape
 /// is one.
