@@ -291,6 +291,7 @@ mod tests {
             needs_export: vec!["weap:x sounds: length 78 to 80".into(), "weap:x parts: grown".into()],
             failed: Vec::new(),
             elsewhere: vec!["also changed by tag-a (2)".into()],
+            change: None,
         };
         let lines = receipt_lines(&r, "tag-b");
         assert_eq!(lines[0].1, format!("{} Saved 12 changes to tag-b", theme::icon::CHECK));

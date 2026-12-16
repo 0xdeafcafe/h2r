@@ -706,8 +706,9 @@ impl App {
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
         if !(filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
-            match self.patches_write(pkg, &list) {
-                Ok(receipt) => {
+            match self.patches_write_recorded(pkg, &list, Default::default(), Vec::new()) {
+                Ok((receipt, change)) => {
+                    out.change = change;
                     let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
                     for (tag, id) in &filed.blocks {
                         let n = edits.iter().filter(|e| e.tag == *tag).map(|e| e.block.len()).sum::<usize>();

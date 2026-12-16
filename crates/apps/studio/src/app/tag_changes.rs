@@ -163,6 +163,9 @@ impl Owners {
 pub struct SaveReceipt {
     /// The package written.
     pub package: String,
+    /// This Save's journal change, when the package changed.
+    #[serde(skip)]
+    pub(crate) change: Option<super::package_journal::ChangeRef>,
     /// The maps the new patches reach, in words.
     pub reach: String,
     /// Lines whose patch the build applies on the open map.
