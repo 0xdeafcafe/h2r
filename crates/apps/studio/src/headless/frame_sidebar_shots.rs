@@ -69,6 +69,66 @@ pub(super) fn opened_level(t: &crate::app::shell_tests::Temp) -> App {
     app
 }
 
+#[test]
+fn path_rows_show_class_codes_for_namesakes_in_both_scopes() {
+    use crate::app::frame::LibraryScope;
+    use crate::app::map_tags::Arrange;
+    use tags::repo::{TagKey, TagRepo, store::Manifest};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-path-namesakes");
+    let mut repo = TagRepo::create(t.0.join("data/tags")).unwrap();
+    let keys = [*b"weap", *b"itmc"].map(|group| TagKey::new(map::FourCC(group), "blaster"));
+    for key in &keys {
+        let path = repo.path_of(key, None);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"placeholder").unwrap();
+    }
+    repo.put_manifest(
+        &Manifest {
+            map: "example".into(),
+            name: "example".into(),
+            tags: keys.into_iter().map(|key| (key, None)).collect(),
+            ..Default::default()
+        },
+        b"header",
+    ).unwrap();
+
+    let mut source = crate::app::tag_tests::map();
+    // The fixture's fourth name uses the third name's offset in the tag name table.
+    source.copy_within(0x908..0x90c, 0x90c);
+    let mut missing = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let (mut app, ..) = crate::app::tag_tests::opened_with_registry(
+            &t.0, source.clone(), crate::app::shell_tests::registry(),
+        );
+        app.start_index();
+        app.wait_index();
+        app.dispatch(Action::ShowHome);
+        h.frames(&mut app, 4).unwrap();
+        app.frame.map_tags.arrange = Arrange::Path;
+        app.frame.map_tags.text = "blaster".into();
+        for (scope, shot, prefix, path) in [
+            (LibraryScope::Scenario, "scenario", "##sidebar-tags", "objects\\test\\blaster"),
+            (LibraryScope::Everything, "everything", "##lib-here", "blaster"),
+        ] {
+            app.show_library(Some(scope));
+            let [w, height] = size;
+            h.screenshot(&mut app, 6, &dir().join(format!("path-namesakes-{shot}-{w}x{height}.png"))).unwrap();
+            for class in ["weap", "itmc"] {
+                let id = format!("{prefix}-tag:{class}:{path}");
+                if h.scene.find(&id).is_err() {
+                    missing.push(format!("{shot} at {size:?}: {id}"));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 /// Home stays first with a level open, even when the user tries to close
 /// it. Closing the last other tab returns to Home.
 #[test]

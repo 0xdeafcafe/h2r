@@ -879,6 +879,8 @@ pub fn draw(
                     let ty = NodeType::of_group(group);
                     let code = group_code(group);
                     let kind = kinds::group_label(code);
+                    let code_text = (!by_type_tree && tree.has_adjacent_namesake(&rows, i))
+                        .then(|| kinds::group_code_text(code));
                     let (label_ink, changed) = edit_mark(app, st.level_tags.get(address).copied(), package_mark(address));
                     let _ink = theme::tree_label_ink(label_ink);
                     // A broad filter such as Tag data still needs the specific
@@ -893,8 +895,8 @@ pub fn draw(
                             selected,
                             icon: Some(theme::type_glyph::tag(code)),
                             label: name,
-                            note,
-                            trailing: changed,
+                            note: if code_text.is_some() { changed.or(note) } else { note },
+                            trailing: code_text.as_deref().or(changed),
                         },
                     );
                     if hit {

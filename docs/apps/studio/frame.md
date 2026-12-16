@@ -807,6 +807,9 @@ scenario, and **Biped** on a row or search result. A group with no word
 shows its lower-case code, and a folder's tooltip gives the code. Search
 takes the code in any case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
 
+In Path, sibling tags with the same name show their class codes in a
+muted column at the right of their rows.
+
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 
 | Key | Does |
