@@ -344,8 +344,12 @@ document, `App::tags`, so both views show one draft.
 ### The side
 
 On the tag library the tree stands at the left and the **side** fills the
-rest. What it shows follows what the tree has selected
-(`app/tags_side.rs` `SideView`, `TagsSide::view`):
+rest. The tree names every tag type from `app/kinds.rs` `GROUP_WORDS`
+through `kinds::group_label`: one word per group, whatever case the stored
+code arrived in, with the code as a faint caption on a View by Type folder
+and a lower-case code for a group with no word ([The tag library sidebar](frame.md#the-tag-library-sidebar),
+[Tag browser](frame-content.md#tag-browser)). What the side shows follows
+what the tree has selected (`app/tags_side.rs` `SideView`, `TagsSide::view`):
 
 | The tree has | The side shows |
 |---|---|
@@ -695,7 +699,10 @@ registry with its blocks inside the metadata),
 `scenario_edit::tests::new_string_ids_save_with_the_patches_that_use_them`,
 `editor_core::tag_bundle::tests` (the JSON format, base64, refusals of
 another format or version, file names), `app::tag_tree::tests` (search,
-groups, the path tree),
+groups, the path tree), `app::kinds::tests` (one unique word per known
+group, lower-case code for an unnamed one), `ui::library::tests` and
+`ui::sidebar_tags::tests` (mixed-case groups folded together, search by
+code, word and extension), `headless::tag_types_shots` (both Type views),
 `map::tests::added_string_ids_follow_the_maps_own`,
 `app::tag_tests` (listing and refusals, a field edit saved byte-exactly
 then undone, drag merging, blocks within capacity, a full block grown

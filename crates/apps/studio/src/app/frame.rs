@@ -69,7 +69,7 @@ impl NodeType {
             // A line of dialogue is a sound; its mouth is a lens of it.
             "snd!" | "lsnd" | "udlg" => Self::SOUND,
             "jmad" => Self::ANIMATION,
-            "effe" | "prt3" | "PRTM" | "pmov" | "cont" | "deca" | "lens" | "MGS2" | "tdtl" | "egor" => {
+            "effe" | "prt3" | "prtm" | "pmov" | "cont" | "deca" | "lens" | "mgs2" | "tdtl" | "egor" => {
                 Self::EFFECT
             }
             "nhdt" | "hudg" => Self::HUD,
@@ -109,12 +109,12 @@ impl NodeType {
     }
 }
 
-/// A group as four characters: the eight hex digits `fourcc_text` writes for
-/// a group with a space in it are read back.
+/// A group as four characters, lower-cased: the eight hex digits
+/// `fourcc_text` writes for a group with a space in it are read back.
 fn group_name(group: &str) -> String {
     match tags::defs::parse_fourcc(group) {
-        Some(g) if group.len() == 8 => String::from_utf8_lossy(&g.0).into_owned(),
-        _ => group.to_owned(),
+        Some(g) if group.len() == 8 => String::from_utf8_lossy(&g.0).into_owned().to_ascii_lowercase(),
+        _ => group.to_ascii_lowercase(),
     }
 }
 

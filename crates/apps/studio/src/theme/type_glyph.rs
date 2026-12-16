@@ -11,14 +11,17 @@ fn opaque((shape, [r, g, b]): (&'static str, [f32; 3])) -> Glyph {
     (shape, [r, g, b, 1.0])
 }
 
-/// One small Lucide shape per family. Unknown tags keep their printed FourCC.
+/// One small Lucide shape per family, case-insensitively (`BIPD` and
+/// `bipd` share one). Unknown tags keep their printed FourCC.
 pub fn tag(group: FourCC) -> Glyph {
     use look::set;
-    opaque(match &group.0 {
+    let mut code = group.0;
+    code.make_ascii_lowercase();
+    opaque(match &code {
         b"weap" => (icon::SWORDS, look::WEAPON),
         b"vehi" | b"vehc" => (icon::CAR, look::VEHICLE),
         b"bipd" | b"char" | b"crea" => (icon::USERS, set::VERMILION),
-        b"scen" | b"DECR" => (icon::MOUNTAIN, look::SCENERY),
+        b"scen" | b"decr" => (icon::MOUNTAIN, look::SCENERY),
         b"bloc" | b"garb" => (icon::BOX, look::SCENERY),
         b"itmc" => (icon::INBOX, look::EQUIPMENT),
         b"eqip" | b"item" => (icon::SHIELD, look::EQUIPMENT),
@@ -36,7 +39,7 @@ pub fn tag(group: FourCC) -> Glyph {
         b"jmad" | b"ant!" | b"trak" => (icon::MOVE, set::ORANGE),
         b"scnr" | b"sbsp" => (icon::MAP, set::BLUISH_GREEN),
         b"ltmp" | b"gldf" | b"ligh" | b"lens" => (icon::EYE, set::YELLOW),
-        b"effe" | b"prt3" | b"PRTM" | b"cont" | b"MGS2" | b"jpt!" | b"egor" | b"<fx>" => {
+        b"effe" | b"prt3" | b"prtm" | b"cont" | b"mgs2" | b"jpt!" | b"egor" | b"<fx>" => {
             (icon::ZAP, set::VERMILION)
         }
         b"deca" => (icon::PALETTE, look::SOUND),

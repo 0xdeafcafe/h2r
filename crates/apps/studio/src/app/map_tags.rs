@@ -160,14 +160,13 @@ pub fn path_matches(path: &str, text: &str) -> bool {
         .all(|w| path.contains(&w.to_ascii_lowercase().replace('/', "\\")))
 }
 
-/// Whether `word` is the group's code, its kind's word or its file
-/// extension, case aside.
+/// Whether `word` is the group's code, its word or its file extension,
+/// case aside.
 fn type_matches(group: FourCC, word: &str) -> bool {
-    let code = String::from_utf8_lossy(&group.0);
-    [Some(code.trim()), crate::app::kinds::group_word(group), crate::app::kinds::extension_known(group)]
+    [Some(crate::app::kinds::normalise_group(&tags::defs::fourcc_text(group))), crate::app::kinds::group_word(group).map(str::to_owned), crate::app::kinds::extension_known(group).map(str::to_owned)]
         .into_iter()
         .flatten()
-        .any(|name| name.eq_ignore_ascii_case(word))
+        .any(|name| name.trim_end().eq_ignore_ascii_case(word))
 }
 
 /// How well `path`'s name answers `text`, lower first: the name itself, its
