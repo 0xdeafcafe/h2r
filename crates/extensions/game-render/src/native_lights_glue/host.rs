@@ -49,15 +49,18 @@ impl Sphere<'_> {
     }
 }
 
-/// Whether `light`'s parent object (the light record's, an attachment's
-/// owner) is a live vehicle (object type 1): read from the objects array
-/// by the datum the scene's candidate carries.
+/// Whether `light` belongs to a live vehicle (object type 1): the light
+/// record's driving object (`+0x4c`), else the object it is attached to
+/// (`+0x58`), the anchor `sim_objects::lights` reads too. An object's
+/// attached `ligh` (the Warthog's `headlights_light`) carries its vehicle
+/// at `+0x4c` and none at `+0x58`, so the parent alone misses it.
 fn vehicle_owned(mem: &dyn GuestMemory, light: &frame_scene::Light) -> bool {
     use guest_layout::view::objects;
-    let Some(owner) = light.candidate.as_ref().and_then(|c| c.owner) else {
+    let Ok(Some(Ok(record))) = engine::render::light::read(mem, guest_layout::DatumHandle(light.handle)) else {
         return false;
     };
-    matches!(objects::get(mem, guest_layout::DatumHandle(owner.0)), Ok(Some((kind, _))) if kind == objects::VEHICLE)
+    let anchor = if record.driver_object.is_none() { record.parent_object } else { record.driver_object };
+    !anchor.is_none() && matches!(objects::get(mem, anchor), Ok(Some((kind, _))) if kind == objects::VEHICLE)
 }
 
 /// The beam of a headlight (docs/engine/native-render/lighting/headlights.md):
