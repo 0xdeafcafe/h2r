@@ -23,7 +23,12 @@ const STEP: &str = " \u{203a} ";
 pub(super) fn stripe(ui: &Ui, stacked: bool) {
     let [x, y] = ui.cursor_screen_pos();
     let height = theme::control_h() * if stacked { 2.0 } else { 1.0 };
-    fill(ui, [x, y], [x + ui.content_region_avail()[0], y + height], theme::CARD);
+    fill(
+        ui,
+        [x, y],
+        [x + ui.content_region_avail()[0], y + height],
+        theme::Surface::Canvas.stripe(),
+    );
 }
 
 /// The line from the cursor to the right edge, one control high: its
