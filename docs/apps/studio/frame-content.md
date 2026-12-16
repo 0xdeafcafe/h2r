@@ -43,10 +43,11 @@ is `DIM`) and `DISABLED` `#5E6979`. Colour with meaning is in
 |---|---|
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
-| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | 5 controls, tabs, wells and the focus ring (`CONTROL_R`), 4 checkboxes (`CHECK_R`), 3 slider grabs, 6 child wells and tooltips (`CHILD_R`, `TOOLTIP_R`), 8 cards, popups, menus, combo lists and dialogs (`CARD_R`, `POPUP_R`), 9 chips and badges (`BADGE_R`, a pill), 5 scrollbars; panes and full-width list rows stay square |
+| Controls and rows | 26 high comfortable, 24 on Tag data, 22 compact (`theme::control_h`, `theme::row_h`). Row pitches are 30, 26 and 24 respectively. The global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
+| Radius | 2 pt for Tag data wells and their focus rings (`FORM_R`), 5 pt for other controls, tabs, wells and the focus ring (`CONTROL_R`), 4 checkboxes (`CHECK_R`), 3 slider grabs, 6 child wells and tooltips (`CHILD_R`, `TOOLTIP_R`), 8 cards, popups, menus, combo lists and dialogs (`CARD_R`, `POPUP_R`), 9 chips and badges (`BADGE_R`, a pill), 5 scrollbars; panes and full-width list rows stay square |
 | Cards | 12 apart (`CARD_GAP`), a 30 pt head band (26 compact, `CARD_HEAD_H`), body padding 12 × 10 (10 × 8 compact, `CARD_PAD`) |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
+| Spacing, Tag data | item [6, 2], section gap 8, section insets [8, 6]. Other spacing follows comfortable |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
 | Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 

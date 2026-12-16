@@ -104,10 +104,14 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 | `live` | With a game connected and the field changed: sent, waiting, or refused, with why. | `play::issues::IssueIndex` |
 | `description`, `evidence` | The definition's `doc` and its meaning text. | `Field::doc`, `Field::meaning` |
 
-Each [Sheet row](design-standards.md#the-sheet-row) has a change bar,
+Each section starts with a 26 pt title row and a hairline. Its
+[Sheet rows](design-standards.md#the-sheet-row) have a change bar,
 a label with `?`, a typed control and space for a note. The label column
-is 220 pt across all cards, 180 below 720 pt of form width. A form under
-480 pt puts every control below its label.
+is 220 pt across all sections, 180 below 720 pt of form width. A form
+under 480 pt puts every control below its label.
+
+The 24 pt wells sit 2 pt apart. They use the panel fill, a 1 pt line
+and 2 pt corners. Set values use `TEXT` and unset values use `DIM`.
 
 Every row ends in a faint `⋯` that brightens on hover or selection.
 Changed editable rows have a reset in the slot before it.
@@ -265,7 +269,7 @@ in `tag.view`.
 
 Reserved fields and padding are read only. Focus, an edit, a Pending
 mark or a search hit opens the foot. The toolbar's **Unnamed** chip opens
-the storage rows of every expanded card and stays with the layout. Where no field has
+the storage rows of every expanded section and stays with the layout. Where no field has
 a name, unnamed values appear under `No field of this kind of tag has a
 name yet.`
 
@@ -275,9 +279,9 @@ header opens the element's bytes there with the selected field lit.
 
 ### Lists (blocks)
 
-In Tags and the inspector each list is a section: a banded header line
-with its name, its count and, at the right end, its commands in one order
-on every list (`Cx::bar_cluster`):
+Each list starts with its name, its count and its commands at the right
+in a fixed order (`Cx::bar_cluster`). Tag data uses the field row's
+background. The inspector gives the list a header band.
 
 ```text
 v Parts   2 elements · 0–1  of 4   [0  kit] [1]       [+][⧉][🗑][↑][↓][…][⋯]
@@ -357,8 +361,9 @@ Cancel. In the search box, Up and Down highlight matches and Enter
 applies the highlighted result. An empty result never clears a reference.
 Choose **No tag** explicitly to clear it.
 
-- **Choice (enum).** The row shows the value's name in an M well. The
-  picker lists every named value. A value named by a tag group's code
+- **Choice (enum).** The well fits the longest named option and current
+  value plus the chevron, up to 280 pt or the available width.
+  The picker lists every named value. A value named by a tag group's code
   (`weap`) shows the group's kind name (`Weapon`). A value with no name
   reads `Unknown (7)` with an amber bar, kept until it is changed (the row
   model's text, and the picker's, is `Value 7 (not named)`), and **Enter a
@@ -415,9 +420,9 @@ Choose **No tag** explicitly to clear it.
 
 ### Number runs
 
-A number takes a 96 pt well. Its value sits flush right in 12 pt Mono
+A number sits flush right in a 96 pt well in 12 pt Mono
 with a faint unit inside the right edge (`1.00 °`). Zero and default
-values use `FAINT`, other numbers use `TEXT`. At rest a decimal trims
+values use `DIM`. Other numbers use `TEXT`. At rest a decimal trims
 trailing zeros to two places, with zero and large integers shown as
 `0` and `10000`.
 
@@ -643,8 +648,7 @@ toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 `ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
 [design-standards.md](design-standards.md#the-tag-document-grid)). Back,
 Forward, the history menu and the tag library (Cmd+L) find the next tag.
-The form's first
-card starts within 180 points of the page's top at every reference
+The form's first section starts within 180 points of the page's top at every reference
 window (`headless/tag_page.rs`).
 
 | Zone | Height | Holds |
@@ -682,7 +686,7 @@ Medium +--outline--+------------------form----------------+------aside---------+
        | v Item  22 |                                     | USED BY 7          |
 ```
 
-Tag data stays against the left edge of its space. Its cards take the
+Tag data stays against the left edge of its space. Its sections take the
 room up to 800 pt (`grid::fit_form`). The open aside gets any surplus
 after the second pane.
 
@@ -799,8 +803,8 @@ opens that list's element picker. Too long, the middle crumbs fold to
 `…`, whose menu lists them; the first and the last two always show.
 
 On a narrow page **Jump to** leads the bar when the outline has at least
-two destinations. A single section without lists starts at the same edge
-as its card.
+two destinations. For a single section without lists, the section title
+row starts at the path bar's edge.
 
 ### The designed panel
 

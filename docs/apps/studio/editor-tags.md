@@ -531,32 +531,34 @@ lists.
 #### The form
 
 The Tags tool draws a tag on one scroll (`fields.rs`, `PanelRoot::Tags`).
-Each struct has one card. The tag's own card comes first by default.
-Inherited cards start folded when the tag has its own fields, unless they
+Each struct has its own section, with the tag's own fields first by default.
+Inherited sections start folded when the tag has its own fields, unless they
 hold a change or the field in focus.
 
 ```text
  [Find a field]   [Changed] [Unnamed]   Compare [Off | Saved | Disc]
- v Weapon   5 fields   1 changed                                 ⋯
+ v Weapon                                  5 fields   1 changed  ⋯
+ ─────────────────────────────────────────────────────────────────
    Speed               [ 2.50 wu/s]                          ↺   ⋯
    Spread              [    0.25 °]                              ⋯
-   Mode                [ Auto                      v]            ⋯
+   Mode                [ Auto  v]                                ⋯
    Position            [ 1.00 ][ 2.00 ][ 3.00 ]                  ⋯
    > Parts             2 elements                                ⋯
    > 3 unnamed · 1 reserved · 5 bytes of padding
 
- > Item     22 fields                                            ⋯
- > Object   38 fields                                            ⋯
+ > Item                                              22 fields   ⋯
+ > Object                                            38 fields   ⋯
 ```
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | A single number takes 96 pt. A short run, choice, colour or name uses up to 280 pt. A reference, curve or data uses up to 560 pt. Numbers align right in Mono, with the unit faint inside the well | `sheet::Size`, `Cx::value_width` |
+| Value width | A single number takes 96 pt. A short run, colour or name uses up to 280 pt. A choice fits its longest option and current value plus the chevron within the same limit. A reference, curve or data uses up to 560 pt | `sheet::Size`, `Cx::value_width`, `choice_width` |
+| Well | A 1 pt line and 2 pt corners surround the panel fill. Set values use `TEXT`, unset values use `DIM`. Numbers align right in Mono with a faint unit inside the right edge | `theme::form_well` |
 | Label column | The [Sheet row](design-standards.md#the-sheet-row) keeps 220 pt for labels, 180 below 720 pt of form width. Nested indents come out of the column. Under 480 pt, values go under their labels | `sheet::Grid::inset`, `Cx::label` |
 | Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking the label opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
 | Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
-| Section header | A 30 pt band holds the fold, title, field count, changed count and **Copy section** menu | `Cx::section`, `sheet::Section` |
-| Section body | One run of rows at 28 pt pitch. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
+| Section header | A 26 pt row above a hairline holds the fold chevron, 13 pt SemiBold title, field count, changed count and **Copy section** menu | `Cx::section`, `sheet::Section` |
+| Section body | One run of 24 pt controls at 26 pt pitch, inset 8 pt on each side and 6 pt above and below. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
 | List line | Click the name to fold. The header shows the count, range, capacity and a permanent field menu at the right edge. The element commands, including **More**, appear on hover or while the list is open. The open element sits beside an inset rail | `fields/block_bar.rs` (`Cx::bar_cluster`), `tag_structure::count_words` |
 | Opens by count | an open list shows: 1 element, its rows alone; 2 to 8, the chip strip and the element's rows; 9 and up, the element table and the element's rows under it | `table::Opens` |
 | Element table | 9 elements and up: a table 8 rows tall, built only as its rows scroll into view. `#` is the index the path and the API use, as narrow as the last index, centred on the row's line like the cells; the title is the element's, an equal one told apart by the first field that differs (`7 · item[kit]`), and the column goes when no element has one; then the first four one-value fields, or those **Columns** picks, each column's share following its header's words, a header too long cut with `…` and whole in its tooltip. **Filter** matches the index, title and columns (`=0.65` a value) and reads `3 of 893`; **Go to #** jumps to an index and refuses one past the end; a header click sorts (a view: the indices stay the list's); a bar marks a changed element and **Changed** lists only those; Shift- and Cmd-click pick elements; a number or choice cell takes a typed value (Enter); Up, Down, Cmd+Up and Cmd+Down select, Alt+Up and Alt+Down move the element shown; the lower edge drags the height and the maximize button gives it the form's. A row gap under the list's line; under the table the element's fields are headed by the table's name for their element, dim, then where a change of the list is kept, faint (`Row 1 · edits need Export map`), on the fields' inset | `fields/table.rs`, `fields/titles.rs` |

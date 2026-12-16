@@ -67,9 +67,9 @@ load.
 |---|---:|---:|---:|
 | Pane inset, horizontal × vertical | 10 × 8 | 10 × 8 | 8 × 6 |
 | Control height | 26 | 24 | 22 |
-| Row pitch with vertical gap | 30 | 28 | 24 |
-| Horizontal × vertical gap | 6 × 4 | 6 × 4 | 6 × 2 |
-| Section gap | 14 | 14 | 8 |
+| Row pitch with vertical gap | 30 | 26 | 24 |
+| Horizontal × vertical gap | 6 × 4 | 6 × 2 | 6 × 2 |
+| Section gap | 14 | 8 | 8 |
 | Horizontal inset for a secondary button | 10 | 10 | 8 |
 
 Give each control area one inset. A pane supplies it even when the host
@@ -176,13 +176,15 @@ narrow (260 pt)
 
 ### The Sheet row
 
-The tag form uses one grid across its section cards
+The tag form uses one grid across all sections
 (`ui/controls/sheet.rs`, `fields::Cx::label` and `Cx::tail`).
 
 ```text
-▌ Label                 ?   [    1.00 °]                          ⋯
-▌ Label                 ?   [Auto                         v]      ⋯
-▌ Label                 ?   [    0.85 kg]        was 1.20     ↺   ⋯
+▾ Weapon                                    3 fields   1 changed  ⋯
+───────────────────────────────────────────────────────────────────
+  Spread                ?   [    1.00 °]                          ⋯
+  Mode                  ?   [Auto   v]                            ⋯
+▌ Mass                  ?   [   0.85 kg]        was 1.20     ↺    ⋯
 ```
 
 | Part | Rule |
@@ -190,24 +192,25 @@ The tag form uses one grid across its section cards
 | Change bar | A 2 pt bar in the 8 pt gutter. Amber marks Unsaved or an unknown choice, accent marks Edited. `tag.data` reports the same `mark` |
 | Label | A 220 pt column, 180 below 720 pt of form width. Nested indents come out of this column. Regular 13 in `DIM`, bright on changed and selected rows. A cut label appears in full on hover |
 | Help | The last 16 pt of the label hold `?` on hover or selection. Hover gives the description, storage, range, path, offset, length, Disc and Saved values and preview use. Click to pin |
-| Control | Starts 12 pt after the column. A number takes 96 pt, a choice, name, colour or short run up to 280, a reference, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
-| Value | Set values use `TEXT`, zero, defaults and empty values use `FAINT`. Numbers sit flush right in 12 pt Mono with a faint unit inside the well. Other values use Regular 13 |
+| Control | Starts 12 pt after the column. A number takes 96 pt, a name, colour or short run up to 280, a reference, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
+| Choice | Fit the longest named option and the current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
+| Well | Nearly square corners with a 2 pt radius. A 1 pt border in the panel's `LINE` surrounds its own `CANVAS` fill. The border becomes `LINE_STRONG` on hover, selection or editing |
+| Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
 | Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click on the label also opens the menu |
 
-Each root struct has one card on the canvas. Its 30 pt head centres
-the 15 pt SemiBold title, the faint 12 pt field count, the changed count
-in `ACCENT_BRIGHT` and **Copy section** in the menu. The body has 16 pt
-side insets and 12 pt above and below its rows. The foot opens unnamed,
-reserved and padding rows.
+Each root struct starts with a 26 pt title row on the canvas, with a
+hairline underneath. A small fold chevron precedes the 13 pt SemiBold
+title. At the right sit the faint 12 pt field count, the changed count
+in `ACCENT_BRIGHT` and a quiet `⋯` menu with **Copy section**.
 
-The fold control adds “section” to the card title in its accessible
-name. A card headed **Weapon** has a **Weapon section** toggle, distinct
-from the **Weapon** type filter in the sidebar.
+The rows have 8 pt side insets and 6 pt above and below the run.
+Each 24 pt control has a 2 pt gap to the next row, a 26 pt pitch.
+The foot opens unnamed, reserved and padding rows.
 
-Wells use `theme::quiet_fields` and `Face::Field`. The border appears on
-hover. A value that cannot change draws read only
-([Control states](#control-states)).
+The fold control adds “section” to the title in its accessible name.
+The **Weapon section** toggle is distinct from the **Weapon** type
+filter in the sidebar.
 
 ### The tag document grid
 
@@ -225,7 +228,7 @@ C│(the tab's tools: Find a field, filters)                                    
 D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
 E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
  │Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
- │▾ Sound     13 │ │▌Label ..... ? │ value ≤ 280 │      │ ⋯ │ │ well, Links        │
+ │▾ Sound     13 │ │▌Label ..... ? │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
 F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
@@ -235,7 +238,7 @@ with up to 800 pt for the form on the left.
 ```text
 ├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬28┐
 │Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label ..... ? │ value ≤ 280 │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│▾ Weapon    61 │ │▌Label ..... ? │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
 │               │ │                                                      │ │ ⋔│  Links
 │               │ │                                                      │ │ ≡│  History
 └───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
@@ -250,12 +253,13 @@ with up to 800 pt for the form on the left.
 | Path bar | 28 | `PATH_BAR_H` |
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
-| Gaps | 8 in a row, 4 between rows, 12 between section cards | `GAP`, `ROW_GAP`, `SECTION_GAP` |
+| Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
+| Aside gaps | 4 between rows, 12 above the rail icons | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
 | Aside, folded | 320 (400 wide) plus spare room, rail 28 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
 |---|---|
-| Edge | The head's kind tile, first tab, toolbar, first crumb, outline, form card and status bar start at `grid::EDGE`. A field's change bar uses the 8 pt gutter inside the card |
+| Edge | The head's kind tile, first tab, toolbar, first crumb, leftmost pane and status bar start at `grid::EDGE`. Each section title row spans the form. Inside the section's 8 pt inset, an 8 pt gutter holds the change bar |
 | A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
 | C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
@@ -263,7 +267,7 @@ with up to 800 pt for the form on the left.
 | E, body | The panes share one top edge, with a 1 pt grip and a 7 pt drag target between them. The outline takes 200 pt (240 wide) when there are two places to go. Tag data takes up to 800 pt from the left. The open aside takes spare width after the second pane |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
 | F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
-| Rows | [Sheet rows](#the-sheet-row) use 24 pt controls on a 28 pt pitch in Tag data. Each section starts with a 30 pt card head |
+| Rows | [Sheet rows](#the-sheet-row) use 24 pt lined wells on a 26 pt pitch in Tag data. A 26 pt title row and a hairline start each section |
 
 No hint, count or selection stands anywhere the grid does not put one:
 a count belongs to its section head or outline node, and a row or node
@@ -349,9 +353,9 @@ one fill.
 
 | Part | Rule |
 |---|---|
-| Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13 (15 for Tag data), cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
+| Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13, cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
 | Fold | `CardHead::fold`: a chevron before the title, and the band left of the commands is one hit area. Folded, the card is its band alone |
-| Body | A window of its own inside `CARD_PAD` (12 × 10, 16 × 12 on Tag data, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls, and `card_filling_above` the height left but what the cards under it take (Pose's Skeleton above its Face card). On the frame a card as tall as its body first appears, its band and frame are not drawn as its body is laid out and measured, so it never shows as an empty box and its content is never held back a frame |
+| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls, and `card_filling_above` the height left but what the cards under it take (Pose's Skeleton above its Face card). On the frame a card as tall as its body first appears, its band and frame are not drawn as its body is laid out and measured, so it never shows as an empty box and its content is never held back a frame |
 | Between | `card_gap()` (12). The first card in a pane stands at its top |
 
 ## Docked columns and stage corners
@@ -555,7 +559,7 @@ Every tool and editor page is built from the controls below
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
 **Tag data** keeps number boxes for direct editing. Its
-[Sheet rows](#the-sheet-row) share one grid across section cards.
+[Sheet rows](#the-sheet-row) share one grid across sections.
 Three or more empty lists fold behind **Show empty (n)**.
 See [The form](editor-tags.md#the-form) for element controls.
 
@@ -675,7 +679,7 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
 | Focus | A 1 pt inset accent outline follows the control’s radius |
 | Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`theme::press_box`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
-| Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
+| Radius | Tag data wells and their focus rings use 2 pt. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
 
 ## Menus
@@ -887,11 +891,10 @@ a lone glyph in place of a picture.
 
 ## Control states
 
-Every control draws one surface for its state through `theme::paint_face`
-(`Face`, `Press`). Pressing is always darker than hovering, so a press
-reads as a press. A disabled control keeps its place at 50 % opacity, takes
-no hover and keeps the arrow cursor; any other control under the pointer
-shows the hand.
+Commands use `theme::paint_face` (`Face`, `Press`) and darken on press.
+Tag data wells keep the panel fill and brighten their border through
+`theme::form_well`. A disabled control keeps its place at 50 % opacity,
+takes no hover and keeps the arrow cursor. Other controls show the hand.
 
 | Face | Rest | Hover | Held | Selected | Border |
 |---|---|---|---|---|---|
@@ -899,7 +902,8 @@ shows the hand.
 | Raised (secondary, danger, field button, combo) | `#303A49` and a 1 pt drop edge below | `#3A4658` | `#283140`, no drop edge | as rest | `#4D5B72`, `#6F8099` under the pointer, held or open |
 | Primary (one per pane, Medium white text) | `#6250E0` and the drop edge | `#6F5CEB` | `#5443C4` | as rest | `#9B8AFF` (the accent), `#AEA2FF` under the pointer |
 | Well (chip, filter chip) | `#0D1015` | `#262E3A` | `#212833` | `#2E2D55`, hover `#38366A` | `#4D5B72`, `#6F8099` under the pointer |
-| Field (a value in a data view's rows, `theme::quiet_fields`) | `#0D1015` | `#262E3A` | `#212833` | as rest | none at rest, `#6F8099` under the pointer |
+| Field in a kind editor such as Model (`theme::quiet_fields`) | `#0D1015` | `#262E3A` | `#212833` | as rest | none at rest, `#6F8099` under the pointer |
+| Tag data well | `CANVAS` | as rest | as rest | as rest | 1 pt `LINE`, brightening to `LINE_STRONG` |
 | Checkbox | well, `#4D5B72` border | `#262E3A`, `#6F8099` border | `#212833` | tick on `#AAB4C3`, `#E8EDF4` under the pointer, `#8E9BAE` held | as rest |
 
 A bare control's hover and press follow the surface it is drawn on
@@ -948,9 +952,9 @@ It names what is missing or what to do first: "Open a scenario first",
 "Needs a game running", "Nothing to undo". `shell.menus` answers each off
 item's `why`.
 
-A value that cannot change is read only (`theme::read_only`), never an
-input that refuses: its text faint, no frame and no hover, no scrub, and the not-allowed cursor over it. A field button in the scope
-draws no face and no chevron.
+A read-only value (`theme::read_only`) has the not-allowed cursor,
+no scrub handle and no choice chevron. Tag data keeps the lined well
+and value ink. Elsewhere the value appears as faint text without a frame.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
 
