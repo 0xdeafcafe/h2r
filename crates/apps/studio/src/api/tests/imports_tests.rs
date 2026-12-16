@@ -125,7 +125,7 @@ fn imports_view_opens_the_page_tab() {
     let t = Temp::new("imports-view");
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
-    assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null}));
+    assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null, "mode": "overview"}));
     assert!(app.imports_visible());
     assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
     assert_eq!(app.frame.drawer, None, "Imports is a page, not a drawer tab");
