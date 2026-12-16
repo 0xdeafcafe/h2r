@@ -136,7 +136,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 | Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
 | Collision | The colliding triangles, joined (`from_render`), cut apart where faces overlap on one plane (`disjoint`: a face over a larger one, such as an overlay drawn on a wall, keeps only its parts outside the larger, and is left out when wholly under it; mark an overlay `!` to keep it out of collision) and compiled by `collision-build`. `overlaps_cut` and `overlaps_covered` count those faces, with one note. A pair the compiler still refuses as overlapping loses its smaller face, with a problem, up to 32 times; then the build fails | `build::collision`, `collision_build::disjoint` |
 | Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
-| Lighting | Flat: every face reads one shared 2 by 2 cell of the layout's flat grey and no shadow ray is cast (`Brushed::lighting` is `Lighting::Flat`, `light::bake_lit`). Studio's GPU bake then lights the level ("Lighting") | `build::build`, `content_kit::stage::light` |
+| Lighting | Every face has its own lightmap chart filled with flat grey. The importer casts no shadow rays (`Brushed::lighting` is `Lighting::Flat`, `light::bake_lit`). Studio's GPU bake then lights the level ("Lighting") | `build::build`, `content_kit::stage::light` |
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
@@ -200,11 +200,20 @@ A face of a named mesh that crosses a portal is not cut, so a mesh drawn across 
 
 ## Lighting
 
-An import does not light the level on the CPU. The build lights every face flat (the "Lighting" row above), so the package is written as soon as its structure and collision are, and Studio's GPU bake ([light-bake-background.md](light-bake-background.md)) lights it after.
+The importer packs a lightmap chart for each face using the face plane and
+its extent. It fills the page with flat grey without tracing rays. Studio's
+[GPU bake](light-bake-background.md) uses the chart coordinates to locate
+each surface.
+
+A mesh whose corners share a single lightmap coordinate
+requires a new import. Rebaking alone cannot recover the missing UVs.
+
+Check the saved bundle with `h2 lighting measure --pages`. A successful job
+with zero populated texels has no usable surface lighting.
 
 | Step | What happens | Code |
 |---|---|---|
-| Build | One shared flat cell, no rays | `Lighting::Flat`, `light::bake_lit` |
+| Build | Separate charts with flat grey, no rays | `Lighting::Flat`, `light::bake_lit` |
 | Bake | When the build succeeds, `App::bake_imported` asks `light_bake_start` for BSP 0 of the package's map at the Bake button's tier (`DEFAULT_TIER`, `standard`), at the full GPU share (not `background`) | `app/structure.rs` |
 | Answer | `structure.import` gives `bake: {job}` (follow it with `lighting.bake.result`) or `bake: {skipped: "<why>"}`; the File menu's items put the same on the status line | `api/structure.rs`, `app/new_map.rs` |
 

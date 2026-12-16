@@ -8,7 +8,7 @@
 //! page is lit: [`Lighting::Quick`] has [`crate::stage::light::bake`] light
 //! them with the layout's sun and sky fill, shadows included, as it does
 //! the stage's (the block-out build); [`Lighting::Flat`] gives every face
-//! the one shared flat cell and casts no ray (the structure import, whose
+//! its own grey chart and casts no ray (the structure import, whose
 //! level Studio's GPU bake lights). Each face's `surface` is a
 //! placeholder; its material is `material[i]`.
 //!
@@ -140,8 +140,8 @@ pub enum Lighting {
     /// on the CPU, and the sky fill ([`crate::stage::light::bake`]).
     #[default]
     Quick,
-    /// Every face reads one shared flat cell (`lights.flat`, as a bay of
-    /// `Light::Flat`); no ray is cast. For a level a later bake lights.
+    /// Every face has its own chart filled with `lights.flat` for a later
+    /// GPU bake. The import casts no rays.
     Flat,
 }
 

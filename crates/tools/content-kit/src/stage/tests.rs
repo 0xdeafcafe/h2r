@@ -1322,7 +1322,7 @@ mod brushed_parts {
     }
 
     #[test]
-    fn a_flat_structure_is_one_shared_cell_and_casts_no_ray() {
+    fn a_flat_structure_reserves_nonzero_charts_without_cpu_lighting() {
         use crate::stage::brushed::Lighting;
         use crate::stage::layout::Light;
         use crate::stage::light::{bake_lit, light_data};
@@ -1339,20 +1339,18 @@ mod brushed_parts {
 
         b.lighting = Lighting::Flat;
         let flat = bake_lit(&l, &b.mesh, b.lighting).unwrap();
-        let side = light_data().constant_side;
-        let (shared, constant) = flat.cell(0);
-        assert!(constant);
-        assert_eq!((shared.w, shared.h), (side, side));
-        for i in 0..faces {
-            assert_eq!(flat.cell(i), (shared, true), "face {i}");
-            // No sun direction: no face was lit by a ray.
+        let grey = (l.lights.flat * light_data().half).round().clamp(0.0, 255.0) as u8;
+        let mut cells = std::collections::HashSet::new();
+        for (i, face) in b.mesh.faces.iter().enumerate() {
+            let (cell, constant) = flat.cell(i);
+            assert!(!constant && cells.insert(cell), "shared chart on face {i}");
+            let uv = |n: usize| flat.uv(i, face.points[n]);
+            let (a, b, c) = (uv(0), uv(1), uv(2));
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+            assert!(area.abs() > 0.0, "collapsed chart on face {i}");
+            assert_eq!(flat.page.get(cell.x, cell.y)[0], grey);
             assert_eq!(flat.incident(i, [0.0, 0.0, 1.0]), [0.0, 0.0, 1.0]);
         }
-        // The smallest page holds the two shared cells, and the flat one
-        // is the layout's flat grey.
-        assert_eq!(flat.side(), 64);
-        let grey = (l.lights.flat * light_data().half).round().clamp(0.0, 255.0) as u8;
-        assert_eq!(flat.page.get(shared.x, shared.y)[0], grey);
     }
 
     #[test]

@@ -10,7 +10,8 @@
 //!   which a face takes by how far up it looks: `fill * (0.5 + 0.5 * n.z)`.
 //!
 //! A brushed structure of [`Lighting::Flat`] ([`bake_lit`]) is lit flat
-//! whatever its bay says, and no shadow ray is cast.
+//! whatever its bay says. It reserves a chart per face for the later GPU
+//! bake and casts no shadow ray.
 //!
 //! The lights of a bay reach only that bay, so the three read the same
 //! whatever stands beside them. A flat or dark bay needs no texels to say
@@ -162,8 +163,8 @@ pub fn bake(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
 }
 
 /// The page for `mesh`'s faces lit as `lighting` asks: [`bake`] for
-/// [`Lighting::Quick`]; for [`Lighting::Flat`] every face reads the shared
-/// flat cell whatever its bay's light, and no ray is cast.
+/// [`Lighting::Quick`]. For [`Lighting::Flat`] every face gets a flat-grey
+/// chart whatever its bay's light, and no ray is cast.
 pub fn bake_lit(layout: &Layout, mesh: &Mesh, lighting: Lighting) -> Result<Baked> {
     match lighting {
         Lighting::Quick => bake(layout, mesh),
@@ -189,7 +190,7 @@ pub fn bake_preview(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
     bake_with_sun(layout, mesh, &rays, false)
 }
 
-/// `flat`: every face takes the flat cell, whatever its bay's light.
+/// `flat` controls the initial colour. Mapped UVs must survive import.
 fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3], flat: bool) -> Result<Baked> {
     let mut density = light_data().texels_per_unit;
     while density >= light_data().min_density {
@@ -250,7 +251,7 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
     let needs: Vec<Need> = mesh
         .faces
         .iter()
-        .map(|f| match if flat { Light::Flat } else { layout.bays[f.bay].light } {
+        .map(|f| match if flat { Light::Day } else { layout.bays[f.bay].light } {
             Light::Flat => Need::Flat,
             Light::Dark => Need::Dark,
             Light::Day => {
@@ -260,10 +261,7 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
             }
         })
         .collect();
-    // Shadows are read only for a day face: a flat or dark page casts no ray.
-    let occluders = needs
-        .iter()
-        .any(|n| matches!(n, Need::Mapped(..)))
+    let occluders = (!flat && needs.iter().any(|n| matches!(n, Need::Mapped(..))))
         .then(|| mesh.occluders());
 
     // The cells, the shared ones first: flat, dark, then the faces.
@@ -296,7 +294,8 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
         h: sizes[k].1,
     };
 
-    let mut page = Image::new(side, side, [0, 0, 0, 0xff]);
+    let base = if flat { byte(lights.flat) } else { 0 };
+    let mut page = Image::new(side, side, [base, base, base, 0xff]);
     for (k, level) in [(0, lights.flat), (1, lights.dark)] {
         let c = cell(k);
         let b = byte(level);
@@ -316,6 +315,18 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
             }
             Need::Mapped(fr, w, h) => {
                 let c = cell(face_cell[idx]);
+                places.push(Place::Mapped {
+                    cell: c,
+                    origin: fr.origin,
+                    e1: fr.e1,
+                    e2: fr.e2,
+                    min: fr.min,
+                    size: fr.size,
+                });
+                if flat {
+                    day.push(None);
+                    continue;
+                }
                 let normal = mesh.faces[idx].normal;
                 let facing: Vec<_> = rays.iter().copied().filter_map(|ray| {
                     let weight = dot(normal, ray) / rays.len() as f32;
@@ -334,14 +345,6 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool)
                         );
                     }
                 }
-                places.push(Place::Mapped {
-                    cell: c,
-                    origin: fr.origin,
-                    e1: fr.e1,
-                    e2: fr.e2,
-                    min: fr.min,
-                    size: fr.size,
-                });
                 day.push(Some(sun));
             }
         }
