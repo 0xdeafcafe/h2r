@@ -297,8 +297,8 @@ pub(crate) struct GameStage {
     /// ([`sky_view`]).
     sky_renderer: Option<Box<Renderer>>,
     sky_frame: Option<HostedFrame>,
-    /// The near and far planes the last sky frame took.
-    sky_planes: Option<[f32; 2]>,
+    /// The view the last sky frame took.
+    sky_seen: Option<frame_types::RenderCamera>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
     pub(crate) warming: bool,
@@ -408,8 +408,10 @@ impl GameStage {
     /// ([`sky_view`]) and how many of its pixels the sky drew (not
     /// `background`'s clear). `None` with no sky frame.
     pub(crate) fn sky_report(&self, ctx: &gfx::GfxContext, background: Background) -> Option<serde_json::Value> {
-        let (frame, sky, planes) = (self.sky_frame.as_ref()?, self.sky_on.as_ref()?, self.sky_planes?);
+        let (frame, sky, seen) = (self.sky_frame.as_ref()?, self.sky_on.as_ref()?, self.sky_seen?);
         let facts = lock(sky).facts();
+        let aspect = f32::from(seen.viewport[3].max(1)) / f32::from(seen.viewport[2].max(1));
+        let survey = lock(sky).survey(seen.position, seen.forward, seen.up, seen.fov, aspect);
         let drawn = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
             for p in rgba.chunks_exact_mut(4) {
                 p[3] = 255;
@@ -428,8 +430,11 @@ impl GameStage {
             "angle": facts.angle,
             "extent": facts.extent,
             "offset": facts.offset,
-            "near": planes[0],
-            "far": planes[1],
+            "near": seen.near,
+            "far": seen.far,
+            "eye": seen.position,
+            "forward": seen.forward,
+            "survey": {"points": survey.points, "unposed": survey.unposed, "min": survey.min, "max": survey.max, "in_view": survey.in_view, "around": survey.around},
             "drawn": drawn,
             "pixels": frame.size.0 * frame.size.1,
             "sections": parts,
@@ -474,7 +479,7 @@ impl GameStage {
                 .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
             let scene = vec![Arc::clone(s) as SharedScene];
             let seen = sky_view(view, reach);
-            self.sky_planes = Some([seen.near, seen.far]);
+            self.sky_seen = Some(seen);
             let frame = LevelFrame { camera: seen, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
             frame.draw(renderer, (size[0], size[1]), self.tick)
         });

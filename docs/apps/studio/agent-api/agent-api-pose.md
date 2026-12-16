@@ -108,10 +108,14 @@ case) or index.
   not load is a note); `light` is a light
   preset's id or a saved rig's name (`pose.lights`). Each defaults to the
   stage's own. Under a sky drawn by the game's renderer, `sky` is
-  `{model, scale, camera_share, angle, extent, offset, near, far, drawn,
-  pixels, sections}`: the sky tag's placement, its model's extent and the
-  executable's node offset, the planes of the sky's own frame, how many of
-  its `pixels` the sky drew, and the parts its layer-15 pass draws (each
+  `{model, scale, camera_share, angle, extent, offset, near, far, eye,
+  forward, survey, drawn, pixels, sections}`: the sky tag's placement, its
+  model's extent and the executable's node offset, the view of the sky's
+  own frame, `survey` where the drawn parts' corners stand for that view
+  (`HostSky::survey`: their world box, how many lie in the frustum, how
+  many by 45-degree way around the eye, the first ahead, turning left, and
+  by height: below -10 degrees, to 20, above), how many of its `pixels`
+  the sky drew, and the parts its layer-15 pass draws (each
   section's `{part, shader}`); null otherwise. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,

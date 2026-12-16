@@ -47,6 +47,9 @@ pub struct HostSky {
     /// units: its compression box's farthest corner (`mode +0x14`'s
     /// position bounds), `None` when the model keeps no box.
     extent: Option<f32>,
+    /// The drawn parts' corners in model space, each with its section
+    /// ([`HostSky::survey`]).
+    points: Vec<(u16, [f32; 3])>,
 }
 
 impl HostSky {
@@ -95,6 +98,24 @@ impl HostSky {
         let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3, None)?;
         queue.submit([]);
         let nodes = sections.iter().filter_map(|s| Some((s.index, geo.sections.get(usize::from(s.index))?.wire.rigid_node))).collect();
+        // The drawn parts' corners in model space, for the survey.
+        let mut points = Vec::new();
+        for s in &sections {
+            let Some(loaded) = geo.sections.get(usize::from(s.index)) else { continue };
+            let mut seen = HashSet::new();
+            for (part, _) in s.drawn() {
+                let Some(p) = loaded.geometry.parts.get(usize::from(part)) else { continue };
+                for t in loaded.geometry.part_triangles(p) {
+                    for i in t {
+                        if seen.insert(i)
+                            && let Some(&at) = loaded.vertices.positions.get(usize::from(i))
+                        {
+                            points.push((s.index, at));
+                        }
+                    }
+                }
+            }
+        }
         let mut gaps = Vec::new();
         if sections.iter().any(|s| !s.h3.is_empty()) {
             gaps.push("sky model: its Halo 3 parts (the family's sky stage) are not drawn with no game".to_owned());
@@ -102,7 +123,7 @@ impl HostSky {
         let mut models = Models::default();
         models.lit = Arc::new(Mutex::new(lit));
         let models = Arc::new(models);
-        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent })
+        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent, points })
     }
 
     /// What the sky is drawn from: its tag's placement, its model's
@@ -122,6 +143,60 @@ impl HostSky {
                 .map(|s| (s.index, s.drawn()))
                 .collect(),
         }
+    }
+
+    /// Where the drawn parts' corners stand for an eye at `eye` looking
+    /// along `forward` (`up` the view's up, `fov_y` radians, `aspect`
+    /// width over height), each corner put through the rows the stage
+    /// gives its section (a palette section's first matrix): their box in
+    /// the world, how many lie in the view's frustum, and how many by
+    /// way around the eye (8 of 45 degrees, the first ahead, turning
+    /// left) and height (below -10 degrees, to 20, above). It says
+    /// whether the model has geometry where a view draws none.
+    pub fn survey(&self, eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32, aspect: f32) -> SkySurvey {
+        let p = self.placement;
+        let c = self.constants;
+        let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, eye), ..self.pose.clone() };
+        let mut rows: HashMap<u16, Option<Vec<[f32; 4]>>> = HashMap::new();
+        for s in &self.sections {
+            let node = self.nodes.get(&s.index).copied().unwrap_or(-1);
+            rows.insert(s.index, pose.rows(node, &s.node_map).ok().filter(|r| r.len() >= 3));
+        }
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let right = cross(forward, up);
+        let world_up = c.up;
+        let flat = |v: [f32; 3]| {
+            let h = dot(v, world_up);
+            [v[0] - world_up[0] * h, v[1] - world_up[1] * h, v[2] - world_up[2] * h]
+        };
+        let (ahead, side) = (flat(forward), cross(world_up, flat(forward)));
+        let (ty, tx) = ((fov_y * 0.5).tan(), (fov_y * 0.5).tan() * aspect);
+        let mut out = SkySurvey { points: 0, unposed: 0, min: [f32::MAX; 3], max: [f32::MIN; 3], in_view: 0, around: [[0; 3]; 8] };
+        for (section, at) in &self.points {
+            let Some(Some(r)) = rows.get(section) else {
+                out.unposed += 1;
+                continue;
+            };
+            let w: [f32; 3] = std::array::from_fn(|i| r[i][0] * at[0] + r[i][1] * at[1] + r[i][2] * at[2] + r[i][3]);
+            out.points += 1;
+            for k in 0..3 {
+                out.min[k] = out.min[k].min(w[k]);
+                out.max[k] = out.max[k].max(w[k]);
+            }
+            let d = [w[0] - eye[0], w[1] - eye[1], w[2] - eye[2]];
+            let z = dot(d, forward);
+            if z > 0.0 && dot(d, right).abs() <= z * tx && dot(d, up).abs() <= z * ty {
+                out.in_view += 1;
+            }
+            let len = dot(d, d).sqrt().max(1e-6);
+            let height = (dot(d, world_up) / len).clamp(-1.0, 1.0).asin().to_degrees();
+            let band = if height < -10.0 { 0 } else if height <= 20.0 { 1 } else { 2 };
+            let turn = dot(d, side).atan2(dot(d, ahead)).to_degrees();
+            let way = (((turn + 22.5).rem_euclid(360.0)) / 45.0) as usize % 8;
+            out.around[way][band] += 1;
+        }
+        out
     }
 
     /// The farthest the sky's geometry can lie from a camera at `camera`
@@ -186,6 +261,23 @@ pub struct SkyFacts {
     pub offset: [f32; 3],
     /// Each drawn section's index and its parts: index and shader name.
     pub parts: Vec<(u16, Vec<(u8, String)>)>,
+}
+
+/// Where a sky's drawn corners stand for a view ([`HostSky::survey`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkySurvey {
+    /// The corners put through their section's rows, and those whose
+    /// section's rows did not make.
+    pub points: usize,
+    pub unposed: usize,
+    /// Their box in the world.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// How many lie in the view's frustum.
+    pub in_view: usize,
+    /// How many by way around the eye (8 of 45 degrees, the first ahead,
+    /// turning left) and by height (below -10 degrees, to 20, above).
+    pub around: [[usize; 3]; 8],
 }
 
 /// What [`HostSky::stage`] gives a frame.
