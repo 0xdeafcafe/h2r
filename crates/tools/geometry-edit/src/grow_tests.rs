@@ -209,6 +209,23 @@ fn an_unedited_section_grows_into_its_own_block_byte_for_byte() {
 }
 
 #[test]
+fn repainted_structure_faces_move_to_the_existing_material_part() {
+    let (s, info) = floor();
+    let (mut src, mut e) = edited(&s, &info, STRUCTURE_SECTION, None, true, &extrude_all());
+    src.data.resource_mut(ResourceKind::Block, 0, 0).unwrap().extend(part(0, 0xb, 7));
+    e.materials[0] = 7;
+    let g = grow(&src, &e, &structure_options()).unwrap();
+    assert_eq!(g.parts.len(), 2);
+    assert_eq!(g.parts[0].triangles, e.triangles.len() - 1);
+    assert_eq!(g.parts[1].triangles, 1);
+    let mut moved = e.triangles[0].to_vec();
+    moved.sort_unstable();
+    assert_eq!(g.parts[1].vertices, moved);
+    src.data.resource_mut(ResourceKind::Block, 0, 0).unwrap().extend(part(0, 0xb, 7));
+    assert!(grow(&src, &e, &structure_options()).is_err());
+}
+
+#[test]
 fn a_face_in_a_new_material_or_a_sky_strip_is_refused() {
     let (s, info) = floor();
     let (src, mut e) = edited(&s, &info, STRUCTURE_SECTION, None, true, &extrude_all());

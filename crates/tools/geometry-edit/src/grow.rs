@@ -160,13 +160,21 @@ pub(crate) fn grow(src: &SectionSource, e: &Export, o: &Options<'_>) -> Result<G
         let part = old_parts.get(g).ok_or_else(|| {
             format!("a face is in part {g}, which the section does not have: new parts are not written")
         })?;
-        if e.materials.get(t).copied().unwrap_or(0) != u16_at(part, 4) {
-            return Err(
-                "a face's material changed: materials are per part, and new parts are not written"
-                    .into(),
-            );
-        }
-        by_part[g].push(*tri);
+        let material = e.materials.get(t).copied().unwrap_or(0);
+        // A BSP face can join an existing draw part. Keep the receiver's
+        // render flags and include the transferred vertices in its bounds.
+        // Never guess between distinct passes sharing the same shader.
+        let destination = if material == u16_at(part, 4) {
+            g
+        } else {
+            let mut candidates = old_parts.iter().enumerate()
+                .filter(|(_, p)| src.part_bounds && u16_at(p, 4) == material);
+            match (candidates.next(), candidates.next()) {
+                (Some((index, _)), None) => index,
+                _ => return Err(format!("material {material} needs a unique existing structure part")),
+            }
+        };
+        by_part[destination].push(*tri);
     }
 
     let moved = |v: u32| e.corners[v as usize].dirty & dirty::POSITION != 0;

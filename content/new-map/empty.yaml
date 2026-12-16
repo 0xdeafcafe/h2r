@@ -96,6 +96,12 @@ campaign:
   # ai::h2::layout and scenario.rs, hs::scenario).
   clear:
     - { at: '0x48', name: object_names }
+    - { at: '0x60', name: bipeds }
+    - { at: '0xa0', name: device_groups }
+    - { at: '0xb8', name: controls }
+    - { at: '0x108', name: trigger_volumes }
+    - { at: '0x110', name: recorded_animations }
+    - { at: '0x138', name: decals }
     - { at: '0x158', name: squad_groups }
     - { at: '0x160', name: squads }
     - { at: '0x168', name: zones }
@@ -106,10 +112,16 @@ campaign:
     - { at: '0x1c0', name: script_globals }
     - { at: '0x1c8', name: script_references }
     - { at: '0x1d8', name: scripting_data }
+    - { at: '0x1e0', name: cutscene_flags }
+    - { at: '0x1e8', name: cutscene_camera_points }
+    - { at: '0x1f0', name: cutscene_titles }
     - { at: '0x230', name: kill_triggers }
+    - { at: '0x238', name: script_syntax_nodes }
     - { at: '0x240', name: orders }
     - { at: '0x248', name: ai_triggers }
     - { at: '0x290', name: cluster_data }
+    - { at: '0x350', name: flocks }
+    - { at: '0x380', name: bsp_transition_volumes }
   start: { at: [-8.5, 0, 0.05], facing: 0 }
   ai:
     character: 'objects\characters\elite\ai\elite'

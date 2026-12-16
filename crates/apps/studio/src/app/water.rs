@@ -60,6 +60,13 @@ pub const ORIGINAL: &str = "original";
 /// word for it.
 pub const STYLES: [(&str, &str); 4] = [(ORIGINAL, "Original"), ("halo1", "Halo 1"), ("halo2", "Halo 2"), ("halo3", "Halo 3")];
 
+pub fn checked_builtin_style(style: &str) -> Result<&'static str, String> {
+    match style {
+        "freshwater" => Ok("freshwater"),
+        _ => checked_style(style),
+    }
+}
+
 pub fn checked_style(style: &str) -> Result<&'static str, String> {
     STYLES.iter().find(|(id, _)| *id == style).map(|(id, _)| *id)
         .ok_or_else(|| format!("Unknown water style {style:?}. Choose original, halo1, halo2 or halo3"))
@@ -461,7 +468,7 @@ impl App {
     /// One lake may span several mesh parts. Style all the built-ins the game
     /// lists for this BSP in one edit, preserving placed water and other BSPs.
     pub fn water_set_built_in_style(&mut self, style: &str) -> Result<(), String> {
-        let style = checked_style(style)?;
+        let style = checked_builtin_style(style)?;
         self.water_follow()?;
         if self.water.built_in.is_empty() {
             return Err("The game has listed no built-in water for this area".to_owned());

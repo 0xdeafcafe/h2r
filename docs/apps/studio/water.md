@@ -59,6 +59,8 @@ The choices are Original, Halo 1, Halo 2 and Halo 3. Original removes the overri
 
 **All built-in water** uses the surfaces listed by the game for the current area. It preserves placed surfaces and other areas and takes one undo step. **New water** is a preference for the open water document. It resets to Original on a document change. Each drag saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
 
+The API also accepts `water.tool {"built_in_style":"freshwater"}` for the loaded area. This retains each part’s own ripple and reflection images. The bed stays visible in shallow water and fades into blue-green with depth. Use Original to clear the treatment.
+
 The panel lists the package style beside each surface. A built-in row's tooltip reports the style the game last loaded, which can differ while the world reloads or when another package sets a style. Studio reads these rows from `water.state` and drops answers for other maps.
 
 A built-in water can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`). A click that hits no placed surface and draws none leaves its ray in `Water::pick_ray`, for the game to say which built-in water it meets.
@@ -86,7 +88,7 @@ styles:
   bsp:000000af:3: halo1
 ```
 
-`rect` is `[x0, y0, x1, y1]` in world units with `x0 < x1` and `y0 < y1`, at least 0.05 a side; `height` and the corners are within 4096 world units of the origin; a document holds at most 64 surfaces with unique ids of letters, digits, `-` and `_`. `level_packs::water_authored::Doc::parse` refuses anything else by surface, and the `water` builder (`workspace::water`) runs the same check. `styles` maps `placed:<id>` or a built-in water's id (`bsp:<checksum, 8 lower-case hex>:<index>`) to `halo1`, `halo2` or `halo3`. Every edit writes the file first, through `package_doc::put_item_file`; an edit that cannot be written is not made.
+`rect` is `[x0, y0, x1, y1]` in world units with `x0 < x1` and `y0 < y1`, at least 0.05 a side; `height` and the corners are within 4096 world units of the origin; a document holds at most 64 surfaces with unique ids of letters, digits, `-` and `_`. `level_packs::water_authored::Doc::parse` refuses anything else by surface, and the `water` builder (`workspace::water`) runs the same check. `styles` maps `placed:<id>` or a built-in water's id (`bsp:<checksum, 8 lower-case hex>:<index>`) to `halo1`, `halo2` or `halo3`. Built-in parts also support `freshwater`. Every edit writes the file first, through `package_doc::put_item_file`; an edit that cannot be written is not made.
 
 ## In the game
 

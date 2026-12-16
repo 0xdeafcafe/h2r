@@ -331,6 +331,11 @@ fn all_built_in_water_changes_only_the_loaded_area_in_one_step() {
     call(&mut api, &mut app, m::WATER_TOOL, json!({"select":second,"style":"halo2"}));
     call(&mut api, &mut app, m::WATER_ADD, json!({"rect":[0,0,2,2],"height":0,"style":"halo1"}));
     let before = on_disk(&file);
+    let lake = call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"freshwater"}));
+    assert_eq!(lake["built_in"][0]["style"], "freshwater");
+    assert_eq!(lake["style"], "halo1");
+    assert!(app.water_undo_redo(true));
+    assert_eq!(on_disk(&file), before);
     app.water.reload_outbox = false;
     let edited = call(&mut api, &mut app, m::WATER_TOOL, json!({"built_in_style":"halo3"}));
     assert!(app.water.reload_outbox);

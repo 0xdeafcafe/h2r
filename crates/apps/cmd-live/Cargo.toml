@@ -39,6 +39,7 @@ mappack-layout.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
 # `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.
 light-bake = { workspace = true, optional = true }
+geometry-edit = { path = "../../tools/geometry-edit", optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, optional = true }
 # `h2 flood-pod`: Firefight's Flood pod put into a map to look at.
 forge = { workspace = true, optional = true }
@@ -90,7 +91,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:level-geo", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:level-geo", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:geometry-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

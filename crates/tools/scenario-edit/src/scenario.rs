@@ -1915,7 +1915,8 @@ impl Scenario {
 
     /// A new element for a block: a copy of element `like` if given, else a
     /// zeroed element whose palette index is the palette's first entry
-    /// (when it has one) and whose name index is -1. The position, when
+    /// (when it has one) and whose name index is -1. Fresh scenery gets
+    /// an editor identity in the placement header. The position, when
     /// given, is written to the position field.
     pub fn new_entry(
         &self,
@@ -1936,6 +1937,22 @@ impl Scenario {
                 if let Some(f) = block.def.field("name index") {
                     let o = f.offset as usize;
                     e[o..o + 2].copy_from_slice(&(-1i16).to_le_bytes());
+                }
+                if kind == BlockKind::Scenery {
+                    // The palette selects the model, not the object's runtime
+                    // type. Zero here is a biped from the structure BSP.
+                    let used: std::collections::BTreeSet<_> = self.blocks.iter()
+                        .filter(|b| b.def.object_type.is_some())
+                        .flat_map(|b| &b.entries)
+                        .map(|row| u32::from_le_bytes(row[0x28..0x2c].try_into().unwrap()))
+                        .collect();
+                    let id = (1..=i32::MAX as u32)
+                        .find(|id| !used.contains(id))
+                        .ok_or(Error::Invalid("no free scenario object ID"))?;
+                    e[0x28..0x2c].copy_from_slice(&id.to_le_bytes());
+                    e[0x2e] = block.def.object_type.unwrap() as u8;
+                    e[0x2f] = 1; // editor
+                    e[0x32..0x34].copy_from_slice(&(-1i16).to_le_bytes()); // no folder
                 }
                 e
             }

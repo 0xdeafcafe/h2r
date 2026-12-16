@@ -1836,6 +1836,7 @@ dependencies = [
  "font",
  "forge",
  "forge-doc",
+ "geometry-edit",
  "gfx",
  "gltf",
  "h1-assets",

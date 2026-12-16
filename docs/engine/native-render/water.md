@@ -134,6 +134,8 @@ A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add 
 
 ### Presets
 
+The `freshwater` treatment for built-in parts (`game_render::native_water_authored::surfaces::freshwater`) keeps each source look’s maps and mesh. It layers a finer ripple from the same slope image over the original and uses refraction mode 1. Scene depth controls absorption from shore to deep water. It adds no displacement or simulation volume.
+
 Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |

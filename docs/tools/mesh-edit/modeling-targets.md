@@ -86,6 +86,8 @@ source block `encode(decode(block))` is the block.
   and its `2n` table (`h1_convert::structure::visibility_mopp`, checked by
   `check_visibility`), part spheres and boxes, cluster bounds. The
   cluster's predicted resources stay, since no material is added.
+  A repainted triangle moves to the existing part for its new material.
+  The writer refuses a move when no part or several parts use that material.
   Built in `geometry_edit::grow`: a part left with no face is dropped,
   a new vertex starts from the bytes of a source vertex at the same mesh
   vertex (so the incident light stream carries over), the code and table

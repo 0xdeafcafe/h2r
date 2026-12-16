@@ -8,12 +8,12 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::water::{checked_style, placed_key};
+use crate::app::water::{checked_builtin_style, checked_style, placed_key};
 
 const TOOL: MethodDef = def(
     m::WATER_TOOL,
     "Choose the Water tool, a surface or a water style. `on` opens or closes the tool. `picker` opens or closes the look dialog. `look` sets the look for new water and the selected placed surface. `select` picks a placed or built-in id, or an empty string clears selection. `style` changes the selected surface. Use `new_style` alone for future rectangles or `built_in_style` alone for every built-in surface listed in this area. Each edit is one undo step. Answers water.list. NO_DOCUMENT with no open level, INVALID_PARAMS for missing targets or unknown styles. See docs/apps/studio/water.md",
-    r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface or built-in id; \"\" picks none)","style?":"original|halo1|halo2|halo3","new_style?":"original|halo1|halo2|halo3","built_in_style?":"original|halo1|halo2|halo3"}"#,
+    r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface or built-in id; \"\" picks none)","style?":"original|halo1|halo2|halo3","new_style?":"original|halo1|halo2|halo3","built_in_style?":"original|halo1|halo2|halo3|freshwater"}"#,
     r#"{"on":"boolean","picker":"boolean","selected":"string|null","builtin_selected":"string|null","source":"placed|built_in|null","style":"string|null","new_style":"string","built_in":"[{id,look,centre,style,loaded_style}]","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look,style}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{"on":true}"#,
 );
@@ -176,7 +176,10 @@ fn tool(app: &mut App, p: &P) -> Reply {
     let style = p.opt_str("style")?;
     let new_style = p.opt_str("new_style")?;
     let built_in_style = p.opt_str("built_in_style")?;
-    for s in [style, new_style, built_in_style].into_iter().flatten() {
+    if let Some(s) = built_in_style {
+        checked_builtin_style(s).map_err(invalid)?;
+    }
+    for s in [style, new_style].into_iter().flatten() {
         checked_style(s).map_err(invalid)?;
     }
     if (new_style.is_some() || built_in_style.is_some())

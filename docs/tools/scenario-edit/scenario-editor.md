@@ -225,7 +225,8 @@ in `edit.rs`) follow the placement rules of §6:
   back exactly. `Scenario::add(block, bytes)` appends one element;
   `new_entry(block, like, position)` makes one (a copy of `like`, or
   zeroed with the palette's first entry and name index -1) with its
-  position set.
+  position set. A fresh scenery row also has its own object ID, scenery
+  type, editor source and folder index -1. A zero type identifies a biped.
 - `History` applies `Command`s (one or more `Op`s: set, remove, add) with
   undo and redo. A command that fails part-way is rolled back. Commands
   of field sets with the same merge key in a row (one drag, or typing

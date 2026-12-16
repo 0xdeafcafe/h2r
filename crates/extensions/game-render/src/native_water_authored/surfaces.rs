@@ -57,6 +57,33 @@ pub(super) fn pick(rows: &[BuiltIn], eye: Point, dir: Point) -> Value {
         .map_or(Value::Null, |(distance, id)| json!({"id":id,"distance":distance}))
 }
 
+/// Retain the level's bump and reflection images. The depth pass measures
+/// the actual distance to the bed, including on a continuous lake/river part.
+fn freshwater(source: &Look) -> Look {
+    use level_packs::water_pack::param as q;
+    let mut look = source.clone();
+    look.options.refraction = 1;
+    look.options.watercolor = 0;
+    look.options.bank_alpha = 0;
+    let p = &mut look.params;
+    p[q::REFRACTION_TEXCOORD_SHIFT] = 0.045;
+    p[q::REFRACTION_DEPTH_DOMINANT_RATIO] = 0.81;
+    p[q::REFRACTION_EXTINCT_DISTANCE] = 1800.0;
+    p[q::WATER_MURKINESS] = 1.15;
+    p[q::WATER_COLOR_PURE..q::WATER_COLOR_PURE + 3].copy_from_slice(&[0.035, 0.21, 0.25]);
+    p[q::WATERCOLOR_COEFFICIENT] = 1.0;
+    p[q::REFLECTION_COEFFICIENT] = 0.58;
+    p[q::FRESNEL_COEFFICIENT] = 0.034;
+    p[q::SLOPE_RANGE..q::SLOPE_RANGE + 2].fill(0.37);
+    p[q::WAVE_HEIGHT_AUX] = 0.49;
+    p[q::LAYER..q::LAYER + q::LAYERS * q::LAYER_FLOATS].fill(0.0);
+    // Cross the main current with a finer layer of the same ripple image.
+    p[q::LAYER..q::LAYER + q::LAYER_FLOATS]
+        .copy_from_slice(&[2.17, 3.13, 0.31, 0.14, -0.024, 0.017, 0.46]);
+    p[q::SLOPE_SCROLL..q::SLOPE_SCROLL + 2].copy_from_slice(&[-0.031, -0.006]);
+    look
+}
+
 /// Bind each requested material just once. Keep original look indices stable,
 /// including when a package references a look on another surface.
 pub(super) fn apply(
@@ -92,13 +119,27 @@ pub(super) fn apply(
         known.insert(style.clone(), (index, wave));
         Some((index, wave))
     };
+    let mut fresh = BTreeMap::new();
     for (i, s) in pack.surfaces.iter_mut().enumerate() {
         let id = format!("bsp:{:08x}:{i}", pack.structure_checksum);
         let Some(original) = pack.looks.get(usize::from(s.look)) else {
             continue;
         };
         let mut row = BuiltIn::new(id, original.name.clone(), s);
-        if let Some((look, wave)) = preset(&row.id, &mut pack.looks, &mut done.skipped) {
+        if doc.styles.get(&row.id).is_some_and(|s| s == "freshwater") {
+            if let Some(&index) = fresh.get(&s.look) {
+                s.look = index;
+            } else if let Ok(index) = u16::try_from(pack.looks.len()) {
+                pack.looks.push(freshwater(original));
+                fresh.insert(s.look, index);
+                s.look = index;
+            } else {
+                done.skipped.push(format!("{}: too many water looks", row.id));
+                built.push(row);
+                continue;
+            }
+            row.style = "freshwater".into();
+        } else if let Some((look, wave)) = preset(&row.id, &mut pack.looks, &mut done.skipped) {
             paint(s, look, wave);
             row.style.clone_from(&doc.styles[&row.id]);
         }
@@ -227,6 +268,16 @@ mod tests {
         let mut restored = original.clone();
         apply(&mut restored, &authored::Doc::default(), &plain);
         assert_eq!(restored, original);
+    }
+
+    #[test]
+    fn freshwater_keeps_the_level_maps_and_enables_bed_depth() {
+        let (source, _, _) = styles::make("halo2", KEYS).unwrap();
+        let lake = freshwater(&source);
+        assert_eq!(lake.maps, source.maps);
+        assert_eq!(source.options.refraction, 2);
+        assert_eq!(lake.options.refraction, 1);
+        assert!(lake.params[level_packs::water_pack::param::WATER_MURKINESS] > 0.);
     }
 
     #[test]

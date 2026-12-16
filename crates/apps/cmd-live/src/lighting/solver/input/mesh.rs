@@ -1,17 +1,14 @@
 //! Link only triangles sharing an indexed chart edge. Packed neighbours
 //! in the page may be on entirely different walls.
 use super::{Triangle, Vertex, VertexRun};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use map::{Map, TagId};
 use scenario_edit::geometry::{add, cross, dot, sub};
 use std::{
     collections::{BTreeSet, HashMap},
     io::{Read, Seek},
 };
-use tags::{
-    collision::{Bsp, Child},
-    geometry::TagView,
-};
+use tags::collision::{Bsp, Child};
 
 pub(in crate::lighting) struct ClusterLookup {
     tree: Bsp,
@@ -20,38 +17,18 @@ pub(in crate::lighting) struct ClusterLookup {
 
 impl ClusterLookup {
     pub(in crate::lighting) fn read<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Self> {
-        let address = map
-            .tag(bsp)?
-            .location
-            .context("BSP has no payload")?
-            .address;
-        let bytes = map.read_tag_bytes(bsp)?;
-        let view = TagView::new(&bytes, address);
-        let root = view.at(0, 0x34)?;
-        let collisions = view.block(root, 0x14, Bsp::STRUCTURE_SIZE)?;
-        ensure!(
-            collisions.len() == 1,
-            "expected one structure collision BSP for the sky lookup"
-        );
-        let base = u32::from_le_bytes(root[0x18..0x1c].try_into()?);
-        let tree = Bsp::decode_structure(
-            &bytes,
-            address,
-            base.checked_sub(address)
-                .context("invalid collision BSP pointer")? as usize,
-        )?;
-        // Structure leaves parallel the collision leaves. The engine's
-        // location query indexes this 8-byte table with its leaf number.
-        let clusters: Vec<_> = view
-            .block(root, 0x2c, 8)?
-            .into_iter()
+        // Studio can relocate grown collision arrays and the parallel leaf
+        // table into ordinary metadata. Resolve each pair in its own space.
+        let level = geometry_edit::level_collision::read(map, bsp)?.level;
+        let clusters = level
+            .leaves
+            .chunks_exact(8)
             .map(|r| i16::from_le_bytes([r[0], r[1]]))
             .collect();
-        ensure!(
-            clusters.len() == tree.leaves.len(),
-            "collision/structure leaf count mismatch"
-        );
-        Ok(Self { tree, clusters })
+        Ok(Self {
+            tree: level.bsp,
+            clusters,
+        })
     }
 
     pub(in crate::lighting) fn cluster(&self, p: [f32; 3]) -> Option<usize> {

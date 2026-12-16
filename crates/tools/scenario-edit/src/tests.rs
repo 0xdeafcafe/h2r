@@ -1884,6 +1884,19 @@ fn remove_and_add_through_history_undo_exactly() {
 }
 
 #[test]
+fn fresh_scenery_is_an_editor_object_not_a_biped() {
+    let mut s = read(fixture());
+    let kind = BlockKind::Scenery;
+    let first = s.new_entry(kind, None, None).unwrap();
+    assert_eq!(&first[0x2e..0x30], &[6, 1]);
+    assert_eq!(&first[0x32..0x34], &[0xff, 0xff]);
+    let id = first[0x28..0x2c].to_vec();
+    s.add(kind, first).unwrap();
+    let next = s.new_entry(kind, None, None).unwrap();
+    assert_ne!(id, next[0x28..0x2c]);
+}
+
+#[test]
 fn new_entries_and_add_limits() {
     let mut s = read(fixture());
     // Zeroed, with the palette's first item and no name.
