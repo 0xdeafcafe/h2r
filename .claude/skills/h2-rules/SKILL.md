@@ -1,6 +1,6 @@
 ---
 name: h2-rules
-description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/game-types and /v1/variants routes.
+description: Use when writing, checking, testing or shipping a game type script in the rules language, a `.rules` file, a rules scenario, a game variant or a `.h2variant` file. Covers h2 rules check/build/run/sim/caps/builtin/lsp/editors, the VS Code and Zed extensions, h2 variants port, capabilities and requires, the tick budget, Studio's script editor and reloading a script into a running game (rules.reload), and Live's /v1/game-types routes (game types, their presets as variants, visibility and delete).
 ---
 
 # Write, test and ship a game type script
@@ -295,12 +295,10 @@ client address, refilled at 2 a second (429 past it).
 | `POST /v1/game-types/simulate` `{source, players, teams, seed, matches}` | none | generated matches: `{ok, teams, summary, rows, match}`; `match` holds the first seed's `scenario` (the run's shape) and `trace`; a batch costs 2 tokens and 1 more per further 25 matches |
 | `POST /v1/game-types/ide` `{source, op, line, character}` | none | one editor answer (complete, hover, signature, definition, references, tokens, symbols, format, diagnostics) |
 | `GET /v1/game-types/builtin` | read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports, then the examples (`example: true`, `engine` their record's engine) |
-| `POST /v1/game-types` `{source, modules?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets; 201 new, 200 when its author publishes it again with other presets, `saved: false` when nothing changed |
-| `GET /v1/game-types/{hash}`, `/{hash}/ir`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with its presets, the blob, a preset's `.h2variant`, an author's list |
-| `POST /v1/variants/bundle` `{script_hash or source, name, description, options}` | none | `{id, file_name, bundle}`, unpublished |
-| `POST /v1/variants/from-script` (same body, plus `visibility`) | token, `content.write` | builds and publishes; 201 |
-| `POST /v1/variants` `{bundle, visibility}` | token, `content.write` | publishes a `.h2variant`; or `{name, description, record_hex, script_hash}` |
-| `GET /v1/variants/{id}`, `/{id}/h2variant`, `GET /v1/variants?author=`; `DELETE /v1/variants/{id}` | read; delete by author | read, download, remove |
+| `POST /v1/game-types/h2variant` `{source, modules?, preset?}` | none | `{id, file_name, bundle}`: a preset's `.h2variant` (or the script's own variant), unpublished |
+| `POST /v1/game-types` `{source, modules?, visibility?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets (its variants); `public` (default) or `unlisted`; 201 new, 200 when its author publishes it again with other presets or visibility, `saved: false` when nothing changed |
+| `GET /v1/game-types/{hash}`, `/{hash}/ir`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with each preset as a variant in words (`variants`) and `eligible`, the blob, a preset's `.h2variant`, an author's list (unlisted ones to the author's `read` token) |
+| `DELETE /v1/game-types/{hash}` | token, `content.write`; its author or an admin | takes the game type down, its presets' files with it |
 
 Live's run scenario is `{players: [{slot, team, lives, unit}], teams,
 variant: {field: n}, map: [{label, object, number, placement, team, class}],
@@ -320,14 +318,14 @@ whose map fails the script's labels answers `{ok: false, errors: [],
 map: [text]}`; the check's `report.labels` and `report.minimal` say what
 a map needs.
 
-`options` in `from-script` and `bundle` maps an option's name to a number,
-a bool or an enum value's name; an omitted one takes its default; an
-unknown name or out-of-range value is 400. A check that is `ok` lists the
-options for this form. A published `Variant` lists `eligible`, the kinds
-of game its script may play in. A variant name is 1 to 31 characters with no
-leading or trailing space and no `|`; a description is at most 150; an
-account publishes at most 200. Full reference:
-[docs/live/live-server/api/live-api.md](../../../docs/live/live-server/api/live-api.md#rules-scripts).
+A variant on Live is a preset of a published game type: to add, change
+or remove one, edit its `preset` block and publish the file again; a
+preset's visibility and delete are its game type's. A check that is `ok`
+lists the script's options, which a preset sets by name. A preset name is
+1 to 31 characters with no `|`; an `about` is at most 150; an account
+keeps at most 200 game types. Elsewhere a preset is named `<game
+type>/<preset>` (`slayer/SWAT`). Full reference:
+[docs/live/live-server/api/live-api-rules.md](../../../docs/live/live-server/api/live-api-rules.md#game-types).
 
 ## Edit it in Studio, reload it into a game
 
