@@ -51,7 +51,10 @@ fn with_package(root: &std::path::Path) -> App {
     );
     save(&mut api, &mut app, &format!("rules \"{LONG}\" 1\ntype slayer\nuses slayer\n"));
     let broken = save(&mut api, &mut app, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n");
-    std::fs::write(&broken, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n\non score(p) {\n    // A line longer than the error view is wide, so its lines scroll sideways in their well rather than run past it, with the caret kept in sight\n").unwrap();
+    // The error at the end of a line longer than the error view is wide:
+    // the well scrolls sideways to keep its caret in sight.
+    let long = format!("    if {}p != none {{ score(p, 1) ]", "p != none && ".repeat(16));
+    std::fs::write(&broken, format!("rules \"Broken rush\" 1\ntype slayer\nuses slayer\n\non score(p) {{\n{long}\n}}\n")).unwrap();
     app.dispatch(Action::GameSetup(SetupAction::ContentRefresh));
     app
 }

@@ -134,9 +134,11 @@ pub fn lens(ui: &Ui, app: &mut App, fonts: &Fonts, st: &mut PresetsUi, dialogs: 
         return;
     }
     let listed = app.presets_listed();
+    let all = app.presets_parsed().presets.clone();
+    let counts = shown_values(app, &all);
     let avail = ui.content_region_avail();
     let list_w = (avail[0] * 0.26).clamp(200.0, 280.0);
-    theme::inset_pane(ui, "##presets-list", [list_w, 0.0], || list(ui, app, &listed, dialogs, actions));
+    theme::inset_pane(ui, "##presets-list", [list_w, 0.0], || list(ui, app, &listed, counts.as_deref(), dialogs, actions));
     drawer::beside(ui);
     theme::inset_pane(ui, "##presets-form", [0.0, 0.0], || {
         if listed.is_empty() {
@@ -159,8 +161,19 @@ pub fn lens(ui: &Ui, app: &mut App, fonts: &Fonts, st: &mut PresetsUi, dialogs: 
 }
 
 /// The widest the error view goes: the message, Go to line at its right
-/// and the lines under it read as one block, not spread over the lens.
-const ERROR_W: f32 = 760.0;
+/// and the lines under it read as one block, not spread over the lens,
+/// while a long line has the room it can get.
+const ERROR_W: f32 = 1200.0;
+/// The excerpt's code size: larger than the log's, so the line and its
+/// caret read at a glance.
+const EXCERPT_SIZE: f32 = 15.0;
+
+thread_local! {
+    /// Where the excerpt last put the caret in sight: the error's line
+    /// and column and the well's width. Another diagnostic or a resize
+    /// scrolls it back into sight; a scroll of the reader's own stays.
+    static EXCERPT_AT: std::cell::Cell<Option<(u32, u32, i32)>> = const { std::cell::Cell::new(None) };
+}
 
 /// The script's first error, before anything else: what it is and where,
 /// the lines it is on, and Go to line, which shows it in the Rules lens.
@@ -209,12 +222,13 @@ fn byte_at(text: &str, line: u32, col: u32) -> usize {
 /// The script's lines up to `line`, numbered, in the code font: the
 /// error's own bright with a caret under `col`, the ones before it dim.
 /// The well is the column's width; a line longer than it scrolls
-/// sideways in it, opened with the caret in sight.
+/// sideways in it, with the caret brought into sight when it opens, when
+/// the error moves and when the width changes ([`EXCERPT_AT`]).
 fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
     let lines: Vec<&str> = text.split('\n').collect();
     let last = (line as usize).min(lines.len()).max(1);
     let first = last.saturating_sub(EXCERPT_BEFORE as usize).max(1);
-    let _font = ui.push_font(fonts.code);
+    let _font = ui.push_font_with_size(Some(fonts.code), EXCERPT_SIZE);
     let number_w = ui.calc_text_size(format!("{last}"))[0] + 16.0;
     let widest = (first..=last).map(|n| ui.calc_text_size(lines.get(n - 1).copied().unwrap_or(""))[0]).fold(0.0, f32::max);
     let w = ui.content_region_avail()[0];
@@ -241,8 +255,10 @@ fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
                 let at = left + number_w + ui.calc_text_size(&before)[0];
                 ui.set_cursor_pos([at, ui.cursor_pos()[1]]);
                 ui.text_colored(theme::ERROR, "^");
-                if ui.is_window_appearing() && at + pad > w {
-                    ui.set_scroll_x((at + pad * 4.0 - w).max(0.0));
+                let key = (line, col, w.round() as i32);
+                if ui.is_window_appearing() || EXCERPT_AT.with(std::cell::Cell::get) != Some(key) {
+                    EXCERPT_AT.with(|c| c.set(Some(key)));
+                    ui.set_scroll_x(if at + pad > w { (at + pad * 4.0 - w).max(0.0) } else { 0.0 });
                 }
             }
         }
@@ -278,20 +294,25 @@ fn start_menu(ui: &Ui, listed: &[presets::Listed], dialogs: bool, actions: &mut 
     }
 }
 
-/// The presets, a row each with how many values it sets; New and Start
-/// from under them while there is one (with none, the form's empty state
-/// holds them).
-fn list(ui: &Ui, app: &App, listed: &[presets::Listed], dialogs: bool, actions: &mut Vec<Action>) {
+/// The presets, a row each with how many values it changes, counted as the
+/// form's Changed counts them (`counts`; while the form has no record, the
+/// values its text sets); New and Start from under them while there is one
+/// (with none, the form's empty state holds them).
+fn list(ui: &Ui, app: &App, listed: &[presets::Listed], counts: Option<&[Shown]>, dialogs: bool, actions: &mut Vec<Action>) {
     drawer::section(ui, "Presets", Some(listed.len()));
     if listed.is_empty() {
         controls::readout(ui, "None yet", Some(theme::FAINT));
         return;
     }
     let selected = app.game_setup.presets.selected.clone();
-    for p in listed {
+    for (i, p) in listed.iter().enumerate() {
         let on = selected.as_deref() == Some(p.name.as_str());
         let id = format!("{}###preset-{}", p.name, p.name);
-        let meta = p.values_text();
+        let meta = match counts.and_then(|c| c.get(i)) {
+            Some(s) if s.changed == 0 => "No changes".to_owned(),
+            Some(s) => format!("{} changed", s.changed),
+            None => p.values_text(),
+        };
         let mut row = drawer::Row::new(&id, &p.name).meta(&meta, theme::FAINT).selected(on);
         if let Some(about) = &p.about {
             row = row.tip(about);
@@ -356,7 +377,7 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         states::empty(ui, "Select a preset. Its values show here");
         return;
     };
-    let shown = shown_values(app, &p);
+    let shown = shown_values(app, std::slice::from_ref(&p)).map_or_else(Shown::default, |s| s[0]);
     head(ui, app, &p, shown, dialogs, st, actions);
     let labels = form_labels(app);
     let fields: Vec<(&str, &str)> = labels.iter().map(|l| (l.as_str(), "")).collect();
@@ -393,19 +414,26 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         return;
     }
     if let Some(note) = app.game_setup.presets.note {
-        let pressed = if note == editor_core::variant_sources::NO_DISC {
-            controls::notice(
-                ui,
-                icon::INFO,
-                "Built-in settings",
-                "A disc gives the game's own names and ranges",
-                Some("Open disc or map\u{2026}###preset-open-disc"),
-            )
+        // One line, so the settings stay in sight on a short window.
+        let (text, action) = if note == editor_core::variant_sources::NO_DISC {
+            ("Built-in settings: a disc gives the game's own names and ranges", Some("Open disc or map\u{2026}###preset-open-disc"))
         } else {
-            controls::notice(ui, icon::INFO, "Settings", note, None)
+            (note, None)
         };
-        if pressed {
-            states::press_fix(Fix::OpenSource);
+        let text = format!("{} {text}", icon::INFO);
+        let gap = ui.clone_style().item_spacing()[0];
+        let button_w = action.map_or(0.0, |a| theme::action_width(ui, a, ButtonKind::Ghost) + gap);
+        let shown = theme::fit(ui, &text, (ui.content_region_avail()[0] - button_w).max(8.0));
+        ui.align_text_to_frame_padding();
+        ui.text_colored(theme::INFO, &shown);
+        if shown != text && ui.is_item_hovered() {
+            ui.set_item_tooltip(controls::tooltip(&text));
+        }
+        if let Some(a) = action {
+            ui.same_line();
+            if theme::button(ui, a, ButtonKind::Ghost) {
+                states::press_fix(Fix::OpenSource);
+            }
         }
         ui.spacing();
     }
@@ -426,32 +454,36 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
     options(ui, app, &p, cols, st, actions);
 }
 
-/// How many values the form shows: with All (the named settings of the
-/// record and the script's options), and with Changed (those the preset
-/// sets). A value the preset sets that no source names is in neither:
-/// `p.len()` less the Changed count.
-fn shown_values(app: &mut App, p: &rules::preset::Preset) -> Shown {
+/// How many values the form shows for each of `presets`: with All (the
+/// named settings of the record and the script's options), and with
+/// Changed (those the preset sets). A value the preset sets that no source
+/// names is in neither: `p.len()` less the Changed count. The list's rows
+/// and the form's Changed say the same count. None while the form has no
+/// record to count against.
+fn shown_values(app: &mut App, presets: &[rules::preset::Preset]) -> Option<Vec<Shown>> {
     let ir = app.presets_parsed().ir.clone();
-    let Some(e) = app.game_setup.presets.editor() else { return Shown::default() };
-    let Some(v) = e.current() else { return Shown::default() };
-    let set = presets::preset_setting_ids(p, v.game_type().engine() as u8);
-    let mut shown = Shown::default();
-    for page in e.schema().pages_for(v.game_type()) {
-        for id in &page.settings {
-            if e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(*id, &d.title)) && v.get(*id).is_some() {
-                shown.all += 1;
-                shown.changed += usize::from(set.contains(&id.0));
-            }
-        }
-    }
-    if let Some(ir) = ir {
-        for o in variants::panel::script_view(&ir, v).options {
-            shown.all += 1;
-            shown.changed += usize::from(p.options.iter().any(|(n, _)| *n == o.name));
-        }
-    }
-    shown.unshown = p.len().saturating_sub(shown.changed);
-    shown
+    let e = app.game_setup.presets.editor()?;
+    let v = e.current()?;
+    let engine = v.game_type().engine() as u8;
+    let named: Vec<u32> = e
+        .schema()
+        .pages_for(v.game_type())
+        .into_iter()
+        .flat_map(|page| page.settings)
+        .filter(|id| e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(*id, &d.title)) && v.get(*id).is_some())
+        .map(|id| id.0)
+        .collect();
+    let options: Vec<String> = ir.map(|ir| variants::panel::script_view(&ir, v).options.into_iter().map(|o| o.name).collect()).unwrap_or_default();
+    Some(
+        presets
+            .iter()
+            .map(|p| {
+                let set = presets::preset_setting_ids(p, engine);
+                let changed = named.iter().filter(|id| set.contains(id)).count() + options.iter().filter(|o| p.options.iter().any(|(n, _)| n == *o)).count();
+                Shown { all: named.len() + options.len(), changed, unshown: p.len().saturating_sub(changed) }
+            })
+            .collect(),
+    )
 }
 
 /// The form's counts: [`shown_values`].
@@ -519,11 +551,18 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, shown: Shown, dialogs: bo
             st.delete = true;
         }
     }
-    // What it changes, in words, cut to the line (whole on hover).
+    // What it changes, in words, in at most two lines, the second cut
+    // (whole on hover).
     let summary = presets::preset_summary(p);
     let line = if summary.is_empty() { "Changes nothing: every value is the game type's own".to_owned() } else { summary.clone() };
-    let shown = controls::fit_text(ui, &line, ui.content_region_avail()[0]);
-    ui.text_colored(theme::DIM, &shown);
+    let (first, second) = crate::ui::game_content::two_lines(ui, &line, ui.content_region_avail()[0]);
+    let shown = if second.is_empty() { first.clone() } else { format!("{first} {second}") };
+    ui.group(|| {
+        ui.text_colored(theme::DIM, &first);
+        if !second.is_empty() {
+            ui.text_colored(theme::DIM, &second);
+        }
+    });
     if shown != line && ui.is_item_hovered() {
         ui.set_item_tooltip(controls::tooltip(&line));
     }

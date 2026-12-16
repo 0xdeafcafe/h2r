@@ -60,10 +60,11 @@ Game type page: Slayer, Presets lens
 | ⚔ Slayer  Built-in game type                  [Rules|Presets]  [Save a copy]  |
 | Unsaved changes · Saves a copy to rules/slayer.rules in Local scratch         |
 | Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
-| ▌SWAT       11 values │ Shields: None · Starting weapon: Battle Rifle · Mot… |
-|  Duel        5 values │ Name          [SWAT              ]                    |
+| ▌SWAT      11 changed │ Shields: None · Starting weapon: Battle Rifle ·      |
+|  Duel       5 changed │ Motion sensor off · Score to win: 50 · Time limit…   |
+|                       │ Name          [SWAT              ]                    |
 | [+ New preset]        │ About         [No shields, no motion sensor…     ]    |
-| [Start from…]         │ ⓘ Built-in settings          [Open disc or map…]      |
+| [Start from…]         │ ⓘ Built-in settings: a disc gives… [Open disc or map…]|
 |                       │ ⌄ Match options 5                                      |
 |                       │▌Score to win  [50] ················ ↺ Game type: 25  |
 |                       │ Time limit (seconds) [480]  8 minutes                  |
@@ -270,9 +271,10 @@ The page head (`ui::game_content::head`) carries the filter, **All**,
 **Built in**, **Examples** and **Packages** with their counts
 (`SetupAction::ContentOrigin`), the search and **Refresh**; the stat line
 under it counts the game types, their presets, those in playlists and
-those that don't build, and what is shown out of what the filter holds
-(**0 of 3 in your packages**), or **n of all shown** while a search
-narrows **All**. The head and the list share one column, at most 1600
+those that don't build. Under a filter or a search it counts what is
+shown: **0 of 3 in your packages**, or **0 of 30 game types** while a
+search narrows **All**, then the shown rows' presets and marks, no
+presets for none. The head and the list share one column, at most 1600
 points wide (`COLUMN_W`; the head a `controls::page_column`, the list a
 `theme::fixed_pane` of the same width), so the commands end where the
 data does. Under **All** the rows are grouped by where they
@@ -282,9 +284,9 @@ rows alone. The columns:
 
 | Column | Shows |
 |---|---|
-| Name | the game type's title, cut in the middle to its column (names that share a start keep the ends that tell them apart) with the whole as its tooltip; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
-| From | the package's id; under **All**, empty for a built-in or example row, as its group's heading says it, and **Built in** or **Example** under a filter; one width for every group so the columns line up |
-| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`), on two lines when one is too narrow for it, the second cut; a dash for neither |
+| Name | the game type's title, cut in the middle at word edges to its column (names that share a start keep the ends that tell them apart; `theme::fit_middle_words`) with the whole as its tooltip; under **All** a package's row adds its package faint where the whole name fits beside it; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
+| From | only under the **Packages** filter: the package's id. Elsewhere a group's heading or the filter says where a row is from |
+| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`), on two lines when one is too narrow for it (measured against the column's width before the table is drawn: `ui::game_content::about_width`), the second cut, the whole as its tooltip where either is; a dash for neither |
 | In playlists | only while the open playlist file names a preset of one of them: the entries that do, the first and how many more; a dash for none |
 | (unnamed) | the row's commands, in a column of their own so they never cover text |
 
@@ -361,8 +363,8 @@ is written back into that text (`Preset` → `rules::preset::render` →
 | Area | Holds |
 |---|---|
 | Head | the page head: the game type's name and kind, the lenses, **Save**; the status line under it |
-| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it sets faint at its right (its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
-| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in one line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560; a line wider than its field is whole on hover); with no disc a blue notice, **Built-in settings**, with **Open disc or map…**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it changes faint at its right (**11 changed**, counted as **Changed** counts the form's rows: `ui::game_presets::shown_values`; its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
+| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in at most two lines, the second cut (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560; a line wider than its field is whole on hover); with no disc one blue line, **Built-in settings: a disc gives the game's own names and ranges**, with **Open disc or map…** beside it; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
 
 **Changed** shows only the values the preset sets, every section holding
 one open, and counts what it shows (`game_presets::shown_values`): a
@@ -435,11 +437,12 @@ A source that does not build shows its first error before anything else
 (`game_presets::script_error`): a red band, **Line 6: expected `}`, found
 the end of the file**, with **Go to line 6**, which puts the Rules lens's
 cursor on the error (`RulesEditor::jump`) and shows that lens; under it
-the script's lines up to the error's, numbered, in the code font, a caret
-under its column. All of it stands in one column at most 760 points wide
-(`ERROR_W`), so **Go to line** sits beside the message; a line longer
-than the well scrolls sideways in it (`theme::code_pane`), opened with
-the caret in sight. The lens changes nothing until it builds. A file with
+the script's lines up to the error's, numbered, in the code font at 15 points
+(`EXCERPT_SIZE`), a caret under its column. All of it stands in one
+column at most 1200 points wide (`ERROR_W`), so **Go to line** sits
+beside the message; a line longer than the well scrolls sideways in it
+(`theme::code_pane`), with the caret brought into sight when it opens,
+when the error moves and when the width changes. The lens changes nothing until it builds. A file with
 no presets leaves the list quiet (**None yet**) and asks once, in the
 form's place: **No presets yet** with **New preset** and **Start from…**.
 
