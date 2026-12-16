@@ -684,7 +684,7 @@ impl Studio {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, pose) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose);
+        let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -697,7 +697,7 @@ impl Studio {
                 }
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
-            LinkPage::Imports => super::imports_page::draw(ui, app, dialogs),
+            LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
             LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).

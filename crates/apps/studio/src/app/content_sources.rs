@@ -559,6 +559,12 @@ impl App {
         self.set_content_for_test(found);
     }
 
+    /// Give level `stem` of the source at `path` a picture (shot tests).
+    #[cfg(test)]
+    pub(crate) fn level_picture_for_test(&mut self, path: &Path, stem: &str, picture: Picture) {
+        self.content.pictures.insert((path.to_path_buf(), stem.to_owned()), Some(Arc::new(picture)));
+    }
+
     /// An install in flight with `progress` (shot tests).
     #[cfg(test)]
     pub(crate) fn install_progress_for_test(&mut self, progress: Progress) {

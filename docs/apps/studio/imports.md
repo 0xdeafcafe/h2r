@@ -48,51 +48,64 @@ list column on the left (a third of the page, 300 to 480 pt; 42 % under
 map is. Times are local.
 
 Each map row has one full-width selection target and starts with a state
-dot: a green dot for converted, amber for out of date or converted with
-errors, red for failed, accent while converting, a ring for not converted.
-Its status text (only for a problem, with the gap counts) and its stem sit at
-the right. In a narrow list (under 22 lines wide) the stem and status move
-below the title. Hover a shortened row to see its full text.
+dot: green for converted, amber for out of date or converted with errors,
+red for failed, accent on the map being converted, a ring for a map that
+is not converted or is queued. After the title come two columns as wide as
+the longest in the list, so they hold still from row to row: the status
+(**Failed**, **Not converted**, **Queued**, the error and skipped counts)
+and the map's code. In a narrow list (under 22 lines wide) the code and
+status move below the title. Hover a row for its full text.
 
-A group opens
-when the search or **Problems only** changes, so a match is never behind a
-closed group; with no match the list says so and offers **Clear filters**.
+A group opens when the search or **Problems only** changes, so a match is
+never behind a closed group; with no match the list says so and offers
+**Clear filters**.
+
+A game with no source and no map has no list, search or switch: the page is
+one empty state with the folder Studio looked in and **Add Halo 3 source…**,
+which picks the disc folder.
 
 ## The overview
 
-With no map picked, the pane beside the list shows the game as a whole.
+With no map picked, the pane beside the list answers what can be used and
+what needs fixing.
 
 | Part | Shows |
 |---|---|
-| Notice | **Nothing converted yet** while the store holds none of the sources' maps and nothing converts |
-| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and **Convert** (**Update**, **Convert again**) at the right; **Convert** is the primary verb while nothing is converted. While a source converts its bar is the run's share and its command is off, with the reason. A failed conversion shows its cause under the block |
-| **Last conversion** card | the converter version, when the last import ended, how many maps are converted and the gaps across them |
-| Empty | no source and no map: **No Halo 3 maps yet**, what to add and **Open Games** |
+| Notice | **Nothing converted yet** while the store holds none of the sources' maps |
+| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and **Convert** (**Update**, **Convert again**) at the right; **Convert** is the primary verb while nothing is converted. While it converts its block says so and its command is off, with the reason |
+| **Needs attention** card | the maps with failures, errors, skipped tags or an out-of-date conversion, worst first, each a row that picks the map; the first eight, then **Show all** turns on **Problems only**. A map not converted yet is a count below, not a row |
+| **Last conversion** card | the converter version, when the last import ended and the gaps across the maps |
 
 The running band is the same for every conversion: a rail and the soft
-accent fill, what converts (**Converting Halo 3 (Xbox 360 disc)**) and
-its share at the right, a bar across the width (a sweep while the share is
-unknown) and the installer's latest line under it. A Campaign Evolved
-import shows its stage there. A refused command (the last refusal, or a
-failed import) is a red band under it with **Dismiss**.
+accent fill, what converts (**Converting Halo 3 (Xbox 360 disc)**) and its
+share at the right, one bar across the width (a sweep while the share is
+unknown) and under it the map in progress by its title with the number
+queued. The stat line says **Converting: 37 of 100** and keeps the last
+run's results as **last run: 12 converted**; the maps of the source show
+the one converting and the rest **Queued**. A refused command (the last
+refusal, or a failed import) is a red band under it with **Dismiss**.
 
 ## The picked map
 
-The pane's head holds the map's name, its stem and status, and its
-commands. The next valid step is the primary verb: **Open** once the map is
-converted or out of date, else **Convert**. Under the head:
+The pane opens with the map's picture (its loading screen when the game's
+files give one, else the game's poster), its name large, its code, group
+and source, and a verdict that answers whether it can be used: **Ready to
+open**, **Opens, but 4 tags could not be converted**, **Won't open: the
+conversion failed**, **Not converted yet**, or out of date. Under it the
+commands; the next valid step is the primary verb, **Open** once the map is
+converted, else **Convert**.
 
-| State | Shows |
-|---|---|
-| failed | a red band with the first error as the cause |
-| not converted | a notice: convert it to open the map |
-| converting | a notice: every map of the source converts together |
-| out of date | an amber band: update converts it again |
+A map cannot convert alone: the converters work per source. The command
+says what it converts (**Convert disc (14 maps)**, **Update disc**,
+**Convert disc again**) and a line under it says the whole disc converts,
+every map new or out of date.
 
-then the map's facts (code, group, what it was converted from), a line
-that says **Converted cleanly** when nothing was left out, or the gaps:
-the counts, then **Errors** and **Left out** with what each means, grouped
-by tag kind and folded closed.
+A failed map shows a band with what is missing and what to do (the source
+holds no level geometry; the converter could not write a shader) and the
+raw lines folded under **Technical details**. Then the gaps, split by what
+they mean: **Missing** (tags that could not be converted; open) and **Looks
+different** (dropped or changed on purpose; folded), each heading with its
+count and meaning beside it, grouped by tag kind.
 
 Select **Campaign Evolved** in the game filter. The importable levels list on the
 left; the list's first row, **Source browser**, shows the live inventory
