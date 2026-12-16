@@ -159,13 +159,18 @@ The stage and `pose.render` draw through the game's renderer
 with no game (`game-render` `native_objects_glue::host::HostObjects`,
 [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)),
 off the UI thread, once per map and object. It is placed at the origin in
-the page's pose (`HostPlacement::nodes`). Its layer-1 parts (the depth and
-accumulation pass that layer 3 tests `Equal`), its layer-3 parts, its
-layer-2 parts (Chief's visor, drawn after the lights) and its sorted
-layer-15 parts go through the game's planners
-(`HostObjects::stage_sorted`). The frame is drawn by `native_render::Renderer`
-through the graph and its post chain, then copied into a texture of the
-stage's own.
+the page's pose (`HostPlacement::nodes`).
+
+| Layer | Parts | When |
+|---|---|---|
+| 1 | the depth and accumulation pass layer 3 tests `Equal` | first |
+| 3 | the opaque parts | |
+| 2 | Chief's emblem (`mc_emblem`) | after the lights |
+| 15 | the sorted parts | last |
+
+Each goes through the game's planners (`HostObjects::stage_sorted`). The
+frame is drawn by `native_render::Renderer` through the graph and its post
+chain, then copied into a texture of the stage's own.
 
 ```text
  GameStage::route ── Loading ──────────► preview + "Preview quality while the game's renderer loads"
@@ -219,6 +224,15 @@ object cannot: its definition's, from the first initial permutation of
 each channel (`HostObjects::change_colours`). A character draws in its own
 colours, not the default colour's white. `pose.render`'s `parts.colours` names the
 colours drawn with.
+
+It carries the function values the character's shaders' animated
+properties read too (`HostObjects::set_emblem`). Chief's emblem reads the
+emblem names, which the game answers from the body's emblem at the base
+level's emblem callout (`bc970`). The stage answers them as the game does
+for a new profile's emblem (all zero), with the executable's names and
+constants (`HostEmblem`, read with its tables). A name the definition
+exports, or another level of the evaluator answers, is not given, and its
+draw is a named gap.
 
 ## Agent API
 

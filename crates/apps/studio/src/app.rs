@@ -2878,6 +2878,10 @@ impl App {
             // What the placed objects' lit programs fall back on
             // (docs/engine/native-render/objects/native-objects-host.md).
             self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
+            // What the Pose stage's character answers its emblem names with.
+            self.pose.host_emblem = game_render::native_objects_glue::host::HostEmblem::read(|va| {
+                xbe.bytes_at(va, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            });
             scenario_edit::native_view::ScenePalette::read(&xbe)
         })
         .map_err(|why| eprintln!("studio: no scene palette: {why}"))

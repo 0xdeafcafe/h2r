@@ -400,7 +400,7 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 }
 
 /// The stage by the game's renderer (docs/apps/studio/pose-studio.md,
-/// "Renderer"): lockout's Master Chief with his visor (a layer-2 part) and his
+/// "Renderer"): lockout's Master Chief with his emblem (a layer-2 part) and his
 /// change colours drawn and nothing of him left out; a turned arm moving the mesh in the
 /// game's picture; 04b_floodlab's containment door drawn by the game (its
 /// frame no black slab); and Chief by the game beside the preview
@@ -421,18 +421,11 @@ fn disc_pose_stage_by_the_game_renderer() {
     assert!(app.pose.character.as_ref().unwrap().name.contains("masterchief"));
     app.pose_reset(None).unwrap();
     let gaps = until_game(&mut h, app, "Master Chief");
-    assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
+    // The pictures first, so a failing run still leaves them.
     shot(&mut h, app, "pose-chief-game");
     let mut api = crate::api::Api::new();
     let rest = render(app, &mut api, "chief-game", "game");
-    assert_eq!(rest["quality"], "game", "{rest}");
-    // Chief's visor is a layer-2 shader (drawn after the lights), not a
-    // sorted (layer-15) one.
-    assert!(rest["parts"]["overlay"].as_u64().unwrap() > 0, "the visor (layer 2) draws: {rest}");
-    assert!(!rest["parts"]["colours"].is_null(), "Chief draws with his change colours: {rest}");
-    assert!(rest["gaps"].as_array().unwrap().is_empty(), "{rest}");
     let preview = render(app, &mut api, "chief-preview", "preview");
-    assert_eq!(preview["quality"], "preview", "{preview}");
     // Side by side: the game's picture, then the preview's.
     let read = |v: &serde_json::Value| crate::play::vr::read_png(v["png"].as_str().unwrap()).unwrap();
     let (([w, hh], game), (_, prev)) = (read(&rest), read(&preview));
@@ -445,6 +438,14 @@ fn disc_pose_stage_by_the_game_renderer() {
     let side = super::frame_shots::out_dir().join("pose").join("pose-chief-vs-preview.png");
     crate::headless::write_png(&side, &both, w * 2, hh).unwrap();
     eprintln!("pose shot: {}", side.display());
+    assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
+    assert_eq!(rest["quality"], "game", "{rest}");
+    // Chief's emblem (`mc_emblem`) is a layer-2 shader, drawn after the
+    // lights; its properties read the emblem names.
+    assert!(rest["parts"]["overlay"].as_u64().unwrap() > 0, "the emblem (layer 2) draws: {rest}");
+    assert!(!rest["parts"]["colours"].is_null(), "Chief draws with his change colours: {rest}");
+    assert!(rest["gaps"].as_array().unwrap().is_empty(), "{rest}");
+    assert_eq!(preview["quality"], "preview", "{preview}");
 
     // A turned arm moves the mesh in the game's picture.
     let forearm = bone(app, &["l", "forearm"]);

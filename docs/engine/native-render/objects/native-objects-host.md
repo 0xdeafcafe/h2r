@@ -80,6 +80,20 @@ permutation, halfway between its bounds. The game picks a permutation by
 weight and a point between the bounds at random; the host's pick is the
 same every time.
 
+A shader's animated property with an input reads the object's function
+value of that name, which the game's lighting callback (`0x000be8b0`)
+answers from `bab40`. A host's record carries those values
+(`Lighting::functions`) when it is given what to answer them with
+(`HostObjects::set_emblem`, a `HostEmblem` read from the executable).
+Then each name the definition's shaders read (`shader_function_names`)
+that `bab40` answers at the base level's emblem callout (`bc970`) takes
+the value a new profile's emblem gives, and name 0 takes 0.
+
+A name the definition exports (`obje +0x64`, `export_names`) or another
+level answers is not given, and its draws are refused by name. The scenario
+type the callout tests is read from the scenario tag (`+0x10`). The World
+viewport gives none.
+
 ## Draw
 
 `HostObjects::stage` places the objects, then plans and draws them with the
@@ -112,7 +126,7 @@ draws an object:
 |---|---|---|---|
 | 1 | before layer 3 | the depth and the texture accumulation target | `ObjectsDraw.before` (Opaque) |
 | 3 | | the opaque parts | `ObjectsDraw.stage` (Opaque) |
-| 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's visor) | `ObjectsDraw.after` (AfterLights) |
+| 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's emblem, `mc_emblem`) | `ObjectsDraw.after` (AfterLights) |
 | 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them | `ObjectsDraw.sorted` (AfterLights) |
 
 Layer 1 writes the scene's depth and fills the texture accumulation target
@@ -150,7 +164,7 @@ layer 2's draws, and one in layer 15 the sorted run (`warming`). Each item
 carries its object's lighting record, as its layer-3 parts' instance does.
 
 `Placed::sections` names each drawn section's parts by layer (3, 1, 2, 15,
-neither), which shows where a part such as a visor lies. A part in
+neither), which shows where a part such as an emblem lies. A part in
 neither is named with its material, shader, template, part kind and the
 layers its material has passes in, or why its material did not load
 (`ModelCoverage::unlayered`).

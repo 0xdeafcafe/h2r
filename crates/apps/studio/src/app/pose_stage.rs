@@ -16,7 +16,7 @@
 //!  CharacterLayer: HostPlacement { nodes: the pose, light: the key,
 //!        |                  colours: the definition's } -> stage_sorted
 //!        |   Opaque: layer 1 (depth, accumulation), layer 3
-//!        |   AfterLights: layer 2 (the visor), layer 15
+//!        |   AfterLights: layer 2 (the emblem), layer 15
 //!        v
 //!  LevelFrame { scene: [character], look: noon over the backdrop }
 //!        |   Renderer::draw_hosted (the graph, its post)
@@ -119,7 +119,7 @@ pub(crate) struct CharacterLayer {
     /// layer (`Placed::sections`).
     first: usize,
     sections: Vec<String>,
-    /// The last frame's layer-2 parts (Chief's visor).
+    /// The last frame's layer-2 parts (Chief's emblem).
     overlay: usize,
     /// Toward the page's key light (`Light::key`), for [`stage_light`].
     key: [f32; 3],
@@ -224,10 +224,10 @@ pub(crate) struct Drew {
     pub sorted: usize,
     /// The layer-3 parts with a layer-1 pass (the depth and accumulation
     /// pass drawn before layer 3), and each drawn section's parts by
-    /// layer (`Placed::sections`): where a visor's part lies.
+    /// layer (`Placed::sections`): where a part such as an emblem lies.
     pub first: usize,
     pub sections: Vec<String>,
-    /// The layer-2 parts (drawn after the lights: Chief's visor).
+    /// The layer-2 parts (drawn after the lights: Chief's emblem).
     pub overlay: usize,
     /// The change colours the character drew with; `None`: the default colour.
     pub colours: Option<[[f32; 3]; 4]>,
@@ -573,9 +573,11 @@ fn character_load(
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
     let formats = app.session.stream_formats.clone();
     let defaults = app.session.object_defaults;
+    let emblem = app.pose.host_emblem;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     Ok(move || {
-        let objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue)?;
+        let mut objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue)?;
+        objects.set_emblem(emblem);
         if let Some(gap) = objects.gaps().first() {
             return Err(format!("the game's loader: {gap}"));
         }

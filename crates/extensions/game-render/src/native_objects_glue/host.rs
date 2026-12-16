@@ -17,6 +17,7 @@ use super::*;
 use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
 pub use crate::native_map::{MapReader, NativeMap};
 pub use engine::render::level_light::ObjectLight;
+pub use engine::sim_objects::functions::library::{BodyEmblem, HostEmblem};
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
 /// share of the camera's position it follows (`+0x18`) and its turn about
@@ -366,10 +367,14 @@ pub struct HostPlacement {
 /// its light's words ([`level_lighting`]) and its change colours packed
 /// into colour slots 0 to 3 at `+0x64`, their count at `+0x74`, as
 /// `0x0003dd10` packs the body's (`engine::render::object_lighting::colours_at`,
-/// each channel times 255 to a byte, `0x00RRGGBB`). `None` with neither:
-/// the inputs' defaults.
-pub fn lighting_record(light: Option<&engine::render::level_light::ObjectLight>, colours: Option<&[[f32; 3]; 4]>) -> Option<frame_scene::Lighting> {
-    if light.is_none() && colours.is_none() {
+/// each channel times 255 to a byte, `0x00RRGGBB`), and the function values
+/// its shaders' animated properties read (`Lighting::functions`,
+/// [`HostObjects::set_emblem`]). `None` with none of them: the inputs'
+/// defaults.
+pub fn lighting_record(
+    light: Option<&engine::render::level_light::ObjectLight>, colours: Option<&[[f32; 3]; 4]>, functions: frame_scene::FunctionValues,
+) -> Option<frame_scene::Lighting> {
+    if light.is_none() && colours.is_none() && functions.is_empty() {
         return None;
     }
     let none = engine::render::level_light::ObjectLight {
@@ -383,7 +388,48 @@ pub fn lighting_record(light: Option<&engine::render::level_light::ObjectLight>,
         }
         record.words[0x74 / 4] = colours.len() as u32;
     }
+    record.functions = functions;
     Some(record)
+}
+
+/// The names the animated properties of `shader` (a tag datum) read: each
+/// property's input and range input (`shad +0x20`'s first element, its
+/// properties block at `+0x3c`, `0x14` bytes each), the names `0x0001b230`
+/// asks the lighting callback, as the frame's setup reads them
+/// (`render_bridge::native_scene_lists::setup::functions::names`). A shader
+/// whose blocks do not read names none.
+fn shader_function_names(o: &Opened, shader: u32, out: &mut Vec<u32>) {
+    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let mut read = || -> Option<()> {
+        let root = o.map.tags().iter().find(|t| t.id.0 == shader).and_then(|t| t.location)?.address;
+        let (count, block) = (word(root + 0x20)?, word(root + 0x24)?);
+        if count == 0 || block == 0 {
+            return Some(());
+        }
+        let (count, block) = (word(block.wrapping_add(0x3c))?, word(block.wrapping_add(0x40))?);
+        if count == 0 || block == 0 {
+            return Some(());
+        }
+        for i in 0..count.min(0x1000) {
+            let property = block.wrapping_add(i * 0x14);
+            for name in [word(property)?, word(property.wrapping_add(4))?] {
+                if !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        Some(())
+    };
+    let _ = read();
+}
+
+/// The names `definition`'s functions block exports (`obje +0x64`, `0x20`
+/// bytes each, the output name at `+8`): `bab40` evaluates these from the
+/// definition before any level answers them.
+fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
+    let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let (Ok(count), Ok(block)) = (tag_word(o, definition, 0x64), tag_word(o, definition, 0x68)) else { return Vec::new() };
+    (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
 }
 
 /// `definition`'s change colours as a new object of it takes them: when the
@@ -436,7 +482,7 @@ pub struct Placed {
     /// draws over, [`HostObjects::stage_sorted`]); 0 for
     /// [`HostObjects::stage`].
     pub first: usize,
-    /// Layer 2's parts the stage drew (after the lights: a visor,
+    /// Layer 2's parts the stage drew (after the lights: an emblem,
     /// [`HostObjects::stage_sorted`]); 0 for [`HostObjects::stage`].
     pub overlay: usize,
     /// Each drawn section's parts by layer, for a reader of what drew:
@@ -534,7 +580,7 @@ impl HostObjects {
                 }
             };
             let nodes = world_nodes(&posed, &at);
-            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref());
+            let lighting = lighting_record(p.light.as_ref(), p.colours.as_ref(), self.functions_of(p.definition.0));
             let instance = match scene.push_instance(frame_scene::InstanceInput {
                 key: InstanceKey(p.key),
                 definition: p.definition.0,
@@ -595,7 +641,7 @@ impl HostObjects {
                     items.sorted.push(ItemPart { key: p.key, model: mode.0, section, part, shader, passes, flags, rows: rows.clone(), lighting });
                 }
                 // Layer 2 draws after the lights, over any part whose shader
-                // has a pass in it: a part with no layer 3 too (a visor).
+                // has a pass in it: a part with no layer 3 too (an emblem).
                 let mut overlay = Vec::new();
                 for &(part, shader) in cover.part_shaders.get(&section).map(Vec::as_slice).unwrap_or(&[]) {
                     let passes = lit.as_ref().and_then(|l| l.layer_pass_count(mode.0, OVERLAY, 0, section, part, shader));
@@ -702,9 +748,9 @@ impl HostObjects {
     ///   (`native_layers_glue::object_layer_ops`);
     /// - after it and the lights, layer 2 ([`ObjectsDraw::after`]): each
     ///   part whose shader has a layer-2 pass, one with no layer 3 too (Chief's
-    ///   visor), `c[18]` carried on from layer 1;
+    ///   emblem), `c[18]` carried on from layer 1;
     /// - then the sorted layer ([`ObjectsDraw::sorted`]):
-    ///   each placement's layer-15 parts (a visor, glass, a shield's sheen)
+    ///   each placement's layer-15 parts (glass, a shield's sheen)
     ///   as the sorted list draws an object's, the farthest placement first.
     ///
     /// A layer-1 or layer-3 pipeline still compiling holds the object whole
@@ -976,6 +1022,16 @@ pub struct HostObjects {
     /// Per definition datum, the change colours a new object of it takes
     /// ([`change_colours_of`]); none for one that asks for none.
     colours: HashMap<u32, [[f32; 3]; 4]>,
+    /// Per definition datum, the names its model's shaders' animated
+    /// properties read ([`shader_function_names`]) and the names it exports
+    /// ([`export_names`]).
+    names: HashMap<u32, (Vec<u32>, Vec<u32>)>,
+    /// The scenario is not a solo one (`[scenario + 0x10]` non-zero), what
+    /// the emblem callout tests.
+    multiplayer: bool,
+    /// What the objects' emblem names answer ([`Self::set_emblem`]); `None`
+    /// gives no function values.
+    emblem: Option<HostEmblem>,
     /// The view's object-shadow history across frames.
     ranking: Mutex<scene_extract::layout::nearby_casters::Ranking>,
     /// Per definition datum, the definitions with no render model to
@@ -1042,7 +1098,64 @@ impl HostObjects {
         models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
         models.palettes = o.decoder.used().clone();
         models.sun_models = Some(Arc::new(casters.finish()));
-        Ok(Self { models: Arc::new(models), rest, shadow, colours, ranking: Mutex::default(), drawless, gaps })
+        // The names each definition's shaders read, from the shaders its
+        // drawn parts name (layers 3, 2 and 15 alike), and the names it
+        // exports.
+        let names = {
+            let coverage = models.coverage.read().unwrap_or_else(|e| e.into_inner());
+            index
+                .iter()
+                .map(|(&d, mode)| {
+                    let mut read = Vec::new();
+                    if let Some(cover) = coverage.get(mode) {
+                        let shaders = cover.part_shaders.values().flatten().map(|&(_, s)| s);
+                        let sorted = cover.view_sections.values().flat_map(|v| &v.sorted).map(|&(_, s, _)| s);
+                        let mut seen = HashSet::new();
+                        for shader in shaders.chain(sorted).filter(|s| seen.insert(*s)) {
+                            shader_function_names(&o, shader, &mut read);
+                        }
+                    }
+                    (d, (read, export_names(&o, TagId(d))))
+                })
+                .collect()
+        };
+        let multiplayer = o.map.scenario().map(|s| s.id).is_some_and(|s| tag_word(&o, s, 0x10).is_ok_and(|w| w & 0xffff != 0));
+        Ok(Self {
+            models: Arc::new(models), rest, shadow, colours, names, multiplayer, emblem: None, ranking: Mutex::default(), drawless, gaps,
+        })
+    }
+
+    /// Answers the objects' emblem names with `emblem` (the executable's
+    /// names and constants, `None` for none): each placement's lighting
+    /// then carries the values its shaders' animated properties read
+    /// (`Lighting::functions`) that `bab40` answers at the base level's
+    /// emblem callout (`HostEmblem::answer`) for a body holding a new
+    /// profile's emblem, and name 0's 0. A name the definition exports,
+    /// or another level answers, is left out, and its draw is refused by
+    /// name. The World viewport sets none.
+    pub fn set_emblem(&mut self, emblem: Option<HostEmblem>) {
+        self.emblem = emblem;
+    }
+
+    /// The function values a placement of `definition` draws with
+    /// ([`Self::set_emblem`]); empty with no emblem.
+    fn functions_of(&self, definition: u32) -> frame_scene::FunctionValues {
+        let mut values = frame_scene::FunctionValues::default();
+        let (Some(emblem), Some((names, exports))) = (self.emblem, self.names.get(&definition)) else { return values };
+        for &name in names {
+            let answer = if name == 0 {
+                // No name: `bab40` answers false, the callback 0.
+                Some(0.0)
+            } else if exports.contains(&name) {
+                None
+            } else {
+                emblem.answer(name, BodyEmblem::default(), self.multiplayer)
+            };
+            if let Some(value) = answer {
+                values.insert(name, value);
+            }
+        }
+        values
     }
 
     /// The change colours a new object of `definition` takes, for

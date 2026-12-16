@@ -472,6 +472,10 @@ pub struct PoseStudio {
     /// What drew the stage's picture last, as its renderer's chip says
     /// (`app::pose_stage`).
     pub shown: super::pose_stage::Shown,
+    /// What the game's renderer answers the character's emblem names with
+    /// (`HostObjects::set_emblem`): the executable's, read with its tables
+    /// (`App::install_retail_tables`).
+    pub host_emblem: Option<game_render::native_objects_glue::host::HostEmblem>,
 }
 
 /// What a drag on the selected bone's handle does (docs/apps/studio/
