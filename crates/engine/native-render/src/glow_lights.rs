@@ -31,6 +31,12 @@ static SPOT: AtomicBool = AtomicBool::new(true);
 /// Magnification of the first-person flashlight's angular falloff.
 pub const DEFAULT_FOCUS: f32 = 1.2;
 static FOCUS: AtomicU32 = AtomicU32::new(DEFAULT_FOCUS.to_bits());
+/// `headlights.beam`: vehicle headlights drawn as a soft beam
+/// (docs/engine/native-render/lighting/headlights.md), 1 on (the default).
+static HEADLIGHTS: AtomicBool = AtomicBool::new(true);
+/// `headlights.range` and `headlights.scale`, as bits.
+static HEADLIGHTS_RANGE: AtomicU32 = AtomicU32::new(crate::headlights::DEFAULT_RANGE.to_bits());
+static HEADLIGHTS_SCALE: AtomicU32 = AtomicU32::new(crate::headlights::DEFAULT_SCALE.to_bits());
 /// `lights.budget`: how many of the game's own lights a Dynamic view ranks at
 /// full weight (retail fades all but three out; the default is [`DEFAULT_BUDGET`]).
 static BUDGET: AtomicU32 = AtomicU32::new(DEFAULT_BUDGET);
@@ -124,6 +130,44 @@ pub fn spot_active() -> bool {
     spot_enabled() && LAST_EMITS.load(Ordering::Relaxed)
 }
 
+/// `headlights.beam`: 0 or less off (headlights draw retail's program
+/// under every Lighting), anything else on.
+pub fn set_headlights_enabled(v: f32) {
+    HEADLIGHTS.store(!(v <= 0.0), Ordering::Relaxed);
+}
+
+pub fn headlights_enabled() -> bool {
+    HEADLIGHTS.load(Ordering::Relaxed)
+}
+
+/// Whether the light host draws vehicle headlights as beams: the param is
+/// on and the last walk drew a Lighting that emits glow (Dynamic).
+pub fn headlights_active() -> bool {
+    headlights_enabled() && LAST_EMITS.load(Ordering::Relaxed)
+}
+
+/// `headlights.range`: a multiplier on the beam's reach, 1 (the tag's) to
+/// [`crate::headlights::MAX_RANGE`]; NaN is the default.
+pub fn set_headlights_range(v: f32) {
+    let v = if v.is_nan() { crate::headlights::DEFAULT_RANGE } else { v.clamp(1.0, crate::headlights::MAX_RANGE) };
+    HEADLIGHTS_RANGE.store(v.to_bits(), Ordering::Relaxed);
+}
+
+pub fn headlights_range() -> f32 {
+    f32::from_bits(HEADLIGHTS_RANGE.load(Ordering::Relaxed))
+}
+
+/// `headlights.scale`: a multiplier on the beam's colour, 0 to
+/// [`crate::headlights::MAX_SCALE`]; NaN or a negative is the default.
+pub fn set_headlights_scale(v: f32) {
+    let v = if v.is_finite() && v >= 0.0 { v.min(crate::headlights::MAX_SCALE) } else { crate::headlights::DEFAULT_SCALE };
+    HEADLIGHTS_SCALE.store(v.to_bits(), Ordering::Relaxed);
+}
+
+pub fn headlights_scale() -> f32 {
+    f32::from_bits(HEADLIGHTS_SCALE.load(Ordering::Relaxed))
+}
+
 /// `lights.budget`: a count from 3 (retail's) to [`MAX_BUDGET`]; anything
 /// else (NaN, under 3) is retail's 3 and a larger one is the most.
 pub fn set_budget(v: f32) {
@@ -201,6 +245,19 @@ mod tests {
         assert_eq!(spot_focus(), 2.0);
         set_spot_focus(f32::NAN);
         assert_eq!(spot_focus(), DEFAULT_FOCUS);
+        set_headlights_range(0.5);
+        assert_eq!(headlights_range(), 1.0, "never short of the tag's reach");
+        set_headlights_range(100.0);
+        assert_eq!(headlights_range(), crate::headlights::MAX_RANGE);
+        set_headlights_range(f32::NAN);
+        assert_eq!(headlights_range(), crate::headlights::DEFAULT_RANGE);
+        set_headlights_scale(-1.0);
+        assert_eq!(headlights_scale(), crate::headlights::DEFAULT_SCALE);
+        set_headlights_scale(0.0);
+        assert_eq!(headlights_scale(), 0.0, "0 is dark, not the default");
+        set_headlights_scale(100.0);
+        assert_eq!(headlights_scale(), crate::headlights::MAX_SCALE);
+        set_headlights_scale(crate::headlights::DEFAULT_SCALE);
         // Every light the renderer makes beyond the game's (glow, emitted,
         // spot) is off under Retail and on under Dynamic.
         set_enabled(1.0);
@@ -209,11 +266,16 @@ mod tests {
         for lighting in [Lighting::Retail, Lighting::RelightOn, Lighting::RelightOff] {
             note_lighting(lighting);
             assert!(!active() && !emitted_active() && !spot_active(), "{lighting:?} makes none");
+            assert!(!headlights_active(), "{lighting:?} draws retail's headlights");
         }
         {
             let lighting = Lighting::Dynamic;
             note_lighting(lighting);
             assert!(active() && emitted_active() && spot_active(), "{lighting:?} makes all");
+            assert!(headlights_active(), "{lighting:?} draws the beams");
+            set_headlights_enabled(0.0);
+            assert!(!headlights_active(), "the switch is off");
+            set_headlights_enabled(1.0);
         }
         // The ranking's budget: retail's three (0) outside Dynamic, the param inside.
         set_budget(f32::NAN);

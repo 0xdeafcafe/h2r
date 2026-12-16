@@ -393,6 +393,8 @@ fn the_emitted_light_and_spot_params_switch_them() {
     hub.set_param("flashlight.spot", None).unwrap();
     assert!(emitted_enabled() && spot_enabled());
     assert_eq!(default("lights.budget"), native_render::glow_lights::DEFAULT_BUDGET as f32);
+    let headlights = (default("headlights.beam"), default("headlights.range"), default("headlights.scale"));
+    assert_eq!(headlights, (1.0, native_render::headlights::DEFAULT_RANGE, native_render::headlights::DEFAULT_SCALE));
 }
 
 /// The no-bake path's dials (dynamic-live-gi.md, "No bake") are

@@ -1370,7 +1370,8 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     })
 }
 
-/// The gels of the map's light definitions (`ligh +0x7c`), image 0 each.
+/// The gels of the map's light definitions (`ligh +0x7c`), image 0 each,
+/// and the headlights' soft disc (`native_render::headlights::GEL`).
 fn gels<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     lib: &ShaderLibrary,
@@ -1398,6 +1399,10 @@ fn gels<R: std::io::Read + std::io::Seek>(
             out.insert(d, i);
         }
     }
+    // The soft disc a gel-less headlight's beam projects under Dynamic
+    // (docs/engine/native-render/lighting/headlights.md): the renderer's
+    // own, under a datum no tag has, never another tag's bitmap.
+    out.insert(native_render::headlights::GEL, native_render::headlights::gel_image());
     out
 }
 
@@ -1539,14 +1544,16 @@ enum Draws {
     /// Lighting emits glow alone (`Stage::glow_light`,
     /// `native_render::glow_lights`, Dynamic).
     Glow,
-    /// A spot's gel program (docs/engine/native-render/lighting/flashlight-spot.md):
+    /// A beam's gel program, the flashlight's spot
+    /// (docs/engine/native-render/lighting/flashlight-spot.md) or a
+    /// headlight's (docs/engine/native-render/lighting/headlights.md):
     /// Dynamic alone, as a glow light's.
     Spot,
     /// A light the host makes (the Forge monitors' bodies,
     /// `scene_step::set_host_lights`): the game made none of them, so
     /// frames whose Lighting emits glow alone draw it.
     Host,
-    /// The retail program a spot replaces: every frame but Dynamic's
+    /// The retail program a beam (spot or headlight) replaces: every frame but Dynamic's
     /// (`Stage::campaign_evolved_replaced`).
     Replaced,
 }

@@ -1,3 +1,5 @@
+| `headlights.beam` (built) | 1 | under Lighting Dynamic, whether vehicle headlights draw as soft beams (1) or with retail's program (0) ([headlights.md](../../engine/native-render/lighting/headlights.md)) | `native_render::glow_lights` | nothing |
+| `headlights.range`, `headlights.scale` (built) | 2.5, 2 | the beams' reach (1 to 4, times the tag's; NaN the default) and strength (0 to 8, times the tag's colour). Apply while `headlights.beam` is on | `native_render::glow_lights` | nothing |
 # Inspect: why the running game looks and acts as it does
 
 Status: Design, with slice I1 built (the Inspect tool and its hop, the `game:face` and `game:pixel` addresses, `bary` and `vertices` on `render.pick`, the Face lens and its Draft, `check.run geometry.seams`, the strip's speed and step size) and the Views switch built (`render.mode`, `inspect.mode`, View's Shading; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.

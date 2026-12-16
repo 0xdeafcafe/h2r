@@ -25,7 +25,9 @@ pub(super) struct Sphere<'a> {
     pub origin: [f32; 3],
     pub radius: f32,
     pub constants: &'a LightConstants,
-    /// Drawn as a spot (docs/engine/native-render/lighting/flashlight-spot.md):
+    /// Drawn as a beam, the flashlight's spot
+    /// (docs/engine/native-render/lighting/flashlight-spot.md) or a
+    /// headlight (docs/engine/native-render/lighting/headlights.md):
     /// layer 12 takes `engine::light_passes::spot_implementation`.
     pub spot: bool,
 }
@@ -37,6 +39,35 @@ impl Sphere<'_> {
         let c = self.constants;
         engine::light_passes::takes_spot(c.flags, c.definition_flags as u8, c.gel.is_some())
     }
+
+    /// Whether Dynamic draw the light as a headlight's beam: an
+    /// unshadowed third-person frustum whose parent object is a vehicle
+    /// (`engine::light_passes::takes_headlight`, [`vehicle_owned`]).
+    fn takes_headlight(&self, vehicle_owner: bool) -> bool {
+        let c = self.constants;
+        engine::light_passes::takes_headlight(c.flags, c.definition_flags as u8, vehicle_owner)
+    }
+}
+
+/// Whether `light`'s parent object (the light record's, an attachment's
+/// owner) is a live vehicle (object type 1): read from the objects array
+/// by the datum the scene's candidate carries.
+fn vehicle_owned(mem: &dyn GuestMemory, light: &frame_scene::Light) -> bool {
+    use guest_layout::view::objects;
+    let Some(owner) = light.candidate.as_ref().and_then(|c| c.owner) else {
+        return false;
+    };
+    matches!(objects::get(mem, guest_layout::DatumHandle(owner.0)), Ok(Some((kind, _))) if kind == objects::VEHICLE)
+}
+
+/// The beam of a headlight (docs/engine/native-render/lighting/headlights.md):
+/// its constants with the soft disc where it has no gel, its reach and
+/// colour scaled by `headlights.range` and `headlights.scale`
+/// (`native_render::headlights::beam`), and its sphere grown to hold it.
+fn headlight_beam(light: Sphere<'_>, range: f32, scale: f32) -> (LightConstants, [f32; 3], f32) {
+    let constants = native_render::headlights::beam(*light.constants, range, scale);
+    let (origin, radius) = native_render::headlights::reach(light.constants, light.origin, light.radius, range);
+    (constants, origin, radius)
 }
 
 /// Narrow the gel around its own axis. In the projected frame (0x497a0)
@@ -232,6 +263,22 @@ impl Glue {
                 let focused = Sphere { constants: &constants, spot: true, ..sphere };
                 let spot = scene_drawn(self.host_light(mem, &ready, focused, view, Draws::Spot));
                 if retail == Some(false) && spot == Some(false) {
+                    no_part(light.handle);
+                }
+                continue;
+            }
+            // A vehicle's headlight draws retail's program in Retail frames
+            // and its beam, the gel program over the soft disc with the
+            // longer reach, in Dynamic frames
+            // (docs/engine/native-render/lighting/headlights.md).
+            if native_render::glow_lights::headlights_active() && sphere.takes_headlight(vehicle_owned(&*mem, light)) {
+                use native_render::glow_lights::{headlights_range, headlights_scale};
+                let view = (clusters, placements);
+                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, Draws::Replaced));
+                let (constants, origin, radius) = headlight_beam(sphere, headlights_range(), headlights_scale());
+                let beam = Sphere { origin, radius, constants: &constants, spot: true };
+                let drawn = scene_drawn(self.host_light(mem, &ready, beam, view, Draws::Spot));
+                if retail == Some(false) && drawn == Some(false) {
                     no_part(light.handle);
                 }
                 continue;
@@ -670,6 +717,27 @@ mod tests {
             plain.iter().all(|(l, ..)| *l == 12),
             "no colour B, no layer 13"
         );
+    }
+
+    /// A headlight's beam (docs/engine/native-render/lighting/headlights.md):
+    /// layer 12 takes the gel program over the soft disc, even where retail
+    /// takes the specular one, and its sphere reaches the parts further out.
+    #[test]
+    fn a_headlight_beam_draws_the_gel_program_over_the_parts_it_reaches() {
+        let draws = [draw(10, 0, 1.0), draw(20, 0, 3.0)];
+        let materials = HashMap::from([(0, material(1))]);
+        // A frustum (no context-zero bit) with a bright colour B.
+        let lamp = light(engine::light_passes::flag::SPECULAR);
+        let sphere = Sphere::from(&lamp);
+        assert!(sphere.takes_headlight(true) && !sphere.takes_headlight(false));
+        let ids = |got: Vec<(usize, usize, WorldDraw)>| got.iter().map(|(l, i, d)| (*l, *i, d.first_index)).collect::<Vec<_>>();
+        let retail = parts(draws.iter(), &materials, sphere);
+        assert_eq!(ids(retail), [(12, 0, 10)], "retail: the specular program, the near part");
+        let (constants, origin, radius) = headlight_beam(sphere, 2.0, 1.0);
+        assert_eq!(constants.gel, Some(native_render::headlights::GEL));
+        assert_eq!((origin, radius), ([0.0; 3], 4.0));
+        let beam = Sphere { origin, radius, constants: &constants, spot: true };
+        assert_eq!(ids(parts(draws.iter(), &materials, beam)), [(12, 3, 10), (12, 3, 20)], "the beam: the gel program, both parts");
     }
 
     #[test]

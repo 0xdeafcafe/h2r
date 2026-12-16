@@ -107,4 +107,5 @@ gel texture or separate shadow map. Draft instances stay flat.
 
 [native-lights-constants.md](native-lights-constants.md),
 [dynamic-lighting.md](dynamic-lighting.md),
-[emitted-lights.md](emitted-lights.md).
+[emitted-lights.md](emitted-lights.md),
+[headlights.md](headlights.md) (the same gel program for vehicle headlights).

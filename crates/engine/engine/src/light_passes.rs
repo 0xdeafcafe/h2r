@@ -298,9 +298,24 @@ pub fn takes_spot(flags: u32, definition_byte: u8, has_gel: bool) -> bool {
     has_gel && definition_byte & DEFINITION_BIT_5 != 0 && flags & (flag::CONTEXT_ZERO | flag::SHADOW) == 0
 }
 
-/// The gel implementation a spot's layer 12 takes ([`takes_spot`]):
-/// `lightaccum_frustum_no_specular_gel_tex`, the one retail draws the same
-/// light's third-person twin (`flashlight_3p`) with. Its program projects
+/// Whether Lighting Dynamic draw `light` as a vehicle's headlight beam
+/// (docs/engine/native-render/lighting/headlights.md): a frustum (no
+/// [`flag::CONTEXT_ZERO`]) that casts no shadow (no [`flag::SHADOW`]), is
+/// not a first-person light (no [`DEFINITION_BIT_5`]: that is the
+/// flashlight's [`takes_spot`]) and is attached to a vehicle
+/// (`vehicle_owner`: the light record's parent object, `+0x58`,
+/// `render::light::LightRecord::parent_object`, is of object type 1).
+/// The tag need not have a gel: the beam binds the renderer's soft disc
+/// where it has none. No tag is named: any vehicle's lamp of this shape
+/// is one.
+pub fn takes_headlight(flags: u32, definition_byte: u8, vehicle_owner: bool) -> bool {
+    vehicle_owner && definition_byte & DEFINITION_BIT_5 == 0 && flags & (flag::CONTEXT_ZERO | flag::SHADOW) == 0
+}
+
+/// The gel implementation a beam's layer 12 takes (a spot, [`takes_spot`],
+/// or a headlight, [`takes_headlight`]):
+/// `lightaccum_frustum_no_specular_gel_tex`, the one retail draws the
+/// flashlight's third-person twin (`flashlight_3p`) with. Its program projects
 /// the gel through the light's frustum (`oT3 = (dph(v, c[33]),
 /// dph(v, c[34]), w)`, the frame rows `0x000497a0` builds from the tag's
 /// field of view `+0x28`, near width `+0x20` and height stretch `+0x24`),
@@ -309,11 +324,14 @@ pub fn takes_spot(flags: u32, definition_byte: u8, has_gel: bool) -> bool {
 /// distance falloff, and drops the fragments behind the light (`oD0.w`).
 pub const SPOT_IMPLEMENTATION: u32 = 3;
 
-/// [`implementation`] under Lighting Dynamic: a spot
-/// ([`takes_spot`]) takes [`SPOT_IMPLEMENTATION`] in layer 12; every other
-/// light and layer is retail's choice.
+/// [`implementation`] for a light Lighting Dynamic draws as a beam (the
+/// flashlight's spot or a headlight): an unshadowed frustum with a gel
+/// bound takes [`SPOT_IMPLEMENTATION`] in layer 12, over retail's 4 (the
+/// first-person program) and 0 (a bright colour B); every other light and
+/// layer is retail's choice. The caller picks the beams ([`takes_spot`],
+/// [`takes_headlight`]).
 pub fn spot_implementation(layer: u32, flags: u32, definition_byte: u8, int_input: u16, has_gel: bool) -> Option<u32> {
-    if layer == DIFFUSE_LAYER && takes_spot(flags, definition_byte, has_gel) {
+    if layer == DIFFUSE_LAYER && has_gel && flags & (flag::CONTEXT_ZERO | flag::SHADOW) == 0 {
         return Some(SPOT_IMPLEMENTATION);
     }
     implementation(layer, flags, definition_byte, int_input)
