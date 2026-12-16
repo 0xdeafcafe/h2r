@@ -393,6 +393,12 @@ pub fn normalise_group(group: &str) -> String {
     trimmed.to_ascii_lowercase()
 }
 
+/// A group's lower-case four-character code without trailing spaces, for
+/// the caption beside its word (`bipd` for `bipd` and `BIPD` alike).
+pub fn group_code_text(group: FourCC) -> String {
+    normalise_group(&tags::defs::fourcc_text(group)).trim_end().to_owned()
+}
+
 /// The extension Guerilla shows for a group (`weapon` for `weap`), when
 /// the table names it. Case-insensitive, so `BIPD` gives `biped` too.
 pub fn extension_known(group: FourCC) -> Option<&'static str> {
@@ -520,7 +526,7 @@ pub fn group_word(group: FourCC) -> Option<&'static str> {
 /// The one name the tag lists draw for a type: its [`group_word`], else
 /// its lower-case code without trailing spaces (`zz  ` gives `zz`).
 pub fn group_label(group: FourCC) -> String {
-    group_word(group).map_or_else(|| normalise_group(&tags::defs::fourcc_text(group)).trim_end().to_owned(), str::to_owned)
+    group_word(group).map_or_else(|| group_code_text(group), str::to_owned)
 }
 
 /// The plural of a [`group_word`] (`Bitmaps`, `Shader templates`,
@@ -666,8 +672,13 @@ mod tests {
         }
         assert_eq!(group_word(FourCC(*b"zz  ")), None);
         assert_eq!(group_label(FourCC(*b"zz  ")), "zz");
+        // A four-byte code keeps its trailing space; a space past four is trimmed.
         assert_eq!(normalise_group("BIPD"), "bipd");
-        assert_eq!(normalise_group("bipd "), "bipd ");
+        assert_eq!(normalise_group("bipd "), "bipd");
+        assert_eq!(normalise_group("sky "), "sky ");
+        assert_eq!(normalise_group("fog "), "fog ");
         assert_eq!(normalise_group("736b7920"), "sky ");
+        assert_eq!(group_code_text(FourCC(*b"BIPD")), "bipd");
+        assert_eq!(group_code_text(FourCC(*b"sky ")), "sky");
     }
 }

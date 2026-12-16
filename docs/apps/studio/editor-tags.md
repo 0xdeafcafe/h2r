@@ -450,18 +450,14 @@ element index; empty is the root) and pushes `Action::Tag` commands.
 
 The panel draws the rows of `fields::rows` (`fields/row.rs`), which makes
 no UI calls; `tag.data` returns the same rows
-([tag-editing.md](tag-editing.md), "One row model"). A row is one line:
-a dot when the value differs from the loaded file, the label in words
-(the definition's `label=`, else the name with underscores as spaces,
-the first letter upper case, and `LOD`, `HUD`, `AI`, `BSP`, `ID`, `FOV`
-and `UV` upper case; an unnamed field by its type and offset, `Value at
-+0x14`), a faint **?** for the field tooltip, the widget and a compact unit
-suffix (`wu` for world units, `°` for angles). A pane at least 480 pt wide
-also shows the type beside the value. The right edge shows when a change takes effect
-(`play::tag_sync::Effect`). That chip shows only with a game connected
-on the open map (`fields::Link`, set by `PanelState::follow`), never on
-a read-only row, and for a field whose effect is not known only once it
-is changed.
+([tag-editing.md](tag-editing.md), "One row model"). A change bar leads
+the row. The label uses the definition's `label=` or the name in words,
+with acronyms such as LOD, HUD and FOV in capitals.
+
+An unnamed label gives the type and offset, such as `Value at +0x14`.
+Hover `?` for the type, range and description. The well holds the value
+and any unit (`wu` for world units or `°` for angles). A connected game
+can add a live chip at the right.
 
 A changed field's chip is its state in the game instead
 (`fields::row::Sending`): `Waiting` while viewing, `Not sent` with a
@@ -534,37 +530,34 @@ lists.
 
 #### The form
 
-The Tags tool draws a tag as one page (`fields/form.rs`,
-`PanelRoot::Tags`): every list is a header line on the page, so a tag reads
-top to bottom on one scroll.
+The Tags tool draws a tag on one scroll (`fields.rs`, `PanelRoot::Tags`).
+Each struct has one card. The tag's own card comes first by default.
+Inherited cards start folded when the tag has its own fields, unless they
+hold a change or the field in focus.
 
-```
- [Find a field]   [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
- Speed  wu/s [ 2.5000 ]
- Spread  deg [ 0.2500 ]
- Mode        [ Auto            v]
- Position    [ 1.0 ][ 2.0 ][ 3.0 ]
- Item        [kit · Item collection                    ] [Open] [Clear] […]
- v Parts     2 elements · 0–1   of 4  [0  kit] [1]        [+][⧉][🗑][↑][↓][…]
- |  Parts 0  kit  ·  edits need Export map
- |  Item     [kit · Item collection                ] [Open] [Clear] […]
- |  Value    [ 7 ]
- > Sounds    3 items
-   Decals    No elements                         [+] Paste
- Show empty (14)
- Size class  ·  1 ----------------- [Copy section]
- | Tells the lightmapper the wanted size.     |
- Size class  [ 1024x1024 ]
+```text
+ [Find a field]   [Changed] [Unnamed]   Compare [Off | Saved | Disc]
+ v Weapon   5 fields   1 changed                                 ⋯
+   Speed               [ 2.50 wu/s]                          ↺   ⋯
+   Spread              [    0.25 °]                              ⋯
+   Mode                [ Auto                      v]            ⋯
+   Position            [ 1.00 ][ 2.00 ][ 3.00 ]                  ⋯
+   > Parts             2 elements                                ⋯
+   > 3 unnamed · 1 reserved · 5 bytes of padding
+
+ > Item     22 fields                                            ⋯
+ > Object   38 fields                                            ⋯
 ```
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
-| Label column | the data-view kit's field row ([design-standards.md](design-standards.md#data-views)): each section measures its own label column, its widest label and unit held to 45 % of the width, and its values start at that column's edge. The unit sits faint at the column's end. Where the value would be under 120 pt, or a label is longer than the column, the value goes under the label, which wraps rather than being cut. A nested element measures its own column at its depth | `controls::FieldPlace`, `Cx::column_of`, `Cx::label` |
-| Row menu | a label's right-click: **Copy N fields**, **Paste N fields** and **Reset to file value** (off, with why, when the field has its file value or cannot be put back), one undo step | `Cx::row_menu`, `tag_api::reset` |
+| Value width | A single number takes 96 pt. A short run, choice, colour or name uses up to 280 pt. A reference, curve or data uses up to 560 pt. Numbers align right in Mono, with the unit faint inside the well | `sheet::Size`, `Cx::value_width` |
+| Label column | The [Sheet row](design-standards.md#the-sheet-row) keeps 220 pt for labels, 180 below 720 pt of form width. Nested indents come out of the column. Under 480 pt, values go under their labels | `sheet::Grid::inset`, `Cx::label` |
+| Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking the label opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
 | Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
-| Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
-| List line | a banded header: the name folds the list on a click; then its count, range and room (`893 elements · 0–892   of 2,048`; a list with no room that may not grow reads `17 elements · full (17 of 17)`) then the tabs (2 to 8 elements that fit) or the element stepper; at the right end the list's commands, in one place on every list: **+** Add, **⧉** Duplicate, **🗑** Delete, **↑**, **↓** and **…** More, shown while the list is open or its line hovered (an empty list: **+** and **Paste**). An open list's element is indented under it beside a rail; a folded one is the header alone. A list a tab has not set opens as its kind was last left (`Settings::open_lists`, saved with the layout) | `fields/block_bar.rs` (`Cx::bar_cluster`), `tag_structure::count_words` |
+| Section header | A 30 pt band holds the fold, title, field count, changed count and **Copy section** menu | `Cx::section`, `sheet::Section` |
+| Section body | One run of rows at 28 pt pitch. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
+| List line | Click the name to fold. The header shows the count, range, capacity and a permanent field menu at the right edge. The element commands, including **More**, appear on hover or while the list is open. The open element sits beside an inset rail | `fields/block_bar.rs` (`Cx::bar_cluster`), `tag_structure::count_words` |
 | Opens by count | an open list shows: 1 element, its rows alone; 2 to 8, the chip strip and the element's rows; 9 and up, the element table and the element's rows under it | `table::Opens` |
 | Element table | 9 elements and up: a table 8 rows tall, built only as its rows scroll into view. `#` is the index the path and the API use, as narrow as the last index, centred on the row's line like the cells; the title is the element's, an equal one told apart by the first field that differs (`7 · item[kit]`), and the column goes when no element has one; then the first four one-value fields, or those **Columns** picks, each column's share following its header's words, a header too long cut with `…` and whole in its tooltip. **Filter** matches the index, title and columns (`=0.65` a value) and reads `3 of 893`; **Go to #** jumps to an index and refuses one past the end; a header click sorts (a view: the indices stay the list's); a bar marks a changed element and **Changed** lists only those; Shift- and Cmd-click pick elements; a number or choice cell takes a typed value (Enter); Up, Down, Cmd+Up and Cmd+Down select, Alt+Up and Alt+Down move the element shown; the lower edge drags the height and the maximize button gives it the form's. A row gap under the list's line; under the table the element's fields are headed by the table's name for their element, dim, then where a change of the list is kept, faint (`Row 1 · edits need Export map`), on the fields' inset | `fields/table.rs`, `fields/titles.rs` |
 | Compare | **Compare with element** *n* (the element menu) shows the two elements side by side in the element's place: a bar on each field that differs, **Only differing**, **Back to element** | `fields/compare.rs` |

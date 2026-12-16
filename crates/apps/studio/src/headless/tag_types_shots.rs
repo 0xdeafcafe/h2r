@@ -94,6 +94,8 @@ fn open_map(dir: &std::path::Path) -> App {
         set.build().unwrap().0,
         Registry::builtin(),
     );
+    // Opening a loose map loads it on a worker; land it before reading tags.
+    app.wait_loads();
     app.session.set_allow_growth(false);
     app.tags.allow_growth = false;
     app

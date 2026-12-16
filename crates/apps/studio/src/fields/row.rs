@@ -166,6 +166,8 @@ pub struct Row<'a> {
     pub edited: bool,
     /// Why the field is not edited here, as a sentence.
     pub read_only: Option<&'static str>,
+    /// A zero reference remains storage even when the entire tag is read only.
+    reserved_zero: bool,
     pub effect: Effect,
     pub why: &'static str,
     /// The chip at the row's right edge: only with a game connected; a
@@ -336,6 +338,7 @@ fn row<'a>(
         unit: unit(f),
         edited,
         read_only,
+        reserved_zero: zero,
         effect,
         why,
         chip: shown,
@@ -1043,14 +1046,14 @@ fn bytes(n: u32) -> String {
     }
 }
 
-/// An element's rows split as the panel draws them: the named rows, then
-/// the Unnamed fields group in offset order: the fields no definition
-/// names and the reserved ones (cache data the editor keeps as it is).
-/// Padding is left out: it holds nothing, and the Bytes tab shows it.
+/// The same partition drives the card foot and tag.view. Padding,
+/// reserved cache fields and reserved zero references are opt-in.
 pub fn split<'r, 'a>(rows: &'r [Row<'a>]) -> (Vec<&'r Row<'a>>, Vec<&'r Row<'a>>) {
-    rows.iter()
-        .filter(|r| !matches!(r.field.kind, Kind::Pad { .. }))
-        .partition(|r| r.field.named && r.field.storage_refusal().is_none())
+    rows.iter().partition(|r| r.field.named && !storage(r))
+}
+
+pub fn storage(r: &Row) -> bool {
+    r.field.reserved || r.reserved_zero || matches!(r.field.kind, Kind::Pad { .. })
 }
 
 /// The Unnamed fields group's row label.
@@ -1064,7 +1067,7 @@ pub fn group_label(n: usize) -> String {
 /// (`focus`, an address).
 pub fn opens(unnamed: &[&Row], toggle: bool, no_names: bool, focus: Option<u32>) -> bool {
     toggle
-        || no_names
+        || (no_names && unnamed.iter().any(|r| !storage(r)))
         || unnamed
             .iter()
             .any(|r| r.edited || r.live.is_some() || focus == Some(r.address))

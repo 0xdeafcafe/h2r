@@ -201,11 +201,13 @@ impl Cx<'_, '_> {
             None => format!("#{v:#010x}"),
         };
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
+        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, crate::theme::FAINT);
         let entered = ui
             .input_text("##v", text)
-            .hint("no string")
+            .hint("None")
             .enter_returns_true(true)
             .build();
+        drop(hint);
         let active = ui.is_item_active();
         let left = ui.is_item_deactivated_after_edit();
         let hovered = ui.is_item_hovered();

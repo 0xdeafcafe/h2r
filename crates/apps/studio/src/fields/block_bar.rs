@@ -2,7 +2,8 @@
 //! header line, banded, that folds, `Parts  17 elements · 0–16 of 32`
 //! (`app::tag_structure::count_words`), with the list's commands at its
 //! right end in one order on every list ([`Cx::bar_cluster`]): **Add**,
-//! **Duplicate**, **Delete**, ↑ ↓ and **More** (`…`, the rest). Open, a
+//! **Duplicate**, **Delete**, ↑ ↓ and **More** for the element. The
+//! list field's own menu stays in the last column. Open, a
 //! list opens by its count ([`Opens`]): one element shows its fields; two
 //! to eight show the strip of chips, its tabs, on the line itself when
 //! they all fit, else under it, which a click shows, a Shift- or Cmd-click
@@ -35,6 +36,7 @@ use crate::app::tag_structure::{self as structure, Op};
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
+use crate::ui::controls::sheet;
 use crate::ui::interact::{self as pick, Pick};
 
 /// Width of the element drop-down's list, in points.
@@ -51,10 +53,9 @@ const ICON_GAP: f32 = theme::SEGMENT_GAP;
 /// The list line's command buttons: Add, Duplicate, Delete, ↑, ↓ and More.
 const CLUSTER: usize = 6;
 
-/// The width of the list line's commands ([`Cx::bar_cluster`]): six
-/// squares one control high.
+/// The element commands, a gap and the field's separate menu slot.
 fn cluster_width() -> f32 {
-    CLUSTER as f32 * theme::control_h() + (CLUSTER - 1) as f32 * ICON_GAP
+    CLUSTER as f32 * (theme::control_h() + ICON_GAP) + sheet::MENU
 }
 
 /// The hover text of the command just drawn while it is on (an off command
@@ -148,6 +149,7 @@ impl Cx<'_, '_> {
         let group = ui.begin_group();
         let mut inline_strip = false;
         hierarchy::header_band(ui, top, right, self.is_selected(r));
+        let grid = self.grid();
         self.dot(r);
         // The element commands' cluster at the line's right end, the same
         // place on every list ([`Cx::bar_cluster`]).
@@ -164,11 +166,10 @@ impl Cx<'_, '_> {
         let strip_room = right - top[0] - theme::space().indent_spacing - ui.calc_text_size("+0000")[0] - CHIP_GAP;
         let tabs = self.form && opens == Opens::Chips && self.strip_fits(&list, child, strip_room);
         let count_width = ui.calc_text_size(&count)[0];
-        let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
-            .max(crate::fields::label_col(ui))
-            .min(x0 + right - top[0] - cluster - count_width - GAP);
+        let beside = !grid.stacked && grid.control_x + count_width + GAP + cluster <= right - top[0];
         let node = {
-            let _clip = theme::tree_label_clip(ui, top[0] + count_x - x0 - GAP);
+            let end = if beside { top[0] + grid.control_x - GAP } else { right - sheet::MENU };
+            let _clip = theme::tree_label_clip(ui, end);
             self.bar_node(r, open, n == 0)
         };
         // A tag dragged from the Browser becomes a new element (a
@@ -201,9 +202,13 @@ impl Cx<'_, '_> {
             self.remember_open(r, !open);
             self.st.settings_changed = true;
         }
-        ui.same_line_with_pos(count_x.max(x0));
+        if beside {
+            ui.same_line_with_pos(grid.control_x);
+        } else {
+            ui.set_cursor_pos_x(x0 + DOT);
+        }
         ui.align_text_to_frame_padding();
-        ui.text_disabled(&count);
+        ui.text_colored(if n == 0 { theme::FAINT } else { theme::TEXT }, &count);
         if n > 0 {
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
@@ -260,6 +265,17 @@ impl Cx<'_, '_> {
         self.scene_button(at, r, shown);
         self.tail(r);
         self.bar_cluster(r, &list, child, shown, (x0, top, right), open);
+        // The field's menu stays on the first line even if the element
+        // commands wrap. It has its own button and popup for every count.
+        let hot = self.is_selected(r) || ui.is_popup_open("##row-menu")
+            || ui.is_mouse_hovering_rect(top, [right, top[1] + theme::control_h()]);
+        let back = ui.cursor_screen_pos();
+        if sheet::menu(ui, "##row-more", [top[0] + grid.menu_x, top[1]], hot) {
+            crate::ui::controls::open_popup_below(ui, "##row-menu");
+        }
+        self.row_menu(at, layout, r);
+        ui.set_cursor_screen_pos([back[0], back[1] - ui.clone_style().item_spacing()[1]]);
+        ui.dummy([0.0, 0.0]);
         let opened = node.is_some();
         if let Some(_node) = node {
             // Two to eight elements: the strip, unless it overflows (the
@@ -391,15 +407,19 @@ impl Cx<'_, '_> {
         let (x0, top, right) = line;
         let (doc, tag, n) = (self.doc, self.tag, list.count);
         let menu = "##block-actions-menu";
-        let hovered = ui.is_mouse_hovering_rect(top, [right, top[1] + ui.frame_height()]) || ui.is_popup_open(menu);
+        // A folded line can include a second line for the count and buttons.
+        let bottom = ui.item_rect_max()[1].max(top[1] + theme::control_h());
+        let hovered = ui.is_mouse_hovering_rect(top, [right, bottom]) || ui.is_popup_open(menu);
         if n > 0 && !open && !hovered {
             return;
         }
         let at = right - cluster_width();
         if ui.item_rect_max()[0] + ICON_GAP <= at {
-            ui.same_line_with_pos(x0 + at - top[0]);
+            // SameLine adds the group's inset. Adding x0 again puts
+            // Move down over the next button in a padded card.
+            ui.same_line_with_pos(at - top[0]);
         } else {
-            ui.same_line();
+            ui.set_cursor_pos_x(x0 + (at - top[0]).max(0.0));
         }
         let b = form::buttons(doc, tag, r.address, child, shown, r.read_only);
         // The Tags tool's form runs list commands with their preflight;
@@ -499,14 +519,19 @@ impl Cx<'_, '_> {
         }
 
         ui.same_line_with_spacing(0.0, ICON_GAP);
-        if square(ui, theme::ELLIPSIS, "block-more", None, || {
-            "Insert, copy, cut, paste, move to an index and the list's own commands".to_owned()
-        }) {
+        if square(ui, theme::ELLIPSIS, "block-more", None, || "Element actions".to_owned()) {
             crate::ui::controls::open_popup_below(ui, menu);
         }
         if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, menu) {
             if self.form {
                 self.element_menu(r, list, child, shown);
+                // More targets the shown tab. Offer its peers here too,
+                // without requiring a right-click on a different tab.
+                if open && Opens::of(n) == Opens::Chips {
+                    for other in (0..n).filter(|&i| i != shown) {
+                        self.compare_entry(r, other, other);
+                    }
+                }
                 self.move_box(r, list, child, shown);
             } else if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
                 self.show_bytes(list, child, shown);
@@ -942,15 +967,7 @@ impl Cx<'_, '_> {
             }
         }
         ui.separator();
-        if item("Copy list", icon::COPY, "", false, None) {
-            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
-                tag,
-                path: r.path.clone(),
-            })));
-        }
-        if item("Paste at end", "", "", false, b.add) {
-            self.paste(PasteTo::Field { tag, path: r.path.clone() });
-        }
+        self.list_clipboard(r, b.add);
         if item("Delete all##clear", icon::TRASH, "", true, b.delete_all) {
             self.bar_op(r, child, n, i, BlockOp::Clear);
         }
@@ -963,11 +980,8 @@ impl Cx<'_, '_> {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
         let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
-        if self.form && i != shown && item(&format!("Compare with element {shown}"), icon::DIFF, "", false, None) {
-            let mut view = self.st.settings.form.table(tag, &r.path);
-            view.compare = Some(i);
-            self.st.settings.form.set_table(tag, &r.path, view);
-            self.st.settings_changed = true;
+        if self.form && i != shown {
+            self.compare_entry(r, shown, i);
         }
         ui.separator();
         if item("Show bytes", icon::BINARY, "", false, None) {
@@ -979,6 +993,32 @@ impl Cx<'_, '_> {
                 path: None,
                 element: Some(format!("{}{}[{i}]", self.prefix, r.field.name)),
             }));
+        }
+    }
+
+    /// The menu names the opposite side of the comparison. The view
+    /// always keeps the current element on the left.
+    fn compare_entry(&mut self, r: &Row, label: u32, other: u32) {
+        let text = format!("Compare with element {label}");
+        if theme::MenuEntry::new(&text).icon(icon::DIFF).show(self.ui) {
+            let mut view = self.st.settings.form.table(self.tag, &r.path);
+            view.compare = Some(other);
+            self.st.settings.form.set_table(self.tag, &r.path, view);
+            self.st.settings_changed = true;
+        }
+    }
+
+    /// Whole-list clipboard commands shared by the field and element menus.
+    pub(super) fn list_clipboard(&mut self, r: &Row, add: Option<&str>) {
+        let tag = self.tag;
+        if theme::MenuEntry::new("Copy list").icon(icon::COPY).show(self.ui) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
+                tag,
+                path: r.path.clone(),
+            })));
+        }
+        if theme::MenuEntry::new("Paste at end").why(add).show(self.ui) {
+            self.paste(PasteTo::Field { tag, path: r.path.clone() });
         }
     }
 

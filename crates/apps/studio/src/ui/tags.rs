@@ -481,9 +481,10 @@ pub fn fields(
         });
         drawn.outline = Some(rect(o));
     }
-    // The form's labels stand on the edge where it is the leftmost pane;
-    // its change bars take the gutter left of it.
-    let f = grid::form_span(panes.form, panes.outline.is_none());
+    if form && fields::rich::tab(t.group, &st.panel.settings.tab) == "data" {
+        grid::fit_form(&mut panes);
+    }
+    let f = panes.form;
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
         let _quiet = theme::quiet_fields(ui);
         // A narrow page has no outline column: the results stand in the

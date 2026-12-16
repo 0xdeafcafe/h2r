@@ -81,6 +81,35 @@ fn accent_bar(ui: &Ui, top: [f32; 2], bottom: f32) {
     fill(ui, top, [top[0] + BAR, bottom], theme::ACCENT);
 }
 
+/// The card foot keeps the bytes visible in the count, even folded.
+pub(super) fn foot(rows: &[&super::Row]) -> String {
+    let (mut unnamed, mut reserved, mut padding) = (0, 0, 0);
+    for r in rows {
+        if let tags::registry::Kind::Pad { len } = r.field.kind {
+            padding += len;
+        } else if super::row::storage(r) {
+            reserved += 1;
+        } else {
+            unnamed += 1;
+        }
+    }
+    if padding == 0 && reserved == 0 {
+        return super::row::group_label(unnamed);
+    }
+    let mut parts = Vec::new();
+    if unnamed > 0 {
+        parts.push(format!("{unnamed} unnamed"));
+    }
+    if reserved > 0 {
+        parts.push(format!("{reserved} reserved"));
+    }
+    if padding > 0 {
+        let unit = if padding == 1 { "byte" } else { "bytes" };
+        parts.push(format!("{padding} {unit} of padding"));
+    }
+    parts.join(" · ")
+}
+
 /// One step of a scope line: the list, the element's index as `parts[1]`
 /// paths and the chips count it, and its title.
 pub(super) fn step(list: &str, index: u32, title: Option<&str>) -> String {

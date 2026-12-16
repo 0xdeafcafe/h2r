@@ -30,6 +30,8 @@ pub struct CardHead<'a> {
     pub title: &'a str,
     /// A faint count after the title (the rows the body lists).
     pub count: Option<usize>,
+    /// A field sheet adds its facts and Copy section menu to the band.
+    pub section: Option<super::sheet::Section>,
     /// Whether the body shows: with one, the band's chevron and a click on
     /// the band fold and unfold it.
     pub fold: Option<&'a mut bool>,
@@ -39,7 +41,7 @@ pub struct CardHead<'a> {
 
 impl<'a> CardHead<'a> {
     pub fn new(title: &'a str) -> Self {
-        CardHead { title, count: None, fold: None, acts: &[] }
+        CardHead { title, count: None, section: None, fold: None, acts: &[] }
     }
 
     pub fn count(mut self, n: usize) -> Self {
@@ -67,6 +69,7 @@ pub fn card_gap() -> f32 {
 pub fn card_metrics() -> (f32, [f32; 2]) {
     match theme::current_density() {
         theme::Density::Comfortable => (theme::CARD_HEAD_H, theme::CARD_PAD),
+        theme::Density::Form => (theme::CARD_HEAD_H, super::sheet::CARD_PAD),
         theme::Density::Compact => (theme::CARD_HEAD_H_COMPACT, theme::CARD_PAD_COMPACT),
     }
 }
@@ -134,7 +137,14 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
                 flags |= ChildFlags::AUTO_RESIZE_Y;
             }
             let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
-            crate::theme::scroll_region(ui, "##card-body", [w, h], dear_imgui_rs::WindowFlags::empty(), flags, "the card's body", body);
+            let mut window = dear_imgui_rs::WindowFlags::empty();
+            if head.section.is_some() {
+                // Off-screen rows still take part in outline jumps and
+                // path tracking. Only the enclosing form scrolls.
+                flags |= ChildFlags::ALWAYS_AUTO_RESIZE;
+                window |= dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+            }
+            crate::theme::scroll_region(ui, "##card-body", [w, h], window, flags, "the card's body", body);
         },
         |_, max| {
             if unmeasured {
@@ -175,7 +185,7 @@ fn band_parts(
 ) -> Option<usize> {
     const GAP: f32 = 8.0;
     const CHEVRON: f32 = 16.0;
-    let acts_w = super::page_head::acts_width(ui, head.acts);
+    let acts_w = if head.section.is_some() { super::sheet::MENU } else { super::page_head::acts_width(ui, head.acts) };
     let acts_x = x + w - pad[0] - acts_w;
     let mut left = x + pad[0];
     if head.fold.is_some() {
@@ -194,6 +204,9 @@ fn band_parts(
         let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
         theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, 8.0, theme::DIM);
         left += CHEVRON;
+    }
+    if let Some(section) = head.section {
+        return section.draw(ui, head.title, left, acts_x, y, band).then_some(0);
     }
     let count = head.count.map(|n| n.to_string());
     let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + 6.0);

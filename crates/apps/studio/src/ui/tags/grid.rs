@@ -31,7 +31,7 @@ use crate::theme;
 use crate::ui::controls::sheet;
 
 pub use super::layout::{ASIDE, GRIP, GRIP_HIT, OUTLINE, PATH_BAR_H, RAIL as RAIL_W};
-pub use sheet::{LABEL as LABEL_MAX, LABEL_MIN, VALUE, WIDE};
+pub use sheet::{LABEL as LABEL_MAX, LABEL_SMALL as LABEL_MIN, VALUE, WIDE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
@@ -53,8 +53,8 @@ pub const HEAD_ROW2_H: f32 = 34.0;
 pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0;
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
-/// The gap between two rows: the compact density's item spacing.
-pub const ROW_GAP: f32 = theme::Density::Compact.space().item_spacing[1];
+/// The gap between two rows: the form density's item spacing.
+pub const ROW_GAP: f32 = theme::Density::Form.space().item_spacing[1];
 /// The gap between two section cards (`CARD_GAP`), and above a section.
 pub const SECTION_GAP: f32 = 12.0;
 /// The change bar's gutter, left of the field labels: a field's label
@@ -62,31 +62,53 @@ pub const SECTION_GAP: f32 = 12.0;
 pub const GUTTER: f32 = sheet::LEAD;
 
 /// The one row height: a control's, at the density drawn (26 comfortable,
-/// 22 in the field sheet's compact density).
+/// 24 on Tag data, 22 compact).
 pub fn row() -> f32 {
     theme::control_h()
 }
 
-/// The form pane's span on the page: where it is the leftmost pane, it
-/// starts a gutter left of the edge so its labels, not its change bars,
-/// stand on the edge.
-pub fn form_span(form: Span, leftmost: bool) -> Span {
-    if leftmost { Span { x: form.x - GUTTER, w: form.w + GUTTER } } else { form }
+/// Bound the sheet after reclaiming any unused outline column. The
+/// open aside takes the surplus. A folded rail stays at the right edge.
+pub fn fit_form(panes: &mut super::layout::Panes) {
+    let extra = (panes.form.w - super::layout::FORM.1).max(0.0);
+    panes.form.w -= extra;
+    if let Some(second) = &mut panes.second {
+        second.x -= extra;
+    }
+    if let Some(aside) = &mut panes.aside {
+        aside.x -= extra;
+        aside.w += extra;
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A leftmost form's labels stand on the edge; one beside the outline
-    /// keeps its span.
+    /// One left edge and at most 800 pt, with all spare room given to
+    /// the open aside, even if a single section needs no outline.
     #[test]
-    fn a_leftmost_forms_labels_stand_on_the_edge() {
-        let form = Span { x: 0.0, w: 700.0 };
-        let left = form_span(form, true);
-        assert_eq!(left.x + GUTTER, 0.0, "the pane's x 0 is the edge");
-        assert_eq!(left.end(), form.end());
-        let beside = Span { x: 208.0, w: 600.0 };
-        assert_eq!(form_span(beside, false), beside);
+    fn tag_data_form_keeps_its_edge_and_gives_spare_room_to_the_aside() {
+        use super::super::layout::{Ask, panes};
+        for width in [380.0, 860.0, 1240.0, 1880.0, 2560.0] {
+            for aside in [true, false] {
+                for second in [true, false] {
+                    let mut p = panes(width, Ask { aside, second, ..Ask::default() });
+                    for remove_outline in [false, true] {
+                        if remove_outline && p.outline.take().is_some() {
+                            p.form = Span { x: 0.0, w: p.form.end() };
+                        }
+                        let before = p.form;
+                        fit_form(&mut p);
+                        assert_eq!(p.form, Span { x: before.x, w: before.w.min(800.0) });
+                        if let Some(a) = p.aside {
+                            assert_eq!(a.x, p.second.unwrap_or(p.form).end() + GRIP);
+                            assert_eq!(a.end(), width);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(ROW_GAP, 4.0);
     }
 }
