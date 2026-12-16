@@ -60,9 +60,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_LEVELS,
-        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 the sources hold, by game and map, as levels.list finds them",
+        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state: ready, or needs import (its source is to import first)",
         "{}",
-        r#"{"levels":"[{game,map,name}]"}"#,
+        r#"{"levels":"[{game,map,name,state}]"}"#,
         "null",
     ),
     (
@@ -462,7 +462,7 @@ fn campaign_status(app: &App) -> Value {
 
 fn campaign_levels(app: &App) -> Value {
     let levels: Vec<Value> =
-        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name})).collect();
+        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name, "state": l.state.word()})).collect();
     json!({"levels": levels})
 }
 

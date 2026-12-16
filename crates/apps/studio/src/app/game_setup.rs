@@ -168,6 +168,10 @@ pub struct GameSetup {
     pub hub_focus: Option<MapMode>,
     /// The game type page's lens.
     pub game_type: game_type::GameTypePage,
+    /// Skull sets and campaigns written so far: a page's saved list and
+    /// where Save writes are read again when it moves, after the write
+    /// rather than when Save is pressed.
+    pub written: u64,
     /// The open level's kind, by map name: read from its header once.
     level: Option<(Option<String>, OpenLevel)>,
 }
@@ -683,6 +687,26 @@ mod tests {
         app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
         add(&mut app, "01a_tutorial");
         assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review, pass 4: with no package chosen, the unsaved-changes
+    /// prompt's Save saves to Unsorted as every Save does, nothing asked,
+    /// then replaces; the written count moves with the write.
+    #[test]
+    fn a_prompt_save_with_no_package_saves_to_unsorted() {
+        let (mut app, dir) = with_package("prompt-target");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Floaty".into())));
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::New));
+        assert_eq!(app.game_setup.skulls.pending, Some(Replace::New));
+        assert_eq!(app.setup_save_refusal(Saved::Skulls), None, "no package is no refusal");
+        assert_eq!(app.game_setup.written, 0);
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
+        assert!(app.edits.picker.is_none(), "nothing asks");
+        assert_eq!(app.game_setup.written, 1, "saved");
+        assert!(app.game_setup.skulls.pending.is_none(), "then replaced");
+        let text = package_doc::item_file(&app.data_root(), crate::app::patch_store::SCRATCH, Kind::Data, "skulls/floaty.skulls.toml").unwrap().expect("saved to Unsorted");
+        assert!(text.contains("Floaty"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

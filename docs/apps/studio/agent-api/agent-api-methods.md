@@ -664,7 +664,7 @@ Notes on some:
   |---|---|---|
   | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
   | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
-  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's) |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's); `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
   | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
   | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
   | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |

@@ -39,9 +39,9 @@ const OWNERS: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::TAG_SAVE,
-    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the tag's map (the open map, or the map browsed in the Tags tool, whose edits are saved over it the same way and never into its file): `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. New patches reach `reach` (`all`, or a list of maps), else the bench's maps (a browsed map's: that map). `clean` only when every change was applied",
+    "Save one tag's draft as patches of a package (the write target, else scratch), then read the package's build receipt back for the tag's map (the open map, or the map browsed in the Tags tool, whose edits are saved over it the same way and never into its file): `applied` lines are Saved, each `skipped` and `failed` one is named with why and stays in the draft, `needs_export` names what no patch can hold. New patches reach `reach` (`all`, or a list of maps), else the bench's maps (a browsed map's: that map). `clean` only when every change was applied. `change` names the change the Save recorded in the package's journal (change.read reads it), null when it wrote nothing",
     r#"{"tag":"string|integer","package?":"string","reach?":"\"all\"|[string]"}"#,
-    r#"{"package":"string","reach":"string","applied":"integer","skipped":"[string]","needs_export":"[string]","failed":"[string]","elsewhere":"[string]","clean":"boolean","line":"string"}"#,
+    r#"{"package":"string","reach":"string","applied":"integer","skipped":"[string]","needs_export":"[string]","failed":"[string]","elsewhere":"[string]","clean":"boolean","line":"string","change":"{package,id,name}|null"}"#,
     r#"{"tag":"itmc"}"#,
 );
 
@@ -164,8 +164,13 @@ fn save(app: &mut App, p: &P) -> Reply {
         .map(|v| ::workspace::patches::maps_from_json(v).map_err(|e| err(code::INVALID_PARAMS, format!("reach: {e}"))))
         .transpose()?;
     let of = app.shown_of();
+    let was = crate::app::package_journal::last_change();
     let r = app.save_tags(of, &pkg, Some(id), reach).map_err(|e| err(code::FAILED, e))?;
-    Ok(receipt_json(&r))
+    let mut v = receipt_json(&r);
+    // The change the Save recorded in the package's journal, if it wrote.
+    let now = crate::app::package_journal::last_change();
+    v["change"] = if now != was { json!(now) } else { Value::Null };
+    Ok(v)
 }
 
 fn copy(app: &mut App, p: &P) -> Reply {

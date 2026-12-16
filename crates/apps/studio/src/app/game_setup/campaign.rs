@@ -1,5 +1,5 @@
 //! The Campaigns page of the Game setup document
-//! (docs/apps/studio/game-setup.md, "Campaigns"): a campaign is its missions
+//! (docs/apps/studio/game-campaigns.md): a campaign is its missions
 //! in play order, each a level of any game the store holds (Halo 1, 2 or
 //! 3), with the difficulty it starts on, its skulls, its co-op seats and
 //! where it starts and ends. It is the campaign manifest the game's picker
@@ -298,13 +298,45 @@ fn merge(v: &mut Value, set: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// A level a mission may be: its game, map and name, from the levels
-/// Studio can open (`levels.list`'s cards).
+/// A level a mission may be: its game, map and name, from the catalogue
+/// a level opens from, and whether it opens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pickable {
     pub game: String,
     pub map: String,
     pub name: String,
+    pub state: LevelState,
+}
+
+/// Whether a mission's level opens: the catalogue holds it ready, holds
+/// it in a source not imported yet, or does not hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelState {
+    Ready,
+    /// Its source is to import first (the Imports page).
+    NeedsImport,
+    /// No source Studio has holds it (open a disc or map).
+    Missing,
+}
+
+impl LevelState {
+    /// Its word in `campaign.levels` and on the page.
+    pub fn word(self) -> &'static str {
+        match self {
+            LevelState::Ready => "ready",
+            LevelState::NeedsImport => "needs import",
+            LevelState::Missing => "missing",
+        }
+    }
+}
+
+/// Mission `m`'s level among `levels` ([`App::campaign_levels`]).
+pub fn mission_state(levels: &[Pickable], m: &LevelInfo) -> LevelState {
+    let game = m.game.as_deref().unwrap_or("halo2");
+    levels
+        .iter()
+        .find(|l| l.game == game && l.map.eq_ignore_ascii_case(&m.map))
+        .map_or(LevelState::Missing, |l| l.state)
 }
 
 /// What [`App::campaign_play`] did.
@@ -328,20 +360,35 @@ impl App {
     }
 
     /// The levels a mission may be: every campaign level of Halo 1, 2 or
-    /// 3 the sources hold (`levels.list`'s rows), each once.
+    /// 3 in the catalogue a level opens from (`level_catalog`, what Open
+    /// level and [`Self::campaign_play`] use: the scanned folder and the
+    /// disc or map opened by hand), each once, with whether it opens now
+    /// or needs importing first.
     pub fn campaign_levels(&self) -> Vec<Pickable> {
-        let levels = self.levels_json();
+        use super::super::level_catalog::What;
+        use level_sources::Mode;
+        let catalog = self.level_catalog("");
         let mut out: Vec<Pickable> = Vec::new();
-        for l in levels["levels"].as_array().into_iter().flatten() {
-            let (Some(game), Some(map)) = (l["game"].as_str(), l["map"].as_str()) else { continue };
-            if !content::campaign_list::GAMES.contains(&game) || l["mode"].as_str() != Some("campaign") {
-                continue;
+        for tab in catalog.tabs.iter().filter(|t| content::campaign_list::GAMES.contains(&t.key.as_str())) {
+            for e in tab.groups.iter().flat_map(|g| &g.entries) {
+                if e.mode != Mode::Campaign || e.stem.is_empty() {
+                    continue;
+                }
+                let state = match &e.what {
+                    What::Open(_) => LevelState::Ready,
+                    What::Import { .. } | What::ImportOpen { .. } | What::Locked(_) => LevelState::NeedsImport,
+                    What::Unsupported(_) | What::Package(_) => continue,
+                };
+                match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
+                    // Its best source decides: one that opens now.
+                    Some(p) => {
+                        if state == LevelState::Ready {
+                            p.state = state;
+                        }
+                    }
+                    None => out.push(Pickable { game: tab.key.clone(), map: e.stem.clone(), name: e.title.clone(), state }),
+                }
             }
-            if out.iter().any(|p| p.game == game && p.map == map) {
-                continue;
-            }
-            let name = l["label"].as_str().unwrap_or(map);
-            out.push(Pickable { game: game.to_owned(), map: map.to_owned(), name: name.to_owned() });
         }
         out
     }
@@ -415,6 +462,7 @@ impl App {
         let text = e.manifest().to_text().map_err(|err| Refusal::Refused(err.0))?;
         let rel = source_of(&e.info.key);
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &rel, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let e = &mut self.game_setup.campaign;
         e.saved = Some((e.info.clone(), e.missions.clone()));
         e.source = Some((package.to_owned(), rel.clone()));

@@ -135,8 +135,7 @@ pub struct LevelInfo {
     pub picture: Option<String>,
     /// The game the level's map is from ([`GAMES`]): which store its map
     /// is read from. Defaults to the store matching the campaign key,
-    /// or the disc for other keys. A campaign may mix games (docs/apps/studio/game-setup.md,
-    /// "Campaigns").
+    /// or the disc for other keys. A campaign may mix games (docs/apps/studio/game-campaigns.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,
     /// The difficulty the level starts on ([`DIFFICULTIES`]). Omitted, the

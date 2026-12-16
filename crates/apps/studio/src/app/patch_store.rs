@@ -344,8 +344,23 @@ impl App {
     }
 
     /// Write `list` to package `pkg` with what it lowers to (`scratch` is
-    /// made when it is not there), and answer the build receipt.
+    /// made when it is not there), and answer the build receipt. The rows
+    /// the write changes are one change in the package's journal
+    /// (`app::package_journal`), named by Studio.
     pub fn patches_write(&mut self, pkg: &str, list: &[Patch]) -> Result<Receipt, String> {
+        self.patches_write_as(pkg, list, ::workspace::journal::Note::default(), Vec::new())
+    }
+
+    /// [`Self::patches_write`] with the change's `note` (a name, what it
+    /// reverts or moves) and `extra` rows besides the patches' (a revert's
+    /// files).
+    pub fn patches_write_as(
+        &mut self,
+        pkg: &str,
+        list: &[Patch],
+        note: ::workspace::journal::Note,
+        extra: Vec<::workspace::journal::Row>,
+    ) -> Result<Receipt, String> {
         let before = self.patches_read(pkg).unwrap_or_default();
         let (world, tree) = self.patch_world(list);
         let mut guard = self.guard_for(tree);
@@ -358,6 +373,11 @@ impl App {
         package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
         self.packages_changed();
         self.note_waiting(pkg, &before, list);
+        let mut rows = ::workspace::journal::diff_patches(&before, list);
+        rows.extend(extra);
+        if let Some(dir) = super::package_journal::dir_of(&data, pkg)? {
+            super::package_journal::record(pkg, &dir, note, rows)?;
+        }
         Ok(receipt)
     }
 

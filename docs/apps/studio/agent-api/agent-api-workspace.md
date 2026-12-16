@@ -593,14 +593,43 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 
 ## Changes
 
+A package's history is its journal ([package-journal.md](../../../tools/workspace/package-journal.md)):
+each Save into a package is one change (`c-0001`), named by Studio from what
+changed, with a time and an author (`owner`, or the socket caller: `agent`,
+`agent:<session>`, `chat`, `director`). `package` defaults to the package new
+changes join (the edit target, else `scratch`). Code: `api/changes.rs`.
+
+| Method | Params | Result |
+|---|---|---|
+| `change.list` | `{package?, by?, tag?}`: `by` an author, or `agents` for every author but `owner`; `tag` a `<group>:<path>` | `{package, changes: [{id, name, at, by, reverts?, moved_from?, moved_to?, keys, files, count}], total}`, newest first, no rows; none for a package with no journal |
+| `change.read` | `{id, package?}` | `{package, change}`: the list's fields and `rows` |
+| `change.rename` | `{id, name, package?}`: one line, at most 200 characters | `{package, change}` |
+| `change.revert` | `{id, package?}` | `{package, reverted, change}`: the new change, `Reverted "<name>"`, whose `reverts` is `id` |
+
+A row is one of:
+
+| `kind` | Fields |
+|---|---|
+| `field` | `patch`, `key` (the tag), `field`, `maps`, `disc?` (the line's `from`), `before?` (absent: the package did not hold the line), `after?` (absent: the line was taken out) |
+| `patch` | `patch`, `key`, `op` (`add`, `replace`, `remove`), `before?` and `after?`: the patch whole |
+| `file` | `file`, `op`, `item?` (the manifest entry added or taken out), `before?` and `after?` (SHA-256 of the bytes, kept in the package), `size_before?`, `size_after?` |
+
+`change.revert` writes each row's `before` back through the Save path and
+answers `REFUSED` with why when a later change wrote the same field, patch or
+file (`c-0003 ("…") changed battle_rifle speed after c-0002: revert c-0003
+first`), or the place no longer holds what the change left. `tag.save`
+answers `change: {package, id, name}` for the change it recorded, null when
+it wrote nothing.
+
 The Changes page's Now tab without the window
-([changes-page.md](../changes-page.md), `api/changes.rs`). A row is a
-patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
+([changes-page.md](../changes-page.md), `api/change_rows.rs`). A row there is
+a patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
 | Method | Params | Result |
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
+
 
 ## Problems
 

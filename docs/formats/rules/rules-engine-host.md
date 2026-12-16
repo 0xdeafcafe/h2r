@@ -534,7 +534,10 @@ type's folder is removed at a refresh (`Store::keep_live`).
   and so does each load of the variant list (`game_variants::refresh_live`).
   Halo 2 signs in from the main menu and signs out before it loads the
   menu again, so the sign-in's refresh is the one that finds the player;
-  the list's next load shows what it fetched. The same sign-in fetches
+  what it fetched is added to the built-in list at the next screen the
+  game opens, Custom Games' Change Game Type among them
+  ([community-gametypes.md](../variants/community-gametypes.md#after-sign-in)).
+  The same sign-in fetches
   the player's Live map variants (`map_variants_live::refresh_live`). The
   refresh:
 

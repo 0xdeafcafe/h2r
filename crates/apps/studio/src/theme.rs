@@ -2981,6 +2981,37 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     cut(lo)
 }
 
+/// [`fit_middle`] at word edges: the first words and the last words that
+/// fit `max` with an ellipsis between, as many as fit and as even as can
+/// be (`A name that is long…to be cut`), so no word is split. A text of
+/// one word, or whose first and last words alone do not fit, is cut as
+/// [`fit_middle`] cuts it.
+pub fn fit_middle_words(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let words: Vec<&str> = text.split(' ').collect();
+    let n = words.len();
+    let mut best: Option<(usize, usize, String)> = None;
+    for head in 1..n {
+        for tail in 1..n - head + 1 {
+            if head + tail >= n {
+                break;
+            }
+            let shown = head + tail;
+            let even = head.abs_diff(tail);
+            if best.as_ref().is_some_and(|(s, e, _)| shown < *s || (shown == *s && even >= *e)) {
+                continue;
+            }
+            let cut = format!("{}{ELLIPSIS}{}", words[..head].join(" "), words[n - tail..].join(" "));
+            if ui.calc_text_size(&cut)[0] <= max {
+                best = Some((shown, even, cut));
+            }
+        }
+    }
+    best.map_or_else(|| fit_middle(ui, text, max), |(_, _, cut)| cut)
+}
+
 /// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
 /// `max` points: its last component after `_`, `.`, `/` or `:` stays whole
 /// and the cut falls before it, so keys that differ only at their end

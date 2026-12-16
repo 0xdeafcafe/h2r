@@ -618,12 +618,14 @@ fn put_source(
             Err(e) => return Err(Failed(format!("{}: {e}", entry.display()))),
         }
     }
-    if existing.is_none() {
-        manifest.items.push(Item {
-            kind, source: Some(source.clone()), inputs: Vec::new(), tag,
-            maps: maps.unwrap_or_default(), replaces: None, was: None, like: None, preset: None,
-        });
+    let added = existing.is_none().then(|| Item {
+        kind, source: Some(source.clone()), inputs: Vec::new(), tag,
+        maps: maps.unwrap_or_default(), replaces: None, was: None, like: None, preset: None,
+    });
+    if let Some(item) = &added {
+        manifest.items.push(item.clone());
     }
+    let old = loaded.files.get(&source).cloned();
     let write = |bytes: &[u8]| content::store::write_atomic(&path, bytes);
     write(bytes).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     if let Err(why) = commit(data, &dir, &manifest) {
@@ -636,7 +638,70 @@ fn put_source(
             Err(e) => Failed(format!("{why}. Could not restore {}: {e}", path.display())),
         });
     }
+    journal_file(id, &dir, &source, added, old.as_deref(), Some(bytes))?;
     Ok((path, at.unwrap_or(manifest.items.len() - 1)))
+}
+
+/// One change in package `id`'s journal (`app::package_journal`): file
+/// `rel` from `before` to `after`, with the manifest entry `item` the
+/// write added or took out.
+fn journal_file(id: &str, dir: &Path, rel: &str, item: Option<Item>, before: Option<&[u8]>, after: Option<&[u8]>) -> Res<()> {
+    use ::workspace::journal;
+    let row = journal::file_row(dir, rel, item, before, after).map_err(Failed)?;
+    super::package_journal::record(id, dir, journal::Note::default(), row.into_iter().collect())
+        .map(drop)
+        .map_err(Failed)
+}
+
+/// The folder of local package `id`.
+pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
+    known(data).local(id).map(|(_, d)| d)
+}
+
+/// A revert's file (`App::change_revert`): put `bytes` in `rel` and add the
+/// manifest entry `item` when the package has none for it, or with no
+/// bytes take the file and `item` out; then lock. The journal records the
+/// revert, not this write.
+pub fn restore_file(data: &Path, id: &str, rel: &str, item: Option<&Item>, bytes: Option<&[u8]>) -> Res<()> {
+    if !safe_path(rel) {
+        return Err(Refused(format!("{rel:?} is not a path inside the package")));
+    }
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    let names = |i: &Item, it: &Item| i.kind == it.kind && i.source == it.source;
+    let path = dir.join(rel);
+    let fail = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
+    match bytes {
+        Some(b) => {
+            if let Some(it) = item
+                && !manifest.items.iter().any(|i| names(i, it))
+            {
+                manifest.items.push(it.clone());
+            }
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(fail)?;
+            }
+            content::store::write_atomic(&path, b).map_err(fail)?;
+            commit(data, &dir, &manifest)?;
+        }
+        None => {
+            if let Some(it) = item {
+                manifest.items.retain(|i| !names(i, it));
+            }
+            commit(data, &dir, &manifest)?;
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(fail(e)),
+            }
+            let lock = dir.join(LOCK_FILE);
+            let l = Loaded::from_dir(&dir).map_err(|e| Refused(e.to_string()))?;
+            content::store::write_atomic(&lock, l.package.lock.to_toml().as_bytes())
+                .map_err(|e| Failed(format!("{}: {e}", lock.display())))?;
+        }
+    }
+    Ok(())
 }
 
 fn changed(id: &str, loaded: &Loaded) -> Value {
@@ -972,7 +1037,8 @@ pub fn put_item_file(
             return Ok(false);
         };
         let mut manifest = loaded.package.manifest.clone();
-        manifest.items.remove(at);
+        let item = manifest.items.remove(at);
+        let old = loaded.files.get(rel).cloned();
         commit(data, &dir, &manifest)?;
         match std::fs::remove_file(&path) {
             Ok(()) => {}
@@ -980,6 +1046,7 @@ pub fn put_item_file(
             Err(e) => return Err(Failed(format!("{}: {e}", path.display()))),
         }
         relock(&dir)?;
+        journal_file(id, &dir, rel, Some(item), old.as_deref(), None)?;
         return Ok(true);
     }
     if at.is_some() && std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
@@ -989,13 +1056,15 @@ pub fn put_item_file(
         std::fs::create_dir_all(parent)
             .map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
     }
+    let old = std::fs::read(&path).ok();
     std::fs::write(&path, text).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     if at.is_some() {
         relock(&dir)?;
+        journal_file(id, &dir, rel, None, old.as_deref(), Some(text.as_bytes()))?;
         return Ok(true);
     }
     let mut manifest = loaded.package.manifest.clone();
-    manifest.items.push(Item {
+    let item = Item {
         kind,
         source: Some(rel.to_owned()),
         inputs: Vec::new(),
@@ -1005,11 +1074,13 @@ pub fn put_item_file(
         was: None,
         like: None,
         preset: None,
-    });
+    };
+    manifest.items.push(item.clone());
     if let Err(e) = commit(data, &dir, &manifest) {
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
+    journal_file(id, &dir, rel, Some(item), old.as_deref(), Some(text.as_bytes()))?;
     Ok(true)
 }
 

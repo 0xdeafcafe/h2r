@@ -705,7 +705,7 @@ nothing, even when the call made several.
 | `game_type.preset.import` | `path` | a preset of this file from a `.h2variant`: the values that differ from the defaults, under its name or a free one; `REFUSED` for a variant of another game type; answers `said` and the list |
 | `game_type.preset.playtest` | `name?` | writes the preset to Studio's cache and starts it in Launch on the open level; `REFUSED` with none open |
 | `campaign.status` | | the open campaign, its `missions`, `dirty` (a new campaign nobody has touched is clean), `refusal`, `removed` (`{map, at}` of the mission Undo Remove puts back, or null), and the saved `campaigns` |
-| `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
+| `campaign.levels` | | the levels a mission may be, from the catalogue a level opens from (the scanned folder and the disc or map opened by hand): `{game, map, name, state}`, `state` `ready` or `needs import` (its source is to import first) |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
 | `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |

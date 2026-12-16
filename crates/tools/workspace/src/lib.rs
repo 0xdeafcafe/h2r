@@ -122,6 +122,7 @@ mod modes;
 mod onto;
 pub mod h2pkg;
 pub mod patches;
+pub mod journal;
 pub mod pixels;
 pub mod reach;
 pub mod pogo_kit;
@@ -161,6 +162,8 @@ mod unpin;
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod convert_tests;
 #[cfg(test)]

@@ -10,10 +10,14 @@
 //! moved field joins the patch the other package already holds for it;
 //! a patch whose op is not `set` or `block` and an item move whole, their
 //! files copied first. The other package is written before the first loses
-//! the rows, and both say it in the Log: `Moved 3 rows to Reach BR`.
+//! the rows; both packages' journals record their side of the move
+//! (`Moved 3 rows to Reach BR`, `moved_to`; docs/tools/workspace/package-journal.md),
+//! and the Log says it. An item moved is its own change in each journal
+//! (`package_doc::item_add`, `item_remove`).
 use std::path::Path;
 
 use ::workspace::TagEdit;
+use ::workspace::journal::Note;
 use ::workspace::patches::{self, OpKind, Patch};
 use content::package::Item;
 use serde_json::{Value, json};
@@ -249,9 +253,15 @@ impl App {
             gone.push(p.id.clone());
         }
         if !gone.is_empty() {
-            self.patches_write(&to, &mine)?;
+            // Each package's journal records its side of the move, as
+            // `App::move_changes` does.
+            let rows = super::frame::plural(gone.len(), "row", "rows");
+            let (from_name, to_name) = (self.package_name(from), self.package_name(&to));
+            let note = Note { name: Some(format!("Moved {rows} from {from_name}")), moved_from: Some(from.to_owned()), ..Note::default() };
+            self.patches_write_as(&to, &mine, note, Vec::new())?;
             theirs.retain(|p| !gone.contains(&p.id));
-            self.patches_write(from, &theirs)?;
+            let note = Note { name: Some(format!("Moved {rows} to {to_name}")), moved_to: Some(to.clone()), ..Note::default() };
+            self.patches_write_as(from, &theirs, note, Vec::new())?;
         }
         out.rows += gone.len();
 
@@ -393,6 +403,13 @@ mod tests {
         assert_eq!(there[0].maps, names(&["lockout"]), "the move keeps the reach");
         assert_eq!(there[0].tag, TAG);
         assert_eq!(moved.json()["to"], "br");
+        // Each journal records its side of the move.
+        let into = app.change_list("br").unwrap();
+        let into = into.last().unwrap();
+        assert_eq!((into.name.as_str(), into.moved_from.as_deref()), ("Moved 1 row from Unsorted", Some(SCRATCH)));
+        let out = app.change_list(SCRATCH).unwrap();
+        let out = out.last().unwrap();
+        assert_eq!((out.name.as_str(), out.moved_to.as_deref()), ("Moved 1 row to BR", Some("br")));
         // A row the package does not hold is left, with why.
         let again = app.move_rows(SCRATCH, "br", &[RowKey::Patch("p-0009".into())]).unwrap();
         assert_eq!(again.rows, 0);

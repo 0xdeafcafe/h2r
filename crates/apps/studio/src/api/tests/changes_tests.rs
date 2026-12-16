@@ -1,0 +1,153 @@
+//! A package's journal over the API (docs/apps/studio/agent-api/agent-api-workspace.md,
+//! "Changes"): each Save into a package is one change, named, listed and
+//! read with its rows; a rename; a revert that is a change of its own and
+//! is refused when a later change wrote the same field; a move recorded in
+//! both packages; an item file's add reverted. Over the Tags tool's
+//! invented weapon, no game data.
+
+use super::*;
+use crate::app::package_doc;
+use crate::app::tag_tests::{app as tags_app, weap_id};
+
+fn weap_ref(app: &App) -> String {
+    let t = app.tags.tag(weap_id()).unwrap();
+    format!("weap:{}", t.name)
+}
+
+/// The weapon open, edits going to package `mine`.
+fn open(t: &Temp) -> App {
+    let (mut app, _, _) = tags_app(&t.0);
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    app
+}
+
+fn set_speed(api: &mut Api, app: &mut App, v: f64) {
+    let tag = weap_ref(app);
+    call(api, app, m::TAG_SET, json!({"tag": tag, "path": "speed", "value": v}));
+}
+
+fn saved_speed(app: &App, pkg: &str) -> Option<f64> {
+    let list = app.patches_read(pkg).unwrap();
+    list.iter().flat_map(|p| p.set.iter()).find(|l| l.path == "speed").and_then(|l| l.value.as_f64())
+}
+
+#[test]
+fn each_save_is_a_named_change_with_its_rows() {
+    let t = Temp::new("changes-save");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let none = call(&mut api, &mut app, m::CHANGE_LIST, json!({}));
+    assert_eq!((none["package"].as_str(), none["total"].as_u64()), (Some("mine"), Some(0)), "no journal, no history");
+
+    set_speed(&mut api, &mut app, 4.0);
+    let tag = weap_ref(&app);
+    let saved = call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag}));
+    assert_eq!(saved["change"]["id"], "c-0001", "{saved}");
+    assert_eq!(saved["change"]["package"], "mine");
+    set_speed(&mut api, &mut app, 5.0);
+    call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag}));
+
+    let list = call(&mut api, &mut app, m::CHANGE_LIST, json!({}));
+    let ids: Vec<&str> = list["changes"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["c-0002", "c-0001"], "newest first: {list}");
+    let first = &list["changes"][1];
+    assert_eq!(first["by"], "owner");
+    assert_eq!(first["keys"], json!([tag]));
+    assert!(first["name"].as_str().unwrap().contains("speed"), "{first}");
+    assert!(first.get("rows").is_none(), "the list leaves rows to change.read");
+
+    let read = call(&mut api, &mut app, m::CHANGE_READ, json!({"id": "c-0002"}));
+    let row = &read["change"]["rows"][0];
+    assert_eq!((row["kind"].as_str(), row["field"].as_str()), (Some("field"), Some("speed")), "{read}");
+    assert_eq!((row["before"].as_f64(), row["after"].as_f64()), (Some(4.0), Some(5.0)));
+    assert_eq!(code_of(api.call(&mut app, m::CHANGE_READ, json!({"id": "c-0009"}))), code::INVALID_PARAMS);
+
+    let renamed = call(&mut api, &mut app, m::CHANGE_RENAME, json!({"id": "c-0001", "name": "Faster"}));
+    assert_eq!(renamed["change"]["name"], "Faster");
+    let list = call(&mut api, &mut app, m::CHANGE_LIST, json!({"by": "agents"}));
+    assert_eq!(list["changes"], json!([]), "the owner's changes are not an agent's");
+}
+
+#[test]
+fn revert_restores_before_and_refuses_a_field_a_later_change_wrote() {
+    let t = Temp::new("changes-revert");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    set_speed(&mut api, &mut app, 4.0);
+    call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag}));
+    set_speed(&mut api, &mut app, 5.0);
+    call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag}));
+
+    let e = api.call(&mut app, m::CHANGE_REVERT, json!({"id": "c-0001"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("c-0002"), "{}", e.message);
+    assert_eq!(saved_speed(&app, "mine"), Some(5.0), "a refused revert writes nothing");
+
+    let r = call(&mut api, &mut app, m::CHANGE_REVERT, json!({"id": "c-0002"}));
+    assert_eq!((r["reverted"].as_str(), r["change"]["id"].as_str()), (Some("c-0002"), Some("c-0003")), "{r}");
+    assert_eq!(r["change"]["reverts"], "c-0002");
+    assert!(r["change"]["name"].as_str().unwrap().starts_with("Reverted \""));
+    assert_eq!(saved_speed(&app, "mine"), Some(4.0));
+    // c-0001 is now behind two changes of the field; the revert itself
+    // reverts (redo).
+    assert_eq!(code_of(api.call(&mut app, m::CHANGE_REVERT, json!({"id": "c-0002"}))), code::REFUSED);
+    call(&mut api, &mut app, m::CHANGE_REVERT, json!({"id": "c-0003"}));
+    assert_eq!(saved_speed(&app, "mine"), Some(5.0));
+}
+
+#[test]
+fn a_move_is_recorded_in_both_packages() {
+    let t = Temp::new("changes-move");
+    let mut app = open(&t);
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    set_speed(&mut api, &mut app, 4.0);
+    call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag}));
+    package_doc::new(&app.data_root(), "other", "Other").unwrap();
+    let r = app.move_changes(&tag, "mine", "other").unwrap();
+    assert!(r.clean(), "{r:?}");
+    assert_eq!(saved_speed(&app, "mine"), None);
+    assert_eq!(saved_speed(&app, "other"), Some(4.0));
+    let to = app.change_list("other").unwrap();
+    assert_eq!((to[0].name.as_str(), to[0].moved_from.as_deref()), ("Moved 1 row from mine", Some("mine")));
+    let from = app.change_list("mine").unwrap();
+    let last = from.last().unwrap();
+    assert_eq!((last.name.as_str(), last.moved_to.as_deref()), ("Moved 1 row to other", Some("other")));
+}
+
+#[test]
+fn an_item_file_is_journalled_with_its_bytes_and_its_add_reverts() {
+    use ::content::package::{Kind, Maps};
+    let t = Temp::new("changes-file");
+    let mut app = open(&t);
+    let data = app.data_root();
+    crate::app::package_journal::as_by("agent:s1", || {
+        package_doc::put_item_file(&data, "mine", Kind::Data, "data/notes.yaml", Maps::default(), "a: 1\n").unwrap();
+    });
+    package_doc::put_item_file(&data, "mine", Kind::Data, "data/notes.yaml", Maps::default(), "a: 2\n").unwrap();
+    let list = app.change_list("mine").unwrap();
+    assert_eq!(
+        list.iter().map(|c| (c.name.as_str(), c.by.as_str())).collect::<Vec<_>>(),
+        [("Added data/notes.yaml", "agent:s1"), ("Saved data/notes.yaml", "owner")]
+    );
+    let file = data.join("packages/mine/data/notes.yaml");
+    app.change_revert("mine", "c-0002").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "a: 1\n");
+    // c-0002 wrote the file after c-0001: refused, naming it.
+    assert!(app.change_revert("mine", "c-0001").unwrap_err().contains("c-0002"));
+    app.change_revert("mine", "c-0003").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "a: 2\n");
+    let items = |data: &std::path::Path| package_doc::read(data, "mine").unwrap()["items"].as_array().unwrap().len();
+    assert_eq!(items(&data), 1, "the item is still there");
+    // A new file's add, reverted, takes the file and its item out.
+    package_doc::put_item_file(&data, "mine", Kind::Data, "data/more.yaml", Maps::default(), "b: 1\n").unwrap();
+    assert_eq!(items(&data), 2);
+    let id = app.change_list("mine").unwrap().last().unwrap().id.clone();
+    app.change_revert("mine", &id).unwrap();
+    assert!(!data.join("packages/mine/data/more.yaml").exists());
+    assert_eq!(items(&data), 1);
+}
