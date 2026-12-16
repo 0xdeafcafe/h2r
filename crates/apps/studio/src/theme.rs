@@ -272,6 +272,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    CODE_FONT.with(|f| f.set(Some(code)));
     TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
@@ -299,6 +300,7 @@ thread_local! {
     /// The bold font [`fold`] and the headers push, set by [`load_fonts`].
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
+    static CODE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
     static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
@@ -3493,6 +3495,42 @@ pub fn scrub_value(start: f64, travel: f32, speed: f32, whole: bool) -> f64 {
     if whole { v.round() } else { v }
 }
 
+#[derive(Clone, Copy)]
+struct SheetNumbers {
+    unit: Option<&'static str>,
+    default: Option<f64>,
+}
+
+thread_local! {
+    static SHEET_NUMBERS: Cell<Option<SheetNumbers>> = const { Cell::new(None) };
+}
+
+/// Only sheet wells use the mono face and an inset unit. The input
+/// keeps the full value, so display rounding never changes an edit.
+pub(crate) fn sheet_numbers(unit: Option<&'static str>, default: Option<f64>) -> impl Drop {
+    struct Restore(Option<SheetNumbers>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHEET_NUMBERS.set(self.0);
+        }
+    }
+    Restore(SHEET_NUMBERS.replace(Some(SheetNumbers { unit, default })))
+}
+
+fn sheet_float(v: f32) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if !v.is_finite() || v.abs() >= 10000.0 || v.abs() < 0.0001 {
+        return v.to_string();
+    }
+    let mut text = format!("{v:.4}");
+    while text.ends_with('0') && text.len() > text.find('.').unwrap() + 3 {
+        text.pop();
+    }
+    text
+}
+
 /// What a number box edits: its value as a number (for a scrub and a
 /// step), the text it shows at rest, the drag speed a point, and whether
 /// it steps in whole numbers.
@@ -3595,15 +3633,41 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let mut text = NUMBER_EDIT
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
         .unwrap_or_else(|| n.rest.clone());
+    let sheet = SHEET_NUMBERS.get();
+    let _code = sheet.and_then(|_| push_code(ui));
     let inset = match letter {
         Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
         _ => 0.0,
     };
-    let pad_y = ui.clone_style().frame_padding()[1];
+    let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
     ui.input_text(&label, &mut text).auto_select_all(true).build();
+    drop(hidden_text);
     pop_vars(1);
+    if let Some(style) = sheet && !editing {
+        let dl = paint();
+        let top = text_top(ui, y, h);
+        let mut right = x + w - 6.0;
+        let left = x + 6.0 + inset;
+        if let Some(unit) = style.unit {
+            let width = ui.calc_text_size(unit)[0];
+            if right - left >= width + 12.0 {
+                right -= width;
+                dl.add_text([right, top], ink(FAINT), unit);
+                right -= 4.0;
+            }
+        }
+        let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
+        let shown = fit(ui, &value, (right - left).max(0.0));
+        let colour = if n.value == 0.0 || style.default == Some(n.value) { FAINT } else { TEXT };
+        dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
+        if shown != value && ui.is_item_hovered() {
+            ui.set_item_tooltip(&n.rest);
+        }
+    }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
         paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
@@ -3718,7 +3782,9 @@ fn number_f32_box(
         letter,
         NumberBox {
             value: f64::from(*v),
-            rest: shown.map_or_else(|| format!("{:.*}", decimals, *v), str::to_owned),
+            rest: shown.map_or_else(|| {
+                if SHEET_NUMBERS.get().is_some() { v.to_string() } else { format!("{:.*}", decimals, *v) }
+            }, str::to_owned),
             speed,
             whole: false,
             parse: &parse_number,
@@ -4779,6 +4845,11 @@ pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
+/// JetBrains Mono for numbers and stored bytes.
+pub(crate) fn push_code(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    CODE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
 /// Push the caption font (12) while the token lives.
 pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
@@ -5512,6 +5583,16 @@ mod tests {
             assert_eq!(control_fill(false, hovered, held), normal);
             assert_eq!(button_ink(ButtonKind::Primary, hovered, held), PRIMARY_INK);
             assert_eq!(control_fill(true, hovered, held), selected);
+        }
+    }
+
+    /// Display precision keeps significant small fractions and two
+    /// decimals on ordinary values without a column of trailing zeros.
+    #[test]
+    fn tag_data_numbers_trim_only_display_zeros() {
+        for (v, text) in [(0.0, "0"), (-0.0, "0"), (1.0, "1.00"), (0.38, "0.38"),
+            (1.5, "1.50"), (0.001, "0.001"), (0.00001, "0.00001"), (10000.0, "10000")] {
+            assert_eq!(sheet_float(v), text);
         }
     }
 

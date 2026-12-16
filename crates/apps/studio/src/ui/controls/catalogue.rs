@@ -284,7 +284,7 @@ type SheetControl = fn(&Ui, f32);
 
 /// Every kind of field on the Sheet grid (docs/apps/studio/
 /// design-standards.md, "The Sheet row"): label, `?`, the control at its
-/// width class, the unit in its column, `⋯` and the change bar, with a
+/// width class, the unit inside its well, `⋯` and the change bar, with a
 /// refused fraction, a reversed range, an unnamed choice and the four
 /// reference states. A side panel (260, 440) or a page (900).
 fn sheet_specimen(ui: &Ui, i: usize) {
@@ -388,9 +388,10 @@ fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: su
         sheet::menu(ui, "##more", [x + grid.menu_x, top], true);
         let y = if place.under { ui.cursor_screen_pos()[1] } else { top };
         ui.set_cursor_screen_pos([x + place.x, y]);
+        let _numbers = theme::sheet_numbers(unit, None);
         control(ui, place.w);
         let bottom = ui.item_rect_max()[1].max(y + theme::control_h());
-        if let Some(unit) = unit {
+        if let Some(unit) = unit.filter(|_| label == "Tint") {
             let ty = (y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
             let note = place.x + place.w + sheet::GAP;
             if note + ui.calc_text_size(unit)[0] <= grid.reset_x {

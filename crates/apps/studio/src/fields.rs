@@ -1961,6 +1961,27 @@ impl Cx<'_, '_> {
             || crate::ui::interact::row_picked(self.tag, &self.prefix, &r.field.name)
     }
 
+    /// Resolve the definition of the current list element, then the
+    /// embedded struct. The registry records a range but not default=.
+    fn numeric_default(&self, f: &Field) -> Option<f64> {
+        let group = self.doc.tag(self.tag)?.group;
+        let mut def = tags::defs::Defs::builtin().group(group)?;
+        for part in self.prefix.trim_end_matches('.').split('.').filter(|p| !p.is_empty()) {
+            def = def.child(part.split('[').next()?)?;
+        }
+        if !f.section.is_empty() {
+            def = def.child(&f.section)?;
+        }
+        let text = def.field(&f.name)?.default.as_deref()?;
+        match f.kind {
+            Kind::Float { hint, .. } => {
+                let v = text.parse::<f32>().ok()?;
+                Some(f64::from(if hint == Hint::Angle { v.to_degrees() } else { v }))
+            }
+            _ => text.parse().ok(),
+        }
+    }
+
     fn field(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         let f = r.field;
@@ -1983,12 +2004,16 @@ impl Cx<'_, '_> {
         if let Some(why) = f.storage_refusal() {
             let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
             let more = if b.len() > 8 { " …" } else { "" };
-            ui.text_disabled(format!("{hex}{more}"));
+            let _mono = theme::push_code(ui);
+            let text = controls::fit_text(ui, &format!("{hex}{more}"), self.value_width(r));
+            ui.text_colored(theme::FAINT, text);
             ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
             self.tail(r);
             return;
         }
         let value_width = self.value_width(r);
+        let default = self.numeric_default(f);
+        let _numbers = theme::sheet_numbers(row::suffix(f), default);
         // A reference's Open works on a read-only tag, its Change says why
         // it does not; a switches well opens to its list, whose boxes are off.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
@@ -2010,12 +2035,15 @@ impl Cx<'_, '_> {
             Kind::Float { count, hint } => {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
-            Kind::Enum { .. } => {
+            Kind::Enum { bytes, .. } => {
                 // A value the definition does not name reads `Unknown (7)`,
                 // its bar amber (`row::mark`), kept until it is changed.
                 let summary = r.summary.as_deref().unwrap_or_default();
                 let shown = row::unnamed_choice(summary).map_or_else(|| summary.to_owned(), |n| format!("Unknown ({n})"));
-                if crate::theme::field_button(ui, "choose", &shown, crate::theme::Trail::Chevron, value_width.max(1.0)) {
+                let value = le(&b, 0, *bytes as usize);
+                let unset = value == 0 || Some(value as f64) == default || matches!(shown.as_str(), "None" | "Default");
+                let button = if unset { theme::field_button_faint } else { theme::field_button };
+                if button(ui, "choose", &shown, theme::Trail::Chevron, value_width.max(1.0)) {
                     self.open_picker(r, picker::What::Choice);
                 }
             }
@@ -2039,10 +2067,12 @@ impl Cx<'_, '_> {
                 let words: Vec<String> = (0..w as usize / 4)
                     .map(|i| format!("{:#010x}", le(&b, 4 * i, 4)))
                     .collect();
-                ui.text(words.join(" "));
+                let _mono = theme::push_code(ui);
+                ui.text_colored(if b.iter().all(|v| *v == 0) { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, &words.join(" "), value_width));
             }
             Kind::Pad { .. } => {
-                ui.text_disabled(hex(&b));
+                let _mono = theme::push_code(ui);
+                ui.text_colored(theme::FAINT, controls::fit_text(ui, &hex(&b), value_width));
             }
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data => unreachable!(),
@@ -2108,7 +2138,13 @@ impl Cx<'_, '_> {
         let key = (self.tag, r.address);
         let open = self.st.open_wells.contains(&key);
         let trail = if open { crate::theme::Trail::None } else { crate::theme::Trail::Chevron };
-        if crate::theme::field_button(ui, "flags-well", &text, trail, width.max(1.0)) {
+        let value = le(b, 0, n);
+        let button = if value == 0 || self.numeric_default(r.field) == Some(value as f64) {
+            theme::field_button_faint
+        } else {
+            theme::field_button
+        };
+        if button(ui, "flags-well", &text, trail, width.max(1.0)) {
             if open {
                 self.st.open_wells.remove(&key);
             } else {
@@ -2286,7 +2322,8 @@ impl Cx<'_, '_> {
         let current = row::fixed_text(&f.kind, b).unwrap_or_default();
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
         ui.set_next_item_width(width.max(1.0));
-        let entered = ui.input_text("##v", text).hint("no text").enter_returns_true(true).build();
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::FAINT);
+        let entered = ui.input_text("##v", text).hint("None").enter_returns_true(true).build();
         let active = ui.is_item_active();
         let typed = text.clone();
         let refused = row::fixed_text_bytes(&typed, count).err();
@@ -2307,7 +2344,7 @@ impl Cx<'_, '_> {
         refused.filter(|_| active).map(|why| (why, theme::ERROR))
     }
 
-    /// A float run: a box each, four decimals (an angle two, in degrees;
+    /// A float run: a box each, trimmed at rest (an angle in degrees;
     /// stored in radians), its component letter inside (`X Y Z`, `min
     /// max`) and no colour bars. A run of 2 to 6 viewed another way
     /// (**View as** in the row menu) is its summary, which opens the math

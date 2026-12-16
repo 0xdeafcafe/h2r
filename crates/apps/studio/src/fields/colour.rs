@@ -546,7 +546,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     }
     // An M control: the swatch, the hex (a click opens the dialog, with its
     // RGB, HSV and hex entry) and a form's alpha; an HDR colour's
-    // multiplier sits in the unit column.
+    // multiplier uses the note space.
     let parts = row_parts(form, c);
     let gap = 4.0;
     let room = (cx.value_width(r) - SWATCH[0] - gap).max(1.0);
