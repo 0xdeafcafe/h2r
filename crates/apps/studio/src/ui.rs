@@ -341,6 +341,12 @@ impl Studio {
         self.play.level_game_visible()
     }
 
+    /// The Pose stage's last picture by the game's renderer, read back.
+    #[cfg(test)]
+    pub(crate) fn pose_game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+        self.pose.game_picture(ctx)
+    }
+
     /// The fonts the shell pushes.
     pub(crate) fn fonts(&self) -> Fonts {
         self.fonts

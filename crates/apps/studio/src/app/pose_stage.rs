@@ -231,6 +231,10 @@ pub(crate) struct Drew {
     pub overlay: usize,
     /// The change colours the character drew with; `None`: the default colour.
     pub colours: Option<[[f32; 3]; 4]>,
+    /// The frames drawn for the picture (`pose.render`), and the last
+    /// one's stages, draws and render passes (`FrameReport`).
+    pub frames: usize,
+    pub report: [u64; 3],
 }
 
 /// The game's renderer for one stage: the loaded character and the
@@ -337,6 +341,7 @@ impl GameStage {
         };
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
+        let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
         let l = lock(layer);
         self.warming = l.error.is_none() && l.warming;
         if let Some(why) = &l.error {
@@ -346,7 +351,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition) })
+        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -355,8 +360,8 @@ impl GameStage {
     }
 
     /// `model` drawn once its pipelines are made (at most [`WARM_FRAMES`]),
-    /// read back as RGBA and checked ([`Self::check`]): `pose.render`'s
-    /// picture. `Err` names why the game's picture is not the character.
+    /// read back as RGBA ([`Self::read`]) and checked ([`Self::check`]):
+    /// `pose.render`'s picture. `Err` names why the game's picture is not the character.
     pub(crate) fn capture(
         &mut self,
         ctx: &gfx::GfxContext,
@@ -368,20 +373,23 @@ impl GameStage {
         size: [u32; 2],
     ) -> Result<(Vec<u8>, u32, u32, Drew), String> {
         let mut drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+        let mut frames = 1;
         for _ in 0..WARM_FRAMES {
             if drew.any && !drew.warming {
                 break;
             }
             std::thread::sleep(WARM_STEP);
             drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+            frames += 1;
         }
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
         }
+        let (rgba, w, h) = self.read(ctx)?;
+        drew.frames = frames;
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
         }
-        let (rgba, w, h) = self.read(ctx)?;
         if covered(&rgba, backdrop) == 0 {
             self.explain(ctx, layer, model, camera, backdrop, light, size)?;
             // A later frame holds the character: that is the picture.
@@ -420,10 +428,16 @@ impl GameStage {
         Ok(())
     }
 
-    /// The last frame read back as RGBA, and its size.
-    fn read(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+    /// The last frame read back as RGBA, opaque, and its size. The game
+    /// leaves its own data in the colour's alpha (a character's pixels
+    /// under 1, some at 0); the picture is the RGB, as the
+    /// page shows it.
+    pub(crate) fn read(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
         let (texture, (w, h)) = self.colour().ok_or("the renderer made no frame")?;
-        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        let mut rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        for p in rgba.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
         Ok((rgba, w, h))
     }
 

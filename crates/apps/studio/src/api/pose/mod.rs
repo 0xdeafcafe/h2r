@@ -456,7 +456,7 @@ impl PoseApi {
             }
         }
         let (rgba, width, height, quality, gaps, parts) = match game {
-            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours})),
+            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}})),
             None => {
                 let (rgba, w, h) =
                     pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;

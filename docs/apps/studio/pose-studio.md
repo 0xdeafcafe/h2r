@@ -204,6 +204,12 @@ layer (`Placed::sections`).
 A frame drawn again that holds the character is no failure: the first
 finished frame was a frame early.
 
+The game keeps its own data in the colour's alpha: Chief's pixels hold
+under 1, some 0. The picture is the RGB, opaque. The page sets the alpha
+of its copy to 1 (`masked_clear::encode`) so the panel does not show
+through, and `GameStage::read` (`pose.render`, the checks) writes 255.
+A viewer that flattens an RGBA picture onto white shows it washed out.
+
 The fallback is the native preview (`Portrait`, the Lit debug mode): base
 maps, one key light from the light choice, no game shaders. There a part
 whose game shader is an illuminated bump and environment map draws as its
