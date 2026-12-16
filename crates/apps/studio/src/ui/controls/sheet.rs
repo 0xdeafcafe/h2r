@@ -347,6 +347,9 @@ impl Section {
             let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
             let top = Self::top(y, band, ui.text_line_height());
             let shown = super::fit_text(ui, title, (end - left).max(1.0));
+            // Measure the painted title, keeping the fold's full name for navigation.
+            #[cfg(feature = "native")]
+            crate::probe::shown_last_item(&shown);
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
