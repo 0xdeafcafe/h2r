@@ -23,7 +23,10 @@
 //!   of a vehicle (`0xe68c0` action `0x1e`) and places it through
 //!   `0x14e200` a little above the point (`[0x4687b0]`, the up vector,
 //!   times `[0x47f05c]`, 0.0328),
-//!   so its physics hear of the move. A write of the body's position alone
+//!   so its physics hear of the move. A refusal takes the unit from the
+//!   player (`0x14ee20`); `place_near` runs the refusal's BSP switch
+//!   volume test first and gives the unit back after any other refusal.
+//!   A write of the body's position alone
 //!   (`+0x64`) is undone by the biped's physics at the next tick. The
 //!   facing: the unit's desired facing, aiming and looking vectors (`+0x150`,
 //!   `+0x15c`, `+0x180`, as `0x2a019e..0x2a01d9` writes them), a local
@@ -221,6 +224,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
     ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
+    ("agent::sim::calls::place_near", place_near::GUEST_CALLS),
     ("agent::sim::calls::wake", wake::GUEST_CALLS),
 ];
 
@@ -1830,6 +1834,16 @@ async fn run_call(
                 )
                 .await?;
             } else if let Some(p) = pos {
+                // A refusal takes the unit from the player (`place_near`):
+                // the switch volume test first, what it changes kept.
+                let ahead = cx.read(|m| place_near::switch_at(m, place_near::centre_after(m, body, p)));
+                if let Some(s) = ahead {
+                    return Ok(Err(unavailable(format!(
+                        "{}; the unit was not moved",
+                        s.sentence()
+                    ))));
+                }
+                let kept = cx.read(|m| place_near::keep(m, player, body))?;
                 cx.write(|m| put_vec(m, scratch + SCRATCH_POS, p))?;
                 let r = cx
                     .call(
@@ -1840,10 +1854,20 @@ async fn run_call(
                     )
                     .await?;
                 if r.eax & 0xff == 0 {
-                    return Ok(Err(unavailable(
-                        "the game's placement (PLAYER_PLACE_NEAR 0x14e970) refused: no unit, or no \
-                         room for it there",
-                    )));
+                    let landed =
+                        cx.read(|m| place_near::centre(m, body).and_then(|c| place_near::switch_at(m, c)));
+                    let cause = match landed {
+                        Some(s) => s.sentence(),
+                        None => "no room for the unit there (0xc5460 found none)".into(),
+                    };
+                    let back = match place_near::undo(cx, scratch, player, unit, &kept).await? {
+                        Ok(true) => "the unit is back where it was".to_string(),
+                        Ok(false) => "the player kept the unit".to_string(),
+                        Err(e) => format!("the unit could not be given back: {e}"),
+                    };
+                    return Ok(Err(unavailable(format!(
+                        "the game's placement (PLAYER_PLACE_NEAR 0x14e970) refused: {cause}; {back}"
+                    ))));
                 }
             }
             if let Some(f) = facing {
@@ -2575,6 +2599,7 @@ impl hooks::Feature for CallsFeature {
     }
 }
 
+mod place_near;
 mod placement;
 
 #[cfg(test)]

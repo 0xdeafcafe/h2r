@@ -1342,7 +1342,20 @@ game renders the editor view. A session pause alone keeps calls queued.
   the point, anchor -1, as `0x2a01ec` calls it), which takes the unit out
   of a vehicle (`0xe68c0` action `0x1e`) and places it through `0x14e200` a
   little above the point. The placement searches for room near the point
-  and refuses one outside the level's rooms; `exact: true` instead puts
+  (`0xc5460`) and refuses one outside the level's rooms. It also refuses a
+  unit whose bound centre (`+0x30`) lands in a BSP switch volume
+  (`scnr +0x130`) leaving the loaded BSP (`[0x4686c4]`; `0x14e61c` over
+  `0x11c470`). On either refusal `0x14ee20` takes the unit from the player
+  as a co-op player waits to respawn: player `+0x30` and players globals
+  `+0xac` keep it, `0x14cad0` sets no unit, globals `+4`/`+5` are
+  cleared, and the unit is deactivated (`0xb7300`) and hidden.
+
+  | Refusal | What the teleport does (`sim::calls::place_near`) |
+  |---|---|
+  | point in a switch volume out of the loaded BSP | refused before the call, nothing changed: the volume tested at the bound centre the unit would have, the error names the volume (its script name when a script names it), both BSPs and `sim.bsp.switch {"bsp":<to>}` |
+  | any other refusal | the unit given back as the player's spawn gives back a waiting unit (`0x14f3ab..0x14f463`): `object_set_position` (`0xb75a0`) with its own position, forward and up, `object_set_hidden(unit, 0)` (`0xb9c60`), `object_activate` (`0xb7290`, EDI the unit), then `0x14cad0`; player `+0x30` and globals `+4`, `+5`, `+0xac` written back. The error says why (`no room` or the volume) and `the unit is back where it was` |
+
+  `exact: true` instead puts
   the unit at the point with `object_set_position` (`0xb75a0`; EAX the
   point, no orientation, the unit), no search, the unit left in a vehicle
   it rides and falling from there unless held (the `noclip` cheat). The facing: the unit's desired facing, aiming and
