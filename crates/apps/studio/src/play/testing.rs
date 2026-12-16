@@ -238,6 +238,9 @@ pub(crate) mod fake {
         edits: Arc<Mutex<FakeEdits>>,
         moved: Arc<AtomicBool>,
         bsp: Arc<AtomicU32>,
+        /// `world.query` answers no objects instead of tripping the guard
+        /// ([`Game::allow_world_query`]).
+        query: Arc<AtomicBool>,
     }
 
     impl Reader for World {
@@ -255,7 +258,8 @@ pub(crate) mod fake {
         }
 
         fn objects(&mut self) -> Result<Vec<Object>, String> {
-            panic!("the editor must read the mirror, not poll world.query")
+            assert!(self.query.load(Ordering::Relaxed), "the editor must read the mirror, not poll world.query");
+            Ok(Vec::new())
         }
 
         fn live_capture(&mut self, layers: live::Layers, world: &mut live::World) -> bool {
@@ -344,6 +348,8 @@ pub(crate) mod fake {
         stop: Arc<AtomicBool>,
         pub(crate) moved: Arc<AtomicBool>,
         thread: Option<thread::JoinHandle<()>>,
+        /// Shared with the game's `World`: see [`Game::allow_world_query`].
+        query: Arc<AtomicBool>,
         calls: Arc<Mutex<Vec<(String, Value)>>>,
         /// The map load the game says it is inside ([`Game::loading`]).
         load: Arc<Mutex<Option<agent_proto::LoadState>>>,
@@ -615,6 +621,8 @@ pub(crate) mod fake {
             let game_boundary = Arc::clone(&boundary);
             let game_bsp = Arc::clone(&bsp);
             let world_edits = Arc::clone(&edits);
+            let query = Arc::new(AtomicBool::new(false));
+            let world_query = Arc::clone(&query);
             let thread = thread::spawn(move || {
                 let mut w = World {
                     map,
@@ -622,6 +630,7 @@ pub(crate) mod fake {
                     edits: world_edits,
                     moved: game_moved,
                     bsp: game_bsp,
+                    query: world_query,
                 };
                 while !s.load(Ordering::Relaxed) {
                     let boundary = game_boundary.lock().unwrap();
@@ -643,9 +652,17 @@ pub(crate) mod fake {
                 stop,
                 moved,
                 thread: Some(thread),
+                query,
                 calls,
                 load,
             }
+        }
+
+        /// Let `world.query` answer, with no objects: for a page that reads the
+        /// game's players by it (the Engine Session page). Off, a query trips
+        /// the guard that the World reads the live mirror instead.
+        pub(crate) fn allow_world_query(&self) {
+            self.query.store(true, Ordering::Relaxed);
         }
 
         /// The game is inside a map load at `stage` (`None`: none runs), as
