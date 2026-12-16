@@ -980,7 +980,7 @@ fn unscripted(v: &variants::record::GameVariant) -> Option<String> {
     };
     Some(format!(
         "the variant \"{}\" has {what}; a hopper plays only variants that run a rules script \
-         (mode 2: build one with `h2 variants from-script` or `bundle_for_script`) or a built-in \
+         (mode 2: a game type's preset, as `h2 variants from-script --preset` writes it) or a built-in \
          Firefight wave set (mode 1)",
         v.name()
     ))

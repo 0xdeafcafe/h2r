@@ -73,28 +73,23 @@ fn the_store_reads_its_folders_and_indexes_scripts_by_prefix() {
     let a = bundle("Imported", 10, Some(ir_a.clone()));
     std::fs::write(root.join("a.h2variant"), a.canonical()).unwrap();
     std::fs::write(root.join("junk.h2variant"), "not json").unwrap();
-    std::fs::create_dir_all(root.join("live")).unwrap();
-    // The same file again: one entry.
-    std::fs::write(root.join("live/v2.h2variant"), a.canonical()).unwrap();
-    // A Live variant waiting for its IR, which is in scripts/ already: it
-    // becomes its bundle at open.
-    let pending = live("v1", "From Live", Some(ir_b.as_slice()));
-    std::fs::write(
-        root.join("live/v1.pending.json"),
-        serde_json::to_string(&pending).unwrap(),
-    )
-    .unwrap();
+    // A Live game type's folder, by its hash and the position it was
+    // fetched at; its presets carry their IR.
+    let live = root.join(format!("live/{hb}-3"));
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::write(live.join("00-Pro.h2variant"), bundle("Pro", 20, Some(ir_b.clone())).canonical()).unwrap();
+    // A file loose in live/ and a folder put_live was writing are not read.
+    std::fs::write(root.join("live/old.h2variant"), bundle("Old", 5, None).canonical()).unwrap();
+    std::fs::create_dir_all(root.join(format!("live/{hb}-4.part"))).unwrap();
     std::fs::create_dir_all(root.join("scripts")).unwrap();
-    std::fs::write(root.join(format!("scripts/{hb}.ir")), &ir_b).unwrap();
     std::fs::write(root.join(format!("scripts/{ha}.ir")), b"tampered").unwrap();
 
     let (s, lines) = Store::open(&root);
     assert_eq!(s.entries().len(), 2, "{lines:?}");
     assert_eq!(s.entries()[0].origin, Origin::Imported);
     assert_eq!(s.entries()[1].origin, Origin::Live);
-    assert!(s.pending().is_empty());
-    assert!(root.join("live/v1.h2variant").is_file());
-    assert!(!root.join("live/v1.pending.json").exists());
+    assert_eq!(s.live_position(&hb), Some(3));
+    assert_eq!(s.live_position(&ha), None);
     assert!(lines.iter().any(|l| l.contains("junk.h2variant")), "{lines:?}");
     assert!(lines.iter().any(|l| l.contains("not its name")), "{lines:?}");
     assert_eq!(s.script(prefix(&ha)), Some(ir_a.as_slice()));
@@ -105,19 +100,20 @@ fn the_store_reads_its_folders_and_indexes_scripts_by_prefix() {
 }
 
 #[test]
-fn a_live_variant_without_its_ir_waits_with_its_full_hash() {
-    let blob = ir(3);
-    let h = Sha256::of(&blob);
-    let mut s = Store::in_memory();
-    assert_eq!(s.put_live(&live("v9", "Waiting", Some(blob.as_slice()))), Ok(false));
-    assert!(s.entries().is_empty(), "no bundle without the IR");
-    assert_eq!(s.pending().len(), 1);
-    assert_eq!(s.full_hash(prefix(&h)), Some(h));
-    assert_eq!(s.script(prefix(&h)), None);
-    s.save_script(blob.clone()).unwrap();
-    assert_eq!(s.put_live(&live("v9", "Waiting", Some(blob.as_slice()))), Ok(true));
-    assert!(s.pending().is_empty());
-    assert_eq!(s.entries()[0].hash, Some(h));
+fn a_live_folder_holding_another_script_is_not_held_whole() {
+    let root = tmp("open-other");
+    let (ir_a, ir_b) = (ir(1), ir(2));
+    let hb = Sha256::of(&ir_b);
+    let live = root.join(format!("live/{hb}-3"));
+    std::fs::create_dir_all(&live).unwrap();
+    std::fs::write(live.join("00-Pro.h2variant"), bundle("Pro", 20, Some(ir_b)).canonical()).unwrap();
+    std::fs::write(live.join("01-Other.h2variant"), bundle("Other", 20, Some(ir_a)).canonical()).unwrap();
+    let (s, lines) = Store::open(&root);
+    assert_eq!(s.entries().len(), 1);
+    assert!(lines.iter().any(|l| l.contains("01-Other") && l.contains("not game type")), "{lines:?}");
+    // The next refresh fetches it again.
+    assert_eq!(s.live_position(&hb), None);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A save directory as the game writes one, holding `v`.
@@ -427,71 +423,121 @@ fn names_fit_the_record_and_end_with_the_icon() {
     assert!(field[10..].iter().all(|b| *b == 0));
 }
 
-/// A Live variant named `name`, naming the script `ir` hashes to.
-fn live(id: &str, name: &str, ir: Option<&[u8]>) -> live_hle::game_variants::LiveVariant {
-    let h = ir.map(Sha256::of);
-    let v = match &h {
-        Some(h) => naming(record(name, 10), h),
-        None => record(name, 10),
-    };
-    live_hle::game_variants::LiveVariant {
-        id: id.into(),
-        name: name.into(),
-        description: String::new(),
-        author: live_hle::game_variants::Author {
-            xuid: "9000000000000001".into(),
-            gamertag: "Alex".into(),
-        },
-        engine: 2,
-        game_type: "slayer".into(),
-        record_hex: super::bundle::hex(v.bytes()),
-        script_hash: h.map(|h| h.to_string()),
-        script_name: h.map(|_| "Script".into()),
-        visibility: "public".into(),
-        created: String::new(),
-    }
+/// Game type `blob` as Live lists it, published at `position` with
+/// `presets`. Read from JSON, as the server sends it.
+fn game_type(name: &str, blob: &[u8], position: u64, presets: &[&str]) -> live_proto::rules::ScriptSummary {
+    serde_json::from_value(serde_json::json!({
+        "hash": Sha256::of(blob).to_string(),
+        "name": name,
+        "version": 1,
+        "author": "9000000000000001",
+        "gamertag": "Alex",
+        "saved_at": "2026-12-16T00:00:00Z",
+        "position": position,
+        "presets": presets,
+        "visibility": "public",
+    }))
+    .unwrap()
+}
+
+/// Live's preset files: by game type hash and preset name, a record of
+/// that name carrying `blob`.
+fn preset_files(blob: &[u8], presets: &[(&str, i32)]) -> HashMap<(String, String), Vec<u8>> {
+    let h = Sha256::of(blob).to_string();
+    presets
+        .iter()
+        .map(|(name, score)| {
+            let file = bundle(name, *score, Some(blob.to_vec())).canonical().into_bytes();
+            ((h.clone(), name.to_string()), file)
+        })
+        .collect()
 }
 
 #[test]
-fn the_live_refresh_saves_each_variant_with_its_script() {
+fn the_live_refresh_keeps_each_game_types_presets_as_last_published() {
     use live_hle::game_variants::FetchError;
+    use std::cell::RefCell;
     let root = tmp("live");
-    let blob = ir(4);
+    let (a, b) = (ir(4), ir(5));
+    let (ha, hb) = (Sha256::of(&a), Sha256::of(&b));
     let (s, _) = Store::open(&root);
     let s = Mutex::new(s);
-    let served = blob.clone();
-    let listed = vec![live("v1", "Tag", Some(blob.as_slice())), live("v2", "Plain", None)];
-    super::refresh_from(&s, move |_| Ok(listed.clone()), move |_, _| Ok(served.clone()));
-    let h = Sha256::of(&blob);
+    let mut files = preset_files(&a, &[("Pro", 10), ("Team Slayer", 20)]);
+    // A file carrying another game type's script is left out.
+    files.extend(
+        preset_files(&ir(9), &[("Wrong", 30)])
+            .into_values()
+            .map(|f| ((ha.to_string(), "Wrong".to_string()), f)),
+    );
+    // A game type with no presets: its own variant, named by its script.
+    let c = ir(7);
+    let hc = Sha256::of(&c);
+    files.insert((hc.to_string(), String::new()), bundle("Bare", 40, Some(c.clone())).canonical().into_bytes());
+    let asked = RefCell::new(Vec::new());
+    let fetch = |h: &str, name: Option<&str>, _: Duration| {
+        asked.borrow_mut().push(name.unwrap_or("(own)").to_string());
+        files.get(&(h.to_string(), name.unwrap_or("").to_string())).cloned().ok_or(FetchError::NotFound)
+    };
+    let listed = vec![
+        game_type("Tag", &a, 5, &["Pro", "Team Slayer", "Wrong"]),
+        // A preset Live no longer has is left out; its game type is kept.
+        game_type("Plain", &b, 6, &["Gone"]),
+        game_type("Bare", &c, 7, &[]),
+    ];
+    super::refresh_from(&s, |_| Ok(listed.clone()), fetch);
+    assert_eq!(*asked.borrow(), ["Pro", "Team Slayer", "Wrong", "Gone", "(own)"]);
     {
         let s = s.lock().unwrap();
-        assert_eq!(s.entries().len(), 2);
-        assert_eq!(s.script(prefix(&h)), Some(blob.as_slice()));
+        assert_eq!(s.entries().len(), 3);
+        assert!(s.entries().iter().all(|e| e.origin == Origin::Live));
+        assert_eq!(s.entries().iter().filter(|e| e.hash == Some(ha)).count(), 2);
+        assert!(s.entries().iter().any(|e| e.hash == Some(hc) && e.bundle.name == "Bare"));
+        assert_eq!(s.script(prefix(&ha)), Some(a.as_slice()));
+        assert_eq!((s.live_position(&ha), s.live_position(&hb)), (Some(5), Some(6)));
+        assert_eq!(s.live_position(&hc), Some(7));
     }
-    // Saved as whole format 2 files: the next boot has them offline.
-    let text = std::fs::read_to_string(root.join("live/v1.h2variant")).unwrap();
-    let b = variants::portable::read(&text).unwrap();
-    assert_eq!(b.ir().unwrap().as_deref(), Some(blob.as_slice()));
+    // Saved as whole format 2 files in the game type's folder: the next
+    // boot has them offline.
+    let text = std::fs::read_to_string(root.join(format!("live/{ha}-5/00-Pro.h2variant"))).unwrap();
+    let back = variants::portable::read(&text).unwrap();
+    assert_eq!(back.ir().unwrap().as_deref(), Some(a.as_slice()));
+    assert!(root.join(format!("live/{hb}-6")).is_dir());
     let (again, _) = Store::open(&root);
-    assert_eq!(again.entries().len(), 2);
-    assert_eq!(again.script(prefix(&h)), Some(blob.as_slice()));
+    assert_eq!(again.entries().len(), 3);
+    assert_eq!(again.live_position(&ha), Some(5));
+    let s = Mutex::new(again);
 
-    // A fetch that fails leaves the variant pending, with its full hash.
-    let other = ir(5);
-    let ho = Sha256::of(&other);
-    let listed = vec![live("v3", "Later", Some(other.as_slice()))];
-    super::refresh_from(&s, move |_| Ok(listed.clone()), |_, _| Err(FetchError::NotFound));
+    // The same positions again: nothing is fetched.
+    asked.borrow_mut().clear();
+    super::refresh_from(&s, |_| Ok(listed.clone()), fetch);
+    assert!(asked.borrow().is_empty());
+    assert_eq!(s.lock().unwrap().entries().len(), 3);
+
+    // Republished with one preset, the other game type gone from the list:
+    // the old folders and their presets leave, the new one takes their place.
+    let listed = vec![game_type("Tag", &a, 9, &["Pro"])];
+    super::refresh_from(&s, |_| Ok(listed.clone()), fetch);
     {
         let s = s.lock().unwrap();
-        assert_eq!(s.entries().len(), 2);
-        assert_eq!(s.pending().len(), 1);
-        assert_eq!(s.full_hash(prefix(&ho)), Some(ho));
+        assert_eq!(s.entries().len(), 1);
+        assert_eq!(s.entries()[0].bundle.name, "Pro");
+        assert_eq!((s.live_position(&ha), s.live_position(&hb)), (Some(9), None));
+        assert_eq!(s.live_position(&hc), None);
     }
-    assert!(root.join("live/v3.pending.json").is_file());
+    assert!(root.join(format!("live/{ha}-9/00-Pro.h2variant")).is_file());
+    assert!(!root.join(format!("live/{ha}-5")).exists());
+    assert!(!root.join(format!("live/{hb}-6")).exists());
+
+    // A fetch that fails keeps the copy the store had, to fetch next time.
+    let listed = vec![game_type("Tag", &a, 10, &["Pro"])];
+    super::refresh_from(&s, |_| Ok(listed.clone()), |_, _, _| Err(FetchError::Server("down".into())));
+    assert_eq!(s.lock().unwrap().entries().len(), 1);
+    assert_eq!(s.lock().unwrap().live_position(&ha), Some(9));
+    assert!(root.join(format!("live/{ha}-9")).is_dir());
 
     // Offline: the store keeps what it had.
-    super::refresh_from(&s, |_| Err(FetchError::Offline), |_, _| Err(FetchError::NotFound));
-    assert_eq!(s.lock().unwrap().entries().len(), 2);
+    super::refresh_from(&s, |_| Err(FetchError::Offline), |_, _, _| Err(FetchError::NotFound));
+    assert_eq!(s.lock().unwrap().entries().len(), 1);
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -503,18 +549,24 @@ fn a_stepped_live_refresh_asks_again_until_answered_and_fills_an_in_memory_store
     use live_hle::game_variants::FetchError;
     use std::cell::Cell;
     let blob = ir(6);
+    let h = Sha256::of(&blob);
     let s = Mutex::new(Store::in_memory());
-    let listed = vec![live("v1", "Tag", Some(blob.as_slice())), live("v2", "Plain", None)];
+    let listed = vec![game_type("Tag", &blob, 3, &["Pro", "Team Slayer"])];
+    let files = preset_files(&blob, &[("Pro", 10), ("Team Slayer", 20)]);
     let (lists, fetches) = (Cell::new(0), Cell::new(0));
     let list = |w: Duration| {
         assert!(w.is_zero(), "a step never waits");
         lists.set(lists.get() + 1);
         if lists.get() < 3 { Err(FetchError::Timeout(0)) } else { Ok(listed.clone()) }
     };
-    let fetch = |_: &str, w: Duration| {
+    let fetch = |h: &str, name: Option<&str>, w: Duration| {
         assert!(w.is_zero(), "a step never waits");
         fetches.set(fetches.get() + 1);
-        if fetches.get() < 2 { Err(FetchError::Timeout(0)) } else { Ok(blob.clone()) }
+        if fetches.get() < 2 {
+            Err(FetchError::Timeout(0))
+        } else {
+            files.get(&(h.to_string(), name.unwrap_or("").to_string())).cloned().ok_or(FetchError::NotFound)
+        }
     };
     let mut r = super::Refresh::default();
     let mut steps = 0;
@@ -522,14 +574,22 @@ fn a_stepped_live_refresh_asks_again_until_answered_and_fills_an_in_memory_store
         steps += 1;
         assert!(steps < 10);
     }
-    assert_eq!((lists.get(), fetches.get(), steps), (3, 2, 3));
-    let s = s.lock().unwrap();
-    assert_eq!(s.entries().len(), 2);
-    assert_eq!(s.script(prefix(&Sha256::of(&blob))), Some(blob.as_slice()));
+    assert_eq!((lists.get(), fetches.get(), steps), (3, 3, 3));
+    {
+        let s = s.lock().unwrap();
+        assert_eq!(s.entries().len(), 2);
+        assert_eq!(s.script(prefix(&h)), Some(blob.as_slice()));
+        assert_eq!(s.live_position(&h), Some(3));
+    }
+
+    // Again at the same position: listed, nothing fetched.
+    let mut r = super::Refresh::default();
+    while !r.step(&s, list, fetch) {}
+    assert_eq!((lists.get(), fetches.get()), (4, 3));
 
     // Offline: done at once, nothing kept.
     let empty = Mutex::new(Store::in_memory());
-    assert!(super::Refresh::default().step(&empty, |_| Err(FetchError::Offline), |_, _| Err(FetchError::NotFound)));
+    assert!(super::Refresh::default().step(&empty, |_| Err(FetchError::Offline), |_, _, _| Err(FetchError::NotFound)));
     assert!(empty.lock().unwrap().entries().is_empty());
 }
 
@@ -564,9 +624,11 @@ fn a_kept_game_variant_takes_its_map_suggestions_and_writes_them_to_its_file() {
     let root = tmp("suggest");
     let a = bundle("Imported", 10, None);
     std::fs::write(root.join("a.h2variant"), a.canonical()).unwrap();
-    std::fs::create_dir_all(root.join("live")).unwrap();
-    let from_live = bundle("From Live", 20, None);
-    std::fs::write(root.join("live/l.h2variant"), from_live.canonical()).unwrap();
+    let live_ir = ir(7);
+    let live = root.join(format!("live/{}-1", Sha256::of(&live_ir)));
+    std::fs::create_dir_all(&live).unwrap();
+    let from_live = bundle("From Live", 20, Some(live_ir));
+    std::fs::write(live.join("00-From.h2variant"), from_live.canonical()).unwrap();
     let (mut s, lines) = Store::open(&root);
     assert_eq!(s.entries().len(), 2, "{lines:?}");
     let new = s.set_maps(&a.id(), picked.clone()).unwrap();
@@ -582,8 +644,8 @@ fn a_kept_game_variant_takes_its_map_suggestions_and_writes_them_to_its_file() {
     // The same suggestions again change nothing; none clears them.
     assert_eq!(s.set_maps(&new, picked.clone()).unwrap(), new);
     assert_eq!(s.set_maps(&new, Vec::new()).unwrap(), a.id());
-    // A Live variant and an id not kept are refused by name.
-    assert!(s.set_maps(&from_live.id(), picked.clone()).unwrap_err().contains("Live variant"));
+    // A Live preset and an id not kept are refused by name.
+    assert!(s.set_maps(&from_live.id(), picked.clone()).unwrap_err().contains("Live preset"));
     assert!(s.set_maps(&"0".repeat(64), picked).unwrap_err().contains("kept here"));
     let _ = std::fs::remove_dir_all(&root);
 }

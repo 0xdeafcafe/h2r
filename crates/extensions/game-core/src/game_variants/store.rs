@@ -4,29 +4,26 @@
 //! | Path under the store root | What |
 //! |---|---|
 //! | `*.h2variant` | bundles the player put there (imported files) |
-//! | `live/<id>.h2variant` | the signed-in player's Live variants, with their scripts |
-//! | `live/<id>.pending.json` | a Live variant whose script's IR is not here yet: its metadata and full hash |
+//! | `live/<hash>-<position>/*.h2variant` | the presets of the signed-in player's Live game type `<hash>`, as its author last published it (the list's `position`) |
 //! | `ported/<key>.h2variant` | saved variants ported at boot ([`super::port`]) |
 //! | `scripts/<hash>.ir` | rules IR blobs fetched from Live, by full hash |
 //!
 //! The root is `<data>/game-variants` ([`default_root`]). Every
-//! `.h2variant` is a whole format 2 file (`variants::portable`). Scripts are
-//! kept by full SHA-256 with an index by the 8-byte prefix a record
-//! carries; a pending Live variant puts its script's full hash in the index
-//! too, so a host can fetch the blob by it. Once the IR is here the pending
-//! variant is written as its bundle and its pending file removed.
+//! `.h2variant` is a whole format 2 file (`variants::portable`), so a Live
+//! preset carries its game type's IR. Scripts are kept by full SHA-256 with
+//! an index by the 8-byte prefix a record carries. `live/` is the store's
+//! own: [`Store::put_live`] replaces a game type's folder whole and
+//! [`Store::keep_live`] removes everything else in it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use content_hash::Sha256;
 
-use live_hle::game_variants::LiveVariant;
-
 use super::bundle::{self, Bundle, EXTENSION};
 
-/// A pending Live variant's file suffix.
-pub const PENDING: &str = ".pending.json";
+/// The suffix of a game type's folder while [`Store::put_live`] writes it.
+const PART: &str = ".part";
 
 /// The store's directory name under the data root.
 pub const DIR: &str = "game-variants";
@@ -68,15 +65,51 @@ pub struct Store {
     scripts: HashMap<Sha256, Vec<u8>>,
     prefixes: HashMap<[u8; 8], Sha256>,
     /// The ported sources' keys seen in this run.
-    ported: std::collections::HashSet<String>,
-    /// Live variants whose script's IR is not here yet.
-    pending: Vec<LiveVariant>,
+    ported: HashSet<String>,
+    /// The Live game types held, by their IR's hash.
+    live: BTreeMap<Sha256, LiveType>,
+}
+
+/// A Live game type as the store holds it: its presets' bundles, as the
+/// list's `position` named the game type when they were fetched.
+#[derive(Clone, Debug)]
+struct LiveType {
+    position: u64,
+    /// Whether every preset file of its folder was read: one that was not
+    /// makes the next refresh fetch the game type again.
+    whole: bool,
+    /// Its bundles' ids.
+    ids: Vec<String>,
 }
 
 fn prefix(h: &Sha256) -> [u8; 8] {
     let mut p = [0; 8];
     p.copy_from_slice(&h.0[..8]);
     p
+}
+
+/// A game type's folder name under `live/`: `<hash>-<position>`.
+fn type_dir(h: &Sha256, position: u64) -> String {
+    format!("{h}-{position}")
+}
+
+/// The hash and position a `live/` folder's name holds.
+fn parse_type_dir(name: &str) -> Option<(Sha256, u64)> {
+    let (h, position) = name.split_once('-')?;
+    if !live_hle::game_variants::valid_hash(h) {
+        return None;
+    }
+    Some((h.parse().ok()?, position.parse().ok()?))
+}
+
+/// The folders under `dir`, sorted.
+fn dirs_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = rd.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    paths.sort();
+    paths
 }
 
 /// A file name of `s`'s safe characters.
@@ -138,7 +171,6 @@ impl Store {
         }
         for (dir, origin) in [
             (root.to_path_buf(), Origin::Imported),
-            (root.join(LIVE_DIR), Origin::Live),
             (root.join(PORTED_DIR), Origin::Ported),
         ] {
             for (p, text) in bundles_in(&dir) {
@@ -151,48 +183,42 @@ impl Store {
                 }
             }
         }
-        if let Ok(rd) = std::fs::read_dir(root.join(LIVE_DIR)) {
-            let mut paths: Vec<PathBuf> = rd
-                .filter_map(Result::ok)
-                .map(|e| e.path())
-                .filter(|p| p.to_string_lossy().ends_with(PENDING))
-                .collect();
-            paths.sort();
-            for p in paths {
-                let read = std::fs::read_to_string(&p)
+        // Each Live game type's folder; a folder of a name that is not
+        // `<hash>-<position>` (one `put_live` was writing) is not read, and
+        // the next refresh removes it.
+        for dir in dirs_in(&root.join(LIVE_DIR)) {
+            let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+            let Some((h, position)) = parse_type_dir(name) else {
+                continue;
+            };
+            if s.live.contains_key(&h) {
+                lines.push(format!(
+                    "game variants: {} left out: game type {h} was read from another folder",
+                    dir.display()
+                ));
+                continue;
+            }
+            let mut held = LiveType { position, whole: true, ids: Vec::new() };
+            for (p, text) in bundles_in(&dir) {
+                let added = text
                     .map_err(|e| e.to_string())
-                    .and_then(|t| {
-                        serde_json::from_str::<LiveVariant>(&t).map_err(|e| e.to_string())
-                    })
-                    .and_then(|v| s.add_pending(v));
-                if let Err(why) = read {
-                    lines.push(format!("game variants: {} left out: {why}", p.display()));
+                    .and_then(|t| variants::portable::read(&t).map_err(|e| e.to_string()))
+                    .and_then(|b| {
+                        of_type(&b, &h)?;
+                        let id = b.id();
+                        s.add_at(Origin::Live, b, Some(p.clone())).map(|_| id)
+                    });
+                match added {
+                    Ok(id) => held.ids.push(id),
+                    Err(why) => {
+                        held.whole = false;
+                        lines.push(format!("game variants: {} left out: {why}", p.display()));
+                    }
                 }
             }
-        }
-        // A pending variant whose IR has arrived since becomes its bundle.
-        for v in s.pending.clone() {
-            let here = bundle::live_hash(&v).is_some_and(|h| s.scripts.contains_key(&h));
-            if here && let Err(why) = s.put_live(&v) {
-                lines.push(format!("game variants: Live variant {} left out: {why}", v.name));
-            }
+            s.live.insert(h, held);
         }
         (s, lines)
-    }
-
-    /// Live variants whose script's IR is not here yet.
-    pub fn pending(&self) -> &[LiveVariant] {
-        &self.pending
-    }
-
-    /// Keeps a Live variant whose script is named by full hash only, and
-    /// indexes the hash by its prefix.
-    pub fn add_pending(&mut self, v: LiveVariant) -> Result<(), String> {
-        let h = bundle::live_hash(&v).ok_or("it names no script by a 64-digit hash")?;
-        self.prefixes.entry(prefix(&h)).or_insert(h);
-        self.pending.retain(|p| p.id != v.id);
-        self.pending.push(v);
-        Ok(())
     }
 
     pub fn root(&self) -> Option<&Path> {
@@ -257,7 +283,7 @@ impl Store {
         Ok(h)
     }
 
-    /// Keeps a fetched blob and writes it to `scripts/<hash>.ir`.
+    /// Keeps a blob (a reloaded script's) and writes it to `scripts/<hash>.ir`.
     pub fn save_script(&mut self, blob: Vec<u8>) -> Result<Sha256, String> {
         let bytes = blob.clone();
         let h = self.add_script(blob)?;
@@ -267,11 +293,6 @@ impl Store {
             std::fs::write(dir.join(format!("{h}.ir")), bytes).map_err(|e| e.to_string())?;
         }
         Ok(h)
-    }
-
-    /// The full hash the store knows for `p`, with or without its blob.
-    pub fn full_hash(&self, p: [u8; 8]) -> Option<Sha256> {
-        self.prefixes.get(&p).copied()
     }
 
     /// The blob whose SHA-256 starts with `p`, when the store has it.
@@ -308,8 +329,9 @@ impl Store {
     /// [`variants::portable::MAX_MAPS`] (`Bundle::with_maps`), none to clear
     /// them. The record is untouched; the bundle, so its id, changes, and
     /// the file it came from is written again with the new bytes. Returns
-    /// the new id. A Live variant is refused: Live sends its own copy again
-    /// at every refresh and does not carry suggestions; so is an id the
+    /// the new id. A Live preset is refused: Live sends its copy again each
+    /// time its author publishes the game type, and the copy carries no
+    /// suggestions; so is an id the
     /// store does not hold, and an id of suggestions another kept bundle
     /// already has.
     pub fn set_maps(
@@ -325,7 +347,7 @@ impl Store {
         let entry = &self.entries[at];
         if entry.origin == Origin::Live {
             return Err(format!(
-                "{} is a Live variant: Live keeps its copy, which carries no map variants",
+                "{} is a Live preset: Live keeps its copy, which carries no map variants",
                 entry.bundle.name
             ));
         }
@@ -345,45 +367,104 @@ impl Store {
         Ok(new)
     }
 
-    /// A Live variant: saved as its bundle under `live/<id>.h2variant`
-    /// when it names no script or its script's IR is here, else kept
-    /// pending (`live/<id>.pending.json`) until the IR arrives. Returns
-    /// whether a new bundle was added.
-    pub fn put_live(&mut self, v: &LiveVariant) -> Result<bool, String> {
-        let name = if v.id.is_empty() {
-            bundle::hex(&Sha256::of(v.record_hex.as_bytes()).0[..8])
-        } else {
-            safe(&v.id)
-        };
-        let ir = match &v.script_hash {
-            None => None,
-            Some(h) => {
-                let hash: Sha256 = h
-                    .parse()
-                    .map_err(|_| format!("its script hash {h:?} is not 64 hex digits"))?;
-                match self.scripts.get(&hash).cloned() {
-                    Some(ir) => Some(ir),
-                    None => {
-                        self.add_pending(v.clone())?;
-                        if let Some(root) = &self.root {
-                            let dir = root.join(LIVE_DIR);
-                            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                            let text = serde_json::to_string(v).map_err(|e| e.to_string())?;
-                            std::fs::write(dir.join(format!("{name}{PENDING}")), text)
-                                .map_err(|e| e.to_string())?;
-                        }
-                        return Ok(false);
-                    }
+    /// The position Live's list named game type `h` by when the store's
+    /// copy of its presets was fetched; None for a game type the store does
+    /// not hold whole (a refresh fetches it).
+    pub fn live_position(&self, h: &Sha256) -> Option<u64> {
+        self.live.get(h).filter(|t| t.whole).map(|t| t.position)
+    }
+
+    /// Replaces Live game type `h`'s presets with `bundles`, fetched when
+    /// the list named it by `position`: each must hold to the format and
+    /// carry `h`'s IR, or none is kept. With a directory they are written
+    /// to `live/<hash>-<position>/` (a folder written whole, then put in
+    /// the old one's place). Returns how many bundles the game type did not
+    /// have before.
+    pub fn put_live(&mut self, h: Sha256, position: u64, bundles: Vec<Bundle>) -> Result<usize, String> {
+        for b in &bundles {
+            b.integrity().map_err(|e| format!("{}: {e}", b.name))?;
+            of_type(b, &h).map_err(|e| format!("{}: {e}", b.name))?;
+        }
+        let name = type_dir(&h, position);
+        let mut paths = vec![None; bundles.len()];
+        if let Some(root) = &self.root {
+            let live = root.join(LIVE_DIR);
+            let part = live.join(format!("{name}{PART}"));
+            let _ = std::fs::remove_dir_all(&part);
+            std::fs::create_dir_all(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+            for (i, b) in bundles.iter().enumerate() {
+                let file = format!("{i:02}-{}.{EXTENSION}", safe(&b.name));
+                std::fs::write(part.join(&file), b.canonical()).map_err(|e| format!("{file}: {e}"))?;
+                paths[i] = Some(live.join(&name).join(file));
+            }
+            for dir in dirs_in(&live) {
+                let of_h = dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(parse_type_dir)
+                    .is_some_and(|(at, _)| at == h);
+                if of_h {
+                    std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
                 }
             }
-        };
-        let b = bundle::from_live(v, ir.as_deref())?;
-        let added = self.put(Origin::Live, LIVE_DIR, &name, b)?;
-        self.pending.retain(|p| p.id != v.id);
-        if let Some(root) = &self.root {
-            let _ = std::fs::remove_file(root.join(LIVE_DIR).join(format!("{name}{PENDING}")));
+            std::fs::rename(&part, live.join(&name)).map_err(|e| format!("{name}: {e}"))?;
         }
-        Ok(added)
+        let old = self.live.remove(&h).map(|t| t.ids).unwrap_or_default();
+        self.entries
+            .retain(|e| !(e.origin == Origin::Live && old.contains(&e.bundle.id())));
+        let mut held = LiveType { position, whole: true, ids: Vec::new() };
+        let mut new = 0;
+        for (b, path) in bundles.into_iter().zip(paths) {
+            let id = b.id();
+            self.add_at(Origin::Live, b, path)?;
+            new += usize::from(!old.contains(&id));
+            held.ids.push(id);
+        }
+        self.live.insert(h, held);
+        Ok(new)
+    }
+
+    /// Keeps only the Live game types in `listed` (the list Live last
+    /// sent): the others' presets leave the store, and with a directory
+    /// everything else under `live/` is removed. Returns how many presets
+    /// left.
+    pub fn keep_live(&mut self, listed: &HashSet<Sha256>) -> usize {
+        let gone: Vec<Sha256> = self.live.keys().filter(|h| !listed.contains(h)).copied().collect();
+        let mut ids = HashSet::new();
+        for h in gone {
+            if let Some(t) = self.live.remove(&h) {
+                ids.extend(t.ids);
+            }
+        }
+        let before = self.entries.len();
+        self.entries
+            .retain(|e| !(e.origin == Origin::Live && ids.contains(&e.bundle.id())));
+        let Some(root) = &self.root else {
+            return before - self.entries.len();
+        };
+        let Ok(rd) = std::fs::read_dir(root.join(LIVE_DIR)) else {
+            return before - self.entries.len();
+        };
+        for e in rd.filter_map(Result::ok) {
+            let p = e.path();
+            let held = p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .and_then(parse_type_dir)
+                    .is_some_and(|(h, position)| self.live.get(&h).is_some_and(|t| t.position == position));
+            if held {
+                continue;
+            }
+            let removed = if p.is_dir() {
+                std::fs::remove_dir_all(&p)
+            } else {
+                std::fs::remove_file(&p)
+            };
+            if let Err(e) = removed {
+                logging::info!(target: "game_variants", "{} not removed: {e}", p.display());
+            }
+        }
+        before - self.entries.len()
     }
 
     /// Whether `ported/<key>.h2variant` exists (in memory: whether a
@@ -402,5 +483,14 @@ impl Store {
         let added = self.put(Origin::Ported, PORTED_DIR, key, bundle)?;
         self.ported.insert(key.to_owned());
         Ok(added)
+    }
+}
+
+/// Refuses a bundle that does not carry game type `h`'s IR.
+fn of_type(b: &Bundle, h: &Sha256) -> Result<(), String> {
+    match bundle::script_hash(b) {
+        Some(got) if got == *h => Ok(()),
+        Some(got) => Err(format!("its script is {got}, not game type {h}")),
+        None => Err(format!("it carries no script, not game type {h}")),
     }
 }

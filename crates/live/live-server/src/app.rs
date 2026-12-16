@@ -227,10 +227,6 @@ pub struct Live {
     /// Workbench checks and runs per client address
     /// ([`crate::rule_scripts::RATE`]).
     pub(crate) rules_rate: RateLimiter,
-    /// Published game variants (docs/live/live-server/api/live-api.md, "Game variants").
-    pub(crate) variants: Arc<crate::game_variants::Variants>,
-    /// Holds a variant's checks and its append together.
-    pub(crate) variant_writes: tokio::sync::Mutex<()>,
     /// Published Forge map variants (docs/live/live-server/api/live-api-rules.md, "Map variants").
     pub(crate) map_variants: Arc<crate::map_variants::MapVariants>,
     /// Holds a map variant's checks and its append together.
@@ -310,7 +306,6 @@ fn may_write(author: &Author, stream: &str, kind: &str) -> bool {
         || stream.starts_with("bans-")
         || stream.starts_with("mutes-")
         || stream.starts_with(live_proto::rules::STREAM_PREFIX)
-        || stream.starts_with(live_proto::game_variants::STREAM_PREFIX)
         || stream.starts_with(live_proto::map_variants::STREAM_PREFIX)
         || kind == live_proto::rank::CHANGED
         || live_proto::arbitration::KINDS.contains(&kind)
@@ -320,7 +315,6 @@ fn may_write(author: &Author, stream: &str, kind: &str) -> bool {
         || live_proto::bans::KINDS.contains(&kind)
         || live_proto::mutes::KINDS.contains(&kind)
         || live_proto::rules::KINDS.contains(&kind)
-        || live_proto::game_variants::KINDS.contains(&kind)
         || live_proto::map_variants::KINDS.contains(&kind)
         || stream.starts_with(live_proto::packages::STREAM_PREFIX)
         || live_proto::packages::KINDS.contains(&kind)
@@ -586,8 +580,6 @@ impl Live {
         dispatcher.subscribe(mutes.clone());
         let rules = Arc::new(crate::rule_scripts::Rules::default());
         dispatcher.subscribe(rules.clone());
-        let variants = Arc::new(crate::game_variants::Variants::default());
-        dispatcher.subscribe(variants.clone());
         let map_variants = Arc::new(crate::map_variants::MapVariants::default());
         dispatcher.subscribe(map_variants.clone());
         let packages = Arc::new(crate::packages::Packages::default());
@@ -657,9 +649,7 @@ impl Live {
             rules,
             rules_writes: Default::default(),
             rules_rate: RateLimiter::new(crate::rule_scripts::RATE.0, crate::rule_scripts::RATE.1),
-            variants,
             map_variants,
-            variant_writes: Default::default(),
             map_variant_writes: Default::default(),
             packages,
             retail_list: Default::default(),

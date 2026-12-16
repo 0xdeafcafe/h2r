@@ -11,10 +11,8 @@
 // here knows the language.
 
 import { ApiError } from "../api/http";
-import type { LocalAccount } from "../state/account";
-import { issueToken } from "../admin/token";
 
-/** Saving takes a `content.write` token, as other publishing does. */
+/** Publishing a game type takes a `content.write` token, as other publishing does (./gameTypes.ts). */
 export const CONTENT_WRITE = "content.write";
 /** The server's caps (rules::workbench, live_proto::rules). */
 export const MAX_SOURCE = 256 * 1024;
@@ -143,7 +141,7 @@ export function parseQuick(v: unknown): QuickMark[] {
 
 /** The quick marks with the value each shows: a setting's text from the
  *  block, or the option's own name's label alone (an option's value is
- *  picked when the variant is made). */
+ *  picked in each preset). */
 export function quickRows(c: Pick<CheckResult, "settings" | "quick">): Array<{ label: string; value: string | null }> {
   return c.quick.map((q) => ({
     label: q.label,
@@ -168,10 +166,11 @@ export function carrierFor(v: string | number): Carrier | null {
   return CARRIERS.find((c) => (typeof v === "number" ? c.engine === v : c.name === v.trim().toLowerCase())) ?? null;
 }
 
-/** The carrier a script's header names, read off its `carrier` line. */
+/** The carrier a script's header names, read off its `type` line (a
+ *  retail type; `koth` is the `king` carrier). */
 export function carrierOf(source: string): Carrier | null {
-  const m = /^\s*carrier\s+([a-z_]+)/m.exec(source);
-  return m ? carrierFor(m[1]!) : null;
+  const m = /^\s*type\s+([a-z_]+)/m.exec(source);
+  return m ? carrierFor(m[1] === "koth" ? "king" : m[1]!) : null;
 }
 
 function parseCarrier(v: unknown): Carrier | null {
@@ -1228,7 +1227,7 @@ const sentence = (s: string): string => {
 
 /** A failed request in words. `route` says the request was to a rules
  *  route that every server with the script tools has (check, run, save,
- *  the variant routes), so "not found" means the server lacks them; a
+ *  the preset file route), so "not found" means the server lacks them; a
  *  script opened by hash can be not found on any server. */
 export function explainFailure(e: unknown, route = true): Trouble {
   if (!(e instanceof ApiError)) {
@@ -1271,15 +1270,16 @@ function scriptBlock(g: Gate): string | null {
   return g.check.errors.length ? `Fix the ${problemCount(g.check.errors.length)} in the script first.` : "The script doesn't verify yet.";
 }
 
-/** Why Save is off; null when it is on. */
+/** Why Save and Add a preset are off (both change what is published:
+ *  the file, or a preset block in it); null when they are on. */
 export function saveBlocked(g: Gate): string | null {
   if (g.tools === "missing") return TOOLS_MISSING;
   if (g.locked) return "This script is read-only. Choose Use as start to make your own copy.";
   return scriptBlock(g);
 }
 
-/** Why Make a game variant is off. */
-export function variantBlocked(g: Gate): string | null {
+/** Why a preset's Download is off: the file is made of a script that verifies. */
+export function fileBlocked(g: Gate): string | null {
   return scriptBlock(g) ?? (g.check?.hash ? null : "The check gave this script no hash.");
 }
 
@@ -1289,7 +1289,7 @@ export function runBlocked(g: Gate, problems: string[]): string | null {
 }
 
 /** The buttons that are off, those with one reason together: "Save and
- *  Make a game variant are off." and the reason. */
+ *  Add a preset are off." and the reason. */
 export function whyOff(buttons: Array<[label: string, reason: string | null]>): Array<{ what: string; reason: string }> {
   const by = new Map<string, string[]>();
   for (const [label, reason] of buttons) if (reason) by.set(reason, [...(by.get(reason) ?? []), label]);
@@ -1326,31 +1326,9 @@ export function saveDraft(storage: Pick<Storage, "setItem"> | null, d: Draft): v
 /** A script `GET /v1/game-types/builtin` lists: an engine port, or an example
  *  (`example`, with its `key`) that rides `engine` as its carrier. */
 export interface Builtin { name: string; engine: number; source: string; hash: string | null; example: boolean; key: string | null }
-/** A published game type: `presets` are its presets' names, each a variant at
- *  {@link presetFileUrl}. */
-export interface ScriptSummary { hash: string; name: string; version: number; author: string; gamertag: string; saved_at: string; presets: string[] }
-export interface Script extends ScriptSummary { source: string }
 
 export function parseBuiltins(body: unknown): Builtin[] {
   return arr(obj(body).items).map(obj).filter((b) => typeof b.source === "string").map((b) => ({ name: str(b.name) || "Built-in", engine: num(b.engine), source: str(b.source), hash: optStr(b.hash), example: b.example === true, key: optStr(b.key) }));
-}
-
-const summaryOf = (s: Record<string, unknown>): ScriptSummary => ({
-  hash: str(s.hash), name: str(s.name), version: num(s.version), author: str(s.author), gamertag: str(s.gamertag), saved_at: str(s.saved_at), presets: strs(s.presets),
-});
-
-/** `GET /v1/game-types/{hash}/presets/{name}/h2variant`: a preset's `.h2variant`, derived from its game type. */
-export function presetFileUrl(api: string, hash: string, preset: string): string {
-  return `${api}/game-types/${encodeURIComponent(hash)}/presets/${encodeURIComponent(preset)}/h2variant`;
-}
-
-export function parseScripts(body: unknown): ScriptSummary[] {
-  return arr(obj(body).items).map(obj).filter((s) => /^[0-9a-f]{64}$/.test(str(s.hash))).map(summaryOf);
-}
-
-export function parseScript(body: unknown): Script | null {
-  const s = obj(body);
-  return /^[0-9a-f]{64}$/.test(str(s.hash)) && typeof s.source === "string" ? { ...summaryOf(s), source: s.source } : null;
 }
 
 async function answer(r: Response): Promise<unknown> {
@@ -1384,34 +1362,4 @@ export async function simulateRules(api: string, source: string, setup: SimSetup
 
 export async function fetchBuiltins(api: string, fetchFn: typeof fetch = fetch): Promise<Builtin[]> {
   return parseBuiltins(await answer(await fetchFn(`${api}/game-types/builtin`, { headers: { accept: "application/json" } })));
-}
-
-export async function fetchScripts(api: string, author: string, fetchFn: typeof fetch = fetch): Promise<ScriptSummary[]> {
-  return parseScripts(await answer(await fetchFn(`${api}/game-types?author=${encodeURIComponent(author)}`, { headers: { accept: "application/json" } })));
-}
-
-export async function fetchScript(api: string, hash: string, fetchFn: typeof fetch = fetch): Promise<Script | null> {
-  return parseScript(await answer(await fetchFn(`${api}/game-types/${encodeURIComponent(hash)}`, { headers: { accept: "application/json" } })));
-}
-
-/** The script view (the check's answer) of the script with this hash: a
- *  saved one, else a built-in; null when the server has neither. A
- *  variant's page reads who scores and the Quick Options marks from it. */
-export async function fetchScriptView(api: string, hash: string, fetchFn: typeof fetch = fetch): Promise<CheckResult | null> {
-  let source: string | null = null;
-  try {
-    source = (await fetchScript(api, hash, fetchFn))?.source ?? null;
-  } catch (e) {
-    if (!(e instanceof ApiError && e.status === 404)) throw e;
-  }
-  if (source === null) source = (await fetchBuiltins(api, fetchFn)).find((b) => b.hash === hash)?.source ?? null;
-  return source === null ? null : checkRules(api, source, fetchFn);
-}
-
-/** Publishes a game type that verifies; whether this saved it (false: the
- *  same file was there, or another account published the hash first). */
-export async function saveRules(api: string, aud: string, me: LocalAccount, source: string, fetchFn: typeof fetch = fetch): Promise<{ saved: boolean; script: Script | null }> {
-  const token = await issueToken(me, aud, CONTENT_WRITE);
-  const b = obj(await answer(await postJson(fetchFn, `${api}/game-types`, { source }, { authorization: `Bearer ${token}` })));
-  return { saved: b.saved === true, script: parseScript(b.script) };
 }

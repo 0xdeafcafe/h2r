@@ -428,8 +428,9 @@ The guest's entries never wait on the worker: each returns a task, and
 `XOnlineTaskContinue` answers `XONLINETASK_S_RUNNING` until the worker
 finishes it (`Pending::take`). The host's features read the server through
 a few calls that do: `Hle::joined` (and `host_skulls`, `host_variant_ext`,
-`host_rules`, `host_firefight` over it), `fetch_rules_ir`,
-`my_game_variants`, `players_lacking` and `coop_relay`. Each is called
+`host_rules`, `host_firefight` over it),
+`my_game_types`, `fetch_preset_variant`, `players_lacking` and
+`coop_relay`. Each is called
 with no guest memory held, from a game-start hook, the Forge link or a
 thread of its own, and each has an answer for "not yet".
 
