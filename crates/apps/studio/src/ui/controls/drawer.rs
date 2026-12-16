@@ -696,21 +696,32 @@ impl<'a> Row<'a> {
     }
 
     pub fn draw(self, ui: &Ui) -> RowHit {
+        self.draw_below(ui, f32::NEG_INFINITY)
+    }
+
+    /// Keep a partially visible row on its pitch, with both its ink and
+    /// its button starting below the pinned head at `top` in screen space.
+    pub(crate) fn draw_below(self, ui: &Ui, top: f32) -> RowHit {
         let h = theme::row_h();
         let [x, y] = ui.cursor_screen_pos();
+        let visible_y = y.max(top);
+        if visible_y > y {
+            ui.set_cursor_screen_pos([x, visible_y]);
+        }
         let w = ui.content_region_avail()[0].max(1.0);
         let hit_w = (w - self.trailing).max(1.0);
         let (clicked, hovered, held) = {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 0.0]));
-            theme::press_box(ui, self.id, [hit_w, h])
+            theme::press_box(ui, self.id, [hit_w, h - (visible_y - y)])
         };
         let double = hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-        let over = hovered || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [x + w, y + h]));
+        let over = hovered || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, visible_y], [x + w, y + h]));
         let (min, max) = ([x, y], [x + w, y + h]);
         if !ui.is_item_visible() {
             return RowHit { clicked, double, hovered: over, min, max, trailing: self.trailing };
         }
         let dl = theme::paint();
+        let _clip = (visible_y > y).then(|| dl.clip([x, visible_y], max));
         let sel = self.selected;
         let fill = theme::eased_fill(
             sel.then_some(theme::SELECT),
