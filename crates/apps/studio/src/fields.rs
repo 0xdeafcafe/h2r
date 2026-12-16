@@ -3348,30 +3348,58 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// Numbers, choices and switches stack together below 480.
-        /// Otherwise their x follows the form's 180 or 220 pt label.
+        /// A short label in an inherited struct and the kind's own
+        /// choices and flags use one control x, including at the 720 pt
+        /// breakpoint. At 380 each control clears the label above it.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
             let dir = temp("classes");
-            let (app, ..) = tag_tests::app(&dir);
+            static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+            let registry = REGISTRY.get_or_init(|| {
+                let schema = tags::schema::Schema::parse(
+                    "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n    0x0 tagref\n",
+                ).unwrap();
+                let mut defs = tags::defs::Defs::default();
+                defs.parse_into("sections", "\
+struct item 0x4
+  0x0 f32 speed
+group weap 0x10
+  0x0 struct item item
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 block parts 0xc align 4
+    0x0 tagref item groups=itmc
+    0x8 u32 value
+").unwrap();
+                tags::registry::Registry::build(&schema, &defs)
+            });
+            let (app, ..) = tag_tests::app_with_registry(&dir, tag_tests::map(), registry);
+            let tag = tag_tests::weap_id();
             let mut st = PanelState::default();
-            let half = h_spacing() * 0.5;
-            for (width, beside) in [(260.0, [false; 3]), (380.0, [false; 3]), (440.0, [false; 3]), (620.0, [true; 3]), (900.0, [true; 3])] {
-                draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
+            st.sections.insert((tag, app.tags.tag(tag).unwrap().address, "item".into()), true);
+            for width in [260.0, 380.0, 440.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
+                for _ in 0..5 {
+                    h.draw(|ui| {
+                        let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                        ui.window("Fields###fields-test")
+                            .position([0.0, 0.0], Condition::Always)
+                            .size([width, 1000.0], Condition::Always)
+                            .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                            .build(|| tag_panel(ui, &app.tags, tag, None, &mut st, &mut Vec::new()));
+                    }).unwrap();
+                }
+                assert_eq!(st.sections.len(), 2);
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
-                let mut column = None;
-                for ((c, l), beside) in controls.iter().zip(&labels).zip(beside) {
-                    if beside {
-                        assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
-                        let label = if width < 720.0 { 180.0 } else { 220.0 };
-                        assert!((c[0] - l[0] - label - sheet::LABEL_GAP).abs() <= half + 0.5);
-                        let x = *column.get_or_insert(c[0]);
-                        assert!((c[0] - x).abs() < 0.5, "{width}: one control x {x}: {c:?}");
-                    } else {
+                let label = if width < 720.0 { 180.0 } else { 220.0 };
+                let expected = sheet::CARD_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
+                for (c, l) in controls.iter().zip(&labels) {
+                    assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
+                    if width < 480.0 {
                         assert!(c[1] >= l[3] - 0.5, "{width}: under: {l:?} {c:?}");
-                        assert!(c[0] >= l[0] - 0.5 && c[0] <= l[0] + half + 0.5, "{width}: from the label's x: {l:?} {c:?}");
+                    } else {
+                        assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
                     }
                 }
                 inside(&h, width);
