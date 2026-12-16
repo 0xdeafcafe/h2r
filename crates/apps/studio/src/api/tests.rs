@@ -74,6 +74,7 @@ mod camera_track_tests;
 mod cinematic_authoring_tests;
 mod packages_tests;
 mod edit_target_tests;
+mod changes_tests;
 mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;

@@ -361,7 +361,8 @@ Studio's `api::tests::bring_tests` and `app::cross_game::tests`.
 
 #### Packages: the stack, toggles, `.h2pkg`
 
-A package is a folder (`package.toml`, `patches.yaml`, `sources/`). The set
+A package is a folder (`package.toml`, `patches.yaml`, `sources/`, and its
+history in `journal.yaml`: [package-journal.md](package-journal.md)). The set
 (`<data>/packages/set.toml`) holds what is off and the load order; a later
 package wins a field, and two packages that set the same field over maps
 they share are listed on both patches (`package_stack::overrides`). Turning
