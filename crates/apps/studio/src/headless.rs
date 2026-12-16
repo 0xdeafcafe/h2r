@@ -2433,15 +2433,14 @@ mod tests {
 
     /// The tag page at the reference size (1280×800,
     /// docs/apps/studio/tag-editing.md, "The tag sheet"): the head holds the
-    /// identity, the write chip, the view switch and the one search, so the
-    /// form's first editable row sits within 200 points of the page's top;
-    /// the write chip is whole on screen, under no other part, and no line
-    /// of the head is cut short of its own window. Skipped without a wgpu
-    /// adapter.
+    /// identity and write chip. With World and the library beside the page,
+    /// the commands can wrap. The tabs, toolbar, path bar and section title
+    /// lead straight to Speed. The chip and head must fit their window.
     #[test]
     fn the_tag_page_starts_its_form_near_the_top_at_the_reference_size() {
         use crate::app::tag_tests;
         use crate::script::Button;
+        use crate::ui::{controls::sheet, tags::grid};
         let Some((_turn, mut h)) = headless() else {
             return;
         };
@@ -2462,12 +2461,34 @@ mod tests {
         let first_row = drawn.first_row.expect("the form drew its rows");
         assert!(search[3] <= first_row + 0.5, "the search is above the rows: {search:?} {first_row}");
         assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
-        // The first editable row, within 200 points of the page's top.
-        let first = drawn.first_row.expect("the form drew its rows");
-        assert!(first >= drawn.bottom, "the form starts under the head: {drawn:?}");
-        assert!(first - drawn.top <= 200.0, "the first row is {} points down: {drawn:?}", first - drawn.top);
+        // The narrow page gains exactly one command row. There is no
+        // extra panel inset between the tabs and toolbar.
+        let wrapped = head[2] - head[0] < grid::HEAD_TWO_ROWS_UNDER;
+        let identity = grid::HEAD_H + if wrapped { grid::HEAD_ROW2_H } else { 0.0 };
+        let check_y = |part: &str, y: f32, expected: f32| {
+            let down = y - drawn.top;
+            assert!((down - expected).abs() <= 0.5, "{part} is {down} points down, expected {expected}: {drawn:?}");
+        };
+        check_y("tabs", drawn.bottom, identity);
+        let toolbar = identity + grid::TABS_H;
+        check_y("toolbar", head[3], toolbar);
+        let panes = &app.tag_views.live.drawn;
+        let path = panes.path_bar.expect("the path bar");
+        check_y("path bar", path[1], toolbar + grid::TOOLBAR_H);
+        let section = toolbar + grid::TOOLBAR_H + grid::PATH_BAR_H;
+        check_y("end of path bar", path[3], section);
+        check_y("section", first_row, section);
+        let row = section + sheet::TITLE_H + sheet::SECTION_PAD[1];
+        let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
+        check_y("first field", first, row);
         let speed = h.scene.find("Speed##label").expect("the first field's row").0;
-        assert!(speed[1] - drawn.top <= 200.0, "Speed is {} points down", speed[1] - drawn.top);
+        let form = panes.form.expect("the form pane");
+        if form[2] - form[0] < sheet::STACK_UNDER {
+            check_y("Speed", speed[1], row);
+        } else {
+            let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
+            assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
+        }
         // The destination is never hidden: the chip lies whole in the head
         // and on screen, and names the package edits go to.
         let (chip, words) = drawn.chip.clone().expect("the write chip");
