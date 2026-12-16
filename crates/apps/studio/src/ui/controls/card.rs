@@ -192,8 +192,18 @@ fn band_parts(
         // The band left of the commands is the fold's one hit area.
         ui.set_cursor_screen_pos([x, y]);
         let hit_w = (acts_x - GAP - x).max(1.0);
-        *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
-        record(Kind::Toggle, head.title);
+        if head.section.is_some() {
+            // A tag type in the sidebar can have the same title as this
+            // section. Name the fold for its role and keep the short title.
+            let name = format!("{} section", head.title);
+            let label = format!("{name}###card-fold");
+            *toggled = theme::press_box(ui, &label, [hit_w, band]).0;
+            super::record_shown(Kind::Toggle, &label, head.title);
+            super::name_last_control(&name);
+        } else {
+            *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
+            record(Kind::Toggle, head.title);
+        }
         if ui.is_item_hovered() {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())

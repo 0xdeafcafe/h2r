@@ -201,6 +201,10 @@ in `ACCENT_BRIGHT` and **Copy section** in the menu. The body has 16 pt
 side insets and 12 pt above and below its rows. The foot opens unnamed,
 reserved and padding rows.
 
+The fold control adds “section” to the card title in its accessible
+name. A card headed **Weapon** has a **Weapon section** toggle, distinct
+from the **Weapon** type filter in the sidebar.
+
 Wells use `theme::quiet_fields` and `Face::Field`. The border appears on
 hover. A value that cannot change draws read only
 ([Control states](#control-states)).

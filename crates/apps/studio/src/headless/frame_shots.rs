@@ -458,6 +458,15 @@ fn the_frame_screens_render_with_one_shape() {
     // edit is seen in the game as it is made. World beside off parks it.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
+    // The type filter and the section fold share a caption but have
+    // distinct names even without the surrounding panels.
+    h.scene.find("Weapon section###card-fold").expect("the named section fold");
+    for (label, name) in [("Weapon###sidebar-tags-type-weapon", "Weapon"), ("Weapon section###card-fold", "Weapon section")] {
+        let toggle = h.controls.iter().find(|c| c.label == label).unwrap_or_else(|| panic!("missing {label}"));
+        assert_eq!(toggle.kind, crate::ui::controls::Kind::Toggle);
+        assert_eq!(toggle.shown, "Weapon");
+        assert_eq!(toggle.field.as_deref().unwrap_or(&toggle.shown), name);
+    }
     assert_eq!(app.frame.chain.links.len(), 3);
     assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
     app.frame.world_beside = Some(false);
