@@ -109,6 +109,22 @@ fn expect(h: &Headless, id: &str, what: &str, size: [f32; 2], missing: &mut Vec<
     }
 }
 
+/// The status bar says the selected row: its path in words, and on Bytes
+/// its offset and size. The bar draws plain text (`ui::tags::status`), so
+/// the scene holds no item for it: the row the bar is drawn from is read.
+fn selected(app: &App, what: &str, bytes: bool, size: [f32; 2], missing: &mut Vec<String>) {
+    let Some(s) = app.tag_views.live.selected.as_ref().filter(|s| s.tag == weap()) else {
+        missing.push(format!("{what} {size:?}: no row is selected"));
+        return;
+    };
+    if s.path.as_str() != "name" {
+        missing.push(format!("{what} {size:?}: the selected row is {}, not name", s.path.as_str()));
+    }
+    if bytes && s.len != 32 {
+        missing.push(format!("{what} {size:?}: the name's size is {}, not 32 bytes", s.len));
+    }
+}
+
 /// The invented repository: the sniper tags under their retail paths, an
 /// unrelated camera track, and two maps.
 fn sniper_tree(data: &std::path::Path) {
@@ -171,10 +187,10 @@ fn the_tag_page_fixes_at_two_windows() {
         };
         step(&mut h, &mut app, Step::Click("Name##label".into(), Button::Left), "select Name", &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
-        expect(&h, "##tag-status-selection", "status on Tag data", size, &mut missing);
+        selected(&app, "status on Tag data", false, size, &mut missing);
         step(&mut h, &mut app, Step::Click("##tag-tab-bytes".into(), Button::Left), "the Bytes tab", &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
-        expect(&h, "##tag-status-selection", "status on Bytes", size, &mut missing);
+        selected(&app, "status on Bytes", true, size, &mut missing);
 
         // Space with the pointer on the Name row peeks the tag in front;
         // the card stands beside the pointer.
