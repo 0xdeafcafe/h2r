@@ -263,7 +263,7 @@ its settings while another is shown.
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
 | **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
-| **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each named by its map. A line under it says the sky is loading, or why it did not load |
+| **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each by its title (the name the level lists give it, as the Open level picker shows it) over its file name; the search matches either. A line under it says the sky is loading, or why it did not load |
 | **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
@@ -302,20 +302,24 @@ It is a contact shadow, not the character's silhouette.
 The Sky kind loads the map's scenario's first sky with the game's loader
 and no game (`HostSky`, the World viewport's sky layer,
 `viewport::level::SkyLayer`), off the UI thread (`GameStage::sky_route`).
-It joins the frame's scene after the character and is drawn by the
-game's sky stage in the `AfterLights` slot, behind the character, placed
-about the camera by its tag's rows. While it loads the character stands
-over the clear.
+It is drawn in a frame of its own by the game's sky stage
+(`AfterLights`), placed about the camera by its tag's rows, from the
+character's eye with the same lens. That frame's far plane reaches past
+the sky (`pose_stage::sky_view`): the model's box at its scale
+(`HostSky::reach`), else 100,000 units, the near plane a ten-thousandth
+of it. The pose camera's own planes fit the character, and the sky's
+model stands hundreds to thousands of units out. While it loads the
+character stands over the clear.
 
 ```text
  sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load
-       ─► SkyLayer in LevelFrame.scene ─► the frame ─► backdrop pass (kind 3: the frame whole)
+       ─► SkyLayer ─► LevelFrame { scene: [sky], sky_view } ─► the sky's frame
+ character's frame ─► backdrop pass (kind 3) ─► the sky's frame where its depth is clear
 ```
 
-The backdrop pass leaves the frame whole: the sky model is the
-background. `covered` and the page's check count the character on a frame
-drawn with no sky (`pose_stage::bare`), then the sky's frame is drawn
-again as the picture. A sky the stage cannot draw is a gap (`sky: ...`),
+The backdrop pass reads the sky's frame texel for texel as the
+background; no floor and no contact shadow. `covered` and the page's
+check count the character on its own frame, which holds no sky. A sky the stage cannot draw is a gap (`sky: ...`),
 and `pose.render` notes a sky that did not load.
 
 The skies are each map's own. Presets of ick's 3D sky come later.

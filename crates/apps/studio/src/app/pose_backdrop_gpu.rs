@@ -17,6 +17,11 @@
 //! horizon; and where the ray meets the floor plane (the character's
 //! lowest point), the contact shadow: an ellipse under the feet, pushed
 //! and stretched away from the key light.
+//!
+//! Under the Sky background the backdrop is the sky's own frame (drawn
+//! from the same eye with a far plane past the sky,
+//! `pose_stage::sky_view`), read texel for texel; with none yet, the
+//! frame whole.
 
 use std::sync::Mutex;
 
@@ -29,7 +34,8 @@ struct U {
     eye: vec4<f32>, forward: vec4<f32>, right: vec4<f32>, up: vec4<f32>,
     // the view-space slope per NDC unit across and up, width, height
     lens: vec4<f32>,
-    // kind (0 sweep, 1 colour, 2 checker, 3 sky), floor shown, shadow, floor z
+    // kind (0 sweep, 1 colour, 2 checker, 3 sky), floor shown (under a
+    // sky: its frame bound), shadow, floor z
     kind: vec4<f32>,
     floor: vec4<f32>, wall: vec4<f32>, clear: vec4<f32>,
     // the shadow's middle (x, y), its radius along and across the key
@@ -46,6 +52,7 @@ struct U {
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var colour: texture_2d<f32>;
 @group(0) @binding(2) var depth: texture_depth_2d;
+@group(0) @binding(3) var sky: texture_2d<f32>;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
@@ -91,12 +98,17 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
     let z = textureLoad(depth, at, 0);
-    // The character, or under a sky (kind 3) the frame whole: the sky
-    // model is the background.
-    if (z < 0.9999999 || u.kind.x > 2.5) {
+    // The character, or under a sky with none drawn yet the frame whole.
+    if (z < 0.9999999 || (u.kind.x > 2.5 && u.kind.y < 0.5)) {
         return vec4<f32>(f, 1.0);
     }
-    return vec4<f32>(clamp(backdrop(pos.xy) + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    var b = vec3<f32>(0.0);
+    if (u.kind.x > 2.5) {
+        b = textureLoad(sky, at, 0).rgb;
+    } else {
+        b = backdrop(pos.xy);
+    }
+    return vec4<f32>(clamp(b + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
 }
 ";
 
@@ -263,13 +275,15 @@ fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderP
 
 /// The pass recorded on `encoder`: `frame_colour` and `frame_depth` (the
 /// game's frame) with `background` behind into `target` (`format`, `size`,
-/// no bigger than the frame), every texel written, alpha 1.
+/// no bigger than the frame), every texel written, alpha 1. Under the Sky
+/// background `sky` is the sky's frame (the frame's size), the backdrop.
 #[allow(clippy::too_many_arguments)]
 pub fn encode(
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
     frame_colour: &wgpu::Texture,
     frame_depth: &wgpu::Texture,
+    sky: Option<&wgpu::Texture>,
     target: &wgpu::TextureView,
     format: wgpu::TextureFormat,
     size: [u32; 2],
@@ -277,10 +291,14 @@ pub fn encode(
     scene: &Scene,
 ) {
     use wgpu::util::DeviceExt;
-    let block = uniforms(background, scene, size);
+    let mut block = uniforms(background, scene, size);
+    if background.kind == Kind::Sky {
+        block[5][1] = if sky.is_some() { 1.0 } else { 0.0 };
+    }
     let bytes: Vec<u8> = block.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("pose backdrop"), contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
     let colour = frame_colour.create_view(&Default::default());
+    let sky = sky.unwrap_or(frame_colour).create_view(&Default::default());
     let depth = frame_depth.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
     let pipeline = pipeline(device, format);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -290,6 +308,7 @@ pub fn encode(
             wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&colour) },
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
+            wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&sky) },
         ],
     });
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

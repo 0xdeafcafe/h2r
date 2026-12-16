@@ -88,7 +88,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             });
         }
         Kind::Sky => {
-            let map = app.pose_sky_map();
+            let map = app.pose_sky_map().map(|m| app.pose_sky_title(&m));
             let column = controls::field_column(ui, &[("Sky", "")]);
             controls::field_row(ui, "Sky", "", column, |_| {
                 controls::readout(ui, map.as_deref().unwrap_or("No map"), Some(theme::TEXT));
@@ -114,12 +114,13 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
 
 /// The Sky background's map picker: a search, then the source's maps by
 /// group (Campaign, Multiplayer, Other; `pose_background::sky_groups`),
-/// each named by its map, the one shown marked. A pick shows its sky.
+/// each by its title over its file name, the one shown marked. A pick
+/// shows its sky.
 pub(super) fn skies_dialog(ui: &Ui, app: &mut App) {
     let mut want = app.pose.skies.open;
     let mut query = std::mem::take(&mut app.pose.skies.query);
     let on = app.pose_sky_map();
-    let maps = app.maps().to_vec();
+    let maps = app.pose_sky_maps();
     let mut picked = None;
     controls::dialog(ui, SKIES, &mut want, [380.0, 320.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
@@ -134,11 +135,11 @@ pub(super) fn skies_dialog(ui: &Ui, app: &mut App) {
             let inner = ui.content_region_avail()[0];
             for (group, names) in &groups {
                 theme::list_caption(ui, group);
-                for name in names {
-                    let item = controls::MenuItem::new((), format!("pose-sky-{name}"), icon::MAP, *name, format!("{name}'s own sky"))
-                        .current(on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(name)));
+                for (stem, title) in names {
+                    let item = controls::MenuItem::new((), format!("pose-sky-{stem}"), icon::MAP, *title, format!("{stem}.map"))
+                        .current(on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(stem)));
                     if controls::rich_row(ui, &item, inner) {
-                        picked = Some((*name).to_owned());
+                        picked = Some((*stem).to_owned());
                     }
                 }
             }

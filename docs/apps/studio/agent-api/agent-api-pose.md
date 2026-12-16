@@ -37,8 +37,8 @@ case) or index.
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
-| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky, sky_picked}` |
-| `pose.skies` | `{query?}` | `{groups: [{group, maps}], current}` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky, sky_title, sky_picked}` |
+| `pose.skies` | `{query?}` | `{groups: [{group, maps: [{map, title}]}], current}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -139,16 +139,19 @@ case) or index.
   `floor_shown` false leaves the backdrop's colour alone, `shadow` is 0
   to 1. Values clamp; an unknown kind or chip, or a malformed colour, is
   `INVALID_PARAMS`. `sky` is the map whose sky the Sky kind draws, a map
-  of the source in any case (null: the character's own map); `sky_picked`
-  says whether one was picked. `reset` is the stage's own (studio, the
+  of the source by file name in any case (null: the character's own map);
+  `sky_title` is its title (as `pose.skies` gives it); `sky_picked` says
+  whether one was picked. `reset` is the stage's own (studio, the
   character's sky) before the fields.
   Each kind keeps its settings while another shows; not on the undo
   stack. `pose.get`'s `view.background` is this reply.
 - `pose.skies` lists the maps the Sky kind offers as its picker does:
   `Campaign` (a name led by its mission's number), `Multiplayer` and
-  `Other` (the main menu), each in the source's order, the shared resource
-  maps left out, empty groups dropped; `query` keeps the maps whose names
-  hold all its words. `current` is pose.background's `sky`.
+  `Other` (the main menu), each in the source's order as `map` (its file
+  name, what `sky` takes) and `title` (the name the level lists give it,
+  as the Open level picker shows it; a menu's own name; else the file
+  name), the shared resource maps left out, empty groups dropped; `query`
+  keeps the maps whose title or file name holds all its words. `current` is pose.background's `sky`.
 
 ## Tests
 

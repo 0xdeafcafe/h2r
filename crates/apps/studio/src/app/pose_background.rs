@@ -196,18 +196,19 @@ pub fn matte(black: &[u8], white: &[u8]) -> Vec<u8> {
     out
 }
 
-
-/// The maps whose skies the Sky kind offers, a group per kind of map
-/// (Campaign: a name led by its mission's number; Multiplayer; Other: the
-/// main menu), each in the source's order, those whose words all match
-/// `query` (any case); the shared resource maps, which have no scenario,
-/// left out. Empty groups are left out too.
-pub fn sky_groups<'a>(maps: &'a [String], query: &str) -> Vec<(&'static str, Vec<&'a str>)> {
+/// The maps whose skies the Sky kind offers (`maps`: each file name and
+/// title, `App::pose_sky_maps`), a group per kind of map (Campaign: a name
+/// led by its mission's number; Multiplayer; Other: the main menu), each
+/// in the source's order, those whose words all match `query` in the
+/// title or the file name (any case); the shared resource maps, which
+/// have no scenario, left out. Empty groups are left out too.
+pub fn sky_groups<'a>(maps: &'a [(String, String)], query: &str) -> Vec<(&'static str, Vec<(&'a str, &'a str)>)> {
     let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let mut groups: Vec<(&'static str, Vec<&'a str>)> = vec![("Campaign", Vec::new()), ("Multiplayer", Vec::new()), ("Other", Vec::new())];
-    for m in maps {
-        let lower = m.to_lowercase();
-        if lower.contains("shared") || !words.iter().all(|w| lower.contains(w.as_str())) {
+    let mut groups: Vec<(&'static str, Vec<(&'a str, &'a str)>)> = vec![("Campaign", Vec::new()), ("Multiplayer", Vec::new()), ("Other", Vec::new())];
+    for (stem, title) in maps {
+        let lower = stem.to_lowercase();
+        let hay = format!("{lower} {}", title.to_lowercase());
+        if lower.contains("shared") || !words.iter().all(|w| hay.contains(w.as_str())) {
             continue;
         }
         let group = if lower.starts_with(|c: char| c.is_ascii_digit()) {
@@ -217,7 +218,7 @@ pub fn sky_groups<'a>(maps: &'a [String], query: &str) -> Vec<(&'static str, Vec
         } else {
             1
         };
-        groups[group].1.push(m.as_str());
+        groups[group].1.push((stem.as_str(), title.as_str()));
     }
     groups.retain(|g| !g.1.is_empty());
     groups
@@ -256,10 +257,24 @@ mod tests {
 
     #[test]
     fn the_skies_group_campaign_multiplayer_and_the_menu_and_leave_the_shared_maps_out() {
-        let maps: Vec<String> = ["mainmenu", "shared", "single_player_shared", "01a_tutorial", "lockout", "03a_oldmombasa", "ascension"].map(String::from).to_vec();
+        let maps: Vec<(String, String)> = [
+            ("mainmenu", "Main menu"),
+            ("shared", "Shared"),
+            ("single_player_shared", "Single-player shared"),
+            ("01a_tutorial", "The Armory"),
+            ("lockout", "Lockout"),
+            ("03a_oldmombasa", "Outskirts"),
+            ("ascension", "Ascension"),
+        ]
+        .map(|(s, t)| (s.to_owned(), t.to_owned()))
+        .to_vec();
+        let stems = |g: Vec<(&'static str, Vec<(&str, &str)>)>| g.into_iter().map(|(n, m)| (n, m.into_iter().map(|(s, _)| s.to_owned()).collect::<Vec<_>>())).collect::<Vec<_>>();
         let g = sky_groups(&maps, "");
-        assert_eq!(g, vec![("Campaign", vec!["01a_tutorial", "03a_oldmombasa"]), ("Multiplayer", vec!["lockout", "ascension"]), ("Other", vec!["mainmenu"])]);
-        assert_eq!(sky_groups(&maps, "MOMBASA"), vec![("Campaign", vec!["03a_oldmombasa"])]);
+        assert_eq!(g[0].1[0], ("01a_tutorial", "The Armory"), "each with its title");
+        let own = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(stems(g), vec![("Campaign", own(&["01a_tutorial", "03a_oldmombasa"])), ("Multiplayer", own(&["lockout", "ascension"])), ("Other", own(&["mainmenu"]))]);
+        assert_eq!(stems(sky_groups(&maps, "MOMBASA")), vec![("Campaign", own(&["03a_oldmombasa"]))], "by the file name");
+        assert_eq!(stems(sky_groups(&maps, "outskirts")), vec![("Campaign", own(&["03a_oldmombasa"]))], "by the title");
         assert!(sky_groups(&maps, "nowhere").is_empty());
     }
 

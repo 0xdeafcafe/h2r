@@ -152,7 +152,19 @@ fn disc_pose_backgrounds_behind_master_chief() {
     assert_eq!((own_sky["sky"].as_str(), own_sky["sky_picked"].as_bool()), (Some("lockout"), Some(false)), "the character's own map's sky: {own_sky}");
     assert_eq!((picked["sky"].as_str(), picked["sky_picked"].as_bool()), (Some("coagulation"), Some(true)), "{picked}");
     assert!(bad_sky.is_err(), "a map the source has not is refused: {bad_sky:?}");
-    let listed: Vec<&str> = skies["groups"].as_array().into_iter().flatten().flat_map(|g| g["maps"].as_array().into_iter().flatten().filter_map(|m| m.as_str())).collect();
+    // Each map by its file name and its title (the level lists' name).
+    let rows: Vec<(&str, &str)> = skies["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["maps"].as_array().into_iter().flatten().filter_map(|m| Some((m["map"].as_str()?, m["title"].as_str()?))))
+        .collect();
+    let listed: Vec<&str> = rows.iter().map(|(map, _)| *map).collect();
+    assert!(rows.iter().all(|(_, title)| !title.is_empty() && !title.contains("own sky")), "{skies}");
+    assert!(rows.iter().any(|(map, title)| *map == "coagulation" && title.eq_ignore_ascii_case("coagulation")), "{skies}");
+    if !app.halo2_cards_loading() {
+        assert!(rows.iter().any(|(map, title)| map.starts_with(|c: char| c.is_ascii_digit()) && !title.eq_ignore_ascii_case(map)), "a campaign map goes by its level's name: {skies}");
+    }
     assert!(listed.contains(&"lockout") && listed.contains(&"coagulation") && !listed.iter().any(|m| m.contains("shared")), "{skies}");
     for got in [&sky_lockout, &sky_coagulation] {
         assert_eq!(got["quality"], "game", "{got}");
@@ -164,6 +176,17 @@ fn disc_pose_backgrounds_behind_master_chief() {
     eprintln!("skies: {over_colour} pixels differ from the colour, {skies_apart} between the two skies");
     assert!(over_colour > 640 * 640 / 5, "a sky stands behind Chief: {over_colour} pixels differ from the flat colour");
     assert!(skies_apart > 640 * 640 / 10, "lockout's sky and Coagulation's differ: {skies_apart} pixels");
+    // The sky stands around Chief in every direction: no cell of the
+    // frame is black (a sky's far parts cut away left the stage's dark
+    // clear), and nearly every cell is the sky's colour or Chief, not the
+    // clear. Both skies are daylight ones.
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        let ([w, hh], rgba) = read(got).expect("the sky picture");
+        let (black, spread) = sky_cells(&rgba, w, hh);
+        eprintln!("{name}'s sky: {black} black cells, {spread:.2} of the cells off the clear");
+        assert!(black == 0, "{name}'s sky leaves no black region: {black} of 256 cells black");
+        assert!(spread > 0.95, "{name}'s sky spreads over the frame: {spread:.2} of the cells off the clear");
+    }
     // Each kind's picture holds as much of Chief (counted on the frame as
     // drawn, the background left out).
     let counts: Vec<u64> = [&studio, &colour, &transparent, &sky_lockout, &sky_coagulation].iter().map(|g| g["covered"].as_u64().unwrap_or(0)).collect();
@@ -177,4 +200,33 @@ fn disc_pose_backgrounds_behind_master_chief() {
         }
     }
     drop(turn_lock);
+}
+
+/// The frame (`w` by `h` RGBA) in 16 by 16 cells: how many are black (nine
+/// in ten of their pixels no channel over 24), and what share have a mean
+/// colour off the stage's clear (`pose_background::STAGE`) by more than 20
+/// in a channel.
+fn sky_cells(rgba: &[u8], w: u32, h: u32) -> (usize, f32) {
+    let clear = crate::app::pose_background::STAGE.map(|c| c * 255.0);
+    let (mut black, mut off) = (0usize, 0usize);
+    for cy in 0..16 {
+        for cx in 0..16 {
+            let (mut dark, mut n, mut sum) = (0usize, 0usize, [0.0f32; 3]);
+            for y in (cy * h / 16)..((cy + 1) * h / 16) {
+                for x in (cx * w / 16)..((cx + 1) * w / 16) {
+                    let k = ((y * w + x) * 4) as usize;
+                    let p = &rgba[k..k + 3];
+                    dark += usize::from(p.iter().all(|&c| c <= 24));
+                    n += 1;
+                    for i in 0..3 {
+                        sum[i] += f32::from(p[i]);
+                    }
+                }
+            }
+            let n = n.max(1);
+            black += usize::from(dark * 10 >= n * 9);
+            off += usize::from((0..3).any(|i| (sum[i] / n as f32 - clear[i]).abs() > 20.0));
+        }
+    }
+    (black, off as f32 / 256.0)
 }

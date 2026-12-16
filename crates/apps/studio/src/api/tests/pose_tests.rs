@@ -251,11 +251,11 @@ fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
     let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
     assert_eq!(back, first, "reset is the stage's own");
 
-    for bad in [json!({"kind": "sky"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
+    for bad in [json!({"kind": "level"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
         let e = api.call(&mut app, m::POSE_BACKGROUND, bad.clone()).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
     }
-    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "sky"})).unwrap_err();
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "level"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
 }
 

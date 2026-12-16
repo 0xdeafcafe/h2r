@@ -23,7 +23,15 @@
 //!        v
 //!  HostedFrame colour + depth -> backdrop pass (app::pose_backdrop_gpu)
 //!        -> the stage's own texture | read back (pose.render)
+//!                  ^
+//!  Sky background: LevelFrame { scene: [sky], its own far } -> the
+//!        sky's HostedFrame, the backdrop where the frame's depth is clear
 //! ```
+//!
+//! The sky is a frame of its own ([`sky_view`]): the pose camera's near
+//! and far fit the character, and the sky's model stands hundreds to
+//! thousands of units out: in the character's frame its far parts would
+//! be cut away.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -282,6 +290,11 @@ pub(crate) struct GameStage {
     renderer: Option<Renderer>,
     /// The last frame, kept alive while the stage copies it.
     frame: Option<HostedFrame>,
+    /// The Sky background's renderer and its last frame: the sky alone,
+    /// seen from the character's camera reaching past the sky
+    /// ([`sky_view`]).
+    sky_renderer: Option<Renderer>,
+    sky_frame: Option<HostedFrame>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
     pub(crate) warming: bool,
@@ -408,14 +421,24 @@ impl GameStage {
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
         let view = stage_view(camera, size);
-        // Under the Sky background, the sky's model around the character
-        // ([`Self::sky_route`]), drawn after it by the game's sky stage.
-        let sky = self.sky_on.clone().filter(|_| background.kind == Kind::Sky);
-        let mut scene = vec![Arc::clone(layer) as SharedScene];
-        scene.extend(sky.clone().map(|s| s as SharedScene));
+        let scene = vec![Arc::clone(layer) as SharedScene];
         let frame = LevelFrame { camera: view, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
+        // Under the Sky background, the sky's model ([`Self::sky_route`])
+        // in a frame of its own from the same eye, its far plane past the
+        // sky ([`sky_view`]), drawn by the game's sky stage; the backdrop
+        // pass puts it where the character's frame is clear.
+        let sky = self.sky_on.clone().filter(|_| background.kind == Kind::Sky);
+        self.sky_frame = sky.as_ref().map(|s| {
+            let reach = lock(s).reach(view.position);
+            let renderer = self
+                .sky_renderer
+                .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+            let scene = vec![Arc::clone(s) as SharedScene];
+            let frame = LevelFrame { camera: sky_view(view, reach), opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
+            frame.draw(renderer, (size[0], size[1]), self.tick)
+        });
         let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
         let (sky_warming, sky_gaps) = sky.map_or((false, Vec::new()), |s| {
             let s = lock(&s);
@@ -473,22 +496,15 @@ impl GameStage {
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
         }
-        // The character is counted over its clear alone: under a sky, a
-        // frame with no sky ([`bare`]).
-        let counted = bare(background);
-        if counted != background {
-            self.draw(ctx, layer, model, camera, counted, light, size)?;
-        }
+        // The character is counted over its clear: the frame holds no
+        // background (a sky is a frame of its own).
         let (rgba, ..) = self.read(ctx)?;
-        drew.covered = covered(&rgba, counted);
+        drew.covered = covered(&rgba, background);
         if drew.covered == 0 {
-            self.explain(ctx, layer, model, camera, counted, light, size)?;
+            self.explain(ctx, layer, model, camera, background, light, size)?;
             // A later frame holds the character: that is the picture.
             let (rgba, ..) = self.read(ctx)?;
-            drew.covered = covered(&rgba, counted);
-        }
-        if counted != background {
-            self.draw(ctx, layer, model, camera, background, light, size)?;
+            drew.covered = covered(&rgba, background);
         }
         if background.kind == Kind::Transparent {
             self.draw(ctx, layer, model, camera, Background::colour([0.0; 3]), light, size)?;
@@ -540,7 +556,8 @@ impl GameStage {
     ) -> Result<(), String> {
         let frame = self.frame.as_ref().ok_or("the renderer made no frame")?;
         let size = [size[0].min(frame.size.0), size[1].min(frame.size.1)];
-        backdrop::encode(device, encoder, &frame.colour, &frame.depth, target, format, size, background, scene);
+        let sky = self.sky_frame.as_ref().filter(|s| s.size == frame.size).map(|s| &s.colour);
+        backdrop::encode(device, encoder, &frame.colour, &frame.depth, sky, target, format, size, background, scene);
         Ok(())
     }
 
@@ -562,21 +579,12 @@ impl GameStage {
         if self.checked == Some(size) {
             return Ok(());
         }
-        // Under a sky, a frame with none ([`bare`]) is checked, then the
-        // sky's frame drawn again as the last.
-        let counted = bare(background);
-        if counted != background {
-            self.draw(ctx, layer, model, camera, counted, light, size).inspect_err(|why| self.failed = Some(why.clone()))?;
-        }
         let (rgba, _, _) = self.read(ctx).inspect_err(|why| self.failed = Some(why.clone()))?;
-        if covered(&rgba, counted) == 0 {
-            if let Err(why) = self.explain(ctx, layer, model, camera, counted, light, size) {
+        if covered(&rgba, background) == 0 {
+            if let Err(why) = self.explain(ctx, layer, model, camera, background, light, size) {
                 self.failed = Some(why.clone());
                 return Err(why);
             }
-        }
-        if counted != background {
-            self.draw(ctx, layer, model, camera, background, light, size).inspect_err(|why| self.failed = Some(why.clone()))?;
         }
         self.checked = Some(size);
         Ok(())
@@ -696,12 +704,6 @@ impl GameStage {
     }
 }
 
-/// What the character is counted over ([`covered`]): `background`, but
-/// under a sky its clear alone, the sky left out of the frame.
-fn bare(background: Background) -> Background {
-    if background.kind == Kind::Sky { Background::colour(background.clear()) } else { background }
-}
-
 /// The pixels of `rgba` (a frame as drawn, before the backdrop pass) that
 /// are not `background`'s clear: how much of the picture the character
 /// covers.
@@ -714,6 +716,19 @@ fn covered(rgba: &[u8], background: Background) -> usize {
 /// the page's rig (`stage_light::Rig::object_light`).
 fn look(clear: [f32; 3]) -> Look {
     Look { sky: [clear[0], clear[1], clear[2], 1.0], ..Look::noon() }
+}
+
+/// How far the sky's frame reaches when its sky keeps no box to measure
+/// (`HostSky::reach`): past every retail sky's model at its scale.
+const SKY_FAR: f32 = 100_000.0;
+
+/// The Sky background's view: `view` (the character's) reaching past the
+/// sky (`reach`, `HostSky::reach`; else [`SKY_FAR`]), its near plane a
+/// ten-thousandth of that, so none of the sky is cut at the far plane and
+/// the depth keeps the sky's layers apart.
+pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>) -> frame_types::RenderCamera {
+    let far = reach.map_or(SKY_FAR, |r| r * 1.1 + 1.0).max(view.far);
+    frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, ..view }
 }
 
 /// The game's view of `camera` on a `size` stage, as the stage draws it.

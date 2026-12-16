@@ -738,6 +738,28 @@ impl App {
             .or_else(|| self.shown_map_name().map(str::to_owned))
     }
 
+    /// The source's maps the Sky background offers, each with its title:
+    /// the name the level lists give it (the map's card, as the Open level
+    /// picker shows it), else a menu or shared map's own
+    /// (`map_cards::shared_map_name`), else its file name.
+    pub fn pose_sky_maps(&self) -> Vec<(String, String)> {
+        self.halo2_map_entries()
+            .into_iter()
+            .map(|e| {
+                let title = match super::map_cards::shared_map_name(e.stem) {
+                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own,
+                    _ => e.label,
+                };
+                (e.stem.to_owned(), title.to_owned())
+            })
+            .collect()
+    }
+
+    /// The title of map `stem` as [`Self::pose_sky_maps`] gives it.
+    pub fn pose_sky_title(&self, stem: &str) -> String {
+        self.pose_sky_maps().into_iter().find(|(s, _)| s.eq_ignore_ascii_case(stem)).map_or_else(|| stem.to_owned(), |(_, t)| t)
+    }
+
     /// Picks `map`'s sky for the Sky background (`None`: the character's
     /// own map's). A map the source has not is refused.
     pub fn pose_sky_pick(&mut self, map: Option<&str>) -> Result<(), String> {
@@ -747,8 +769,9 @@ impl App {
         };
         let found = self.maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
         let found = found.ok_or_else(|| {
-            let groups = super::pose_background::sky_groups(self.maps(), "");
-            let names: Vec<&str> = groups.iter().flat_map(|g| g.1.iter().copied()).collect();
+            let maps = self.pose_sky_maps();
+            let groups = super::pose_background::sky_groups(&maps, "");
+            let names: Vec<&str> = groups.iter().flat_map(|g| g.1.iter().map(|(stem, _)| *stem)).collect();
             format!("{map:?} is no map of the source (one of {})", names.join(", "))
         })?;
         self.pose.sky = Some(found);

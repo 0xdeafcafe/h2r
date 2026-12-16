@@ -11,9 +11,9 @@ use crate::app::pose_background::{Background, CHIPS, Kind};
 
 pub(super) const BACKGROUND: MethodDef = def(
     m::POSE_BACKGROUND,
-    "Set what the stage's character stands against, as the Look tab's Background card does; with no params only the background answers. `kind` studio (a floor curving into a backdrop, no horizon, the character's contact shadow on the floor, cast away from the key light), colour (one colour), sky (the sky model of a map's scenario around the character, drawn by the game's sky stage) or transparent (a checker on the stage; pose.render writes alpha 0 there). `colour` the Colour kind's: [r,g,b] 0..1 (gamma) or a chip's name (stage, grey, white, green, blue); `floor` and `wall` the sweep's floor and backdrop colours [r,g,b]; `floor_shown` false leaves the backdrop's colour alone (no floor, no shadow); `shadow` the contact shadow's strength 0 to 1; `sky` the map whose sky the Sky kind draws (a map of the source, pose.skies; null: the character's own map); `reset` the stage's own (studio, the character's sky). Each kind keeps its settings while another is shown. The reply's `sky` is the map the Sky kind draws, `sky_picked` whether one was picked. Not on the undo stack",
+    "Set what the stage's character stands against, as the Look tab's Background card does; with no params only the background answers. `kind` studio (a floor curving into a backdrop, no horizon, the character's contact shadow on the floor, cast away from the key light), colour (one colour), sky (the sky model of a map's scenario around the character, drawn by the game's sky stage) or transparent (a checker on the stage; pose.render writes alpha 0 there). `colour` the Colour kind's: [r,g,b] 0..1 (gamma) or a chip's name (stage, grey, white, green, blue); `floor` and `wall` the sweep's floor and backdrop colours [r,g,b]; `floor_shown` false leaves the backdrop's colour alone (no floor, no shadow); `shadow` the contact shadow's strength 0 to 1; `sky` the map whose sky the Sky kind draws (a map of the source, pose.skies; null: the character's own map); `reset` the stage's own (studio, the character's sky). Each kind keeps its settings while another is shown. The reply's `sky` is the map the Sky kind draws (by file name), `sky_title` its title (pose.skies), `sky_picked` whether one was picked. Not on the undo stack",
     r#"{"kind?":"studio|colour|sky|transparent","colour?":"[r,g,b]|stage|grey|white|green|blue","floor?":"[r,g,b]","wall?":"[r,g,b]","floor_shown?":"boolean","shadow?":"number (0 to 1)","sky?":"string|null (a map)","reset?":"boolean"}"#,
-    r#"{"kind":"studio|colour|sky|transparent","colour":"[r,g,b]","chip":"string|null (the Colour's chip, if it is one)","floor":"[r,g,b]","wall":"[r,g,b]","floor_shown":"boolean","shadow":"number","sky":"string|null","sky_picked":"boolean"}"#,
+    r#"{"kind":"studio|colour|sky|transparent","colour":"[r,g,b]","chip":"string|null (the Colour's chip, if it is one)","floor":"[r,g,b]","wall":"[r,g,b]","floor_shown":"boolean","shadow":"number","sky":"string|null","sky_title":"string|null","sky_picked":"boolean"}"#,
     r#"{"kind":"colour","colour":"green"}"#,
 );
 
@@ -72,23 +72,25 @@ pub(super) fn background(app: &mut App, p: &P) -> Reply {
 pub(super) fn answer(app: &App) -> Value {
     let mut v = app.pose.background.json();
     v["sky"] = json!(app.pose_sky_map());
+    v["sky_title"] = json!(app.pose_sky_map().map(|m| app.pose_sky_title(&m)));
     v["sky_picked"] = json!(app.pose.sky.is_some());
     v
 }
 
 pub(super) const SKIES: MethodDef = def(
     m::POSE_SKIES,
-    "The maps whose skies the Sky background offers, as its map picker lists them: a group per kind of map (Campaign, Multiplayer, Other), each map by name in the source's order, the shared resource maps left out; `query` keeps the maps whose names hold all its words. `current` is the map the Sky kind draws (pose.background's `sky`)",
+    "The maps whose skies the Sky background offers, as its map picker lists them: a group per kind of map (Campaign, Multiplayer, Other), each map in the source's order by its file name (`map`, what pose.background's `sky` takes) and its title (the name the level lists give it, as the Open level picker shows it), the shared resource maps left out; `query` keeps the maps whose title or file name holds all its words. `current` is the map the Sky kind draws (pose.background's `sky`)",
     r#"{"query?":"string"}"#,
-    r#"{"groups":"[{group,maps:[string]}]","current":"string|null"}"#,
+    r#"{"groups":"[{group,maps:[{map,title}]}]","current":"string|null"}"#,
     "{}",
 );
 
 pub(super) fn skies(app: &mut App, p: &P) -> Reply {
     let query = p.opt_str("query")?.unwrap_or("");
-    let groups: Vec<Value> = crate::app::pose_background::sky_groups(app.maps(), query)
+    let maps = app.pose_sky_maps();
+    let groups: Vec<Value> = crate::app::pose_background::sky_groups(&maps, query)
         .into_iter()
-        .map(|(group, maps)| json!({"group": group, "maps": maps}))
+        .map(|(group, maps)| json!({"group": group, "maps": maps.iter().map(|(map, title)| json!({"map": map, "title": title})).collect::<Vec<_>>()}))
         .collect();
     Ok(json!({"groups": groups, "current": app.pose_sky_map()}))
 }

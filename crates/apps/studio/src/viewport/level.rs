@@ -411,6 +411,12 @@ impl SkyLayer {
     pub(crate) fn warming(&self) -> bool {
         self.warming
     }
+
+    /// The farthest the sky's geometry lies from a camera at `camera`
+    /// (`HostSky::reach`).
+    pub(crate) fn reach(&self, camera: [f32; 3]) -> Option<f32> {
+        self.sky.reach(camera)
+    }
 }
 
 /// The world's phases as a stage.

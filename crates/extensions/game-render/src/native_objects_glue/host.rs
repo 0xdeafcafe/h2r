@@ -43,6 +43,10 @@ pub struct HostSky {
     constants: SkyConstants,
     /// What of the sky does not draw here, each named.
     gaps: Vec<String>,
+    /// The farthest the model's positions lie from its origin, in model
+    /// units: its compression box's farthest corner (`mode +0x14`'s
+    /// position bounds), `None` when the model keeps no box.
+    extent: Option<f32>,
 }
 
 impl HostSky {
@@ -69,6 +73,12 @@ impl HostSky {
         };
         let one_matrix = word(&o, mode, 4)? & 0x4 != 0;
         let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)).map_err(|e| e.to_string())?;
+        let extent = geo.compression.as_ref().map(|c| {
+            let b = c.position_bounds;
+            let far = |lo: f32, hi: f32| lo.abs().max(hi.abs());
+            (far(b[0], b[1]).powi(2) + far(b[2], b[3]).powi(2) + far(b[4], b[5]).powi(2)).sqrt()
+        });
+        let extent = extent.filter(|e| e.is_finite() && *e > 0.0);
         let inverse_binds = inverse_binds(&geo);
         let pose = TagPose {
             matrix: Matrix::IDENTITY,
@@ -92,7 +102,19 @@ impl HostSky {
         let mut models = Models::default();
         models.lit = Arc::new(Mutex::new(lit));
         let models = Arc::new(models);
-        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps })
+        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent })
+    }
+
+    /// The farthest the sky's geometry can lie from a camera at `camera`
+    /// (world units): the model's extent at its scale, with its node
+    /// offset, plus how far the camera stands from the sky's origin
+    /// (`camera` less the share of it the sky follows, `0x0003ebd0`). A
+    /// view of the sky alone that reaches past it cuts no part at its far
+    /// plane. `None` when the model keeps no box to measure.
+    pub fn reach(&self, camera: [f32; 3]) -> Option<f32> {
+        let offset = self.constants.offset.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let apart = camera.iter().map(|c| (c * (1.0 - self.placement.translation)).powi(2)).sum::<f32>().sqrt();
+        self.extent.map(|e| (e + offset) * self.placement.scale.abs() + apart)
     }
 
     /// The sky's render model.

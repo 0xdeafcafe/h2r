@@ -208,10 +208,10 @@ fn game_picture(
             Some(map) => match st.game.sky_route(app, &map, ctx, false) {
                 SkyRoute::Ready => {}
                 SkyRoute::Loading => {
-                    st.sky_line = Some(format!("Loading {map}'s sky\u{2026}"));
+                    st.sky_line = Some(format!("Loading {}'s sky\u{2026}", app.pose_sky_title(&map)));
                     crate::perf::keep_drawing("pose-sky-load");
                 }
-                SkyRoute::Failed(why) => st.sky_line = Some(format!("{map}'s sky did not load: {why}")),
+                SkyRoute::Failed(why) => st.sky_line = Some(format!("{}'s sky did not load: {why}", app.pose_sky_title(&map))),
             },
         }
     }
