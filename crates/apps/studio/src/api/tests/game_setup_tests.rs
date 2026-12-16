@@ -289,6 +289,8 @@ pub(super) fn slayer_with_pro(app: &mut App) {
     assert!(app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap());
     let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
     app.rules.set_text(text);
+    // Slayer has presets of its own: open the one added.
+    app.game_setup.presets.selected = Some("Pro".into());
     app.presets_sync();
 }
 

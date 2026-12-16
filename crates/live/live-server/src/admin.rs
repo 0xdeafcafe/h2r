@@ -545,7 +545,9 @@ pub struct VariantDoc {
 
 /// A built-in game variant an entry can be given by `key` (`variant` in a
 /// record of the PUT body): the record of one of the default lineup's
-/// scripts ([`defaults::builtin_variants`]), so always scripted.
+/// presets or scripts ([`defaults::builtin_variants`]), so always
+/// scripted. A preset's key is its reference (`slayer/Team Slayer`), a
+/// script's its stem (`oddball`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BuiltinVariantDoc {
     pub key: String,
@@ -2096,7 +2098,7 @@ mod tests {
         other.hoppers[0].title = Some("Rumble".into());
         apply_patch(&mut file, &other).unwrap();
         // Naming an unused slot without a template is refused, clearly.
-        let mut named = patch(i, vec![record(50, 1, "team_slayer")]);
+        let mut named = patch(i, vec![record(50, 1, "slayer/Team Slayer")]);
         named.hoppers[0].title = Some("Modtacular".into());
         let e = apply_patch(&mut file, &named).unwrap_err();
         assert!(e.to_string().contains("unused slot"), "{e}");
@@ -2112,7 +2114,7 @@ mod tests {
             i,
             2,
             "Modtacular",
-            vec![record(50, 5, "team_slayer"), record(20, 1, "classic_ctf")],
+            vec![record(50, 5, "slayer/Team Slayer"), record(20, 1, "classic_ctf")],
         );
         apply_patch(&mut file, &p).unwrap();
         assert!(!file.is_unused(i).unwrap());
@@ -2142,7 +2144,7 @@ mod tests {
     #[test]
     fn map_pack_rotation_needs_a_disc_fallback() {
         let mut file = HopperFile::default_set();
-        let addon = record(0x12_345, 1, "rumble_slayer");
+        let addon = record(0x12_345, 1, "slayer/Rumble Slayer");
         let only_addon = patch(0, vec![addon.clone()]);
         let error = apply_patch(&mut file, &only_addon).unwrap_err();
         assert!(error.to_string().contains("needs a Halo 2 disc map"));
@@ -2179,7 +2181,7 @@ mod tests {
         let blank = file.image().to_vec();
         apply_patch(
             &mut file,
-            &create(i, 1, "Solo", vec![record(10, 1, "rumble_slayer")]),
+            &create(i, 1, "Solo", vec![record(10, 1, "slayer/Rumble Slayer")]),
         )
         .unwrap();
         let mut clear = patch(i, vec![]);
@@ -2212,7 +2214,7 @@ mod tests {
         let v = builtin_variant_docs();
         assert!(
             v.iter()
-                .any(|d| d.key == "team_slayer" && d.name == "Team Slayer" && d.team)
+                .any(|d| d.key == "slayer/Team Slayer" && d.name == "Team Slayer" && d.team)
         );
         assert!(v.iter().all(|d| d.scripted), "every built-in runs its script");
         let t = template_docs();

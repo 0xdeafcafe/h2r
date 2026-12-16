@@ -5,7 +5,7 @@
 //! the server's own timers and with none (the Worker's Durable Object).
 use crate::common::*;
 #[path = "support/variant_scripts.rs"]
-mod scripts;
+pub(crate) mod scripts;
 use axum::{http::Method, http::StatusCode};
 use live_proto::lxm;
 use live_server::app::Timers;
@@ -342,9 +342,9 @@ async fn native_variant_scripts() {
 async fn a_script_variant_has_the_scripts_settings() {
     let h = harness().await;
     let me = h.create("Maker").await;
-    let ir = rules::compile(rules::builtin::DUEL).unwrap();
+    let ir = rules::compile(scripts::DUEL).unwrap();
     let from = |extra: Value| {
-        let mut body = json!({"source": rules::builtin::DUEL, "name": "My Duel", "visibility": "public"});
+        let mut body = json!({"source": scripts::DUEL, "name": "My Duel", "visibility": "public"});
         body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         body
     };

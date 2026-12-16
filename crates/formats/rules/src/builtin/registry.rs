@@ -302,8 +302,8 @@ impl Registry {
 /// order, with a line for each that cannot be read. An item's text is its
 /// source then its `inputs`, joined (CTF and Assault are a header over the
 /// shared body); its key is the source's file name up to the first `.`. A
-/// `rules` item of `core` is [`Role::Retail`]. A `variant` item that names
-/// a `preset` is keyed by the reference, with no text.
+/// `rules` item of `core` is [`Role::Retail`]. An item that names
+/// a `preset` is keyed by the reference, with no text, and never retail.
 pub fn package_sources(
     manifest: &Manifest,
     file: impl Fn(&str) -> Option<Vec<u8>>,
@@ -335,6 +335,7 @@ pub fn package_sources(
         // A preset of a game type the set holds: resolved against the
         // set's earlier sources (`Registry::from_sources`).
         if let Some(preset) = &item.preset {
+            let role = if role == Role::Variant { Role::Variant } else { Role::Rules };
             sources.push(Source { key: preset.clone(), role, text: String::new() });
             continue;
         }
@@ -372,16 +373,17 @@ pub fn package_sources(
     (sources, problems)
 }
 
-/// [`LISTED`]'s scripts by the stem of the file each is, in list order.
+/// [`LISTED`]'s entries by key, in list order: the stem of the file each
+/// is, or a preset's reference ([`PresetRef`]) with its game type's source.
 pub const LISTED_FILES: &[(&str, &str)] = &[
     ("zombies", ZOMBIES),
     ("hide_and_seek", HIDE_AND_SEEK),
     ("jousting", JOUSTING),
-    ("swat", SWAT),
-    ("duel", DUEL),
+    ("slayer/SWAT", SLAYER),
+    ("slayer/Duel", SLAYER),
     ("clint_eastwood", CLINT_EASTWOOD),
     ("sun_king", SUN_KING),
-    ("tower_of_power", TOWER_OF_POWER),
+    ("slayer/Tower of Power", SLAYER),
     ("wheeeeee", WHEEEEEE),
     ("cops_and_robbers", COPS_AND_ROBBERS),
     ("bounce_practice", BOUNCE_PRACTICE),
@@ -488,14 +490,14 @@ mod tests {
         let r = Registry::from_sources([
             src("slayer", Role::Retail, SLAYER),
             src("also_slayer", Role::Retail, SLAYER),
-            src("zombies", Role::Variant, ZOMBIES),
-            src("swat", Role::Variant, SWAT),
-            src("zombies", Role::Variant, DUEL),
+            src("hide_and_seek", Role::Variant, HIDE_AND_SEEK),
+            src("sun_king", Role::Variant, SUN_KING),
+            src("hide_and_seek", Role::Variant, CLINT_EASTWOOD),
         ]);
         assert_eq!(r.retail_scripts().count(), 1);
         assert_eq!(r.problems.len(), 1);
         let names: Vec<_> = r.listed().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Duel", "SWAT"]);
+        assert_eq!(names, ["Clint Eastwood", "Sun King"]);
     }
 
     #[test]
@@ -522,7 +524,7 @@ mod tests {
 
     #[test]
     fn a_variant_that_is_not_a_retail_game_is_not_retail() {
-        let r = Registry::from_sources([src("zombies", Role::Retail, ZOMBIES)]);
+        let r = Registry::from_sources([src("hide_and_seek", Role::Retail, HIDE_AND_SEEK)]);
         assert_eq!(r.retail_scripts().count(), 0);
         assert_eq!(r.problems.len(), 1);
     }

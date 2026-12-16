@@ -999,9 +999,12 @@ mod tests {
         }
     }
 
+    /// A settings script that scores through Slayer, with quick marks.
+    const DUEL: &str = "rules \"Duel\" 1\ntype slayer\nuses slayer\nquick score_limit, time_limit, starting_weapon\n\nsettings {\n    starting_weapon = magnum\n    score_limit = 15\n}\n";
+
     #[test]
     fn the_script_view_words_settings_and_quick() {
-        let duel = rules::compile(rules::builtin::DUEL).unwrap();
+        let duel = rules::compile(DUEL).unwrap();
         assert_eq!(scoring_word(&duel), "carrier");
         let settings = script_settings(&duel);
         assert_eq!(settings.iter().find(|s| s.name == "score_limit").unwrap().value, "15");

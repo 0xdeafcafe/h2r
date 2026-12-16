@@ -110,15 +110,15 @@ fn a_script_that_does_not_compile_is_refused_with_its_line() {
 
 #[test]
 fn a_variant_adds_one_entry_and_a_rules_item_none() {
-    let variant = one("variant", "duel.rules", None, builtin::DUEL.as_bytes());
+    let variant = one("variant", "sun_king.rules", None, builtin::SUN_KING.as_bytes());
     assert_eq!(check_package(&variant), vec![]);
     let r = registry(&[variant]);
     assert_eq!(r.problems, Vec::<String>::new());
     assert_eq!(
         r.listed().map(|s| s.name.as_str()).collect::<Vec<_>>(),
-        ["Duel"]
+        ["Sun King"]
     );
-    let plain = one("rules", "duel.rules", None, builtin::DUEL.as_bytes());
+    let plain = one("rules", "sun_king.rules", None, builtin::SUN_KING.as_bytes());
     let r = registry(&[plain]);
     assert_eq!(r.listed().count(), 0);
     assert_eq!(r.scripts()[0].role, Role::Rules);
@@ -139,7 +139,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "rumble_slayer"
+variant = "slayer/Rumble Slayer"
 maps = ["Lockout"]
 weight = 1
 "#;

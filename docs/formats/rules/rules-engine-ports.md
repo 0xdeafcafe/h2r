@@ -83,8 +83,8 @@ maps, with phantom seats filling the roster.
 differ: each retail record keeps its bytes and has no mode; the start
 moves a copy onto the script index naming its engine's built-in script
 ([game-types-without-carriers.md](game-types-without-carriers.md#retail-records)). The community variants (`rules::builtin::LISTED`) are built
-from their scripts by `variants::portable::record_for`, and each record
-names its script (mode 2, [rules-variants.md](../variants/rules-variants.md)). Rules
+from their scripts and Slayer's presets by `variants::game_type::entry`, and each record
+names its script, a preset's being Slayer's (mode 2, [rules-variants.md](../variants/rules-variants.md)). Rules
 that were honour rules ([community-gametypes.md](../variants/community-gametypes.md),
 Zombies' team switch) become script variants of their own. A record
 imports as a preset of its game type's `.rules` file

@@ -480,7 +480,7 @@ mod tests {
         assert!(v["starters"].as_array().unwrap().iter().any(|s| s == "Slayer (built in)"));
 
         // The report lists the script's settings and its Quick Options marks.
-        r.open_starter("SWAT").unwrap();
+        r.open_starter("Sun King").unwrap();
         let v = state(&mut r, false);
         let report = &v["check"]["report"];
         assert!(!report["settings"].as_array().unwrap().is_empty(), "{v}");

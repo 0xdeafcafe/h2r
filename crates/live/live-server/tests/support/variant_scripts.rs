@@ -17,9 +17,9 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 /// A script that scores through Slayer (`uses slayer`), with settings, quick marks
-/// and an `about` (a copy of the listed Duel, so the Worker's tests need
-/// no `rules` dependency).
-const DUEL: &str = r#"rules "Duel" 1
+/// and an `about`: a settings script of its own (the listed Duel is a
+/// preset of Slayer), so the Worker's tests need no `rules` dependency.
+pub const DUEL: &str = r#"rules "Duel" 1
 type slayer
 uses slayer
 about "One on one, magnum and a random weapon, nothing on the map. Winner stays on. Try Lockout or Ascension."

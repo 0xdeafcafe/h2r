@@ -154,23 +154,23 @@ pub mod variants {
 
     /// Free for all Slayer, a six-minute limit.
     pub fn rumble_slayer() -> VariantRecord {
-        by_key("rumble_slayer")
+        by_key("slayer/Rumble Slayer")
     }
 
     pub fn team_slayer() -> VariantRecord {
-        by_key("team_slayer")
+        by_key("slayer/Team Slayer")
     }
 
     /// Team Slayer with sniper rifles: no vehicles or turrets, no motion
     /// sensor, a sniper loadout (the item numbers the game's own Snipers
     /// variant uses).
     pub fn team_snipers() -> VariantRecord {
-        by_key("team_snipers")
+        by_key("slayer/Team Snipers")
     }
 
     /// Team Slayer with rocket launchers and rockets on the map.
     pub fn team_heavies() -> VariantRecord {
-        by_key("team_heavies")
+        by_key("slayer/Team Heavies")
     }
 
     pub fn oddball() -> VariantRecord {

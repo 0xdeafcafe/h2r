@@ -2,13 +2,15 @@
 format = 1
 id = "modes"
 name = "Modes"
-description = "Our game modes: the built-in list entries, the example and matchmaking scripts, the default hopper's playlists, and Firefight's HUD."
+description = "Our game modes: the built-in list entries, the example and matchmaking scripts, the Slayer presets the default hopper names, its playlists, and Firefight's HUD."
 requires = ["core"]
 
 # The built-in list entries, in list order (the game's variant list shows
-# them after the retail and community ones), then the example scripts that
-# are not entries, then the matchmaking scripts the default hopper's
-# entries name by file stem.
+# them after the retail and community ones): scripts, and Slayer's presets
+# (`preset = "slayer/<name>"`, the `preset` blocks of core's slayer.rules).
+# Then the example scripts that are not entries, then what the default
+# hopper's entries name: Slayer's presets by reference, the other
+# matchmaking scripts by file stem.
 
 [[item]]
 kind = "variant"
@@ -24,11 +26,11 @@ source = "rules/jousting.rules"
 
 [[item]]
 kind = "variant"
-source = "rules/swat.rules"
+preset = "slayer/SWAT"
 
 [[item]]
 kind = "variant"
-source = "rules/duel.rules"
+preset = "slayer/Duel"
 
 [[item]]
 kind = "variant"
@@ -40,7 +42,7 @@ source = "rules/sun_king.rules"
 
 [[item]]
 kind = "variant"
-source = "rules/tower_of_power.rules"
+preset = "slayer/Tower of Power"
 
 [[item]]
 kind = "variant"
@@ -100,19 +102,19 @@ source = "rules/bounce_hunt.rules"
 
 [[item]]
 kind = "rules"
-source = "rules/matchmaking/rumble_slayer.rules"
+preset = "slayer/Rumble Slayer"
 
 [[item]]
 kind = "rules"
-source = "rules/matchmaking/team_slayer.rules"
+preset = "slayer/Team Slayer"
 
 [[item]]
 kind = "rules"
-source = "rules/matchmaking/team_snipers.rules"
+preset = "slayer/Team Snipers"
 
 [[item]]
 kind = "rules"
-source = "rules/matchmaking/team_heavies.rules"
+preset = "slayer/Team Heavies"
 
 [[item]]
 kind = "rules"

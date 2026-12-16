@@ -1109,7 +1109,7 @@ fn a_carrier_whose_builtin_this_host_cannot_run_is_refused_by_name() {
 
 /// Every listed `uses` script runs the built-in it uses or is refused in
 /// words that name it; none is blocked or left to the engine in silence.
-/// The nine on Slayer all run.
+/// The six on Slayer all run.
 #[test]
 fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
     let mut slayers = Vec::new();
@@ -1165,19 +1165,11 @@ fn every_listed_carrier_script_runs_its_builtin_or_is_refused_by_name() {
             slayers.push(name);
         }
     }
+    // SWAT, Duel and Tower of Power are Slayer's presets, whose records
+    // name Slayer's own script.
     assert_eq!(
         slayers,
-        [
-            "Zombies",
-            "Jousting",
-            "SWAT",
-            "Duel",
-            "Tower of Power",
-            "Cops and Robbers",
-            "Bounce Practice",
-            "Glitch Hunt",
-            "Bumper Cars",
-        ]
+        ["Zombies", "Jousting", "Cops and Robbers", "Bounce Practice", "Glitch Hunt", "Bumper Cars"]
     );
 }
 

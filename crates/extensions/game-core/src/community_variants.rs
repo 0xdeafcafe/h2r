@@ -1,5 +1,6 @@
 //! Community game variants: classics the Halo 2 community played in custom
-//! games (Zombies, SWAT, Jousting, Hide and Seek and so on), added to the
+//! games (Zombies, SWAT, Jousting, Hide and Seek and so on; SWAT, Duel and
+//! Tower of Power presets of Slayer), added to the
 //! game's own list of built-in variants and marked with the "two players"
 //! icon (U+E006) where the retail ones carry the padlock (U+E008).
 //!
