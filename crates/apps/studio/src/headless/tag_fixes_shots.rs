@@ -101,7 +101,8 @@ fn shot(h: &mut Headless, app: &mut App, name: &str, [w, hgt]: [f32; 2], missing
     }
 }
 
-/// `id` is drawn, else say so in `missing`.
+/// `id` is drawn, else say so in `missing`. Checked after the shot: the
+/// scene is then the frame the picture is of, a few frames past the step.
 fn expect(h: &Headless, id: &str, what: &str, size: [f32; 2], missing: &mut Vec<String>) {
     if h.scene.find(id).is_err() {
         missing.push(format!("{what} {size:?}: {id} is not drawn"));
@@ -169,11 +170,11 @@ fn the_tag_page_fixes_at_two_windows() {
             h.frames(app, 3).unwrap();
         };
         step(&mut h, &mut app, Step::Click("Name##label".into(), Button::Left), "select Name", &mut missing);
-        expect(&h, "##tag-status-selection", "status on Tag data", size, &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
+        expect(&h, "##tag-status-selection", "status on Tag data", size, &mut missing);
         step(&mut h, &mut app, Step::Click("##tag-tab-bytes".into(), Button::Left), "the Bytes tab", &mut missing);
-        expect(&h, "##tag-status-selection", "status on Bytes", size, &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
+        expect(&h, "##tag-status-selection", "status on Bytes", size, &mut missing);
 
         // Space with the pointer on the Name row peeks the tag in front;
         // the card stands beside the pointer.
@@ -183,8 +184,8 @@ fn the_tag_page_fixes_at_two_windows() {
         if app.frame.peek.is_none() {
             missing.push(format!("the peek card {size:?}: Space over the Name row opened no peek"));
         }
-        expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
         shot(&mut h, &mut app, "peek", size, &mut missing);
+        expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
 
         // The repository: the sniper search, flat and as Folders, and the
