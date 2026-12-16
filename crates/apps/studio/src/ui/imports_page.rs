@@ -167,25 +167,28 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
     let evolved = is_evolved(game);
     let s = Summary::of(rows);
     let mut parts: Vec<(String, [f32; 4])> = Vec::new();
-    let running = app.content_progress().filter(|p| p.finished.is_none());
+    // The job is global: only the game whose maps it converts shows it.
+    let running = app.content_progress().filter(|p| p.finished.is_none()).filter(|_| rows.iter().any(|r| r.state == "converting"));
     if bare {
     } else if evolved && app.campaign_evolved_scan().is_some() {
         parts.push(("Source browser".into(), theme::DIM));
     } else if rows.is_empty() {
         parts.push(("Nothing imported yet".into(), theme::FAINT));
-    } else if let Some(p) = running {
-        parts.push((if p.total > 0 { format!("Converting: {} of {}", thousands(p.done as usize), thousands(p.total as usize)) } else { "Converting".to_owned() }, theme::ACCENT));
+    } else if running.is_some() {
+        // The band under the head says how far; this keeps the earlier results apart.
         let was = |what: &str| rows.iter().filter(|r| last_state(r) == what).count();
-        let mut last = format!("last run: {} converted", was("converted") + was("stale"));
-        if was("failed") > 0 {
-            last.push_str(&format!(" \u{b7} {} failed", was("failed")));
+        let mut last = format!("last run: {} converted", was("converted"));
+        for (n, what) in [(was("stale"), "out of date"), (was("failed"), "failed")] {
+            if n > 0 {
+                last.push_str(&format!(" \u{b7} {n} {what}"));
+            }
         }
         parts.push((last, theme::FAINT));
     } else {
-        let usable = s.converted + s.stale;
-        parts.push((format!("{usable} converted"), if usable > 0 { theme::OK } else { theme::DIM }));
+        // Each map is counted once, so the parts add up to the maps listed.
+        parts.push((format!("{} converted", s.converted), if s.converted > 0 { theme::OK } else { theme::DIM }));
         for (n, what, tone) in [
-            (s.stale, "out of date", theme::WARN),
+            (s.stale, "out of date (they still open)", theme::WARN),
             (s.failed, "failed", theme::ERROR),
             (s.not_converted, "not converted", theme::DIM),
         ] {
@@ -233,14 +236,15 @@ fn empty_page(ui: &Ui, app: &mut App, game: Game, dialogs: bool) {
     let others = app.content().map_or(0, |f| f.scan.sources.len());
     let searched = app.content_folder().map_or("No disc folder is set.".to_owned(), |f| format!("Studio looked in {}.", f.display()));
     let (hint, action) = if others > 0 {
-        (format!("{searched} It holds sources for other games but none for {label}. Add a {label} disc image or its maps to that folder and they are listed here."), "Open Games".to_owned())
+        (format!("{searched} It holds sources for other games but none for {label}. Add a {label} disc image or its maps to that folder and they are listed here."), "Show disc folder".to_owned())
     } else {
         (format!("{searched} Add a {label} disc image or a folder of its maps and Studio lists the maps here, ready to convert."), format!("Add {label} source\u{2026}"))
     };
     if controls::view_state_marked(ui, controls::ViewState::Empty, icon::PACKAGE, &format!("No {label} source yet"), &hint, Some((&action, "imports-add-source"))) {
         if others > 0 {
-            app.frame.home = true;
-            app.frame.home_maps = true;
+            if let Some(folder) = app.content_folder() {
+                app.reveal_path(&folder.display().to_string());
+            }
         } else {
             match dialogs.then(|| rfd::FileDialog::new().set_title(format!("Choose the folder holding your {label} disc or maps")).pick_folder()).flatten() {
                 Some(path) => app.set_content_folder(path),
@@ -313,21 +317,22 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
     const SHOWN: usize = 8;
     let mut bad: Vec<(&MapRow, u8)> = rows.iter().filter_map(|r| Some((r, trouble(r)?))).collect();
     bad.sort_by(|(a, x), (b, y)| x.cmp(y).then(b.errors.len().cmp(&a.errors.len())).then(a.title.cmp(&b.title)));
-    if !rows.iter().any(|r| matches!(r.state, "converted" | "stale")) {
+    // Maps that are only waiting need no card: the notice above says so.
+    // A failure, error or out-of-date map always does, converted or not.
+    let converted = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
+    if !converted && bad.iter().all(|(_, level)| *level == 4) {
         return;
     }
+    let all = app.imports.attention_all;
     let mut pick = None;
-    let mut all = false;
+    let mut toggle = false;
     controls::card(ui, "##imports-attention", controls::CardHead::new("Needs attention").count(bad.len()), || {
         if bad.is_empty() {
-            let converted = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
-            controls::note(ui, if converted { "No problems: every converted map opens." } else { "Nothing to look at yet." }, Some(if converted { theme::OK } else { theme::FAINT }));
+            controls::note(ui, "No problems: every converted map opens.", Some(theme::OK));
         }
-        for (r, level) in bad.iter().take(SHOWN) {
-            let (mut status, ink) = map_status(r);
-            if status.is_empty() && r.state == "stale" {
-                status = "Out of date".to_owned();
-            }
+        let shown = if all { bad.len() } else { SHOWN };
+        for (r, level) in bad.iter().take(shown) {
+            let (status, ink) = map_status(r);
             let tone = if *level == 0 { theme::ERROR } else { theme::WARN };
             let id = format!("{}###imports-problem-{}", r.title, r.stem);
             if drawer::Row::new(&id, &r.title).glyph(icon::ALERT, tone).meta(&status, ink).tip("Open this map's details").draw(ui).clicked {
@@ -335,16 +340,16 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
             }
         }
         if bad.len() > SHOWN {
-            all = controls::ghost(ui, &format!("Show all {}", bad.len()), "imports-attention-all");
+            let text = if all { "Show fewer".to_owned() } else { format!("Show all {}", bad.len()) };
+            toggle = controls::action(ui, &text, "imports-attention-all");
         }
     });
     if let Some(stem) = pick {
         app.imports.log = None;
         app.imports.picked = Some(stem);
     }
-    if all {
-        app.imports.only_problems = true;
-        app.imports.query.clear();
+    if toggle {
+        app.imports.attention_all = !all;
     }
 }
 
@@ -461,14 +466,13 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     let Some(p) = app.content_progress().filter(|p| p.finished.is_none()) else {
         return;
     };
-    let of = app.imports_source_rows(game, rows).into_iter().find(|s| s.id == p.source).map(|s| s.kind.label().to_owned());
-    let what = of.unwrap_or_else(|| p.source.clone());
+    // The job is global, so its source is named from its own id, whatever game the page shows.
+    let what = p.source.split_once(':').and_then(|(slug, _)| cmd_import::Kind::from_slug(slug)).map_or_else(|| p.source.clone(), |k| k.label().to_owned());
     let share = (p.total > 0).then(|| p.done as f32 / p.total as f32);
-    let in_run = rows.iter().filter(|r| r.state == "converting").count();
     let now = app.imports.running_map.as_deref().and_then(|stem| rows.iter().find(|r| r.stem == stem));
+    // The gauge's unit is the installer's own, so only the share is shown.
     let detail = match now {
-        Some(r) => format!("Now: {} ({}) \u{b7} {} in this run", r.title, r.stem, crate::app::frame::plural(in_run, "map", "maps")),
-        None if p.line.is_empty() => format!("{} in this run", crate::app::frame::plural(in_run, "map", "maps")),
+        Some(r) => format!("Now: {} ({})", r.title, r.stem),
         None => p.line.clone(),
     };
     running_band(ui, &format!("Converting {what}"), share, &detail);
@@ -544,7 +548,7 @@ fn sources(ui: &Ui, app: &mut App, game: Game, list: &[SourceRow]) {
                 ui.dummy([1.0, 6.0]);
             }
             if source_block(ui, s, busy.as_ref(), nothing_yet) {
-                ask = Some((s.id.clone(), s.state == "converted"));
+                ask = Some((s.id.clone(), source_action(s).force));
             }
             if let Some((source, Err(e))) = &last
                 && *source == s.id
@@ -563,8 +567,9 @@ fn sources(ui: &Ui, app: &mut App, game: Game, list: &[SourceRow]) {
 /// Whether the command was pressed.
 fn source_block(ui: &Ui, s: &SourceRow, busy: Option<&(String, Option<f32>)>, primary: bool) -> bool {
     let line_h = ui.text_line_height();
-    let label = convert_label(s.state);
-    let kind = if primary && s.state != "converted" { ButtonKind::Primary } else { ButtonKind::Secondary };
+    let action = source_action(s);
+    let label = action.label.as_str();
+    let kind = if primary && !action.force { ButtonKind::Primary } else { ButtonKind::Secondary };
     let id = format!("imports-convert-{}", s.id);
     let button = format!("{label}###{id}");
     let button_w = theme::action_width(ui, &button, kind);
@@ -611,7 +616,7 @@ fn source_block(ui: &Ui, s: &SourceRow, busy: Option<&(String, Option<f32>)>, pr
             g.action_off(label, &id, off.as_deref())
         };
         if off.is_none() {
-            g.ui().set_item_tooltip(convert_tip(s.state == "converted"));
+            g.ui().set_item_tooltip(&action.explain);
         }
     });
     ui.set_cursor_screen_pos([x, y + block_h]);
@@ -631,19 +636,43 @@ fn source_state(s: &SourceRow) -> (String, [f32; 4]) {
     }
 }
 
-fn convert_label(state: &str) -> &'static str {
-    match state {
-        "converted" => "Convert again",
-        "stale" => "Update",
-        _ => "Convert",
-    }
+/// What converting a source does, from the installer's own state, so the
+/// button's eligibility, its `force`, its label and its explanation never
+/// disagree: a source the installer calls up to date refuses a plain
+/// convert, so it converts again with `force`.
+struct SourceAction {
+    /// The button's words.
+    label: String,
+    /// Whether it converts every map again (`imports.convert`'s `force`).
+    force: bool,
+    /// One line under the button: what happens and to how many maps.
+    explain: String,
 }
 
-fn convert_tip(force: bool) -> &'static str {
-    if force {
-        "Convert every map in this source again"
-    } else {
-        "Convert new and out-of-date maps in this source"
+fn source_action(s: &SourceRow) -> SourceAction {
+    let noun = source_noun(s);
+    let left = s.maps.saturating_sub(s.converted);
+    let maps = |n: usize| crate::app::frame::plural(n, "map", "maps");
+    match s.install {
+        "installed" => SourceAction {
+            label: format!("Convert {noun} again ({})", maps(s.maps)),
+            force: true,
+            explain: format!("A map cannot convert alone: this converts all {} of this {noun} again, including those already converted.", maps(s.maps)),
+        },
+        "stale" => SourceAction {
+            label: format!("Update {noun}"),
+            force: false,
+            explain: format!("A map cannot convert alone: this converts the {noun}'s maps that are out of date or not converted yet."),
+        },
+        _ => SourceAction {
+            label: if s.converted == 0 { format!("Convert {noun} ({})", maps(s.maps)) } else { format!("Convert {noun} ({} left)", maps(left)) },
+            force: false,
+            explain: if s.converted == 0 {
+                format!("A map cannot convert alone: this converts all {} of this {noun}.", maps(s.maps))
+            } else {
+                format!("A map cannot convert alone: this converts the {} of this {noun} not converted yet.", maps(left))
+            },
+        },
     }
 }
 
@@ -754,8 +783,8 @@ fn status(r: &MapRow, full: bool) -> (String, [f32; 4]) {
         "converting" if !full => return ("In this run".to_owned(), theme::FAINT),
         "converting" => ("Converting", LinkTone::Live),
         "failed" => ("Failed", LinkTone::Error),
-        // The amber dot says out of date; the row spends its words on what differs.
-        "stale" if !full => return (gaps.unwrap_or_default(), theme::WARN),
+        // What differs, in amber; else quietly that it is out of date.
+        "stale" if !full => return (gaps.map_or(("Out of date".to_owned(), theme::FAINT), |g| (g, theme::WARN))),
         "stale" => ("Out of date", LinkTone::Warn),
         "converted" => {
             let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
@@ -877,22 +906,19 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
         .map(|p| format!("{} is converting", p.source))
         .or_else(|| app.campaign_evolved_import_latest().filter(|p| p["status"] == "running").map(|_| "Campaign Evolved is importing".to_owned()));
     let off = busy.or_else(|| (!evolved && row.source.is_none()).then(|| "No source found for this map".to_owned()));
-    let force = row.state == "converted";
     // One map cannot convert alone (docs/apps/studio/imports.md, "Not
-    // built"): the command names the source it converts, and how many maps.
-    let convert = match (&source, evolved) {
+    // built"): the command is the source's, named as its state says.
+    let action = source.as_ref().map(source_action);
+    let force = action.as_ref().is_some_and(|a| a.force);
+    let convert = match (&action, evolved) {
         (_, true) => (if ok { "Import again" } else { "Import" }).to_owned(),
-        (Some(s), false) => {
-            let noun = source_noun(s);
-            match convert_label(row.state) {
-                "Convert again" => format!("Convert {noun} again ({} maps)", s.maps),
-                "Update" => format!("Update {noun} ({} maps)", s.maps),
-                _ => format!("Convert {noun} ({} maps)", s.maps),
-            }
-        }
+        (Some(a), false) => a.label.clone(),
         (None, false) => "Convert".to_owned(),
     };
-    let tip = if evolved { "Import this level from its source container" } else { convert_tip(force) };
+    let tip = match &action {
+        Some(a) if !evolved => a.explain.as_str(),
+        _ => "Import this level from its source container",
+    };
     let (mut open, mut run, mut log) = (false, false, false);
     controls::action_group(ui, |g| {
         let open_off = (!ok).then_some("Convert the map first");
@@ -916,12 +942,8 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
             g.ui().set_item_tooltip("Read this map\u{2019}s section of the last conversion log");
         }
     });
-    if let Some(s) = source.as_ref().filter(|_| !evolved) {
-        controls::note(
-            ui,
-            &format!("A map cannot convert alone: this converts the whole {} ({}), every map that is new or out of date.", source_noun(s), s.kind.label()),
-            Some(theme::FAINT),
-        );
+    if let Some(a) = action.as_ref().filter(|_| !evolved) {
+        controls::note(ui, &a.explain, Some(theme::FAINT));
     }
     theme::section_gap(ui);
     if open {
@@ -1195,6 +1217,22 @@ fn gaps(ui: &Ui, row: &MapRow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn source(install: &'static str, maps: usize, converted: usize) -> SourceRow {
+        SourceRow { id: "halo1xbox:/d".to_owned(), kind: cmd_import::Kind::Halo1Xbox, install, state: "converted", maps, converted }
+    }
+
+    #[test]
+    fn one_installer_state_decides_the_convert_button_its_force_and_its_words() {
+        let up = source_action(&source("installed", 14, 14));
+        assert!(up.force && up.label.contains("again (14 maps)") && up.explain.contains("all 14 maps"));
+        let old = source_action(&source("stale", 14, 12));
+        assert!(!old.force && old.label.starts_with("Update") && old.explain.contains("out of date"));
+        let fresh = source_action(&source("new", 14, 0));
+        assert!(!fresh.force && fresh.label.contains("(14 maps)"));
+        let part = source_action(&source("new", 14, 10));
+        assert!(!part.force && part.label.contains("(4 maps left)"), "{}", part.label);
+    }
 
     fn map(stem: &str, state: &'static str) -> MapRow {
         use crate::app::imports_titles::{group_of, title_of};
