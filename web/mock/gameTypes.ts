@@ -13,7 +13,9 @@
 //   preset), `DELETE /v1/game-types/{hash}` by its author.
 // - `POST /v1/game-types/h2variant` `{source, preset?}`, and
 //   `GET /v1/game-types/{hash}/presets/{name}/h2variant` of a published game
-//   type or a built-in: the preset's `.h2variant`.
+//   type or a built-in: the preset's `.h2variant`, and
+//   `GET /v1/game-types/{hash}/h2variant`: its own variant (the script's,
+//   named by it).
 // The record is invented: the name as UTF-16LE and the engine index at
 // 0x40, zeros after. The server builds the real 0x130 bytes; the mock's
 // settings in words are the preset's own lines.
@@ -229,12 +231,12 @@ export class MockGameTypes {
       if (!made) return fail(400, "invalid", `the script has no preset "${preset}"`);
       return ok({ id: sha(JSON.stringify(made)), file_name: variantFileName(made.name), bundle: made });
     }
-    const m = path.match(/^\/v1\/game-types\/([0-9a-f]{64})(?:\/(ir)|\/presets\/([^/]+)\/h2variant)?$/);
+    const m = path.match(/^\/v1\/game-types\/([0-9a-f]{64})(?:\/(h2variant)|\/presets\/([^/]+)\/h2variant)?$/);
     if (!m) return fail(404, "not_found", "no such game type");
     const hash = m[1]!;
     const s = this.stored.get(hash);
-    if (m[3] !== undefined && req.method === "GET") {
-      const preset = decodeURIComponent(m[3]);
+    if ((m[2] || m[3] !== undefined) && req.method === "GET") {
+      const preset = m[3] === undefined ? null : decodeURIComponent(m[3]);
       const b = s ? null : builtinScripts().find((x) => x.hash === hash);
       const source = s?.source ?? b?.source;
       if (source === undefined) return fail(404, "not_found", "no such game type");
@@ -242,9 +244,8 @@ export class MockGameTypes {
       return made ? this.fileReply(made) : fail(404, "not_found", `the game type has no preset "${preset}"`);
     }
     if (!s) return fail(404, "not_found", "no such game type");
-    if (m[2] && req.method === "GET") return fail(501, "unimplemented", "the mock has no IR");
     if (req.method === "GET") return ok(this.view(s));
-    if (req.method === "DELETE" && !m[2]) {
+    if (req.method === "DELETE" && !m[2] && m[3] === undefined) {
       const caller = this.caller(req, "content.write");
       if (!caller) return fail(401, "unauthorized", "this needs a content.write token");
       if (caller !== s.author) return fail(403, "forbidden", "only its author or an admin can delete it");
@@ -256,7 +257,7 @@ export class MockGameTypes {
 }
 
 const SEED_POINTS = `rules "Double Points" 1
-carrier slayer
+type slayer
 about "Kills score more; suicides cost."
 
 option kill_points: int 1..5 = 2 "Kill points" "Points for each kill"
@@ -283,7 +284,7 @@ preset "Casual" {
 `;
 
 const SEED_PILLOW = `rules "Pillow Fight" 1
-carrier slayer
+type slayer
 
 on kill(victim, killer) {
     if killer != none and killer != victim {

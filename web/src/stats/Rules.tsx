@@ -59,7 +59,7 @@ interface Notice { text: string; bad: boolean }
 
 /** What a new draft starts as. */
 export const STARTER = `rules "My Game Type" 1
-carrier slayer
+type slayer
 
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
 

@@ -28,7 +28,7 @@ function recorder(reply: (url: string, init: RequestInit) => Response) {
 }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-const SRC = 'rules "Test" 1\ncarrier slayer\non kill(v, k) {\n    score(k, 1)\n}\n';
+const SRC = 'rules "Test" 1\ntype slayer\non kill(v, k) {\n    score(k, 1)\n}\n';
 
 describe("reading a check", () => {
   test("a full answer", () => {
@@ -455,7 +455,7 @@ describe("the mock's workbench", async () => {
   test("check finds the header and unbalanced braces by line", () => {
     expect(mockCheck(SRC).ok).toBe(true);
     expect(mockCheck(SRC).report!.handlers).toEqual([{ event: "kill", worst_ops: 24 }]);
-    expect(mockCheck("carrier slayer").errors[0]!.line).toBe(1);
+    expect(mockCheck("type slayer").errors[0]!.line).toBe(1);
     expect(mockCheck('rules "X" 1\non tick {\n').errors[0]!.message).toContain("never closed");
     expect(handlersOf("on timer(next) {}\non kill(a, b) {}")).toEqual(["timer(next)", "kill"]);
   });
@@ -717,10 +717,10 @@ describe("the mock's generated matches", async () => {
   });
 
   test("a script that scores nothing is flagged, a broken one reads as its errors, a bad setup is refused", async () => {
-    const idle = mockSimulate('rules "Idle" 1\ncarrier slayer\non tick {\n}\n', { players: 4, matches: 3 }) as unknown as { summary: { flags: Array<{ kind: string; seed: number }> } };
+    const idle = mockSimulate('rules "Idle" 1\ntype slayer\non tick {\n}\n', { players: 4, matches: 3 }) as unknown as { summary: { flags: Array<{ kind: string; seed: number }> } };
     expect(idle.summary.flags.map((f) => f.kind)).toEqual(["nobody_scores", "clock"]);
     expect(idle.summary.flags[0]!.seed).toBe(1);
-    const broken = parseSim((await call({ source: "carrier slayer" }))!.body);
+    const broken = parseSim((await call({ source: "type slayer" }))!.body);
     expect(simFailed(broken)).toBe(true);
     for (const bad of [{ players: 0 }, { players: 17 }, { teams: 9 }, { matches: 0 }, { matches: 101 }, { seed: "x" }]) {
       expect((await call({ source: SRC, ...bad }))!.status).toBe(400);
@@ -829,7 +829,7 @@ describe("the test map", () => {
 
   test("the mock's check lists labels, and its run refuses a map that lacks them", async () => {
     const { mockCheck, mockRun } = await import("../mock/rules");
-    const src = 'rules "Siege" 1\ncarrier assault\nlabel goal: zone\nlabel capture: zones numbered 0..1\non enter(z, o) {\n    if z is goal { score(none, 1) }\n    if z is capture { }\n}\n';
+    const src = 'rules "Siege" 1\ntype assault\nlabel goal: zone\nlabel capture: zones numbered 0..1\non enter(z, o) {\n    if z is goal { score(none, 1) }\n    if z is capture { }\n}\n';
     const c = parseCheck(mockCheck(src));
     expect(c.report!.labels.map((l) => [l.text, l.kind, l.single, l.range])).toEqual([["goal", "zone", true, null], ["capture", "zone", false, [0, 1]]]);
     expect(mapShort(c.report!.labels, thingsOfMinimal(c.report!.minimal))).toEqual([]);

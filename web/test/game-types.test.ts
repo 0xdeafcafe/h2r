@@ -126,7 +126,7 @@ describe("options", () => {
     expect(c.options[1]!.default).toBe("fast");
     expect(parseCheck({ ok: true, carrier: "king" }).carrier!.engine).toBe(4);
     expect(parseOptions(undefined)).toEqual([]);
-    expect(carrierOf('rules "X" 1\ncarrier territories\n')!.label).toBe("Territories");
+    expect(carrierOf('rules "X" 1\ntype territories\n')!.label).toBe("Territories");
   });
 });
 
@@ -310,6 +310,11 @@ describe("the mock's game types", async () => {
     expect(isBundle(file!.body)).toBe(true);
     expect(file!.headers!["content-disposition"]).toContain("Pro.h2variant");
     expect((await call(m, "GET", `/v1/game-types/${g.hash}/presets/Nope/h2variant`))!.status).toBe(404);
+    // The game type's own variant, named by its script.
+    const own = await call(m, "GET", `/v1/game-types/${g.hash}/h2variant`);
+    expect(own!.status).toBe(200);
+    expect((own!.body as { name: string }).name).toBe("Double Points");
+    expect((await call(m, "GET", `/v1/game-types/${g.hash}/ir`))!.status).toBe(404);
   });
 
   test("publish, republish with a preset, unlisted for the author only, delete", async () => {
@@ -317,7 +322,7 @@ describe("the mock's game types", async () => {
     const pete = w.accountByTag("Sneaky Pete")!;
     const me = account(pete.xuid, pete.gamertag);
     const write = async () => issueToken(me, "localhost", CONTENT_WRITE);
-    const src = 'rules "Mine" 1\ncarrier king\non kill(v, k) {\n    score(k, 1)\n}\n';
+    const src = 'rules "Mine" 1\ntype koth\non kill(v, k) {\n    score(k, 1)\n}\n';
     expect((await call(m, "POST", "/v1/game-types", { source: src }))!.status).toBe(401);
     const first = await call(m, "POST", "/v1/game-types", { source: src, visibility: "unlisted" }, await write());
     expect(first!.status).toBe(201);
@@ -353,7 +358,7 @@ describe("the mock's game types", async () => {
     const own = parsePresetFile((await call(m, "POST", "/v1/game-types/h2variant", { source: SEEDLESS }))!.body);
     expect(own.bundle.name).toBe("Mine");
     expect((await call(m, "POST", "/v1/game-types/h2variant", { source: SEEDLESS, preset: "Nope" }))!.status).toBe(400);
-    expect((await call(m, "POST", "/v1/game-types/h2variant", { source: "carrier slayer" }))!.status).toBe(400);
+    expect((await call(m, "POST", "/v1/game-types/h2variant", { source: "type slayer" }))!.status).toBe(400);
     const builtin = (await call(m, "GET", "/v1/game-types/builtin"))!.body as { items: Array<{ hash: string; source: string }> };
     const slayer = builtin.items[0]!;
     const first = presetNames(slayer.source)[0];
@@ -361,4 +366,4 @@ describe("the mock's game types", async () => {
   });
 });
 
-const SEEDLESS = 'rules "Mine" 1\ncarrier king\non kill(v, k) {\n    score(k, 1)\n}\n\npreset "Big" {\n    score_limit = 50\n}\n';
+const SEEDLESS = 'rules "Mine" 1\ntype koth\non kill(v, k) {\n    score(k, 1)\n}\n\npreset "Big" {\n    score_limit = 50\n}\n';

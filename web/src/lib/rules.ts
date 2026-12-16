@@ -166,10 +166,11 @@ export function carrierFor(v: string | number): Carrier | null {
   return CARRIERS.find((c) => (typeof v === "number" ? c.engine === v : c.name === v.trim().toLowerCase())) ?? null;
 }
 
-/** The carrier a script's header names, read off its `carrier` line. */
+/** The carrier a script's header names, read off its `type` line (a
+ *  retail type; `koth` is the `king` carrier). */
 export function carrierOf(source: string): Carrier | null {
-  const m = /^\s*carrier\s+([a-z_]+)/m.exec(source);
-  return m ? carrierFor(m[1]!) : null;
+  const m = /^\s*type\s+([a-z_]+)/m.exec(source);
+  return m ? carrierFor(m[1] === "koth" ? "king" : m[1]!) : null;
 }
 
 function parseCarrier(v: unknown): Carrier | null {

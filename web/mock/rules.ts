@@ -65,7 +65,7 @@ const WORDS: Record<string, [string, boolean]> = {
 };
 
 const SLAYER_FALLBACK = `rules "Slayer" 1
-carrier slayer
+type slayer
 
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
 option suicide_costs: bool = true "Suicide penalty" "A suicide costs a point"
@@ -107,7 +107,7 @@ export function builtinScripts(): Array<{ name: string; engine: number; source: 
   return [{ name: "Slayer", engine: 2, source, hash: mockHash(source), example: false }];
 }
 
-const CARRIER_ENGINES: Record<string, number> = { ctf: 1, slayer: 2, oddball: 3, king: 4, juggernaut: 7, territories: 8, assault: 9 };
+const CARRIER_ENGINES: Record<string, number> = { ctf: 1, slayer: 2, oddball: 3, king: 4, koth: 4, juggernaut: 7, territories: 8, assault: 9 };
 
 /** The `option` lines of a script's text, as the check lists them (ints
  *  and bools; the mock reads no enums). */
@@ -121,9 +121,10 @@ export function optionsOf(source: string) {
   return out;
 }
 
-/** The carrier a script's text names: its keyword and engine index. */
+/** The carrier a script's text names, by its `type` line: its keyword
+ *  and engine index. */
 export function carrierOfSource(source: string): { name: string; engine: number } | null {
-  const name = /^\s*carrier\s+([a-z_]+)/m.exec(source)?.[1];
+  const name = /^\s*type\s+([a-z_]+)/m.exec(source)?.[1];
   const engine = name ? CARRIER_ENGINES[name] : undefined;
   return name && engine !== undefined ? { name, engine } : null;
 }
