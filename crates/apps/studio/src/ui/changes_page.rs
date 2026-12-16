@@ -127,9 +127,9 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     }
     let mut ask = None;
     let h = ui.content_region_avail()[1].max(1.0);
-    ui.child_window("##changes-packages").size([LIST_W, h]).build(ui, || packages(ui, st, &list, &working.id, &id, &mut ask));
+    theme::scroll_region(ui, "##changes-packages", [LIST_W, h], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the packages column, which scrolls", || packages(ui, st, &list, &working.id, &id, &mut ask));
     ui.same_line();
-    ui.child_window("##changes-body").size([0.0, h]).build(ui, || {
+    theme::scroll_region(ui, "##changes-body", [0.0, h], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the shown package's tabs and their page, which fill the rest of the row", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));
         }
