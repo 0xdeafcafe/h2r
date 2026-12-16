@@ -13,7 +13,7 @@ Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
 `crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters),
 `crates/apps/studio/src/headless/pose_page/lights.rs` (the presets on Chief),
-`crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds behind Chief).
+`crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
 The Pose page puts one character on a stage: pick a biped, vehicle or any
@@ -253,19 +253,22 @@ its settings while another is shown.
 |---|---|---|
 | **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
 | **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
+| **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Transparent |
-| **Floor** | the floor's swatch and the **Shown** switch: off, the backdrop's colour alone, no floor and no shadow |
+| Kind switch | Studio, Colour, Sky, Transparent (a menu when the column is too narrow for the tabs) |
+| **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
-| **Colour** | the swatch and the chips, wrapping under the swatch in a narrow column; the chosen chip wears the accent's ring |
-| **Reset** (the head) | back to the studio sweep as it comes |
+| **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
+| **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each by its title (the name the level lists give it, as the Open level picker shows it) over its file name; the search matches either. A line under it says the sky is loading, or why it did not load |
+| **Turn** (Sky) | the sky's turn about the character, -180 to 180 degrees, the camera staying put; **Auto** (dimmed while in use) gives it back to the sky: the way that sees most of it |
+| **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
-Colour's colour, the sweep's backdrop, the Stage chip under the checker).
+Colour's colour, the sweep's backdrop, the Stage chip under a sky and under the checker).
 The backdrop pass (`app::pose_backdrop_gpu`) then reads the frame's
 colour and depth and writes the stage's texture:
 
@@ -282,16 +285,68 @@ antialiasing) stays over it.
 
 The sweep is drawn per pixel from the frame's camera ray: floor where the
 ray points down, backdrop a little above the eye's level, a smooth turn
-between. The contact shadow is an ellipse where the ray meets the floor
-plane at the character's lowest point (`pose_backdrop_gpu::contact_shadow`):
+between. The contact shadow is drawn where the ray meets the floor plane
+at the character's lowest point, in two parts: a soft patch
+(`pose_backdrop_gpu::contact_shadow`) and a dark contact under each sole
+(`pose_backdrop_gpu::soles`).
 
-| | |
-|---|---|
-| Size | the character's footprint across, longer along the key's travel |
-| Place | pushed away from the key by half the character's height times the key's slope, at most its height |
-| Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor |
+| | Soft patch | Sole contact |
+|---|---|---|
+| Size | the character's footprint across, longer along the key's travel | a circle, its radius 0.09 of the character's height |
+| Place | pushed away from the key by half the character's height times the key's slope, at most its height | under each of the two lowest spots of posed nodes within 0.06 of the height over the lowest, spots 0.12 of the height apart |
+| Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor | **Shadow** times 1.5, at most 0.9, fading to 0.3 of that as the foot is held up in the band; none for a foot lifted out of it |
 
 It is a contact shadow, not the character's silhouette.
+
+### Sky
+
+The Sky kind loads the map's scenario's first sky with the game's loader
+and no game (`HostSky`, the World viewport's sky layer,
+`viewport::level::SkyLayer`), off the UI thread (`GameStage::sky_route`).
+It is drawn in a frame of its own by the game's sky stage
+(`AfterLights`), placed about the camera by its tag's rows, from the
+character's eye with the same lens (`pose_stage::sky_view`):
+
+| The sky's view | |
+|---|---|
+| Way | the camera's, turned by **Turn**; left to the sky, the way a level view sees most of its model (`HostSky::best_yaw`: its drawn corners from 15 degrees below the horizon to 45 above, over a view's 80 degrees) brought in front of the three-quarter view |
+| Pitch | level, tilted up so the horizon stands a third up the frame, whatever the orbit's pitch |
+| Planes | far past the sky: the model's box at its scale (`HostSky::reach`), else 100,000 units; near a ten-thousandth of it |
+
+A retail sky's model is built round its level: it has no surface where
+the level's ground and walls stand in the game (Lockout's has almost
+none toward -y; Coagulation's dome stops about 6 degrees below the horizon).
+The view is held level for that, and the backdrop pass
+(`pose_backdrop_gpu.rs`, `sky_at`) fills what the model leaves:
+
+| Where | Fill |
+|---|---|
+| below the horizon band's rim: nothing drawn, or darker than a quarter of the band | a hazy ground: the band's own colour, fading toward the frame's foot to 35% of it |
+| any other hole | the nearest drawn sky, eight ways out up to a quarter of the frame, turning into the sky's horizon colour away from it |
+
+The band is the bright drawn rows within a seventh of the frame's height
+of the view's horizon, in the column and its neighbours; its rim is the
+lowest of them still half as bright. Read only there, a sun or moon
+higher up never colours the ground. The horizon colour is the tag's
+first fog colour, else its fallback lighting colour
+(`HostSky::horizon`), either counted missing when black or near it (no
+channel over 0.05), else a pale haze. The stage's clear never shows.
+While the sky loads the character stands over the clear.
+
+```text
+ sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load
+       ─► SkyLayer ─► LevelFrame { scene: [sky], sky_view } ─► the sky's frame
+ character's frame ─► backdrop pass (kind 3) ─► the sky's frame where its depth is clear
+```
+
+The backdrop pass reads the sky's frame texel for texel as the
+background, filled where the sky drew nothing; no floor and no contact
+shadow. `covered` and the page's
+check count the character on its own frame, which holds no sky. A sky the stage cannot draw is a gap (`sky: ...`),
+and `pose.render` notes a sky that did not load.
+
+The skies are each map's own. Presets of ick's 3D sky come later.
+
 
 `pose.render` checks its picture on the frame as drawn, against the clear
 (`covered`), before the backdrop pass. A Transparent picture is two more
@@ -380,7 +435,7 @@ from it ([Background](#background)).
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
-`pose.background`
+`pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
 

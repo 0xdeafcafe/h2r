@@ -390,8 +390,53 @@ fn sky_load(
         let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
         let files = scenario_edit::scene::resource_files(&source);
         let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue)?;
-        Ok(SkyLayer { sky, device, defaults, started: Instant::now(), error: None, warming: false })
+        Ok(SkyLayer::new(sky, &device, defaults))
     })
+}
+
+impl SkyLayer {
+    /// `sky` (loaded by `HostSky::load`) as a layer of a frame's scene: the
+    /// level's, or the Pose stage's Sky background (`app::pose_stage`).
+    pub(crate) fn new(sky: HostSky, device: &wgpu::Device, defaults: Option<frame_scene::Defaults>) -> Self {
+        SkyLayer { sky, device: device.clone(), defaults, started: Instant::now(), error: None, warming: false }
+    }
+
+    /// What of the sky does not draw here: the model's gaps, and why the
+    /// last frame's stage refused it.
+    pub(crate) fn gaps(&self) -> Vec<String> {
+        self.sky.gaps().iter().cloned().chain(self.error.clone()).collect()
+    }
+
+    /// The last frame's sky pipelines were still compiling.
+    pub(crate) fn warming(&self) -> bool {
+        self.warming
+    }
+
+    /// The farthest the sky's geometry lies from a camera at `camera`
+    /// (`HostSky::reach`).
+    pub(crate) fn reach(&self, camera: [f32; 3]) -> Option<f32> {
+        self.sky.reach(camera)
+    }
+
+    /// What the sky is drawn from (`HostSky::facts`).
+    pub(crate) fn facts(&self) -> game_render::native_objects_glue::host::SkyFacts {
+        self.sky.facts()
+    }
+
+    /// The way a level view sees most of the sky (`HostSky::best_yaw`).
+    pub(crate) fn best_yaw(&self, eye: [f32; 3]) -> Option<f32> {
+        self.sky.best_yaw(eye)
+    }
+
+    /// The sky's horizon colour (`HostSky::horizon`).
+    pub(crate) fn horizon(&self) -> Option<[f32; 3]> {
+        self.sky.horizon()
+    }
+
+    /// Where the sky's drawn corners stand for a view (`HostSky::survey`).
+    pub(crate) fn survey(&self, eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32, aspect: f32) -> game_render::native_objects_glue::host::SkySurvey {
+        self.sky.survey(eye, forward, up, fov_y, aspect)
+    }
 }
 
 /// The world's phases as a stage.

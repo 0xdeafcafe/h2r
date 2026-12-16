@@ -115,7 +115,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, background: app.pose.background, light: app.pose.light.rig, game: true };
+    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -182,7 +182,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
 fn game_picture(
     app: &App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn,
 ) -> Option<ExternalTextureId> {
-    use crate::app::pose_stage::Route;
+    use crate::app::pose_stage::{Route, SkyRoute};
     let Some(ctx) = gpu.ctx else {
         st.notice = Notice::Preview("this window has no GPU context for the game's renderer".to_owned());
         return None;
@@ -199,6 +199,23 @@ fn game_picture(
             return None;
         }
     };
+    // The Sky background's sky, loaded off the UI thread; the character
+    // stands over the clear until it is in, the card saying so.
+    st.sky_line = None;
+    if drawn.background.kind == crate::app::pose_background::Kind::Sky {
+        match app.pose_sky_map() {
+            None => st.sky_line = Some("Pick a map whose sky to show".to_owned()),
+            Some(map) => match st.game.sky_route(app, &map, ctx, false) {
+                SkyRoute::Ready => {}
+                SkyRoute::Loading => {
+                    st.sky_line = Some(format!("Loading {}'s sky\u{2026}", app.pose_sky_title(&map)));
+                    crate::perf::keep_drawing("pose-sky-load");
+                }
+                SkyRoute::Failed(why) => st.sky_line = Some(format!("{}'s sky did not load: {why}", app.pose_sky_title(&map))),
+            },
+        }
+    }
+    let drawn = Drawn { sky: st.game.sky_id(), ..drawn };
     if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
     }

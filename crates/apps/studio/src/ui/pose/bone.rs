@@ -32,7 +32,7 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gp
     match app.pose.panels.right {
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
-            background_card(ui, app);
+            background_card(ui, app, st);
             lighting_card(ui, app, st, gpu);
         }
     }

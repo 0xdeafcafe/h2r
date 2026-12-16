@@ -1,10 +1,14 @@
 //! The stage's background behind lockout's Master Chief (docs/apps/studio/
 //! pose-studio.md, "Background"): `pose.render` over each kind by the
 //! game's renderer (`chief-bg-studio.png`, `chief-bg-studio-no-shadow.png`,
-//! `chief-bg-colour.png`, `chief-bg-transparent.png`), `pose.background`
+//! `chief-bg-colour.png`, `chief-bg-transparent.png`, `chief-bg-sky-lockout.png`,
+//! `chief-bg-sky-coagulation.png`, lockout's sky from the front, side and
+//! back `chief-bg-sky-lockout-<view>.png`), `pose.background` and `pose.skies`
 //! setting and answering, and the Look tab's Background card on the page
-//! at 1440 and 1100 wide for Studio and Colour, and at 1440 for Transparent:
-//! `pose-look-background-<kind>-<width>.png`. Every picture is written
+//! at 1440 and 1100 wide for Studio, Colour and Sky, and at 1440 for
+//! Transparent (and the Studio with its floor off, `-no-floor`):
+//! `pose-look-background-<kind>-<width>.png`, with the map
+//! picker `pose-look-background-skies-1440.png`. Every picture is written
 //! before any check, so a failing run still leaves them all.
 use super::*;
 use crate::app::pose_background::{CHIPS, Kind};
@@ -34,33 +38,74 @@ fn disc_pose_backgrounds_behind_master_chief() {
     let green = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"shadow": 0.6, "colour": "green"}));
     let colour = render_over(app, &mut api, "chief-bg-colour", "game", "colour");
     let transparent = render_over(app, &mut api, "chief-bg-transparent", "game", "transparent");
-    let refused = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"kind": "sky"}));
+    // The Sky: the character's own map's (lockout), then Coagulation's.
+    let own_sky = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": null}));
+    let sky_lockout = render_over(app, &mut api, "chief-bg-sky-lockout", "game", "sky");
+    // Lockout's sky from the front, the side and the back too: whether
+    // what it leaves undrawn stands in the world or follows the view.
+    let lockout_views: Vec<(&str, serde_json::Value)> = ["front", "side", "back"]
+        .into_iter()
+        .map(|v| {
+            let path = super::super::frame_shots::out_dir().join("pose").join(format!("chief-bg-sky-lockout-{v}.png"));
+            let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": v, "background": "sky"});
+            let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
+            (v, got)
+        })
+        .collect();
+    let picked = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": "coagulation"}));
+    let sky_coagulation = render_over(app, &mut api, "chief-bg-sky-coagulation", "game", "sky");
+    let skies = api.call(app, studio_proto::method::POSE_SKIES, serde_json::json!({}));
+    let bad_sky = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": "nowhere"}));
+    let refused = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"kind": "level"}));
     let read = |v: &serde_json::Value| crate::play::vr::read_png(v["png"].as_str().unwrap_or_default()).ok();
 
     // The card on the page, each kind at its widths.
     drop(h);
     let mut cards = Vec::new();
-    for (kind, size) in [
-        (Kind::Studio, [1440.0, 900.0]),
-        (Kind::Studio, [1100.0, 760.0]),
-        (Kind::Colour, [1440.0, 900.0]),
-        (Kind::Colour, [1100.0, 760.0]),
-        (Kind::Transparent, [1440.0, 900.0]),
+    // The floor-off Studio (its swatch and Shadow dimmed in place) too.
+    for (kind, size, floor) in [
+        (Kind::Studio, [1440.0, 900.0], true),
+        (Kind::Studio, [1100.0, 760.0], true),
+        (Kind::Studio, [1440.0, 900.0], false),
+        (Kind::Studio, [1100.0, 760.0], false),
+        (Kind::Colour, [1440.0, 900.0], true),
+        (Kind::Colour, [1100.0, 760.0], true),
+        (Kind::Transparent, [1440.0, 900.0], true),
+        (Kind::Sky, [1440.0, 900.0], true),
+        (Kind::Sky, [1100.0, 760.0], true),
     ] {
         let Some(mut h) = super::super::gate::renderer(size, 1.0) else {
             return;
         };
         app.pose.panels.right = RightTab::Look;
         app.pose.background.kind = kind;
+        app.pose.background.sweep.floor_shown = floor;
         // The new window's stage loads Chief again.
         app.pose.shown = Default::default();
         until_game(&mut h, app, "the card's shot");
-        let name = format!("pose-look-background-{}-{}", kind.name(), size[0] as u32);
+        // The sky loads off the UI thread: the card's line says so until it is in.
+        for _ in 0..3000 {
+            if h.studio.pose_sky_line().is_none() {
+                break;
+            }
+            h.frames(app, 1).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.frames(app, 4).unwrap();
+        let name = format!("pose-look-background-{}{}-{}", kind.name(), if floor { "" } else { "-no-floor" }, size[0] as u32);
         shot(&mut h, app, &name);
+        if kind == Kind::Sky && size[0] > 1400.0 {
+            // The map picker over the page.
+            app.pose.skies.open = true;
+            h.frames(app, 3).unwrap();
+            shot(&mut h, app, "pose-look-background-skies-1440");
+            app.pose.skies.open = false;
+        }
+        let sky_line = h.studio.pose_sky_line().map(str::to_owned);
         let tabs = h.scene.items.iter().any(|i| i.label.contains("pose-background-kind"));
         let chips = h.scene.items.iter().filter(|i| i.label.contains("pose-background-chip-")).count();
         eprintln!("{name}: kind switch {tabs}, {chips} chips");
-        cards.push((name, kind, tabs, chips));
+        cards.push((name, kind, tabs, chips, sky_line));
     }
 
     // The checks, every picture written.
@@ -112,16 +157,107 @@ fn disc_pose_backgrounds_behind_master_chief() {
     assert_eq!(at(&clear, w, 0, 0)[3], 0, "the corner is clear");
     assert!(none * 10 > total * 3, "most of the frame is clear: {none} of {total}");
     assert!(solid * 2 > covered, "Chief is opaque: {solid} opaque pixels, {covered} covered");
+    // The skies: by the game's renderer with nothing of the sky left out,
+    // around Chief (as much of him as over the colour), unlike the flat
+    // colour and unlike each other.
+    let (own_sky, picked, skies) = (own_sky.expect("own sky"), picked.expect("coagulation"), skies.expect("pose.skies"));
+    assert_eq!((own_sky["sky"].as_str(), own_sky["sky_picked"].as_bool()), (Some("lockout"), Some(false)), "the character's own map's sky: {own_sky}");
+    assert_eq!((picked["sky"].as_str(), picked["sky_picked"].as_bool()), (Some("coagulation"), Some(true)), "{picked}");
+    assert!(bad_sky.is_err(), "a map the source has not is refused: {bad_sky:?}");
+    // Each map by its file name and its title (the level lists' name).
+    let rows: Vec<(&str, &str)> = skies["groups"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["maps"].as_array().into_iter().flatten().filter_map(|m| Some((m["map"].as_str()?, m["title"].as_str()?))))
+        .collect();
+    let listed: Vec<&str> = rows.iter().map(|(map, _)| *map).collect();
+    assert!(rows.iter().all(|(_, title)| !title.is_empty() && !title.contains("own sky")), "{skies}");
+    assert!(rows.iter().any(|(map, title)| *map == "coagulation" && title.eq_ignore_ascii_case("coagulation")), "{skies}");
+    if !app.halo2_cards_loading() {
+        assert!(rows.iter().any(|(map, title)| map.starts_with(|c: char| c.is_ascii_digit()) && !title.eq_ignore_ascii_case(map)), "a campaign map goes by its level's name: {skies}");
+    }
+    assert!(listed.contains(&"lockout") && listed.contains(&"coagulation") && !listed.iter().any(|m| m.contains("shared")), "{skies}");
+    for got in [&sky_lockout, &sky_coagulation] {
+        assert_eq!(got["quality"], "game", "{got}");
+        assert!(!got["gaps"].to_string().contains("sky:") && !got["notes"].to_string().contains("sky"), "the sky draws whole: {got}");
+    }
+    let (_, sky_a) = read(&sky_lockout).expect("the lockout sky picture");
+    let (_, sky_b) = read(&sky_coagulation).expect("the coagulation sky picture");
+    let (over_colour, skies_apart) = (differing(&sky_a, &flat), differing(&sky_a, &sky_b));
+    eprintln!("skies: {over_colour} pixels differ from the colour, {skies_apart} between the two skies");
+    assert!(over_colour > 640 * 640 / 5, "a sky stands behind Chief: {over_colour} pixels differ from the flat colour");
+    assert!(skies_apart > 640 * 640 / 10, "lockout's sky and Coagulation's differ: {skies_apart} pixels");
+    // The sky stands around Chief in every direction and from every view:
+    // no cell of the frame is black (where the sky's model has no surface
+    // the backdrop fills from its edge and its horizon colour, never the
+    // stage's dark clear), and nearly every cell is the sky's colour or
+    // Chief. Both skies are daylight ones. Left to the sky, its turn is
+    // the way that sees most of it.
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        eprintln!("{name}'s sky drawn from: {}", got["sky"]);
+    }
+    for (view, got) in &lockout_views {
+        if let Some(([w, hh], rgba)) = read(got) {
+            let (black, spread) = sky_cells(&rgba, w, hh);
+            eprintln!("lockout's sky from the {view}: {black} black cells, {spread:.2} of the cells off the clear; sky {}", got["sky"]);
+        }
+    }
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        assert!(got["sky"]["turn_auto"].is_number(), "{name}'s sky has a way it sees most of: {}", got["sky"]);
+    }
+    for (view, got) in &lockout_views {
+        let ([w, hh], rgba) = read(got).expect("the sky picture");
+        let (black, spread) = sky_cells(&rgba, w, hh);
+        assert!(black == 0 && spread > 0.95, "lockout's sky from the {view}: {black} black cells, {spread:.2} off the clear");
+    }
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        let ([w, hh], rgba) = read(got).expect("the sky picture");
+        let (black, spread) = sky_cells(&rgba, w, hh);
+        eprintln!("{name}'s sky: {black} black cells, {spread:.2} of the cells off the clear");
+        assert!(black == 0, "{name}'s sky leaves no black region: {black} of 256 cells black");
+        assert!(spread > 0.95, "{name}'s sky spreads over the frame: {spread:.2} of the cells off the clear");
+    }
     // Each kind's picture holds as much of Chief (counted on the frame as
     // drawn, the background left out).
-    let counts: Vec<u64> = [&studio, &colour, &transparent].iter().map(|g| g["covered"].as_u64().unwrap_or(0)).collect();
+    let counts: Vec<u64> = [&studio, &colour, &transparent, &sky_lockout, &sky_coagulation].iter().map(|g| g["covered"].as_u64().unwrap_or(0)).collect();
     let (lo, hi) = (counts.iter().min().copied().unwrap_or(0), counts.iter().max().copied().unwrap_or(0));
     assert!(lo > 0 && hi - lo <= hi / 10, "Chief covers as much over each background: {counts:?}");
-    for (name, kind, tabs, chips) in &cards {
+    for (name, kind, tabs, chips, sky_line) in &cards {
         assert!(*tabs, "{name}: the Background card draws its kind switch");
+        assert_eq!(*sky_line, None, "{name}: the sky loaded");
         if *kind == Kind::Colour {
             eprintln!("{name}: {chips} chip items seen");
         }
     }
     drop(turn_lock);
+}
+
+/// The frame (`w` by `h` RGBA) in 16 by 16 cells: how many are black (nine
+/// in ten of their pixels no channel over 24), and what share have a mean
+/// colour off the stage's clear (`pose_background::STAGE`) by more than 20
+/// in a channel.
+fn sky_cells(rgba: &[u8], w: u32, h: u32) -> (usize, f32) {
+    let clear = crate::app::pose_background::STAGE.map(|c| c * 255.0);
+    let (mut black, mut off) = (0usize, 0usize);
+    for cy in 0..16 {
+        for cx in 0..16 {
+            let (mut dark, mut n, mut sum) = (0usize, 0usize, [0.0f32; 3]);
+            for y in (cy * h / 16)..((cy + 1) * h / 16) {
+                for x in (cx * w / 16)..((cx + 1) * w / 16) {
+                    let k = ((y * w + x) * 4) as usize;
+                    let p = &rgba[k..k + 3];
+                    dark += usize::from(p.iter().all(|&c| c <= 24));
+                    n += 1;
+                    for i in 0..3 {
+                        sum[i] += f32::from(p[i]);
+                    }
+                }
+            }
+            let n = n.max(1);
+            black += usize::from(dark * 10 >= n * 9);
+            off += usize::from((0..3).any(|i| (sum[i] / n as f32 - clear[i]).abs() > 20.0));
+        }
+    }
+    (black, off as f32 / 256.0)
 }
