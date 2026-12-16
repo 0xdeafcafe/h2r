@@ -597,6 +597,7 @@ pub fn chase_swing() -> f32 {
     f32::from_bits(SWING_WANTED.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+#[cfg(feature = "gpu")]
 fn set_swing(yaw: f32) {
     SWING_WANTED.store(yaw.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }

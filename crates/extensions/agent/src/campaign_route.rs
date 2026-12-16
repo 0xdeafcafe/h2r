@@ -33,6 +33,10 @@ use serde_json::Value as Json;
 
 use crate::{Access, Agent};
 
+/// BSP switch trigger volumes: `(count, address)` at `scnr+0x130`, stride
+/// `0xe`: the volume, source BSP and destination BSP (`i16`s).
+const BSP_SWITCHES: u32 = 0x130;
+const BSP_SWITCH_STRIDE: u32 = 0xe;
 /// Trigger volumes: `(count, address)` at `scnr+0x108`, stride `0x44`.
 pub const TRIGGER_VOLUMES: u32 = 0x108;
 pub const VOLUME_STRIDE: u32 = 0x44;
@@ -474,6 +478,23 @@ pub fn trigger_volumes(m: &dyn GuestMemory) -> Result<Vec<Option<VolumeBox>>, St
     Ok(out)
 }
 
+/// The scenario's BSP switch trigger volumes (`scnr+0x130`, stride `0xe`):
+/// each `(volume, source BSP, destination BSP)`, as `0x14e61c` and the BSP
+/// switch (`0x11c1b0`) read them.
+pub fn bsp_switches(m: &dyn GuestMemory) -> Result<Vec<(u16, i16, i16)>, String> {
+    let scenario = scenario_base(m)?;
+    let (count, base) = block(m, scenario, BSP_SWITCHES)?;
+    (0..count)
+        .map(|i| {
+            let at = base.wrapping_add(i * BSP_SWITCH_STRIDE);
+            let read = || -> Result<_, guest_layout::MemFault> {
+                Ok((m.u16(at)?, m.u16(at.wrapping_add(2))? as i16, m.u16(at.wrapping_add(4))? as i16))
+            };
+            read().map_err(|e| format!("BSP switch {i} unreadable at {:#010x}", e.addr))
+        })
+        .collect()
+}
+
 /// The scenario's cutscene flags: name and position.
 pub fn cutscene_flags(m: &dyn GuestMemory) -> Result<Vec<(String, [f32; 3])>, String> {
     let s = scenario_base(m)?;
@@ -524,13 +545,11 @@ fn automatic_switches(
 ) -> Result<Vec<wire::RouteSwitch>, String> {
     use map::scenario_layout::cluster_switch;
     let scenario = scenario_base(m)?;
-    let (count, base) = block(m, scenario, 0x130)?;
+    let switches = bsp_switches(m)?;
     let (_, volumes) = block(m, scenario, TRIGGER_VOLUMES)?;
-    let mut out = Vec::with_capacity(count as usize);
-    for i in 0..count {
-        let at = base.wrapping_add(i * 14);
+    let mut out = Vec::with_capacity(switches.len());
+    for (i, (volume, from, to)) in switches.into_iter().enumerate() {
         let read = || -> Result<_, guest_layout::MemFault> {
-            let volume = m.u16(at)?;
             let mut centre = boxes.get(usize::from(volume)).copied().flatten().map(|b| b.centre());
             let mut clusters = None;
             if usize::from(volume) < boxes.len() {
@@ -545,13 +564,13 @@ fn automatic_switches(
             }
             Ok(wire::RouteSwitch {
                 volume,
-                from: m.u16(at.wrapping_add(2))? as i16,
-                to: m.u16(at.wrapping_add(4))? as i16,
+                from,
+                to,
                 centre,
                 clusters,
             })
         };
-        out.push(read().map_err(|e| format!("BSP switch {i} unreadable at {:#010x}", e.addr))?);
+        out.push(read().map_err(|e| format!("BSP switch {i}'s volume unreadable at {:#010x}", e.addr))?);
     }
     Ok(out)
 }

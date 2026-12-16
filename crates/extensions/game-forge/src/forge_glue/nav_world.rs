@@ -8,7 +8,9 @@
 //! capture keeps the ones near the eye ([`groups`]), at most [`BUDGET`], one
 //! group a kind so each kind has its own colour.
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+#[cfg(any(feature = "gpu", test))]
+use std::sync::Arc;
+use std::sync::Mutex;
 
 use forge::NavLine;
 
@@ -110,6 +112,7 @@ pub fn groups(lines: &[NavLine], eye: Option<[f32; 3]>) -> Vec<Group> {
 }
 
 struct Published {
+    #[cfg(any(feature = "gpu", test))]
     lines: Arc<Vec<NavLine>>,
     /// The report's lines it was copied from, to copy again only when the
     /// report is another one.
@@ -132,6 +135,7 @@ pub fn publish(lines: Option<&[NavLine]>) {
             let key = (lines.as_ptr() as usize, lines.len());
             if slot.as_ref().is_none_or(|p| p.key != key) {
                 *slot = Some(Published {
+                    #[cfg(any(feature = "gpu", test))]
                     lines: Arc::new(lines.to_vec()),
                     key,
                 });

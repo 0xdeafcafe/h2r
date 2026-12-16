@@ -827,6 +827,7 @@ fn registry_over(
         record: None,
         replay: None,
     };
+    #[cfg(feature = "gpu")]
     let lockstep_on = lockstep.enabled();
     let mut late = register_late_for_profile(
         &mut features,

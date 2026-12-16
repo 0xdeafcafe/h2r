@@ -386,7 +386,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     // `serve` never builds, and runs clang's module unless told otherwise.
     let choice = if serve && tier.is_none() && std::env::var_os("H2_TIER").is_none() { Choice::Clang } else { choice };
     #[cfg(unix)]
-    let mut between_slices = None;
+    let between_slices;
     let lib = if serve {
         let plan = if host_light {
             boot::tier::plan_light(&xbe, &out, choice)
@@ -411,6 +411,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
     } else {
         #[cfg(feature = "desktop")]
         {
+            #[cfg(unix)]
+            {
+                between_slices = None;
+            }
             boot::tier::prepare(&xbe, &disc, &out, choice, jobs, true)?.dylib
         }
         #[cfg(not(feature = "desktop"))]
