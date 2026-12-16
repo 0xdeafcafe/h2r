@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 )
 
-// These are the map-local bindings from the initial Fold import. This list
-// stages material and scenery changes after mesh.apply. The Studio client
+// Tag indices can move after a structure import. Stage changes by full
+// name so the same edit resolves on a rebuilt Fold. The Studio client
 // owns opening the matching document, checking geometry and deciding to save.
 type studioEdit struct {
 	Method      string `json:"method"`
@@ -31,17 +31,32 @@ func (plan scenePlan) stage(base []planting, root, dir string) []studioEdit {
 		}
 		add("bitmap.import", op{"bitmap": id, "path": abs})
 	}
-	const grass = "0x012d1fb9"
-	const gravel = "0xe31c01a8"
-	shader(gravel, "bitmap", 2, `bitm:scenarios\solo\incursion_fold\bitmaps\import\coag_grass`)
+	const shaders = `shad:scenarios\shaders\solo\deltatemple\`
+	const tiles = `scenarios\bitmaps\solo\deltatemple\`
+	const grass = `shad:scenarios\solo\incursion_fold\shaders\import\coag_grass`
+	const ground = `scenarios\solo\incursion_fold\bitmaps\import\coag_grass`
+	const gravel = shaders + "granite_mossy"
+	shader(gravel, "bitmap", 2, "bitm:"+ground)
 	shader(gravel, "bitmap", 0, `bitm:shaders\default_bitmaps\bitmaps\default_vector`)
 	shader(gravel, "vector", 2, [4]int{188, 188})
-	shader(grass, "bitmap", 3, `bitm:scenarios\bitmaps\solo\deltatemple\granite_mossy`)
+	shader(grass, "bitmap", 3, "bitm:"+tiles+"granite_mossy")
 	shader(grass, "vector", 2, [4]int{216, 216})
-	bitmap("0xe5a60432", filepath.Join(root, "detail_dirt.png"))
-	shader("0xe31d01a9", "vector", 2, [4]int{20, 6})
-	bitmap("0xe5a90435", filepath.Join(dir, "wall.png"))
-	bitmap("0x012c1fb8", filepath.Join(dir, "ground.png"))
+	bitmap(tiles+"granite_mossy", filepath.Join(root, "detail_dirt.png"))
+	shader(shaders+"cliff_walls", "vector", 2, [4]int{20, 6})
+	bitmap(tiles+"cliff_walls", filepath.Join(dir, "wall.png"))
+	bitmap(ground, filepath.Join(dir, "ground.png"))
+	for _, name := range []string{"plain", "dirty", "trim"} {
+		bitmap(tiles+"tower_metal_"+name, filepath.Join(dir, "tower-"+name+".png"))
+		shader(shaders+"tower_metal_"+name, "bitmap", 3, `bitm:shaders\default_bitmaps\bitmaps\default_detail`)
+	}
+	for _, fog := range []struct {
+		field string
+		value any
+	}{
+		{"color", [3]float64{.304, .34, .47}}, {"max_density", .70}, {"start_distance", 0}, {"opaque_distance", 213},
+	} {
+		add("tag.set", op{"tag": `736b7920:scenarios\skies\solo\deltatemple\sky_bsp_00`, "path": "fog_a[0]." + fog.field, "value": fog.value})
+	}
 	if len(plan.Pods) > 0 {
 		add("tag.set", op{"tag": `scen:objects\cinematics\human\hev\hev`, "path": "default_variant", "value": "no_door"})
 	}

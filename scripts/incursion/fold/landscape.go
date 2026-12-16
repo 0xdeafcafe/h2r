@@ -364,6 +364,7 @@ func landscape(args []string) {
 		g.surround(plan.Trees, plan.Shrubs)
 		g.scars(plan)
 		g.bake(args[2], filepath.Join(dir, "ground.png"), 2048, seed)
+		finishTower(args[2], dir)
 		bakeWall(args[2], filepath.Join(dir, "wall.png"))
 		writeJSON(filepath.Join(dir, "stage.json"), plan.stage(trees, args[2], dir))
 	}

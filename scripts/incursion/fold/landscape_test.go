@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -104,8 +105,15 @@ func TestStagingChecksNewIndices(t *testing.T) {
 					t.Fatal("setting the wrong row", c)
 				}
 			case "tag.set":
-				variant = true
+				variant = variant || c.Params["path"] == "default_variant"
 			case "shader.set", "bitmap.import":
+				key := "tag"
+				if c.Method == "bitmap.import" {
+					key = "bitmap"
+				}
+				if !strings.Contains(c.Params[key].(string), `scenarios\`) {
+					t.Fatal("material bound to an import-specific slot", c)
+				}
 			default:
 				t.Fatal("unexpected Studio action", c)
 			}

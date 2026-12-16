@@ -9,9 +9,20 @@ tributaries, lake, winding outflow and ravine are authored in metres, Z up.
 Studio positions use 3.048 metres per world unit. The roads are graded terrain.
 There is no vehicle AI, active encounter or mission script in this pass.
 
+## Survey and replay
+
+| Helper | What it checks |
+|---|---|
+| [ai](ai.md) | Candidate posts and paths across actual ground |
+| [bases](bases.md) | Landmark purpose, footprint, grading, entrance and return |
+| [stream](streaming.md) | Scenery publication during continuous forward and reverse travel |
+
+The three commands operate offline. Running them leaves the Studio document
+and campaign simulation unchanged. Rerun the surveys after placing geometry.
+
 ## Initial construction
 
-Build the helper with `go build -o "$TMPDIR/fold" main.go fixtures.go terrain.go pass.go settle.go landscape.go sites.go landcover.go studio.go`
+Build the helper with `go build -o "$TMPDIR/fold" main.go fixtures.go terrain.go pass.go settle.go landscape.go sites.go landcover.go studio.go finish.go rechart.go ai.go bases.go stream.go`
 in this directory. Run `go test *.go` for drainage, ford and ground checks.
 
 Use Studio's `structure.export` on BSP 0 of the supplied `halo1:a30` and
@@ -75,6 +86,8 @@ Keep the exports, generated texture sheets and map package out of Git.
 |---|---|
 | Settled Fold | `grass.png` from the imported grass, `sand.png` from the sand-filled granite slot, `cliff.png` from cliff_walls |
 | 05a_deltaapproach | `ground_moss_a.png`, `granite_mossy.png`, `detail_dirt.png` |
+| 05a_deltaapproach tower | `plain.png`, `dirty.png`, `trim.png` from the three `tower_metal_` base bitmaps |
+| 05a_deltaapproach stone_walls | `stone_walls2.png` from detail_stone_block and `stone_walls4.png` from sandstone |
 | Coagulation | `coag_rocks.png` |
 
 ```sh
@@ -91,23 +104,46 @@ both hulls, dry ground and a view from the road. It can be absent.
 The spray anchors follow the largest vertical break in the water part.
 
 1. Check the original cluster, material order and scenery against the
-   generation inputs. The bindings in [studio.go](studio.go) apply only
-   to this import. Resize the local grass bitmap `0x012c1fb8` with
+   generation inputs. [Studio edits](studio.go) use full tag names. Resize
+   the imported Fold `coag_grass` bitmap with
    `bitmap.reshape` to 2048 × 2048 DXT1. Save and reopen so
    `bitmap.import` sees the full destination size.
 2. Check the cluster again. Use the same whole-BSP editing workflow as
    above with `edit.json`. Inspect `geometry.check` and stop on refusal.
 3. Issue the generated `stage.json` Studio methods with their `params` in
    order, checking each returned scenery index against `expect_index`.
-   It references local absolute paths to `ground.png`, `wall.png` and
-   the dirt detail tile. It sets the map-local HEV default to `no_door`
+   It references local absolute paths to `ground.png`, `wall.png`, the
+   three `tower-*.png` sheets and the dirt detail tile. Tower slots also
+   affect any fixture using the same shader. It sets the map-local HEV default to `no_door`
    when pods are present. The list contains no save or approval actions.
 4. Save, reopen and compare the actual scenery and terrain to the plan.
    Bake lighting and check seams and water again. Run the audit against
-   the reopened cluster and scenery block. It samples road centrelines about every metre
-   and checks planned clearances and pod contact. Verify handling and
+   the reopened cluster and scenery block. It samples road centrelines
+   about every metre and checks planned clearances and pod contact. Verify handling and
    landing space separately in play.
 
 ```sh
 "$TMPDIR/fold" audit reopened.json "$TMPDIR/seed73/scene.json" reopened-scenery.json
 ```
+
+## Rebuild lightmap charts
+
+Use a fresh Studio package to check the finished terrain before replacing
+any copy. Export the finished cluster with `structure.export` and both
+collision and portals disabled. The helper uses this precise export schema,
+including the Z-up conversion in [fixtures.go](fixtures.go).
+
+```sh
+"$TMPDIR/fold" rechart finished.glb "$TMPDIR/seed73/ground.png" "$TMPDIR/litfold"
+```
+
+Give the helper a new output directory. It writes an OBJ with the native shader names, the two non-colliding
+water materials and one local terrain bitmap. Set `max_picture` to 2048
+on import. Restore the spawn, the scenery palette, scales and rotations,
+and all planned positions. Resolve the map-local shader and bitmap names
+again before replaying material edits. Keep the imported ground page.
+Do not apply the mesh operations twice. Check the reopened triangle count,
+roads and scenery. The built-in water ID can change on reimport.
+Select the current `temple_pool_water` ID, apply `freshwater` and confirm
+`loaded_style` after reopening Live World. Run `lighting.bake` and use
+`h2 lighting measure --pages` on its output to verify occupied texels.

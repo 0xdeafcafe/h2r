@@ -63,6 +63,34 @@ func writeJSON(name string, v any) {
 	}
 }
 func main() {
+	if len(os.Args) == 5 && os.Args[1] == "rechart" {
+		rechart(os.Args[2], os.Args[3], os.Args[4])
+		return
+	}
+	if len(os.Args) == 5 && os.Args[1] == "stream" {
+		stream(os.Args[2], os.Args[3], os.Args[4])
+		return
+	}
+	if len(os.Args) == 6 && (os.Args[1] == "bases" || os.Args[1] == "ai") {
+		var m surfaceMesh
+		var plan scenePlan
+		var saved []planting
+		readJSON(os.Args[2], &m)
+		readJSON(os.Args[3], &plan)
+		readJSON(os.Args[4], &saved)
+		var report any
+		var err error
+		if os.Args[1] == "ai" {
+			report, err = m.ai(plan, saved)
+		} else {
+			report, err = m.bases(plan, saved)
+		}
+		if err != nil {
+			panic(err)
+		}
+		writeJSON(os.Args[5], report)
+		return
+	}
 	if (len(os.Args) == 4 || len(os.Args) == 5) && os.Args[1] == "audit" {
 		var m surfaceMesh
 		var plan scenePlan

@@ -189,7 +189,7 @@ func noise(x, y float64, seed int) float64 {
 
 type soils struct{ grass, loam, granite, rock, grit tile }
 
-func (s soils) albedo(x, y float64, q *sample, seed int) rgb {
+func (s soils) albedo(x, y float64, q *sample, seed int, sun float64) rgb {
 	a := noise(x/39, y/39, seed) + .55*noise(x/15, y/15, seed+1)
 	b := noise(x/5.5, y/5.5, seed+2) + .55*noise(x/2.1, y/2.1, seed)
 	grain := noise(x/.76, y/.76, seed+3) + .5*noise(x/.34, y/.34, seed+1)
@@ -201,12 +201,12 @@ func (s soils) albedo(x, y float64, q *sample, seed int) rgb {
 	// Cool sheltered meadows, warm exposed turf and a broken layer of soil.
 	shelter := float64(q.shadow)
 	shade := ramp(-1, 1, a+.38*b+shelter)
-	grass = rgb{grass.r * (.99 - .23*shade), grass.g * (1.12 + .09*shade), grass.b * (.94 + .14*shade)}
+	grass = rgb{grass.r * (.76 + .25*sun - .07*shade), grass.g * (.82 + .20*sun), grass.b * (.78 + .075*shade)}
 	stain := ramp(.18, 1.5, b+.51*grain+.27*a+shelter)
-	turf := grass.lerp(loam, .72*stain)
+	turf := grass.lerp(loam, .12+.35*stain+.16*(1-sun))
 	// Paired scuffs disappear on less travelled shoulders and in the water.
 	d := float64(q.track)
-	wear := ramp(4.6, 1.2, d+.55*b+.28*grain) * (.43 + .12*a + .09*grain)
+	wear := ramp(4.6, 1.2, d+.55*b+.28*grain) * (.59 + .12*a + .06*grain)
 	wear += .22 * ramp(.89, .18, math.Abs(d-1.23+.16*b))
 	trail := s.rock.sample(u/6.4, v/6.4).lerp(grit, .39)
 	turf = turf.lerp(trail, wear)
@@ -223,11 +223,11 @@ func (s soils) albedo(x, y float64, q *sample, seed int) rgb {
 	c := turf.lerp(sand, beach)
 	stone := ramp(.035, .67, float64(q.stone)+.12*b+.075*grain+.1*shelter)
 	c = c.lerp(rock, stone)
-	return c.gain((1 + .115*a + .079*b + .047*grain) * max(.39, 1-.70*shelter))
+	return c.gain((1 + .10*a + .044*b + .019*grain) * max(.33, 1-.81*shelter))
 }
 
 func (g field) bake(root, out string, side, seed int) {
-	s := soils{loadTile(root, "grass"), loadTile(root, "ground_moss_a"), loadTile(root, "granite_mossy"), loadTile(root, "coag_rocks"), loadTile(root, "sand")}
+	s := soils{loadTile(root, "grass").mip(32), loadTile(root, "ground_moss_a").mip(32), loadTile(root, "granite_mossy").mip(64), loadTile(root, "coag_rocks").mip(32), loadTile(root, "sand").mip(16)}
 	img := image.NewNRGBA(image.Rect(0, 0, side, side))
 	var wg sync.WaitGroup
 	const workers = 6
@@ -241,7 +241,7 @@ func (g field) bake(root, out string, side, seed int) {
 				for i := range side {
 					x := (float64(i)+.5)*span/float64(side) - span*.5
 					q := g.at(coord(x), coord(y))
-					c := s.albedo(x, y, q, seed)
+					c := s.albedo(x, y, q, seed, g.exposure(coord(x), coord(y)))
 					k := img.PixOffset(i, j)
 					img.Pix[k], img.Pix[k+1], img.Pix[k+2], img.Pix[k+3] = byteOf(c.r), byteOf(c.g), byteOf(c.b), 255
 				}
