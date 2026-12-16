@@ -696,27 +696,18 @@ fn a_fraction_is_refused_on_a_whole_number_field() {
     assert!(set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(3.0)).is_ok());
 }
 
-/// A `u8[32]` or `u8[256]` of text reads as its characters, and typed text
-/// goes back NUL padded; other runs and bytes that are not text stay
-/// numbers (the styl `name` drew 32 number boxes).
+/// The definition decides whether a run is text, even when every byte
+/// is zero. Editing keeps room for the terminator.
 #[test]
 fn a_fixed_text_field_reads_and_writes_as_text() {
-    let string = Kind::Int { bytes: 1, signed: false, count: 32 };
-    let mut b = b"all".to_vec();
-    b.resize(32, 0);
-    assert_eq!(fixed_text(&string, &b).as_deref(), Some("all"));
-    assert_eq!(fixed_text(&string, &[0; 32]).as_deref(), Some(""));
-    // Bytes after the NUL, a control character, another length: numbers.
-    let mut stray = b.clone();
-    stray[10] = 7;
-    assert_eq!(fixed_text(&string, &stray), None);
-    let mut control = b.clone();
-    control[1] = 9;
-    assert_eq!(fixed_text(&string, &control), None);
-    assert_eq!(fixed_text(&Kind::Int { bytes: 1, signed: false, count: 8 }, &[0; 8]), None);
-    assert_eq!(fixed_text(&Kind::Int { bytes: 2, signed: false, count: 32 }, &[0; 64]), None);
-    assert_eq!(fixed_text_bytes("all", 32).unwrap(), b);
-    assert!(fixed_text_bytes(&"x".repeat(31), 32).is_ok());
-    assert!(fixed_text_bytes(&"x".repeat(32), 32).is_err(), "one NUL at least");
-    assert!(fixed_text_bytes("caf\u{e9}", 32).is_err());
+    let kind = Kind::Text { len: 32 };
+    assert_eq!(type_words(&kind), "Text");
+    assert_eq!(storage_words(&kind), "NUL-terminated text, 32 bytes");
+    assert_eq!(type_words(&Kind::Int { bytes: 1, signed: false, count: 32 }), "Whole number");
+    let bytes = tags::registry::text_bytes("all", 32).unwrap();
+    assert_eq!(tags::registry::text(&bytes), "all");
+    assert_eq!(&bytes[3..], &[0; 29]);
+    assert!(tags::registry::text_bytes(&"x".repeat(31), 32).is_ok());
+    assert!(tags::registry::text_bytes(&"x".repeat(32), 32).is_err());
+    assert!(tags::registry::text_bytes("café", 32).is_err());
 }

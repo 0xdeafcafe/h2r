@@ -9,6 +9,43 @@ use scenario_edit::fixture::{self, META, META_FILE, put, putf};
 use serde_json::json;
 use tags::registry::Registry;
 
+/// The fixture's weapon (slot 2, 0x40 bytes) read with a text field and
+/// the two weapon types as the definitions name them (`item.txt`).
+pub(crate) fn kinds_registry() -> &'static Registry {
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+group weap 0x40
+  0x0 f32 speed
+  0x4 enum16 multiplayer_weapon_type values=none|ctf_flag|oddball_ball|_|juggernaut_powerup
+  0x6 enum16 weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher
+  0x8 pad 0x8
+  0x10 char[32] name
+  0x30 pad 0x10
+",
+        )
+        .unwrap();
+        Registry::build(&schema, &defs)
+    })
+}
+
+/// The weapon's bytes: no multiplayer type, the needler's weapon type and
+/// the name `all`, NUL padded.
+pub(crate) fn kinds_source() -> Vec<u8> {
+    let mut b = crate::app::tag_tests::map();
+    let w = scenario_edit::fixture::META_FILE + 0x1100;
+    b[w + 4..w + 6].copy_from_slice(&0u16.to_le_bytes());
+    b[w + 6..w + 8].copy_from_slice(&2u16.to_le_bytes());
+    let mut name = b"all".to_vec();
+    name.resize(32, 0);
+    b[w + 0x10..w + 0x30].copy_from_slice(&name);
+    b
+}
+
 /// An invented weapon layout: a float, flags, an enum and a block of
 /// (item reference, value) elements; and a scenario layout, so the
 /// scenario tag has one.

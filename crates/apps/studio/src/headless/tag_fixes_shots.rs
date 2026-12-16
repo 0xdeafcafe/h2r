@@ -2,8 +2,8 @@
 //! in `<temp>/studio-frame-shots/tag-fixes/` (`<name>-<w>x<h>.png`):
 //!
 //! - `peek`: the peek card open over the page (`chain_row::peek_card`);
-//! - `name-text`: a 32-byte text field (`u8[32]`, as styl `name`) as one
-//!   text box (`fields::row::fixed_text`);
+//! - `name-text`: a 32-byte text field (`char[32]`, as styl `name`) as one
+//!   text box (`fields::Cx::fixed_text`);
 //! - `status-data`, `status-bytes`: the status bar with a field selected,
 //!   in words on Tag data, with its offset and size on Bytes;
 //! - `weapon-types`: the weapon's `weapon_type` and
@@ -21,47 +21,11 @@ use crate::app::frame::{Link, Scope};
 use crate::app::{Action, App, Doc};
 use crate::script::{Button, Step};
 use map::{FourCC, TagId};
-use tags::registry::Registry;
+use crate::app::tag_tests::{kinds_registry as registry, kinds_source as source};
 
 /// The reference windows.
 const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [1100.0, 760.0]];
 
-/// The fixture's weapon (slot 2, 0x40 bytes) read with a text field and
-/// the two weapon types as the definitions name them (`item.txt`).
-fn registry() -> &'static Registry {
-    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
-    R.get_or_init(|| {
-        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
-        let mut defs = tags::defs::Defs::default();
-        defs.parse_into(
-            "test",
-            "\
-group weap 0x40
-  0x0 f32 speed
-  0x4 enum16 multiplayer_weapon_type values=none|ctf_flag|oddball_ball|_|juggernaut_powerup
-  0x6 enum16 weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher
-  0x8 pad 0x8
-  0x10 u8[32] name
-  0x30 pad 0x10
-",
-        )
-        .unwrap();
-        Registry::build(&schema, &defs)
-    })
-}
-
-/// The weapon's bytes: no multiplayer type, the needler's weapon type and
-/// the name `all`, NUL padded.
-fn source() -> Vec<u8> {
-    let mut b = crate::app::tag_tests::map();
-    let w = scenario_edit::fixture::META_FILE + 0x1100;
-    b[w + 4..w + 6].copy_from_slice(&0u16.to_le_bytes());
-    b[w + 6..w + 8].copy_from_slice(&2u16.to_le_bytes());
-    let mut name = b"all".to_vec();
-    name.resize(32, 0);
-    b[w + 0x10..w + 0x30].copy_from_slice(&name);
-    b
-}
 
 fn weap() -> TagId {
     crate::app::tag_tests::weap_id()

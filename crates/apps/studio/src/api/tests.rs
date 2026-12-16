@@ -1352,6 +1352,34 @@ fn collection_map() -> Vec<u8> {
     bytes
 }
 
+/// Text is a string in both snapshots of a row. A refused write cannot
+/// truncate the name or consume an undo step.
+#[test]
+fn tag_data_reads_and_writes_fixed_text() {
+    use crate::app::tag_tests;
+    let t = Temp::new("fixed-text");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::kinds_source(), tag_tests::kinds_registry());
+    let mut api = Api::new();
+    let tag = format!("{:#010x}", tag_tests::weap_id().0);
+    let name = |api: &mut Api, app: &mut App| {
+        let data = call(api, app, m::TAG_DATA, json!({"tag": tag}));
+        data["fields"].as_array().unwrap().iter().find(|f| f["name"] == "name").unwrap().clone()
+    };
+    let original = name(&mut api, &mut app);
+    assert_eq!(original["kind"], "char[32]");
+    assert_eq!(original["type"], "Text");
+    assert_eq!(original["value"], "all");
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": tag, "path": "name", "value": "guard"}));
+    let changed = name(&mut api, &mut app);
+    assert_eq!(changed["value"], "guard");
+    assert_eq!(changed["file_value"], "all");
+    let long = json!({"tag": tag, "path": "name", "value": "x".repeat(32)});
+    assert!(api.call(&mut app, m::TAG_SET, long).is_err());
+    assert_eq!(name(&mut api, &mut app)["value"], "guard");
+    app.dispatch(Action::Undo);
+    assert_eq!(name(&mut api, &mut app)["value"], "all");
+}
+
 #[test]
 fn tag_fields_describe_root_and_nested_registry_fields() {
     let t = Temp::new("field-rows");

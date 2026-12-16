@@ -711,7 +711,7 @@ fn size_of(f: &Field) -> sheet::Size {
     }
     match &f.kind {
         Kind::Int { count: 0 | 1, .. } | Kind::Float { count: 0 | 1, .. } | Kind::Word | Kind::Unknown { .. } => Size::S,
-        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId => Size::M,
+        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::Text { .. } | Kind::StringId => Size::M,
         _ => Size::L,
     }
 }
@@ -2071,10 +2071,7 @@ impl Cx<'_, '_> {
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
-            // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
-            Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
-                note = self.fixed_text(a, f, &b, *count, value_width.min(sheet::M));
-            }
+            Kind::Text { len } => note = self.fixed_text(a, f, &b, *len, value_width),
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
             }
@@ -2368,35 +2365,43 @@ impl Cx<'_, '_> {
         refused.map(|why| (why, theme::ERROR))
     }
 
-    /// A fixed text field (`row::fixed_text`): one box of its characters,
+    /// A fixed text field (`char[n]`): one box of its characters,
     /// written NUL padded when the typing ends. Text it cannot hold is
     /// refused under the box (the note returned) and nothing is written.
     fn fixed_text(&mut self, a: u32, f: &Field, b: &[u8], count: u32, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let key = (self.tag, a);
-        let current = row::fixed_text(&f.kind, b).unwrap_or_default();
+        let current = tags::registry::text(b);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
         ui.set_next_item_width(width.max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
         let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let typed = text.clone();
-        let refused = row::fixed_text_bytes(&typed, count).err();
-        if (entered || ui.is_item_deactivated_after_edit()) && typed != current {
-            match row::fixed_text_bytes(&typed, count) {
+        let edited = entered || ui.is_item_deactivated_after_edit();
+        let size = text.len();
+        if edited && *text != current {
+            match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
                     self.write(a, bytes, &f.name);
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
-                Err(_) => {
-                    self.st.text.insert(key, current);
+                Err(why) => {
+                    *text = current;
+                    return Some((why, theme::ERROR));
                 }
             }
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert(key, current);
+        } else if active {
+            // The final byte is reserved for the terminator.
+            let counter = format!("{size} / {count}");
+            return Some(match tags::registry::text_bytes(text, count) {
+                Ok(_) => (counter, theme::DIM),
+                Err(why) => (format!("{counter}  {why}"), theme::ERROR),
+            });
+        } else {
+            // Follow undo and edits made elsewhere.
+            *text = current;
         }
-        refused.filter(|_| active).map(|why| (why, theme::ERROR))
+        None
     }
 
     /// A float run: a box each, trimmed at rest (an angle in degrees;

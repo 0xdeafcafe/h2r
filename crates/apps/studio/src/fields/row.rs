@@ -438,6 +438,7 @@ pub fn words(name: &str) -> String {
 /// The type in words, for tooltips, details and `tag.data`.
 pub fn type_words(kind: &Kind) -> &'static str {
     match kind {
+        Kind::Text { .. } => "Text",
         Kind::Int { .. } => "Whole number",
         Kind::Float { hint, .. } => match hint {
             Hint::Plain => "Decimal number",
@@ -756,6 +757,7 @@ pub fn storage_words(kind: &Kind) -> String {
         Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => format!("{bytes}-byte word"),
         Kind::TagRef { .. } => "group word and datum, 8 bytes".to_owned(),
         Kind::Datum { .. } => "datum, 4 bytes".to_owned(),
+        Kind::Text { len } => format!("NUL-terminated text, {len} bytes"),
         Kind::StringId => "string ID, 4 bytes".to_owned(),
         Kind::Block(_) => "count and address, 8 bytes".to_owned(),
         Kind::Data => "length and address, 8 bytes".to_owned(),
@@ -944,7 +946,7 @@ pub fn element_title(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> Opti
         layout
             .fields
             .iter()
-            .find(|f| f.named && matches!(f.kind, Kind::StringId | Kind::TagRef { .. }))
+            .find(|f| f.named && matches!(f.kind, Kind::Text { .. } | Kind::StringId | Kind::TagRef { .. }))
     })?;
     title_text(doc, tag, at, f)
 }
@@ -1102,7 +1104,7 @@ fn noun(kind: &Kind) -> (u8, &'static str, &'static str) {
         Kind::TagRef { .. } | Kind::Datum { .. } => (0, "tag reference", "tag references"),
         Kind::Block(_) => (1, "list", "lists"),
         Kind::Data => (2, "data reference", "data references"),
-        Kind::StringId => (3, "name", "names"),
+        Kind::Text { .. } | Kind::StringId => (3, "name", "names"),
         Kind::Enum { .. } => (4, "choice", "choices"),
         Kind::Flags { .. } => (5, "set of switches", "sets of switches"),
         Kind::Int { .. } => (6, "whole number", "whole numbers"),
@@ -1239,38 +1241,3 @@ fn named(names: &[String], key: &str) -> Value {
 
 #[cfg(test)]
 mod tests;
-
-/// The lengths of Halo's fixed text fields, `string` (32 bytes) and `long
-/// string` (256): a definition writes them as `u8[32]` and `u8[256]`.
-const FIXED_TEXT: [u32; 2] = [32, 256];
-
-/// A fixed text field's characters: a `u8[32]` or `u8[256]` run that holds
-/// printable ASCII up to its first NUL and only NULs after it (all NULs is
-/// empty text). `None` keeps the run as numbers: another length, or bytes
-/// that are not text.
-pub fn fixed_text(kind: &Kind, b: &[u8]) -> Option<String> {
-    let Kind::Int { bytes: 1, signed: false, count } = kind else { return None };
-    if !FIXED_TEXT.contains(count) || b.len() != *count as usize {
-        return None;
-    }
-    let end = b.iter().position(|v| *v == 0).unwrap_or(b.len());
-    let (text, rest) = b.split_at(end);
-    (text.iter().all(|c| (0x20..0x7f).contains(c)) && rest.iter().all(|v| *v == 0))
-        .then(|| text.iter().map(|c| char::from(*c)).collect())
-}
-
-/// The bytes typed text `text` stores as in a fixed text field `count`
-/// long: its characters, then NULs to the end, one NUL at least. Refused:
-/// a character that is not printable ASCII, or text too long.
-pub fn fixed_text_bytes(text: &str, count: u32) -> Result<Vec<u8>, String> {
-    if let Some(c) = text.chars().find(|c| !(' '..='~').contains(c)) {
-        return Err(format!("{c:?} cannot be stored: plain letters, digits and punctuation only"));
-    }
-    let most = count as usize - 1;
-    if text.len() > most {
-        return Err(format!("At most {most} characters"));
-    }
-    let mut out = text.as_bytes().to_vec();
-    out.resize(count as usize, 0);
-    Ok(out)
-}
