@@ -69,6 +69,14 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
+      # make.code runs its generators with Go (crates/apps/studio/src/asset_maker/code.rs,
+      # go_tool): its test and the method sweep's example need `go`, the
+      # repo's Go version (scripts/buck/go.mod).
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        if: startsWith(matrix.name, 'Studio')
+        with:
+          go-version-file: scripts/buck/go.mod
+          cache: false
       - name: Install Rust
         run: scripts/ci/install-rust.sh
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
