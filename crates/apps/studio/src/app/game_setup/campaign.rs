@@ -1,5 +1,5 @@
 //! The Campaigns page of the Game setup document
-//! (docs/apps/studio/game-setup.md, "Campaigns"): a campaign is its missions
+//! (docs/apps/studio/game-campaigns.md): a campaign is its missions
 //! in play order, each a level of any game the store holds (Halo 1, 2 or
 //! 3), with the difficulty it starts on, its skulls, its co-op seats and
 //! where it starts and ends. It is the campaign manifest the game's picker

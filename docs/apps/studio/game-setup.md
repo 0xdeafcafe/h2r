@@ -96,14 +96,17 @@ and the skulls there are. The cards come under **Halo 2 skulls** and
 **Custom skulls**. A card has its on box at its top left, its tier
 (**Gold**, **Silver**, **Custom**) faint at its top right, the skull in
 its tier's colour, bright while it is on, and its name at its foot. The
-cards share the pane's width (at least 124 points each, 92 high, no empty
-strip after the last column), and a name takes two lines before it is
-cut.
+cards share the pane's width (at least 104 points each, 80 high, no empty
+strip after the last column, so the custom skulls start in sight at 900
+by 700), and a name takes two lines before it is cut, whole on hover.
 
 The on box turns the skull on or off; a click anywhere else on the card
 selects it, apart from whether it is on (`ui::game_setup::skull_card`).
-The selected card keeps an accent outline whether it is on or off: it is
-the one the inspector changes. Double-click also turns it on or off.
+On and selected look nothing alike: a skull that is on has its card
+tinted in the accent with an accent edge and a tick; the selected card,
+the one the inspector changes, has a plain light outline whether it is on
+or off. Double-click also turns it on or off. A set name wider than its
+field is whole on hover.
 
 The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
@@ -174,85 +177,17 @@ New and a saved row never drop a changed set or campaign: each waits on
 Save cannot work (a campaign with no mission: `App::setup_save_refusal`,
 the page's own reason), the question says why and offers no Save: its
 first choice goes back to the page with the draft kept (**Return to add a
-mission**, else **Keep editing**), beside **Discard**. With no package
-chosen yet, its Save asks which, as every Save does
+mission**, else **Keep editing**), beside **Discard**.
+
+With no package chosen yet, the question's Save asks which, as every Save does
 (`App::hold_target_save`): the question steps aside for the picker and
 runs once a package is picked, or comes back on Cancel. Clicking the
 row that is open does nothing.
 
 ### Campaigns
 
-A campaign lists its missions in play order. Each mission is a level of
-Halo 1, 2 or 3 from the level catalogue the play path opens from
-(`App::campaign_levels`, `App::level_catalog`): the scanned sources and
-the disc or map opened by hand. A level is in one of three states
-(`campaign::LevelState`, `campaign.levels`' `state`):
-
-| State | Meaning | Action offered |
-|---|---|---|
-| ready | it opens | **Open level** |
-| needs import | its source is not imported yet | **Imports** |
-| missing | no game file Studio has holds it | **Open disc or map…** |
-
-**Add mission…** opens a picker (`ui::game_setup::add_mission_dialog`):
-a search over the level's name, map and game, then the levels to add
-grouped by game (**Halo 1 to add**), each with its map faint and
-**needs import** where so, then **In the campaign**, the missions already
-in it, off, each marked **missing** or **needs import** where so.
-
-A level is in a campaign once, by its map name: the picker and
-`CampaignEdit::Add` share the check (`campaign::mission_taken`). The
-levels are read again when a source opens or closes, when the content
-folder is read again (a disc or map added, a level imported) and when an
-import starts or ends. With no level to add the picker says so in place
-of the search (**No levels to add**, or **No more levels to add** when
-every level is in the campaign) and offers **Open disc or map…** and
-**Imports**, the page where Halo 1 and Halo 3 maps are brought in. Drag
-a row to reorder. A mission whose level does not open is marked
-**Needs import** or **Missing** in the list, in amber, with why as its
-tooltip; the row measures that mark before it fits the name.
-
-With no mission the centre is the page's one prompt: pick a level under
-**Add mission**, or, with no campaign level installed, **Open a disc or
-scenario...**; the inspector is away and the centre takes its rail until
-there is a mission to select (`Studio::game_setup_windows`).
-
-The inspector heads with **Open level** and **Remove**, then sets the
-mission's difficulty, co-op seats, skulls, **Starting location** and
-**Ends at trigger volume** (empty: the level's own end). For a mission
-whose level does not open, one line says which state, with why as its
-tooltip, **Open level** is off with the same reason, and the state's
-action sits beside it. The skulls are one line, how many are on and
-which, and **Choose skulls…**, a picker of all of them under **Gold**
-and **Silver**, ticked while on (`ui::game_setup::mission_skulls_dialog`).
-**Open level** opens the mission's
-level; once it is open the button is **Start level with defaults**, which
-asks for the editor's own game on it (`App::campaign_play`). Neither sends
-the mission's settings, and the tooltip says so
-(`campaign::MISSION_SETTINGS_NOT_SENT`).
-
-**Remove** keeps the whole mission: **Undo Remove** and `campaign.edit`'s
-`undo_remove` put it back in its place with its settings and the
-selection it had (`CampaignEditor::removed`). Edit > Undo and Redo while
-the page is in front take the campaign's own history
-(`CampaignEditor::steps`): every change is a step, the letters typed
-into one field one step, a Remove among them. A
-new campaign nobody has touched is clean: no unsaved mark, nothing to ask
-on close.
-
-The campaign is the manifest the game's picker
-reads ([campaign-picker.md](../../games/h1-runtime/campaign-picker.md)),
-saved at `campaigns/<key>/campaign.toml`. A mission's settings are
-optional `[[level]]` fields (`LevelInfo::check_setup`):
-
-| Field | Value |
-|---|---|
-| `game` | `halo1`, `halo2` or `halo3` |
-| `difficulty` | `easy`, `normal`, `heroic` or `legendary`; none: the player's |
-| `skulls` | skull keys, each once |
-| `coop` | 1 to 4 seats |
-| `start` | a starting location index |
-| `end` | a trigger volume name, up to 31 bytes |
+The Campaigns page is described in [game-campaigns.md](game-campaigns.md):
+the missions, the level states, Add mission and the mission inspector.
 
 ### Game content
 
@@ -309,9 +244,13 @@ Rules) with **Show all**.
 ### Game type page
 
 A row opens one game type (`App::game_type_open`) in the rules editor's
-document (`Doc::Rules`), seen through its lenses. The page offers **Map
-setup** only to a game type that has one, Firefight and Siege
-(`game_script::lenses`; `game_type.status` says which it offers):
+document (`Doc::Rules`), seen through its lenses. The page shows all
+three on every view, so the tabs never move (`game_script::lenses`);
+only Firefight and Siege have a map setup (`game_type.status` says which
+it offers), and any other game type's **Map setup** says it has none,
+with **Open Forge**, where the map's own spawns are set. A map setup
+with no multiplayer map open says what to open, with **Open
+Scenarios…** (`ui::game_setup::map_setup_lens`):
 
 | Lens | Shows | Save writes |
 |---|---|---|
@@ -339,8 +278,10 @@ The page head holds the game type's name and its kind (a built-in
 starter's label `Slayer (built in)` reads **Slayer**, **Built-in game
 type**; an example's **Example game type**; else **Game type**), the
 lenses and **Save**, the primary button only while the lens has unsaved
-changes (`game_script::head`); the Rules toolbar has no Save of its own.
-Under the head a status line says **Unsaved changes** (**Map setup has
+changes (`game_script::head`); the Rules toolbar has no Save of its own
+and keeps to one line, its rarer verbs under **More** when the window
+is too narrow for them beside the game group (`game_script::toolbar`).
+Under the head, on every lens, one quiet status line says **Unsaved changes** (**Map setup has
 unsaved changes**) while there are some, and where Save writes
 (`App::rules_save_place`): **Saves to <file> in <package>** for the opened
 file when it is in the edit target, else **Saves a copy to
@@ -441,7 +382,7 @@ the script's lines up to the error's, numbered, in the code font at 15 points
 (`EXCERPT_SIZE`), a caret under its column. All of it stands in one
 column at most 1200 points wide (`ERROR_W`), so **Go to line** sits
 beside the message; a line longer than the well scrolls sideways in it
-(`theme::code_pane`), with the caret brought into sight when it opens,
+(`theme::code_pane`), with the caret brought to the middle of the well when it opens,
 when the error moves and when the width changes. The lens changes nothing until it builds. A file with
 no presets leaves the list quiet (**None yet**) and asks once, in the
 form's place: **No presets yet** with **New preset** and **Start from…**.
