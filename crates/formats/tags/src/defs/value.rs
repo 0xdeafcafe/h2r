@@ -144,6 +144,7 @@ fn slots(def: &StructDef) -> Arc<[Slot]> {
                     bits: Vec::new(),
                 }),
                 k @ (Kind::Int { .. }
+                | Kind::Text { .. }
                 | Kind::Float { .. }
                 | Kind::RawSize { .. }
                 | Kind::Word
@@ -575,6 +576,14 @@ fn join(path: &str, name: &str) -> String {
 /// Plain values: everything with no fixup.
 fn plain(kind: &Kind, b: &[u8], at: usize) -> Option<Val> {
     Some(match kind {
+        // Keep the converters' byte list, including any bytes after the
+        // first NUL. Only an explicit text edit should clear that tail.
+        Kind::Text { len } => Val::List(
+            b[at..at + *len as usize]
+                .iter()
+                .map(|&v| Val::Int(i64::from(v)))
+                .collect(),
+        ),
         Kind::Int {
             bytes,
             signed,
@@ -871,6 +880,12 @@ fn write_plain(
                 put_int(b, at + k * *bytes as usize, *bytes, *x);
             }
         }
+        (Kind::Text { len }, Val::List(l)) if l.len() == *len as usize => {
+            for (k, x) in l.iter().enumerate() {
+                let Val::Int(x) = x else { return mismatch() };
+                put_int(b, at + k, 1, *x);
+            }
+        }
         (Kind::Float { count: 1 }, Val::Float(x)) => put_u32(b, at, x.to_bits()),
         (Kind::Float { count }, Val::List(l)) if l.len() == *count as usize => {
             for (k, x) in l.iter().enumerate() {
@@ -890,6 +905,7 @@ fn write_plain(
         }
         (
             Kind::Int { .. }
+            | Kind::Text { .. }
             | Kind::Float { .. }
             | Kind::Enum { .. }
             | Kind::Flags { .. }
@@ -1219,6 +1235,7 @@ fn default_val(f: &FieldDef) -> Val {
         }
     };
     match &f.kind {
+        Kind::Text { len } => Val::List(vec![Val::Int(0); *len as usize]),
         Kind::Int { count, .. } => {
             let v = d.and_then(num).unwrap_or(0);
             if *count == 1 {

@@ -30,6 +30,27 @@ use std::sync::{Arc, OnceLock};
 #[cfg(test)]
 mod tests;
 
+/// Read a fixed text field up to its first NUL. Some retail strings have
+/// non-zero bytes after the terminator, which are outside the visible name.
+pub fn text(bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+/// Write printable ASCII, a terminating NUL and enough zeros to fill the field.
+pub fn text_bytes(text: &str, len: u32) -> Result<Vec<u8>, String> {
+    if let Some(c) = text.chars().find(|c| !(' '..='~').contains(c)) {
+        return Err(format!("{c:?} cannot be stored: plain letters, digits and punctuation only"));
+    }
+    let most = len.checked_sub(1).ok_or("No room for a terminator")? as usize;
+    if text.len() > most {
+        return Err(format!("At most {most} characters"));
+    }
+    let mut out = text.as_bytes().to_vec();
+    out.resize(len as usize, 0);
+    Ok(out)
+}
+
 /// Every group's root layout.
 #[derive(Clone, Debug, Default)]
 pub struct Registry {
@@ -108,6 +129,8 @@ impl Field {
 /// A field's type, as an editor shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// One fixed-width text value, including room for the terminating NUL.
+    Text { len: u32 },
     /// `count` integers of 1, 2 or 4 bytes.
     Int { bytes: u8, signed: bool, count: u32 },
     /// `count` IEEE singles, with how to show them.
@@ -165,7 +188,7 @@ impl Kind {
             }
             Kind::TagRef { .. } | Kind::Block(_) | Kind::Data => 8,
             Kind::Bsp => 12,
-            Kind::Pad { len } | Kind::Unknown { len } => *len,
+            Kind::Text { len } | Kind::Pad { len } | Kind::Unknown { len } => *len,
         }
     }
 
@@ -189,6 +212,7 @@ impl Kind {
                 bytes * 8,
                 n(*count)
             ),
+            Kind::Text { len } => format!("char[{len}]"),
             Kind::Float { count, hint } => match hint {
                 Hint::Plain => format!("f32{}", n(*count)),
                 Hint::Angle => format!("angle{}", n(*count)),
@@ -579,10 +603,12 @@ fn merge(
                 continue;
             }
             // Inline words mark non-pointer bytes. They can sit inside a
-            // numeric array (jmad, spas) or span two integers (stem).
+            // plain array (jmad, spas) or span two integers (stem).
             // Check every relocation even when a word comes before it.
             let clash = sfields.range(lo..hi).find(|(o, s)| {
-                if matches!(s, schema::Field::Word) && matches!(f.kind, DefKind::Int { .. }) {
+                if matches!(s, schema::Field::Word)
+                    && matches!(f.kind, DefKind::Int { .. } | DefKind::Text { .. })
+                {
                     return false;
                 }
                 **o != lo || !compatible(&f.kind, s)
@@ -607,6 +633,7 @@ fn merge(
                     signed: *signed,
                     count: *count,
                 },
+                DefKind::Text { len } => Kind::Text { len: *len },
                 DefKind::Float { count } => Kind::Float {
                     count: *count,
                     hint: hint(&f.name, &f.meaning, *count, f.unit),

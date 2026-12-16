@@ -27,7 +27,7 @@ group phys 0x74 align 8
     0x18 f32[3] zx_yz_xx_yy axes=x|y|z
   0x64 u8[8] powered_mass_points_descriptor reserved=1 -- V empty list between the inertia matrix and mass points
   0x6c block mass_points 0x80 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 i16 powered_mass_point_index
     0x22 i16 model_node
     0x24 flags32 flags bits=metallic
