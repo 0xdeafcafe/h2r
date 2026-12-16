@@ -75,10 +75,7 @@ const PATH_MIN: f32 = 120.0;
 /// window. The column grows with its contents and does not scroll alone.
 pub fn page_column(ui: &Ui, id: &str, max_w: f32, body: impl FnOnce()) {
     let w = ui.content_region_avail()[0].min(max_w).max(1.0);
-    ui.child_window(id)
-        .size([w, 0.0])
-        .child_flags(dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y)
-        .build(ui, body);
+    crate::theme::scroll_region(ui, id, [w, 0.0], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y, "the page's column, as tall as it holds", body);
 }
 
 /// A page's header, as the transform editor's: the type glyph and the

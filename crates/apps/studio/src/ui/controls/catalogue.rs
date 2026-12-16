@@ -104,10 +104,7 @@ fn panels(ui: &Ui, column: f32) {
 /// holds, with the pane inset.
 fn kit_pane(ui: &Ui, id: &str, width: f32, body: impl FnOnce()) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
-    ui.child_window(id)
-        .size([width, 0.0])
-        .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-        .build(ui, body);
+    crate::theme::scroll_region(ui, id, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING, "a specimen's pane", body);
 }
 
 /// The widths every data-view specimen is drawn at.

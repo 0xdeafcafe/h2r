@@ -1805,6 +1805,25 @@ fn panel_height(ui: &Ui, reserve: f32) -> f32 {
     (ui.content_region_avail()[1] - reserve).max(four_lines + 2.0 * space().window_padding[1])
 }
 
+/// A region of its own beside a panel's body: a canvas, a column, a rail
+/// or a list that scrolls alone. `size` (0 takes the rest of the row or
+/// column), window `flags` and child `child_flags`; the padding and
+/// background the caller pushed hold, so a flush canvas stays flush.
+/// `_why` says what needs the region, for the reader. Under `ui/` and
+/// `fields/` a child window comes from here or the panel helpers above
+/// (`child_windows_come_from_the_panel_helpers`).
+pub fn scroll_region(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    _why: &str,
+    body: impl FnOnce(),
+) {
+    ui.child_window(id).size(size).flags(flags).child_flags(child_flags).build(ui, body);
+}
+
 /// A child that takes `flags` and no size of its own (a popover that fits
 /// what it holds).
 pub fn flagged_pane(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {

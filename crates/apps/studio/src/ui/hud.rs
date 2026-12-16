@@ -267,10 +267,9 @@ pub fn preview(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, gpu: &mut 
     let zoom = framing.scale(room, PICTURE);
     let size = [PICTURE[0] * zoom, PICTURE[1] * zoom];
     let bar = if size[0] > w { ui.clone_style().scrollbar_size() } else { 0.0 };
-    ui.child_window("##hud-canvas")
-        .size([w, (size[1] + bar).min(room[1])])
-        .flags(controls::framing_flags(framing))
-        .build(ui, || canvas(ui, app, st, gpu, actions, zoom));
+    crate::theme::scroll_region(ui, "##hud-canvas", [w, (size[1] + bar).min(room[1])], controls::framing_flags(framing), dear_imgui_rs::ChildFlags::NONE, "the HUD's canvas", || {
+        canvas(ui, app, st, gpu, actions, zoom)
+    });
     let top = ui.cursor_pos()[1];
     state_panel(ui, &mut state, fonts, app.hud.session.as_ref().and_then(|s| s.hud()));
     st.state_h = ui.cursor_pos()[1] - top;

@@ -1352,6 +1352,7 @@ mod tests {
             ("app/pose.rs", "a quaternion"),
             ("api/pose/mod.rs", "a quaternion"),
             ("app/extract/model.rs", "a matrix's rows"),
+            ("app/pose_backdrop_gpu.rs", "a contact shadow's middle and radii"),
             ("ui/pose/stage.rs", "the alpha mask's clear value"),
             ("director/live/place/kit/human/yard.rs", "positions"),
             ("headless/", "the shots' widths and speeds"),
@@ -1443,8 +1444,9 @@ mod tests {
         check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     }
 
-    /// `theme::panel_body` and `theme::bounded_list` are the only callers of
-    /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
+    /// No `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`: a child
+    /// window comes from `theme` (`panel_body`, `bounded_list`, `placed_pane`,
+    /// `fixed_pane`, or `scroll_region` for a canvas, column or rail of its own).
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
         fn check(file: &Path, found: &mut Vec<String>) {
@@ -1472,7 +1474,7 @@ mod tests {
             check(&src.join(part), &mut found);
         }
         found.sort();
-        assert!(found.is_empty(), "these call child_window; use theme::panel_body or theme::bounded_list:\n{}", found.join("\n"));
+        assert!(found.is_empty(), "these call child_window; use theme::panel_body, theme::bounded_list or theme::scroll_region:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -3069,7 +3071,9 @@ mod tests {
     /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
     /// in plain words: no line break in the text, no full stop at its
     /// end, and short enough to read at a glance. Help that needs more is
-    /// behind a **?** (`ui::states::help`).
+    /// behind a **?** (`ui::states::help`). Data, one value a line (a path,
+    /// then what it holds), goes through `controls::tooltip_data`, which this
+    /// leaves alone.
     #[test]
     fn tooltips_are_one_plain_line() {
         /// The longest tooltip, in characters.

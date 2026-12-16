@@ -68,7 +68,7 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, EDGE]));
-        ui.child_window(id).size([inner[0], body_h]).child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING).build(ui, || {
+        crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
             body();
             let overflows = ui.scroll_max_y() > 1.0;
             more = ui.scroll_max_y() - ui.scroll_y() > 1.0;
@@ -125,11 +125,7 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 6.0]));
-        ui.child_window(id)
-            .size([RAIL - 1.0, h])
-            .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-            .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-            .build(ui, || {
+        crate::theme::scroll_region(ui, id, [RAIL - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
                 let left = ((RAIL - 1.0 - theme::control_h()) * 0.5).round();
                 for (i, item) in items.iter().enumerate() {
                     ui.set_cursor_pos([left, ui.cursor_pos()[1]]);

@@ -134,7 +134,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
                 flags |= ChildFlags::AUTO_RESIZE_Y;
             }
             let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
-            ui.child_window("##card-body").size([w, h]).child_flags(flags).build(ui, body);
+            crate::theme::scroll_region(ui, "##card-body", [w, h], dear_imgui_rs::WindowFlags::empty(), flags, "the card's body", body);
         },
         |_, max| {
             if unmeasured {
