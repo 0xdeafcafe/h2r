@@ -2,8 +2,11 @@
 //! `main.rs` parses itself (docs/apps/cli/help.md).
 
 use anyhow::{Result, bail};
-use cli_help::{Group, Help, Index};
+use cli_help::{Group, Index};
+#[cfg(any(feature = "desktop", test))]
+use cli_help::Help;
 
+#[cfg(any(feature = "desktop", test))]
 const DISC_HELP_SEE: &[&str] = &["docs/runtime/boot.md"];
 
 /// The commands of the full build, grouped by task. The first groups hold
@@ -223,6 +226,7 @@ pub(crate) fn no_command() -> Result<()> {
     bail!("{}", INDEX.render(false))
 }
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static INFO: Help = Help {
     name: "h2 info",
     usage: &["h2 info [DISC]"],
@@ -234,6 +238,7 @@ pub(crate) static INFO: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static LS: Help = Help {
     name: "h2 ls",
     usage: &["h2 ls [DISC]"],
@@ -245,6 +250,7 @@ pub(crate) static LS: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static EXTRACT: Help = Help {
     name: "h2 extract",
     usage: &["h2 extract [DISC] [OUT_DIR] [--force]", "h2 extract-xbe [DISC] [OUT_FILE] [--force]"],
@@ -259,6 +265,7 @@ pub(crate) static EXTRACT: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static DISASM: Help = Help {
     name: "h2 disasm",
     usage: &["h2 disasm [DISC] ADDR [COUNT]"],
@@ -270,6 +277,7 @@ pub(crate) static DISASM: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static ANALYZE: Help = Help {
     name: "h2 analyze",
     usage: &[
@@ -294,6 +302,7 @@ pub(crate) static ANALYZE: Help = Help {
     see: &["docs/recompiler/emit/lift-pruning.md"],
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static FPSTATS: Help = Help {
     name: "h2 fpstats",
     usage: &["h2 fpstats [DISC] [--root ADDR]..."],
@@ -305,6 +314,7 @@ pub(crate) static FPSTATS: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static SYMBOLS: Help = Help {
     name: "h2 symbols",
     usage: &["h2 symbols [DISC] [--list] [--no-xcheck] [--db DIR]"],
@@ -320,6 +330,7 @@ pub(crate) static SYMBOLS: Help = Help {
     see: DISC_HELP_SEE,
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static LIFT: Help = Help {
     name: "h2 lift",
     usage: &["h2 lift [DISC] [--stats] [--histogram] [--dump ADDR]... [--run-entry]"],
@@ -336,6 +347,7 @@ pub(crate) static LIFT: Help = Help {
     see: &["docs/runtime/boot.md"],
 };
 
+#[cfg(any(feature = "desktop", test))]
 pub(crate) static EMIT: Help = Help {
     name: "h2 emit",
     usage: &["h2 emit [DISC] [--out DIR] [--arch TARGET] [--jobs N] [--no-build] [--run-entry]"],
@@ -368,12 +380,14 @@ pub(crate) static EMIT: Help = Help {
     see: &["docs/recompiler/emit/build-cache.md"],
 };
 
+#[cfg(any(feature = "desktop", test))]
 const DISC_ARG: (&str, &[(&str, &str)]) = (
     "DISC",
     &[("DISC", "an .iso or default.xbe (default: $H2_DISC, then the first .iso in disc/)")],
 );
 
 /// The help of a command `main.rs` parses itself.
+#[cfg(any(feature = "desktop", test))]
 pub(crate) fn disc_help(cmd: &str) -> Option<&'static Help> {
     Some(match cmd {
         "info" => &INFO,

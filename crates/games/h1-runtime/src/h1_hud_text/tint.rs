@@ -4,12 +4,16 @@
 //! quads draw with these as the combiner constants of stages 1, 2 and 4
 //! (`hud_native::draw_widget`).
 
-use guest_layout::memory::{GuestMemory, MemFault};
-use h1_contract::hud::{COMPONENT_START, CONTROL_FLAGS};
 use hooks::Builder;
 
+#[cfg(feature = "desktop-runtime")]
+use guest_layout::memory::{GuestMemory, MemFault};
+#[cfg(feature = "desktop-runtime")]
+use h1_contract::hud::{COMPONENT_START, CONTROL_FLAGS};
+#[cfg(feature = "desktop-runtime")]
 use super::{controls::widget_control, flash, mission_hud};
 
+#[cfg(feature = "desktop-runtime")]
 fn colour(mem: &dyn GuestMemory, widget: u32, owner: Option<(u32, u32)>, rows: u32) -> Result<Option<u32>, MemFault> {
     if let Some(colour) = super::weapon::colour(mem, widget, rows, owner)? {
         return Ok(Some(colour));
@@ -41,6 +45,7 @@ fn colour(mem: &dyn GuestMemory, widget: u32, owner: Option<(u32, u32)>, rows: u
     ))))
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn pack(argb: [f32; 4]) -> u32 {
     u32::from_be_bytes(argb.map(|v| (v * 255.0).round() as u8))
 }
