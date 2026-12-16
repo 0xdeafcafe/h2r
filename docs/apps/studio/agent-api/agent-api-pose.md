@@ -37,7 +37,8 @@ case) or index.
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
-| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow}` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky, sky_picked}` |
+| `pose.skies` | `{query?}` | `{groups: [{group, maps}], current}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -102,8 +103,9 @@ case) or index.
   the frame as drawn, the background left out. `parts` is null for the preview. `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
-  `background` is `studio`, `colour` or `transparent`, drawn with the
-  stage's settings for that kind (`pose.background`); `light` is a light
+  `background` is `studio`, `colour`, `sky` or `transparent`, drawn with
+  the stage's settings for that kind (`pose.background`; a sky that does
+  not load is a note); `light` is a light
   preset's id or a saved rig's name (`pose.lights`). Each defaults to the
   stage's own. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
@@ -128,16 +130,25 @@ case) or index.
 - `pose.background` is the Look tab's Background card
   ([pose-studio.md](../pose-studio.md#background)). `kind` is `studio`
   (a floor curving into a backdrop, the character's contact shadow on the
-  floor, cast away from the key light), `colour` or `transparent` (a
-  checker on the stage, alpha 0 in `pose.render`), by name or label.
+  floor, cast away from the key light), `colour`, `sky` (a map's own sky
+  model around the character, by the game's sky stage) or `transparent`
+  (a checker on the stage, alpha 0 in `pose.render`), by name or label.
   `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `stage`, `grey`,
   `white`, `green`, `blue`; `chip` answers the chip it is, null for a
   colour of its own. `floor` and `wall` are the sweep's colours,
   `floor_shown` false leaves the backdrop's colour alone, `shadow` is 0
   to 1. Values clamp; an unknown kind or chip, or a malformed colour, is
-  `INVALID_PARAMS`. `reset` is the stage's own (studio) before the fields.
+  `INVALID_PARAMS`. `sky` is the map whose sky the Sky kind draws, a map
+  of the source in any case (null: the character's own map); `sky_picked`
+  says whether one was picked. `reset` is the stage's own (studio, the
+  character's sky) before the fields.
   Each kind keeps its settings while another shows; not on the undo
   stack. `pose.get`'s `view.background` is this reply.
+- `pose.skies` lists the maps the Sky kind offers as its picker does:
+  `Campaign` (a name led by its mission's number), `Multiplayer` and
+  `Other` (the main menu), each in the source's order, the shared resource
+  maps left out, empty groups dropped; `query` keeps the maps whose names
+  hold all its words. `current` is pose.background's `sky`.
 
 ## Tests
 
@@ -151,7 +162,7 @@ the rest pose read back, a turn as one undo step and its redo, a bone and
 the whole pose reset, the mirror refused for a bone with no side and the
 whole mirror reflecting a turn about z, a preset saved under the data root,
 listed and applied by name in any case, the mouth's weight and its
-refusals, the background set by kind, chip and colour and its refusals, and a render (the PNG only where there is a GPU). The side
+refusals, the background set by kind, chip and colour and its refusals, the skies listed and a sky picked by name, and a render (the PNG only where there is a GPU). The side
 pairing and the mirror's maths are checked on an invented biped skeleton
 in `app/pose_tests.rs`.
 

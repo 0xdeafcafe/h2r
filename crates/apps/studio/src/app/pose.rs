@@ -353,6 +353,11 @@ pub struct PoseStudio {
     pub view: View,
     /// What the character stands against (`app::pose_background`).
     pub background: super::pose_background::Background,
+    /// The map whose sky the Sky background draws; `None` the character's
+    /// own map ([`App::pose_sky_map`]).
+    pub sky: Option<String>,
+    /// The Sky background's map picker (its rows unused: the source's maps).
+    pub skies: Picker<String>,
     /// The stage's light: its rig and the preset or saved rig it came
     /// from (`app::stage_light`).
     pub light: super::stage_light::StageLight,
@@ -721,6 +726,33 @@ impl App {
         }
         self.pose.characters.open = false;
         Ok(self.pose.character.as_ref().expect("just set"))
+    }
+
+    /// The map whose sky the Sky background draws: the one picked
+    /// (`PoseStudio::sky`), else the character's own, else the shown map.
+    pub fn pose_sky_map(&self) -> Option<String> {
+        self.pose
+            .sky
+            .clone()
+            .or_else(|| self.pose.character.as_ref().and_then(|c| c.map.clone()))
+            .or_else(|| self.shown_map_name().map(str::to_owned))
+    }
+
+    /// Picks `map`'s sky for the Sky background (`None`: the character's
+    /// own map's). A map the source has not is refused.
+    pub fn pose_sky_pick(&mut self, map: Option<&str>) -> Result<(), String> {
+        let Some(map) = map else {
+            self.pose.sky = None;
+            return Ok(());
+        };
+        let found = self.maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
+        let found = found.ok_or_else(|| {
+            let groups = super::pose_background::sky_groups(self.maps(), "");
+            let names: Vec<&str> = groups.iter().flat_map(|g| g.1.iter().copied()).collect();
+            format!("{map:?} is no map of the source (one of {})", names.join(", "))
+        })?;
+        self.pose.sky = Some(found);
+        Ok(())
     }
 
     /// The character on the page, or why there is none.

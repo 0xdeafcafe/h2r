@@ -28,7 +28,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use game_render::native_objects_glue::host::{HostObjects, HostPlacement, MapReader, NativeMap, ObjectLight};
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, MapReader, NativeMap, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::TagId;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -41,7 +41,7 @@ use super::pose::Character;
 use super::pose_backdrop_gpu::{self as backdrop, Scene};
 use super::pose_background::{self as bg, Background, Kind};
 use super::stage_light::Rig;
-use crate::viewport::level::Loading;
+use crate::viewport::level::{Loading, SkyLayer};
 
 /// Which renderer drew the stage's picture: what `pose.render` answers as
 /// `quality`.
@@ -208,6 +208,32 @@ impl SceneLayer for CharacterLayer {
     }
 }
 
+/// Where the Sky background's sky is ([`GameStage::sky_route`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SkyRoute {
+    Loading,
+    Ready,
+    Failed(String),
+}
+
+/// What the sky's load reads of `app` for map `map`, taken on the UI
+/// thread (the map, its resource files, the executable's tables), and the
+/// load itself, which finds the scenario's first sky and loads its model.
+fn sky_load(app: &App, map: &str, ctx: &gfx::GfxContext) -> Result<impl FnOnce() -> Result<SkyLayer, String> + Send + 'static, String> {
+    let constants = app.session.sky_constants.clone().map_err(|why| format!("the sky's rows: {why}"))?;
+    let mut native = app.source_native_map(map)?;
+    let files = app.source_map_raw_files(map)?;
+    let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
+    let formats = app.session.stream_formats.clone();
+    let defaults = app.session.object_defaults;
+    let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
+    Ok(move || {
+        let sky = *scenario_edit::scene::scenario_skies(&mut native).first().ok_or("its scenario names no sky")?;
+        let host = HostSky::load(native, files, palettes, formats, sky, constants, &device, &queue)?;
+        Ok(SkyLayer::new(host, &device, defaults))
+    })
+}
+
 /// Where the stage's picture comes from this frame.
 pub(crate) enum Route {
     /// The game's renderer, loaded.
@@ -265,6 +291,11 @@ pub(crate) struct GameStage {
     /// Why the game's picture failed its check: the preview stands in
     /// until [`Self::retry`].
     failed: Option<String>,
+    /// The Sky background's sky: the map it is of and its load.
+    sky: Option<(String, Loading<SkyLayer>)>,
+    /// The loaded sky the next draws put around the character under the
+    /// Sky background ([`Self::sky_route`]).
+    sky_on: Option<Arc<Mutex<SkyLayer>>>,
 }
 
 impl GameStage {
@@ -318,6 +349,43 @@ impl GameStage {
         self.failed = None;
     }
 
+    /// The Sky background's sky of `map` (its scenario's first sky, loaded
+    /// by the game's loader with no game, `HostSky`): its load started off
+    /// the UI thread when the map changed, or, `now`, on the calling
+    /// thread (`pose.render`), then polled. Once loaded, the next draws
+    /// put it around the character.
+    pub(crate) fn sky_route(&mut self, app: &App, map: &str, ctx: &gfx::GfxContext, now: bool) -> SkyRoute {
+        let fresh = self.sky.as_ref().is_none_or(|(m, _)| m != map);
+        if fresh || (now && !matches!(self.sky, Some((_, Loading::Done(_))))) {
+            self.sky_on = None;
+            let load = sky_load(app, map, ctx);
+            let loading = if now {
+                Loading::Done(load.and_then(|load| load()).map(|l| Arc::new(Mutex::new(l))))
+            } else {
+                match load {
+                    Ok(load) => Loading::start(load),
+                    Err(why) => Loading::Done(Err(why)),
+                }
+            };
+            self.sky = Some((map.to_owned(), loading));
+        }
+        let polled = self.sky.as_mut().and_then(|(_, l)| l.poll());
+        match polled {
+            None => SkyRoute::Loading,
+            Some(Ok(layer)) => {
+                self.sky_on = Some(Arc::clone(layer));
+                SkyRoute::Ready
+            }
+            Some(Err(why)) => SkyRoute::Failed(why.clone()),
+        }
+    }
+
+    /// The sky the draws put around the character, by identity (0 for
+    /// none): a picture drawn before the sky loaded is drawn again.
+    pub(crate) fn sky_id(&self) -> usize {
+        self.sky_on.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize)
+    }
+
     /// Draws `model` (its pose) through `layer` at `camera` over
     /// `background`'s clear at `size`, leaving the frame in the renderer's targets
     /// ([`Self::colour`]). `Err` names why nothing of it can draw.
@@ -340,18 +408,21 @@ impl GameStage {
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
         let view = stage_view(camera, size);
-        let frame = LevelFrame {
-            camera: view,
-            opaque: Vec::new(),
-            after_lights: Vec::new(),
-            scene: vec![Arc::clone(layer) as SharedScene],
-            look: look(background.clear()),
-        };
+        // Under the Sky background, the sky's model around the character
+        // ([`Self::sky_route`]), drawn after it by the game's sky stage.
+        let sky = self.sky_on.clone().filter(|_| background.kind == Kind::Sky);
+        let mut scene = vec![Arc::clone(layer) as SharedScene];
+        scene.extend(sky.clone().map(|s| s as SharedScene));
+        let frame = LevelFrame { camera: view, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
         let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
+        let (sky_warming, sky_gaps) = sky.map_or((false, Vec::new()), |s| {
+            let s = lock(&s);
+            (s.warming(), s.gaps().into_iter().map(|g| format!("sky: {g}")).collect())
+        });
         let l = lock(layer);
-        self.warming = l.error.is_none() && l.warming;
+        self.warming = l.error.is_none() && (l.warming || sky_warming);
         if let Some(why) = &l.error {
             return Err(format!("the game's object stage: {why}"));
         }
@@ -359,7 +430,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
+        Ok(Drew { any: l.drew, warming: l.warming || sky_warming, gaps: l.left_out.iter().cloned().chain(sky_gaps).collect(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -398,17 +469,26 @@ impl GameStage {
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
         }
-        let (rgba, ..) = self.read(ctx)?;
         drew.frames = frames;
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
         }
-        drew.covered = covered(&rgba, background);
+        // The character is counted over its clear alone: under a sky, a
+        // frame with no sky ([`bare`]).
+        let counted = bare(background);
+        if counted != background {
+            self.draw(ctx, layer, model, camera, counted, light, size)?;
+        }
+        let (rgba, ..) = self.read(ctx)?;
+        drew.covered = covered(&rgba, counted);
         if drew.covered == 0 {
-            self.explain(ctx, layer, model, camera, background, light, size)?;
+            self.explain(ctx, layer, model, camera, counted, light, size)?;
             // A later frame holds the character: that is the picture.
             let (rgba, ..) = self.read(ctx)?;
-            drew.covered = covered(&rgba, background);
+            drew.covered = covered(&rgba, counted);
+        }
+        if counted != background {
+            self.draw(ctx, layer, model, camera, background, light, size)?;
         }
         if background.kind == Kind::Transparent {
             self.draw(ctx, layer, model, camera, Background::colour([0.0; 3]), light, size)?;
@@ -482,12 +562,21 @@ impl GameStage {
         if self.checked == Some(size) {
             return Ok(());
         }
+        // Under a sky, a frame with none ([`bare`]) is checked, then the
+        // sky's frame drawn again as the last.
+        let counted = bare(background);
+        if counted != background {
+            self.draw(ctx, layer, model, camera, counted, light, size).inspect_err(|why| self.failed = Some(why.clone()))?;
+        }
         let (rgba, _, _) = self.read(ctx).inspect_err(|why| self.failed = Some(why.clone()))?;
-        if covered(&rgba, background) == 0 {
-            if let Err(why) = self.explain(ctx, layer, model, camera, background, light, size) {
+        if covered(&rgba, counted) == 0 {
+            if let Err(why) = self.explain(ctx, layer, model, camera, counted, light, size) {
                 self.failed = Some(why.clone());
                 return Err(why);
             }
+        }
+        if counted != background {
+            self.draw(ctx, layer, model, camera, background, light, size).inspect_err(|why| self.failed = Some(why.clone()))?;
         }
         self.checked = Some(size);
         Ok(())
@@ -607,6 +696,12 @@ impl GameStage {
     }
 }
 
+/// What the character is counted over ([`covered`]): `background`, but
+/// under a sky its clear alone, the sky left out of the frame.
+fn bare(background: Background) -> Background {
+    if background.kind == Kind::Sky { Background::colour(background.clear()) } else { background }
+}
+
 /// The pixels of `rgba` (a frame as drawn, before the backdrop pass) that
 /// are not `background`'s clear: how much of the picture the character
 /// covers.
@@ -684,15 +779,7 @@ impl App {
     /// reads it on a worker thread).
     pub(crate) fn shown_native_map(&self) -> Result<NativeMap, String> {
         if let Some(b) = &self.tag_browse {
-            let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
-            let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
-            let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let reader: Box<dyn MapReader> = Box::new(std::io::BufReader::new(file));
-            return match region {
-                None => map::Map::from_reader(reader),
-                Some((base, len)) => map::Map::from_region(reader, base, len),
-            }
-            .map_err(|e| format!("{}: {e}", path.display()));
+            return self.source_native_map(&b.map);
         }
         let s = self.session.source().ok_or("no scenario is open")?;
         s.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())

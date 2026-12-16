@@ -54,6 +54,7 @@ use stage::*;
 
 const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
+const SKIES: &str = "Skies###pose-skies";
 /// How far the pointer moves before a press on the stage is a drag.
 const SLACK: f32 = 3.0;
 /// How far an Alt-drag on the stage turns the key light, degrees a point.
@@ -122,6 +123,8 @@ struct Drawn {
     view: View,
     size: [u32; 2],
     background: crate::app::pose_background::Background,
+    /// The sky drawn around the character (`GameStage::sky_id`), 0 for none.
+    sky: usize,
     light: crate::app::stage_light::Rig,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
@@ -184,6 +187,9 @@ pub struct PoseUi {
     /// The finished frames drawn in a row for the picture shown
     /// (`stage::SETTLE`): it is kept once there are enough.
     settled: u8,
+    /// The Sky background's line on its card: its sky loading, or why it
+    /// did not load.
+    sky_line: Option<String>,
 }
 
 /// The stage's own texture the backdrop pass draws the game's frame into
@@ -208,6 +214,7 @@ impl Default for PoseUi {
             drawn: None,
             shown: None,
             settled: 0,
+            sky_line: None,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
             light_name: None,
@@ -244,6 +251,12 @@ impl PoseUi {
         self.picture = None;
     }
 
+    /// The Sky line on the Background card, if any.
+    #[cfg(test)]
+    pub(crate) fn sky_line(&self) -> Option<&str> {
+        self.sky_line.as_deref()
+    }
+
     /// The stage's own copy of the game's picture, what the page shows,
     /// read back as RGBA (its alpha as the page draws it), and its size.
     #[cfg(test)]
@@ -265,6 +278,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     }
     characters_dialog(ui, app);
     sounds_dialog(ui, app);
+    skies_dialog(ui, app);
     // The head after the first pick and the dialogs, so it names the
     // character the rest of the page shows this frame.
     head(ui, app);

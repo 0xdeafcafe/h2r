@@ -13,7 +13,7 @@ Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
 `crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters),
 `crates/apps/studio/src/headless/pose_page/lights.rs` (the presets on Chief),
-`crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds behind Chief).
+`crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
 The Pose page puts one character on a stage: pick a biped, vehicle or any
@@ -253,19 +253,21 @@ its settings while another is shown.
 |---|---|---|
 | **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
 | **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
+| **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
 | **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Transparent |
+| Kind switch | Studio, Colour, Sky, Transparent (a menu when the column is too narrow for the tabs) |
 | **Floor** | the floor's swatch and the **Shown** switch: off, the backdrop's colour alone, no floor and no shadow |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
 | **Colour** | the swatch and the chips, wrapping under the swatch in a narrow column; the chosen chip wears the accent's ring |
-| **Reset** (the head) | back to the studio sweep as it comes |
+| **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each named by its map. A line under it says the sky is loading, or why it did not load |
+| **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
-Colour's colour, the sweep's backdrop, the Stage chip under the checker).
+Colour's colour, the sweep's backdrop, the Stage chip under a sky and under the checker).
 The backdrop pass (`app::pose_backdrop_gpu`) then reads the frame's
 colour and depth and writes the stage's texture:
 
@@ -292,6 +294,30 @@ plane at the character's lowest point (`pose_backdrop_gpu::contact_shadow`):
 | Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor |
 
 It is a contact shadow, not the character's silhouette.
+
+### Sky
+
+The Sky kind loads the map's scenario's first sky with the game's loader
+and no game (`HostSky`, the World viewport's sky layer,
+`viewport::level::SkyLayer`), off the UI thread (`GameStage::sky_route`).
+It joins the frame's scene after the character and is drawn by the
+game's sky stage in the `AfterLights` slot, behind the character, placed
+about the camera by its tag's rows. While it loads the character stands
+over the clear.
+
+```text
+ sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load
+       ─► SkyLayer in LevelFrame.scene ─► the frame ─► backdrop pass (kind 3: the frame whole)
+```
+
+The backdrop pass leaves the frame whole: the sky model is the
+background. `covered` and the page's check count the character on a frame
+drawn with no sky (`pose_stage::bare`), then the sky's frame is drawn
+again as the picture. A sky the stage cannot draw is a gap (`sky: ...`),
+and `pose.render` notes a sky that did not load.
+
+The skies are each map's own. Presets of ick's 3D sky come later.
+
 
 `pose.render` checks its picture on the frame as drawn, against the clear
 (`covered`), before the backdrop pass. A Transparent picture is two more
@@ -380,7 +406,7 @@ from it ([Background](#background)).
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
 `pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
-`pose.background`
+`pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
 

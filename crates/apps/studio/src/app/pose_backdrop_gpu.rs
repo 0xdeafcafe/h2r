@@ -29,7 +29,7 @@ struct U {
     eye: vec4<f32>, forward: vec4<f32>, right: vec4<f32>, up: vec4<f32>,
     // the view-space slope per NDC unit across and up, width, height
     lens: vec4<f32>,
-    // kind (0 sweep, 1 colour, 2 checker), floor shown, shadow, floor z
+    // kind (0 sweep, 1 colour, 2 checker, 3 sky), floor shown, shadow, floor z
     kind: vec4<f32>,
     floor: vec4<f32>, wall: vec4<f32>, clear: vec4<f32>,
     // the shadow's middle (x, y), its radius along and across the key
@@ -82,7 +82,9 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
     let z = textureLoad(depth, at, 0);
-    if (z < 0.9999999) {
+    // The character, or under a sky (kind 3) the frame whole: the sky
+    // model is the background.
+    if (z < 0.9999999 || u.kind.x > 2.5) {
         return vec4<f32>(f, 1.0);
     }
     return vec4<f32>(clamp(backdrop(pos.xy) + f - u.clear.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
@@ -113,6 +115,7 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         Kind::Studio => 0.0,
         Kind::Colour => 1.0,
         Kind::Transparent => 2.0,
+        Kind::Sky => 3.0,
     };
     let wall = match background.kind {
         Kind::Colour => background.colour,

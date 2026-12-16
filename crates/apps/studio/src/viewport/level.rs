@@ -390,8 +390,27 @@ fn sky_load(
         let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
         let files = scenario_edit::scene::resource_files(&source);
         let sky = HostSky::load(map, files, palettes, formats, sky, constants, &device, &queue)?;
-        Ok(SkyLayer { sky, device, defaults, started: Instant::now(), error: None, warming: false })
+        Ok(SkyLayer::new(sky, &device, defaults))
     })
+}
+
+impl SkyLayer {
+    /// `sky` (loaded by `HostSky::load`) as a layer of a frame's scene: the
+    /// level's, or the Pose stage's Sky background (`app::pose_stage`).
+    pub(crate) fn new(sky: HostSky, device: &wgpu::Device, defaults: Option<frame_scene::Defaults>) -> Self {
+        SkyLayer { sky, device: device.clone(), defaults, started: Instant::now(), error: None, warming: false }
+    }
+
+    /// What of the sky does not draw here: the model's gaps, and why the
+    /// last frame's stage refused it.
+    pub(crate) fn gaps(&self) -> Vec<String> {
+        self.sky.gaps().iter().cloned().chain(self.error.clone()).collect()
+    }
+
+    /// The last frame's sky pipelines were still compiling.
+    pub(crate) fn warming(&self) -> bool {
+        self.warming
+    }
 }
 
 /// The world's phases as a stage.
