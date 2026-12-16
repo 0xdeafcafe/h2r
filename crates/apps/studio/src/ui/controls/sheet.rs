@@ -7,7 +7,7 @@
 //! trailing slots always stay free for reset and the row menu.
 use std::cell::RefCell;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleVar, TableFlags, Ui};
 
 use crate::theme;
 
@@ -325,7 +325,51 @@ impl Section {
         y + ((band - height) * 0.5).round()
     }
 
-    pub(super) fn draw(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32, band: f32) -> bool {
+    /// Draw in the form's own scroll, including off-screen rows used by
+    /// outline jumps and path tracking. Returns whether to copy the section.
+    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, body: impl FnOnce()) -> bool {
+        theme::section_gap(ui);
+        let _id = ui.push_id(id);
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0];
+        let [side, vertical] = SECTION_PAD;
+        let dots = x + w - side - MENU;
+        // Distinguish the fold from the type filter in the library.
+        let name = format!("{title} section");
+        let label = format!("{name}###card-fold");
+        let toggled = theme::press_box(ui, &label, [(dots - GAP - x).max(1.0), TITLE_H]).0;
+        super::record_shown(super::Kind::Toggle, &label, title);
+        super::name_last_control(&name);
+        let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
+        let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
+        theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
+        let copy = self.title(ui, title, x + 16.0, dots, y);
+        let line = y + TITLE_H - 0.5;
+        theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();
+        ui.set_cursor_screen_pos([x, y + TITLE_H]);
+        if *open {
+            // A single, non-scrolling cell bounds both edges without a
+            // child window. Keep the usual padding for nested list tables.
+            ui.indent_by(side);
+            let pad = ui.push_style_var(StyleVar::CellPadding([0.0, vertical]));
+            let size = [(w - 2.0 * side).max(1.0), 0.0];
+            if let Some(_cell) = ui.begin_table_with_sizing("##section", 1, TableFlags::NO_SAVED_SETTINGS, size, 0.0) {
+                ui.table_next_column();
+                drop(pad);
+                body();
+            }
+            ui.unindent_by(side);
+        } else {
+            ui.dummy([w, 0.0]);
+        }
+        if toggled {
+            *open = !*open;
+        }
+        copy
+    }
+
+    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) -> bool {
+        let band = TITLE_H;
         let mut end = dots - GAP;
         {
             let _caption = theme::push_caption(ui);
