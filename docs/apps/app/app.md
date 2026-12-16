@@ -329,7 +329,13 @@ A normal gameplay frame spans two vblanks, about 33.3 ms.
 The shell's `Pacer` compares elapsed kernel time with elapsed wall time
 after each scheduler slice and each audio-only idle advance. A lead over
 2 ms makes the guest thread sleep for the difference. A lag over 100 ms
-or a pause rebases the clocks. All four Frame Rate choices use the same
+rebases the clocks to a 50 ms lag (`pacing::rebase_keep`), and a pause
+rebases them to none. Guest time moves in jumps the wall clock does not
+see (the idle advance to the next vblank deadline), so a rebase to zero
+lag mid-frame would read the rest of the frame's jumps as a lead and
+sleep a guest that is behind real time. With 50 ms standing, a guest
+behind real time never sleeps, and one that recovers makes up at most
+50 ms before it sleeps again. All four Frame Rate choices use the same
 policy. The explicit benchmark option `--unpaced` selects
 `PacePolicy::Unpaced` and skips these sleeps.
 
@@ -493,7 +499,8 @@ the window thread's own work.
   degenerate sizes.
 - `pacing.rs`: tick conversions, NTSC/60/50 Hz vblank arithmetic and round
   trips, sleep on lead, lead allowance, rebase on lag, reset, a simulated
-  10 s 60 Hz loop staying within the allowance, the rate meter, and the
+  10 s 60 Hz loop staying within the allowance, a 30 Hz frame loop slower
+  than real time never sleeping and one faster sleeping its remainder, the rate meter, and the
   windowed rate (a 1.4 fps producer reads 1.4; old bursts age out).
 - `fps.rs`: `H2_FPS` parsing and default, 30 never self-scheduled, 60 and
   120 redraws a second on the fake display clock, late redraws skip slots,
