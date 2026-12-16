@@ -299,8 +299,9 @@ thread_local! {
     static ICON_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The bold font [`fold`] and the headers push, set by [`load_fonts`].
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
-    /// The caption font the row notes and key caps draw in.
+    /// The 12 pt Mono face for numbers and storage values.
     static CODE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
     static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };

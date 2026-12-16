@@ -689,7 +689,16 @@ const TEXT_BOX: f32 = sheet::M;
 /// **Show empty (n)**.
 const EMPTY_FOLD: usize = 3;
 /// The gap between the boxes of a run.
-const RUN_GAP: f32 = 8.0;
+const RUN_GAP: f32 = sheet::GAP;
+
+/// Keep long arrays within the value column, including fields whose
+/// bytes fail the fixed-text check. Each new line starts at the same x.
+fn run_layout(count: usize, width: f32) -> (usize, f32) {
+    let columns = ((width + RUN_GAP) / (64.0 + RUN_GAP)).floor() as usize;
+    let columns = columns.clamp(1, count.max(1));
+    let each = (width - RUN_GAP * (columns - 1) as f32) / columns as f32;
+    (columns, each.max(1.0))
+}
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
 /// is S ([`sheet::S`], 96); a choice, switches, a name, a colour, a range
@@ -712,7 +721,7 @@ fn empty_list(r: &Row) -> bool {
     matches!(r.field.kind, Kind::Block(_)) && r.list.is_some_and(|l| l.count == 0)
 }
 /// Space between a widget and its unit or chip, in points.
-const GAP: f32 = 8.0;
+const GAP: f32 = sheet::GAP;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
 /// Why a row's **Reset to saved** is off on a field that has its
@@ -1555,8 +1564,9 @@ impl Cx<'_, '_> {
         let below = ui.cursor_screen_pos()[1];
         // Show help and brighten the menu while the row is hot:
         // hovered, selected or with its menu open.
+        let control_y = if place.under { below.max(top + theme::control_h()) } else { top };
         let hot = selected
-            || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, top + theme::control_h()]))
+            || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, control_y + theme::control_h()]))
             || ui.is_popup_open("##row-menu");
         let key = (self.tag, r.address);
         let pinned = self.st.help_pinned == Some(key);
@@ -1584,7 +1594,6 @@ impl Cx<'_, '_> {
             crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
-        let control_y = if place.under { below.max(top + theme::control_h()) } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.trailing = (ui.content_region_avail()[0] - place.w).max(0.0);
         self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot: hot || pinned });
@@ -1658,7 +1667,7 @@ impl Cx<'_, '_> {
     /// Package-only edits reset to disc. An unsaved value normally goes
     /// back to Saved, or to Disc when that is the comparison target.
     fn reset_button(&mut self, r: &Row, at: [f32; 2]) {
-        if !(r.edited || r.saved_edited) || r.read_only.is_some() {
+        if !(r.edited || r.saved_edited) || r.read_only.is_some() || matches!(r.field.kind, Kind::Block(_) | Kind::Data) {
             return;
         }
         let ui = self.ui;
@@ -2043,7 +2052,7 @@ impl Cx<'_, '_> {
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
             // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
             Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
-                note = self.fixed_text(a, f, &b, *count, value_width);
+                note = self.fixed_text(a, f, &b, *count, value_width.min(sheet::M));
             }
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
@@ -2093,6 +2102,7 @@ impl Cx<'_, '_> {
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
+        drop(_numbers);
         if !is_ref {
             self.hover(at, layout, r);
         }
@@ -2105,7 +2115,7 @@ impl Cx<'_, '_> {
         {
             let h = theme::control_h();
             if !row.hot {
-                let y = (row.control_y + (h - ui.text_line_height()) * 0.5).round();
+                let y = (row.top + (h - ui.text_line_height()) * 0.5).round();
                 ui.get_window_draw_list().add_text([row.x + row.grid.help_x(), y], theme::FAINT, theme::icon::EYE);
             }
             let lo = [row.x + row.place.x, row.control_y];
@@ -2297,13 +2307,15 @@ impl Cx<'_, '_> {
                 if signed { sign(u, n) } else { u as i64 }
             })
             .collect();
-        let k = v.len().max(1);
-        let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+        let start = ui.cursor_pos()[0];
+        let (columns, each) = run_layout(v.len(), width);
         let mut out = v.clone();
         let (mut changed, mut seal, mut refused) = (false, false, None);
         for (i, x) in v.iter().enumerate() {
-            if i > 0 {
+            if i % columns != 0 {
                 ui.same_line_with_spacing(0.0, RUN_GAP);
+            } else if i > 0 {
+                ui.set_cursor_pos_x(start);
             }
             let axis = row::axis(f, i);
             let got = sheet::integer(ui, &format!("##v{i}"), *x, each, 0.2, lo, hi, axis);
@@ -2385,11 +2397,13 @@ impl Cx<'_, '_> {
         } else {
             let degrees = hint == Hint::Angle;
             let (speed, precision) = if degrees { (0.5, 2) } else { (0.01, 4) };
-            let k = v.len().max(1);
-            let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+            let start = ui.cursor_pos()[0];
+            let (columns, each) = run_layout(v.len(), width);
             for (i, value) in v.iter_mut().enumerate() {
-                if i > 0 {
+                if i % columns != 0 {
                     ui.same_line_with_spacing(0.0, RUN_GAP);
+                } else if i > 0 {
+                    ui.set_cursor_pos_x(start);
                 }
                 let axis = row::axis(f, i);
                 let mut shown = if degrees { value.to_degrees() } else { *value };
@@ -2465,7 +2479,12 @@ impl Cx<'_, '_> {
             }
         }
         self.after();
-        ui.same_line();
+        let show = ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP;
+        if let Some(row) = self.row && ui.item_rect_max()[0] + show > row.x + row.grid.reset_x {
+            ui.set_cursor_pos_x(row.wx + row.place.x);
+        } else {
+            ui.same_line();
+        }
         if crate::ui::controls::ghost(ui, SHOW_AS, "show-as") {
             self.open_picker(r, picker::What::ShowAs);
         }
@@ -3099,6 +3118,18 @@ mod tests {
         assert_eq!(shifted_index(2, &BlockOp::Remove(3)), Some(2));
         assert_eq!(shifted_index(2, &BlockOp::Add), Some(2));
         assert_eq!(shifted_index(0, &BlockOp::Clear), None);
+    }
+
+    /// An array of numbers wraps before reaching the action slots.
+    #[test]
+    fn tag_data_number_runs_fit_the_control() {
+        assert_eq!(run_layout(3, 280.0), (3, 88.0));
+        assert_eq!(run_layout(2, 184.0), (2, 88.0));
+        for width in [62.0, 96.0, 164.0, 280.0, 560.0] {
+            let (columns, each) = run_layout(32, width);
+            assert!(columns < 32 && each >= 62.0);
+            assert!(each * columns as f32 + RUN_GAP * (columns - 1) as f32 <= width + 0.01);
+        }
     }
 
     /// A long label clips before the summary. Only a stacked form or
