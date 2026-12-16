@@ -446,6 +446,47 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     late.add(Origin::Live, bundle("Later", 10, Some(self::ir(10)))).unwrap();
     m.set_u32(LIST, 101);
     assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &late, &offered).is_none());
+
+    // A store variant is listed by its bundle's id, not its name: "Rush
+    // Pro", with Rush's engine and block, is not Rush, and is appended.
+    let rush = store_of(&["Rush"]);
+    let (_, _) = inject::entries(&rush, &offered, 101);
+    let mut both = store_of(&["Rush"]);
+    both.add(Origin::Live, bundle("Rush Pro", 10, Some(self::ir(1)))).unwrap();
+    let (a, b) = (both.entries()[0].record, both.entries()[1].record);
+    let (a, b) = (GameVariant::from_bytes(&a).unwrap(), GameVariant::from_bytes(&b).unwrap());
+    assert_eq!((a.game_type(), a.ext_block()), (b.game_type(), b.ext_block()), "same engine and block");
+    m.set_u32(LIST, 41);
+    let plan = cv::plan_append(&mut m, GOOF, ENTRIES, &both, &offered).expect("Rush Pro is new");
+    assert_eq!(plan.entries, 1);
+    assert_eq!(plan.listed[0].display, "Rush Pro \u{e007}");
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &rush, &offered).is_none(), "Rush itself is listed");
+}
+
+#[test]
+fn an_append_that_does_not_fit_its_page_writes_nothing() {
+    const PAGE: u32 = 0x8300_0000;
+    let entry = |n: usize| NewEntry {
+        name_id: inject::name_id(0),
+        list_type: 1,
+        pairs: (0..n as u32).map(|s| (s, 1)).collect(),
+        description: inject::DESCRIPTION_BASE,
+    };
+    // Two entries of 0x80 bytes of pairs each, a page of 0x100: the pairs
+    // fit, their entries and the header do not.
+    let batch = [entry(16), entry(16)];
+    let mut m = world(1);
+    let before = m.0.clone();
+    assert_eq!(cv::stage_append(&mut m, GOOF, &batch, PAGE, 0x100), None);
+    assert_eq!(m.0, before, "nothing written, not even the pairs that fit");
+    // Pairs past the page on their own: nothing either.
+    assert_eq!(cv::stage_append(&mut m, GOOF, &[entry(64)], PAGE, 0x100), None);
+    assert_eq!(m.0, before);
+    // Room for all of it: written, the header last, inside the page.
+    let head = cv::stage_append(&mut m, GOOF, &batch, PAGE, 0x200).expect("fits");
+    assert!(head + 0x30 <= PAGE + 0x200);
+    assert_eq!(m.u32(head + BUILTINS), Some(2));
+    assert_eq!(m.u32(PAGE + 0x80), Some(0), "the second entry's pairs, setting 0 first");
 }
 
 #[test]
@@ -684,4 +725,40 @@ fn a_kept_game_variant_takes_its_map_suggestions_and_writes_them_to_its_file() {
     assert!(s.set_maps(&from_live.id(), picked.clone()).unwrap_err().contains("Live preset"));
     assert!(s.set_maps(&"0".repeat(64), picked).unwrap_err().contains("kept here"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_boots_install_binds_its_store_and_live_over_a_plan_registrys() {
+    use std::sync::Arc;
+    // The image build `h2 run` does first makes the lift's profile plans
+    // (`boot::registration::profiles`): their install brings a Live client
+    // that never signs in and no data root, before the boot's. A sign-in on
+    // the boot's client used to fetch from the plan's (no session: "no
+    // player is signed in to Live") into the plan's empty store.
+    let live = || {
+        live_hle::Hle::new(live_hle::LiveConfig {
+            enabled: true,
+            server_url: Some("https://live.example".into()),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    let bound = super::Bound::new();
+    let (plan, boot) = (live(), live());
+    let plan_store = Arc::new(Mutex::new(Store::in_memory()));
+    assert!(bound.bind(Arc::clone(&plan_store), Some(Arc::clone(&plan)), false));
+    let root = tmp("bound");
+    let boot_store = Arc::new(Mutex::new(Store::open(&root).0));
+    assert!(bound.bind(Arc::clone(&boot_store), Some(Arc::clone(&boot)), true));
+    assert!(Arc::ptr_eq(&bound.live().unwrap(), &boot), "the boot's Live is the one read");
+    assert!(Arc::ptr_eq(&bound.store(), &boot_store), "the boot's store is the one filled");
+    // A plan made after the boot changes neither.
+    assert!(!bound.bind(Arc::new(Mutex::new(Store::in_memory())), Some(Arc::clone(&plan)), false));
+    assert!(Arc::ptr_eq(&bound.live().unwrap(), &boot));
+    assert!(Arc::ptr_eq(&bound.store(), &boot_store));
+    // The browser's one install, with no data root, binds what it brings.
+    let browser = super::Bound::new();
+    assert!(browser.bind(Arc::clone(&plan_store), Some(Arc::clone(&boot)), false));
+    assert!(Arc::ptr_eq(&browser.live().unwrap(), &boot));
+    let _ = std::fs::remove_dir_all(root);
 }
