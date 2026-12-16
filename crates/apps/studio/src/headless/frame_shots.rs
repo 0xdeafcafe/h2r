@@ -762,14 +762,14 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     // Package: every row shows, none over another.
     // The first click outside the picker only closes it.
     for _ in 0..2 {
-        if h.scene.items.iter().any(|i| i.label.contains("Enabled packages")) {
+        if h.scene.items.iter().any(|i| i.label.contains("All packages")) {
             break;
         }
         h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
     }
     h.step(&mut app, &Step::Wait(5)).unwrap();
     shot(&mut h, &mut app, &dir, "11-writes-to-menu");
-    let menu_window = h.scene.items.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row").window.clone();
+    let menu_window = h.scene.items.iter().find(|i| i.label.contains("All packages")).expect("the All packages row").window.clone();
     let menu = h.scene.windows.iter().find(|w| w.name == menu_window).expect("the menu").clone();
     let rows: Vec<_> = h
         .scene
@@ -777,7 +777,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .iter()
         .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
         .collect();
-    let stack = rows.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row");
+    let stack = rows.iter().find(|i| i.label.contains("All packages")).expect("the All packages row");
     // A selectable's box reaches half the item spacing (3) past its row.
     assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {

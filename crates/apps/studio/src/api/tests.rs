@@ -2336,8 +2336,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, "campaign-evolved.import" | "campaign-evolved.import.progress")
                     && e.code == code::REFUSED => {}
-            // No edit target is set here; app/ground_tests.rs sets one.
-            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
+            // With no edit target the save goes to Unsorted; the invented
+            // map has no labels placed for the check to pass
+            // (app/ground_tests.rs places them).
+            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))

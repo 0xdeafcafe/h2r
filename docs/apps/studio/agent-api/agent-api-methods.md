@@ -162,7 +162,7 @@ Notes on some:
   picks the window's tab. `rules.set` reaches the text widget even while
   someone is typing in it, and leaves the keyboard where it is.
   `rules.save` and `doc.save {doc: "rules"}` write a `rules` item in the
-  edit target and answer `NO_TARGET` when it is unset. A `path` in
+  edit target (with none, Unsorted, `scratch`). A `path` in
   `rules.save` exports a copy. For a package save, `reload` overrides
   the editor's Reload on save switch.
   `rules.reload` compiles and verifies the text here, queues the blob for
@@ -480,9 +480,10 @@ Notes on some:
   tag opens on. The `tab` param shows a tab and `view` a view of the kind
   tab (a view alone is the kind tab's), each refused naming the ones the
   tag has; the page in front takes the tab when it is the tag's, and the
-  field sheet shows the kind tab's tag view or the form. `scope` is the
-  head's scope chip, `{package, label, reach, maps}` (`reach` its words,
-  `every map (4)`, `maps` null while the index is not ready); `state` is
+  field sheet shows the kind tab's tag view or the form. `scope` is where
+  the tag's saves go, `{package, label, reach, maps}`: `package` and `label`
+  the head's package chip, `reach` where they apply (`every map (4)`, the
+  Save receipt's **Applies to**), `maps` null while the index is not ready; `state` is
   `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
   `read_only` the reason nothing here can be changed, null when it can.
   `path` is the element shown (by field

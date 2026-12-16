@@ -234,10 +234,12 @@ fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
         _ => {}
     }
     if file {
-        let place = match app.rules_save_place() {
-            Some(p) if p.copy => format!("Saves a copy to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
-            Some(p) => format!("Saves to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
-            None => "Save asks which package to keep it in".to_owned(),
+        let p = app.rules_save_place();
+        let in_package = crate::app::patch_store::package_label(&p.package);
+        let place = if p.copy {
+            format!("Saves a copy to {} in {in_package}", p.file)
+        } else {
+            format!("Saves to {} in {in_package}", p.file)
         };
         parts.push((place, theme::DIM));
     }
@@ -656,13 +658,14 @@ fn target_row(ui: &Ui, app: &mut App) {
         Some(_) => if r.dirty() { "Unsaved draft" } else { "Saved" },
         None => if r.dirty() { "Unsaved draft" } else { "Not saved" },
     };
-    let save = match &place {
-        Some(p) if p.copy => format!("Save copy to: {} in {}", p.file, p.package),
-        Some(p) => format!("Save: {} in {}", p.file, p.package),
-        None => "Save: no edit target yet (the first Save asks for a package)".to_owned(),
+    let in_package = crate::app::patch_store::package_label(&place.package);
+    let save = if place.copy {
+        format!("Save copy to: {} in {in_package}", place.file)
+    } else {
+        format!("Save: {} in {in_package}", place.file)
     };
-    let opened = match (&r.path, &place) {
-        (Some(path), Some(p)) if p.copy => format!("Opened from: {}  \u{b7}  ", path.display()),
+    let opened = match &r.path {
+        Some(path) if place.copy => format!("Opened from: {}  \u{b7}  ", path.display()),
         _ => String::new(),
     };
     let colour = if r.dirty() { theme::WARN } else { theme::DIM };

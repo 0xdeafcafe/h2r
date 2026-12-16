@@ -40,7 +40,7 @@ use tags::repo::TagKey;
 
 use super::links::{Link, role_of};
 use super::package_doc::{self, Refusal};
-use super::{Action, App, Doc};
+use super::{App, Doc};
 
 /// The Browser kind that lists the map variants.
 pub const VARIANTS_KIND: &str = "Forge variants";
@@ -1261,8 +1261,9 @@ impl App {
                 }
             }
             ForgeAction::Save => {
-                let Some(target) = self.edit_target() else {
-                    return self.hold_target_save(Action::Forge(ForgeAction::Save));
+                let target = match self.save_package(None) {
+                    Ok(target) => target,
+                    Err(why) => return self.error(why),
                 };
                 match self.save_forge_item(&target) {
                     Ok(path) => self.info(format!("saved {}", path.display())),

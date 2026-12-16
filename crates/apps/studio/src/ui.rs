@@ -2134,9 +2134,7 @@ impl Studio {
             // An exit or a map change: every unsaved edit, one list.
             if app.pending_list().is_some() {
                 pending_edits::draw(ui, app);
-                // A save that waits on a package gives way to the picker;
-                // the list comes back, as it was, once the picker closes.
-                if app.pending().is_none() || app.edits.picker.is_some() {
+                if app.pending().is_none() {
                     ui.close_current_popup();
                 }
                 return;
@@ -2191,7 +2189,7 @@ impl Studio {
             // Edits a package cannot hold: Save would leave them, so the
             // prompt offers Export map... for them (`App::save_to_edit_target`).
             let beyond = match (tool, app.save_target()) {
-                (Surface::Scene, SaveTarget::EditTarget(Some(id))) => {
+                (Surface::Scene, SaveTarget::EditTarget(id)) => {
                     Some((id, app.session.edits_beyond_lines())).filter(|(_, b)| !b.is_empty())
                 }
                 _ => None,
@@ -2212,7 +2210,7 @@ impl Studio {
                 let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
                 let discard = row.button("Discard", Danger);
                 let save = match tool {
-                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
+                    Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)) => {
                         (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
@@ -2239,13 +2237,13 @@ impl Studio {
             });
             if let Some(a) = answer {
                 app.resolve(a);
-                if app.pending().is_none() || app.edits.picker.is_some() {
+                if app.pending().is_none() {
                     ui.close_current_popup();
                 }
             }
         }
 
-        // The first edit's target: a local package, or a new one.
+        // The package picker (the bar's New package...): a local package, or a new one.
         if app.edits.picker.is_some() && !ui.is_popup_open(EDIT_TARGET) {
             ui.open_popup(EDIT_TARGET);
         }
@@ -2255,11 +2253,6 @@ impl Studio {
                 Some(mut picker) => {
                     let width = controls::dialog_width(ui, 400.0);
                     let mut answer = None;
-                    // What waits on the choice: a save, by what it writes.
-                    if let Some(why) = &picker.why {
-                        controls::note(ui, why, None);
-                        ui.spacing();
-                    }
                     let packages = app.local_packages();
                     if !packages.is_empty() {
                         theme::section(ui, "Use a local package");

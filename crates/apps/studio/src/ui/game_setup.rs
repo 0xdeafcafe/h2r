@@ -97,11 +97,11 @@ fn choice(ui: &Ui, labels: &[&str], id: &str, selected: usize) -> Option<usize> 
 
 /// The Save row: the button, off with the reason while the page cannot
 /// be saved (said under the row too: [`save_reason`]). With no edit
-/// target it stays on and asks which package first. The unsaved note is
-/// the heading's ([`page_heading`]).
+/// target it saves to Unsorted. The unsaved note is the heading's
+/// ([`page_heading`]).
 fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
     let why = refusal;
-    let tip = if app.edit_target().is_none() { "Asks which package to save in, then saves" } else { "Save to the edit target" };
+    let tip = if app.edit_target().is_none() { "Save to Unsorted" } else { "Save to the edit target" };
     let label = format!("{} Save###{id}", icon::SAVE);
     let width = controls::action_width(row.ui(), &label, ButtonKind::Primary);
     let clicked = row.item(width, |ui| {
@@ -121,20 +121,14 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Optio
 }
 
 /// Under the Save row: why Save is off, in words rather than only on
-/// hover, and with no package to save in, the choice of one in place.
-fn save_reason(ui: &Ui, app: &App, id: &str, why: Option<&str>, actions: &mut Vec<Action>) {
+/// hover.
+fn save_reason(ui: &Ui, why: Option<&str>) {
     if let Some(why) = why {
         let mut text = why.to_owned();
         if let Some(c) = text.get(..1).map(str::to_uppercase) {
             text.replace_range(..1, &c);
         }
         controls::note(ui, &format!("{} {text}", icon::ALERT), Some(theme::WARN));
-    }
-    if app.edit_target().is_none() {
-        controls::note(ui, "No package to save in: Save asks which, or choose one now", None);
-        if theme::button(ui, &format!("{} Choose package…###{id}-target", icon::PACKAGE), ButtonKind::Secondary) {
-            actions.push(Action::PickEditTarget);
-        }
     }
 }
 
@@ -158,12 +152,13 @@ fn paint_skull(dl: &theme::Paint, c: [f32; 2], r: f32, colour: [f32; 4], on: boo
     }
 }
 
-/// Where Save writes in the edit target, under the Save row. When a
+/// Where Save writes (the edit target, else Unsorted), under the Save row. When a
 /// different set or campaign is saved there, Save is off and the choice
 /// is here: a copy under a free name beside it, or Replace, which names
 /// the one it overwrites.
 fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<&str>, Option<&str>)>, actions: &mut Vec<Action>) -> bool {
     let Some((package, path, taken, copy)) = place else { return false };
+    let package = crate::app::patch_store::package_label(package);
     let (Some(name), Some(copy)) = (taken, copy) else {
         controls::note(ui, &format!("Saves to {path} in {package}"), None);
         return false;
@@ -260,7 +255,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     }
     // Where Save writes: read again when the set, its name or the target
     // changes, not every frame (it reads the package).
-    let target = app.edit_target();
+    let target = Some(app.patch_package(None));
     let key = format!("{target:?}|{}|{:?}", page.set.name, page.source);
     if st.skull_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.skull_place = Some((key, target.as_deref().map(|t| app.skulls_destination(t))));
@@ -278,7 +273,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
             st.skull_place = None;
         }
     });
-    save_reason(ui, app, "skulls-save", own.as_deref(), actions);
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
     if save_place(ui, "skulls-save", Saved::Skulls, place, actions) {
         st.sets = None;
@@ -502,7 +497,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     }
     // Where Save writes: read again when the key, where it came from or
     // the target changes, not every frame (it reads the package).
-    let target = app.edit_target();
+    let target = Some(app.patch_package(None));
     let key = format!("{target:?}|{}|{:?}", e.info.key, e.source);
     if st.campaign_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.campaign_place = Some((key, target.as_deref().map(|t| app.campaign_destination(t))));
@@ -520,7 +515,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
             st.campaign_place = None;
         }
     });
-    save_reason(ui, app, "campaign-save", own.as_deref(), actions);
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
     if save_place(ui, "campaign-save", Saved::Campaign, place, actions) {
         st.campaigns = None;

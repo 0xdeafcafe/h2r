@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::params::vec3;
-use super::tag_fields::{no_target, resolve};
+use super::tag_fields::resolve;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target};
@@ -110,19 +110,9 @@ impl Provider for Interact {
         Some(match method {
             m::CLIPBOARD_GET => Ok(clipboard(app)),
             m::CLIPBOARD_COPY => source(app, &p).and_then(|s| clip(app, ClipAction::Copy(s), true)),
-            m::CLIPBOARD_CUT => source(app, &p).and_then(|s| {
-                if matches!(s, Source::Element { .. } | Source::Elements { .. }) {
-                    no_target(app)?;
-                }
-                clip(app, ClipAction::Cut(s), true)
-            }),
+            m::CLIPBOARD_CUT => source(app, &p).and_then(|s| clip(app, ClipAction::Cut(s), true)),
             m::CLIPBOARD_PASTE => paste(app, &p),
-            m::CLIPBOARD_DUPLICATE => source(app, &p).and_then(|s| {
-                if matches!(s, Source::Element { .. }) {
-                    no_target(app)?;
-                }
-                clip(app, ClipAction::Duplicate(s), false)
-            }),
+            m::CLIPBOARD_DUPLICATE => source(app, &p).and_then(|s| clip(app, ClipAction::Duplicate(s), false)),
             m::CLIPBOARD_CLEAR => {
                 clip(app, ClipAction::Clear, false).map(|_| clipboard(app))
             }
@@ -262,28 +252,23 @@ fn paste(app: &mut App, p: &P) -> Reply {
     let to = match p.opt_str("to")?.unwrap_or("cursor") {
         "cursor" => PasteTo::Cursor(p.opt_vec3("at")?),
         "field" => {
-            no_target(app)?;
             let (tag, path) = tag_path(app, p.0, "field")?;
             PasteTo::Field { tag, path }
         }
         "element" => {
-            no_target(app)?;
             let (tag, path) = tag_path(app, p.0, "element")?;
             PasteTo::Element { tag, path }
         }
         "after" => {
-            no_target(app)?;
             let (tag, path) = tag_path(app, p.0, "element")?;
             let (list, index) = crate::app::interact::split_element(&path).map_err(bad)?;
             PasteTo::Element { tag, path: format!("{list}[{}]", index + 1) }
         }
         "over" => {
-            no_target(app)?;
             let (tag, path) = tag_path(app, p.0, "element")?;
             PasteTo::Over { tag, path }
         }
         "fields" => {
-            no_target(app)?;
             let (tag, element) = tag_path(app, p.0, "fields")?;
             let system = p.opt_str("text")?.map(str::to_owned);
             if p.get("review").and_then(Value::as_bool).unwrap_or(false) {
@@ -389,7 +374,6 @@ fn drop_apply(app: &mut App, p: &P) -> Reply {
         return Err(err(code::REFUSED, why));
     }
     if matches!(target, Target::Field { .. } | Target::List { .. } | Target::Element { .. }) {
-        no_target(app)?;
     }
     let did = perform(app, Action::Drop { payload, target }, p.bool("discard")?)?;
     Ok(json!({"did": did}))

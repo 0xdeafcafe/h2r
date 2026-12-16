@@ -321,7 +321,7 @@ The journal writes each `set` line with a `from`: the value the file held
 a map that holds another value keeps it and the receipt says why. The write
 target is one package; with none chosen it is `scratch`, made on the first
 write (`App::patch_package`), and no picker asks first. Saving a variant, a
-script or a voice line still asks for a package.
+script or a voice line goes there too (`App::save_package`).
 
 #### Taking from a converted level
 

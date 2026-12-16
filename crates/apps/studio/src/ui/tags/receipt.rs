@@ -14,6 +14,8 @@ use std::path::PathBuf;
 
 use dear_imgui_rs::Ui;
 
+use crate::app::frame::Scope;
+use crate::app::graph::Address;
 use crate::app::tag_changes::SaveReceipt;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
@@ -59,10 +61,11 @@ pub enum Act {
 }
 
 /// The receipt as lines (module docs): what each count says and offers.
-pub fn receipt_lines(r: &SaveReceipt) -> Vec<(&'static str, String, Act)> {
+/// `name` is the package's display name (`App::package_name`).
+pub fn receipt_lines(r: &SaveReceipt, name: &str) -> Vec<(&'static str, String, Act)> {
     let mut out = Vec::new();
     if r.applied > 0 || r.clean() {
-        out.push(("ok", format!("{} Saved {} to {} \u{b7} {}", theme::icon::CHECK, changes(r.applied), r.package, r.reach), Act::None));
+        out.push(("ok", format!("{} Saved {} to {}", theme::icon::CHECK, changes(r.applied), name), Act::None));
     }
     if !r.skipped.is_empty() {
         out.push(("warn", format!("{} {} skipped: {}", theme::icon::SKIP_FORWARD, r.skipped.len(), r.skipped.join("; ")), Act::Show));
@@ -166,14 +169,54 @@ fn shared(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
     }
 }
 
+/// **Applies to: this map (lockout) ▾**: where the tag's saves apply, in
+/// words, with the other choice in its menu. A pick moves what this
+/// package saved for the tag to the other reach, and the tag's next saves
+/// follow it. The tag in front, where it was reached from and the reach
+/// picked, when one was.
+fn applies_to(ui: &Ui, app: &mut App) -> Option<(::tags::repo::TagKey, Scope, Scope)> {
+    let link = app.frame.chain.current()?;
+    let (address, scope) = (link.address.clone(), link.scope.clone());
+    let Address::Tag { key, .. } = &address else { return None };
+    let maps = app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len());
+    let here = match &scope {
+        Scope::Level(m) => Some(m.clone()),
+        Scope::Everywhere => app.loaded_map().map(str::to_owned),
+    };
+    let text = format!("Applies to: {}", crate::app::changes::applies_words(&scope, maps));
+    let mut rows = Vec::new();
+    if let Some(m) = &here {
+        let level = Scope::Level(m.clone());
+        rows.push(
+            controls::MenuItem::new(level.clone(), "tag-reach-level", theme::icon::MAP, capitalise(&crate::app::changes::applies_words(&level, maps)), "Its saves change this map's tag alone")
+                .current(scope == level)
+                .row(),
+        );
+    }
+    rows.push(
+        controls::MenuItem::new(Scope::Everywhere, "tag-reach-all", theme::icon::LAYERS, capitalise(&crate::app::changes::applies_words(&Scope::Everywhere, maps)), "Its saves change the tag on every map that holds it")
+            .current(scope == Scope::Everywhere)
+            .row(),
+    );
+    let picked = controls::rich_menu(ui, &text, "tag-receipt-reach", "Where this tag's saves apply", || rows)?;
+    (picked != scope).then(|| (key.clone(), scope, picked))
+}
+
+/// `every map (3)` as a menu row starts it: `Every map (3)`.
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
+}
+
 fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     let Some(r) = app.save_receipt().cloned() else { return };
     if st.bands.closed.as_ref() == Some(&r) {
         return;
     }
-    let lines = receipt_lines(&r);
+    let lines = receipt_lines(&r, &app.package_name(&r.package));
     let mut act = None;
     let mut close = false;
+    let mut reach = None;
     band(ui, || {
         for (i, (tone, words, a)) in lines.iter().enumerate() {
             let _id = ui.push_id(i as i32);
@@ -197,10 +240,25 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
                 }
             }
         }
+        if r.applied > 0
+            && let Some(next) = applies_to(ui, app)
+        {
+            reach = Some(next);
+        }
+        if r.applied > 0 {
+            ui.same_line();
+        }
         if controls::ghost(ui, "Close", "tag-receipt-close") {
             close = true;
         }
     });
+    if let Some((key, from, to)) = reach {
+        let tag = ::workspace::edits::key_text(&key);
+        match app.reach_saved(&r.package, &tag, &crate::app::changes::scope_maps(&from), crate::app::changes::scope_maps(&to)) {
+            Ok(_) => st.set_scope(app, &key, to),
+            Err(e) => app.error(e),
+        }
+    }
     match act {
         Some(Act::Show) => {
             st.changes_view.only = Some(super::changes::Only::Skipped);
@@ -234,14 +292,16 @@ mod tests {
             failed: Vec::new(),
             elsewhere: vec!["also changed by tag-a (2)".into()],
         };
-        let lines = receipt_lines(&r);
-        assert_eq!(lines[0].1, format!("{} Saved 12 changes to tag-b \u{b7} this map only", theme::icon::CHECK));
+        let lines = receipt_lines(&r, "tag-b");
+        assert_eq!(lines[0].1, format!("{} Saved 12 changes to tag-b", theme::icon::CHECK));
+        let unsorted = SaveReceipt { package: crate::app::patch_store::SCRATCH.into(), applied: 1, ..SaveReceipt::default() };
+        assert_eq!(receipt_lines(&unsorted, "Unsorted")[0].1, format!("{} Saved 1 change to Unsorted", theme::icon::CHECK));
         assert_eq!((lines[1].0, &lines[1].2), ("warn", &Act::Show));
         assert!(lines[2].1.starts_with(&format!("{} 2 need Export map", theme::icon::ALERT_TRIANGLE)));
         assert_eq!(lines[2].2, Act::ExportMap);
         assert_eq!(lines[3], ("faint", "also changed by tag-a (2)".to_owned(), Act::None));
         let failed = SaveReceipt { package: "p".into(), failed: vec!["writing p: disk full".into()], ..SaveReceipt::default() };
-        let lines = receipt_lines(&failed);
+        let lines = receipt_lines(&failed, "p");
         assert_eq!(lines.len(), 1, "nothing applied: no Saved line: {lines:?}");
         assert_eq!(lines[0].2, Act::SaveAgain);
     }

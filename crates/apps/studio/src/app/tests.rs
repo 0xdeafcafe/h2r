@@ -797,7 +797,7 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
     assert_eq!(app.save_target(), SaveTarget::Nothing);
     app.dispatch(Action::OpenSource(map));
     move_flag(&mut app, 7.0);
-    assert_eq!(app.save_target(), SaveTarget::EditTarget(Some("scratch".into())));
+    assert_eq!(app.save_target(), SaveTarget::EditTarget("scratch".into()));
     app.dispatch(Action::Save);
     assert!(app.edits.picker.is_none(), "nothing was asked");
     assert!(app.is_dirty());
@@ -840,7 +840,7 @@ fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
     move_flag(&mut app, 7.0);
-    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+    let SaveTarget::EditTarget(id) = app.save_target() else {
         panic!("a disc map saves to the edit target: {:?}", app.save_target());
     };
 

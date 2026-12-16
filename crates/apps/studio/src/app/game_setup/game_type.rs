@@ -72,11 +72,11 @@ pub struct GameTypePage {
     pub held: Option<Held>,
     /// Where the script's Save writes, by the target, file and title it
     /// was worked out for ([`App::rules_save_place`]).
-    save_place: Option<(String, Option<RulesPlace>)>,
+    save_place: Option<(String, RulesPlace)>,
 }
 
-/// Where the script's Save writes ([`App::rules_save_place`]): the edit
-/// target and the file in it. `copy` when the script was read from
+/// Where the script's Save writes ([`App::rules_save_place`]): the save
+/// package and the file in it. `copy` when the script was read from
 /// somewhere else (another package, a file outside the packages), so the
 /// header shows **Opened from** and **Save copy to** apart.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -206,36 +206,34 @@ impl App {
     }
 
     /// Where the script's Save writes (`App::save_rules_item`): the opened
-    /// file when it is in the edit target, else a new `rules/<name>` there
-    /// (a copy when it was read from elsewhere). `None` with no target.
-    /// Worked out again only when the target, the file or the title
-    /// changes: it reads the packages.
-    pub fn rules_save_place(&mut self) -> Option<RulesPlace> {
-        let target = self.edit_target();
-        let key = format!("{target:?}|{:?}|{}", self.rules.path, self.rules.save_name());
+    /// file when it is in the save package (the edit target, else Unsorted,
+    /// `App::save_package`), else a new `rules/<name>` there (a copy when it
+    /// was read from elsewhere). Worked out again only when the target, the
+    /// file or the title changes: it reads the packages.
+    pub fn rules_save_place(&mut self) -> RulesPlace {
+        let package = self.patch_package(None);
+        let key = format!("{package}|{:?}|{}", self.rules.path, self.rules.save_name());
         if let Some((k, place)) = &self.game_setup.game_type.save_place
             && *k == key
         {
             return place.clone();
         }
-        let place = target.map(|package| {
-            let dir = crate::app::sound_import::package_dir(&self.data_root(), &package).ok();
-            match (&self.rules.path, dir) {
-                (Some(path), Some(dir)) if path.starts_with(&dir) => {
-                    let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
-                    RulesPlace { package, file, copy: false }
-                }
-                (opened, _) => {
-                    let name = rules_edit::script_file_name(&self.rules.save_name());
-                    let name = if name.contains("..") || name.contains(':') {
-                        format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.save_name()))
-                    } else {
-                        name
-                    };
-                    RulesPlace { package, file: format!("rules/{name}"), copy: opened.is_some() }
-                }
+        let dir = crate::app::sound_import::package_dir(&self.data_root(), &package).ok();
+        let place = match (&self.rules.path, dir) {
+            (Some(path), Some(dir)) if path.starts_with(&dir) => {
+                let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
+                RulesPlace { package, file, copy: false }
             }
-        });
+            (opened, _) => {
+                let name = rules_edit::script_file_name(&self.rules.save_name());
+                let name = if name.contains("..") || name.contains(':') {
+                    format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.save_name()))
+                } else {
+                    name
+                };
+                RulesPlace { package, file: format!("rules/{name}"), copy: opened.is_some() }
+            }
+        };
         self.game_setup.game_type.save_place = Some((key, place.clone()));
         place
     }
@@ -284,7 +282,7 @@ impl App {
         match lens {
             Lens::Rules | Lens::Presets => {
                 self.presets_flush()?;
-                let target = self.edit_target().ok_or_else(|| crate::app::edit_target::NO_TARGET.to_owned())?;
+                let target = self.save_package(None)?;
                 let path = self.save_rules_item(&target).map_err(|e| e.to_string())?;
                 Ok(format!("saved {}", path.display()))
             }

@@ -10,7 +10,7 @@ use crate::app::assets::CopyRefusal;
 
 pub(super) const SAVE: MethodDef = def(
     m::ANIM_SAVE,
-    "Save an animation document as a map-scoped animation item of the edit target or an explicit local package. With neither, answers NO_TARGET. A document opened on a source clip replaces that clip. A new or duplicated document needs an action",
+    "Save an animation document as a map-scoped animation item of the edit target or an explicit local package. With neither, Unsorted (`scratch`). A document opened on a source clip replaces that clip. A new or duplicated document needs an action",
     r#"{"doc":"integer","package?":"string (defaults to the edit target)","mode?":"string (default any for a new clip)","class?":"string (default any for a new clip)","weapon_type?":"string (default any for a new clip)","action?":"string (required for a new or duplicated clip)"}"#,
     r#"{"doc":"integer","package":"string","tag":"string (tag:jmad:<path>)","map":"string","source":"string (relative to package)","item":"integer"}"#,
     r#"{"doc":1,"package":"mine","action":"wave"}"#,

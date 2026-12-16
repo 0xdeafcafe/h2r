@@ -55,7 +55,7 @@ pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
 }
 
 /// The write target's patches, under a section head naming the package,
-/// the count and, at its right, what they reach (`Scratch 5 ── 1 map`):
+/// the count and, at its right, what they reach (`Unsorted 5 ── 1 map`):
 /// each a drawer row of the tag's type glyph, its name, the field and the
 /// change, where it applies, then **Maps…** (the picker), **Revert** and
 /// its switch. `quiet` (rows drawn above)
@@ -63,8 +63,7 @@ pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
 /// nothing.
 pub(super) fn section(ui: &Ui, app: &mut App, quiet: bool) {
     let view = app.patch_view();
-    let mut name = view.package.chars();
-    let name: String = name.next().map_or_else(String::new, |c| c.to_uppercase().chain(name).collect());
+    let name = app.working_summary().name;
     let reach = if view.receipt.is_empty() { "0 maps" } else { view.receipt.as_str() };
     drawer::section_note(ui, &name, (!view.rows.is_empty()).then_some(view.rows.len()), reach);
     if let Some(e) = &view.error {

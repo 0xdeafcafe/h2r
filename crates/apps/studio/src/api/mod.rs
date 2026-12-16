@@ -512,7 +512,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_TARGET,
-        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it answer NO_TARGET",
+        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it write to Unsorted (`scratch`) and answer `package: \"scratch\"`",
         r#"{"id?":"string","clear?":"boolean"}"#,
         r#"{"target":"string|null","name?":"string","dir?":"string","stale?":"string","why?":"string"}"#,
         r#"{"id":"kit-test"}"#,
@@ -764,7 +764,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edits in the edit target as patches",
+        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
         r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,

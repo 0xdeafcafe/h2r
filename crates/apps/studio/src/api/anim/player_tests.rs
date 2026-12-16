@@ -289,11 +289,11 @@ fn port_maps_nodes_by_name_and_makes_a_clip_the_player_lists() {
         list["animations"].as_array().unwrap().iter().any(|a| a["name"].as_str().is_some_and(|n| n.contains("idle_ported"))),
         "{list}"
     );
-    // Saving needs a package: none is the edit target here.
-    assert_eq!(
-        code_of(api.call(&mut app, m::ANIM_PORT, json!({"from": GRAPH, "to": GRAPH, "animations": [IDLE], "save": true}))),
-        code::NO_TARGET
-    );
+    // No edit target here: a save goes to Unsorted (`scratch`); nothing asks.
+    let saved = call(&mut api, &mut app, m::ANIM_PORT, json!({"from": GRAPH, "to": GRAPH, "animations": [IDLE], "save": true}));
+    assert_eq!(saved["package"], "scratch", "{saved}");
+    assert!(saved["clips"][0]["saved"].is_string(), "{saved}");
+    assert!(app.data_root().join("packages/scratch/package.toml").is_file());
     assert_eq!(
         code_of(api.call(&mut app, m::ANIM_PORT, json!({"from": GRAPH, "to": GRAPH, "animations": []}))),
         code::REFUSED

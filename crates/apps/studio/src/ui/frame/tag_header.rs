@@ -100,7 +100,7 @@ pub(crate) fn scope_json(app: &mut App, id: map::TagId) -> serde_json::Value {
     let Some(a) = app.tag_address(id) else { return serde_json::Value::Null };
     let maps = app.index().ok().and_then(|ix| ix.reach(&a)).map(|m| m.len());
     let package = app.write_target_name();
-    let label = crate::app::patch_store::package_label(&package).to_owned();
+    let label = app.package_name(&package);
     let Address::Tag { key, .. } = &a else { return serde_json::Value::Null };
     let front = app
         .frame
@@ -449,7 +449,7 @@ impl Studio {
         // Where edits go, and what is unsaved.
         let maps = app.index().ok().and_then(|ix| ix.reach(&l.address)).map(|m| m.len());
         let package_id = app.write_target_name();
-        let package = crate::app::patch_store::package_label(&package_id).to_owned();
+        let package = app.package_name(&package_id);
         // A browsed map's edit is saved over that map alone.
         let scope = app.browsing().map_or_else(|| l.scope.clone(), |m| Scope::Level(m.to_owned()));
         let target = writes(entry.as_ref().map(|t| &t.access), &scope, maps);
@@ -475,8 +475,10 @@ impl Studio {
             None => group.clone(),
         };
         let kind_chip = Chip { fill: soft(ink), edge: None, dot: None, glyph: None, text: &kind_text, chevron: false };
+        // The chip names the package alone: where a save applies (this map
+        // or every map) is said on the Save receipt (`ui/tags/receipt.rs`).
         let scope_text = match &target {
-            Writes::To(reach) => format!("{package} \u{b7} {reach}"),
+            Writes::To(_) => format!("Package: {package}"),
             Writes::ReadOnly(_) => "Read only".to_owned(),
         };
         let scope_chip = match &target {
@@ -554,7 +556,7 @@ impl Studio {
         let scope_clicked = scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w);
         let scope_rect = controls::popup_anchor::last_item_rect(ui);
         match &target {
-            Writes::To(_) => ui.set_item_tooltip(format!("Edits go to {scope_text}. Click to change where")),
+            Writes::To(_) => ui.set_item_tooltip(format!("Saves go to {package}. Click to choose another package")),
             Writes::ReadOnly(why) => ui.set_item_tooltip(why),
         }
         self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], scope_text.clone()));
@@ -643,7 +645,7 @@ impl Studio {
         controls::record(controls::Kind::Action, &save);
         off.end();
         if !none && ui.is_item_hovered() {
-            ui.tooltip_text(keys::tip(&format!("Save to {scope_text}"), "save"));
+            ui.tooltip_text(keys::tip(&format!("Save to {package}"), "save"));
         }
         if pressed {
             app.dispatch(Action::Save);
@@ -654,7 +656,7 @@ impl Studio {
 
         // The scope menu, hung from the chip, and the actions' dialogs.
         if editable {
-            self.scope_menu(ui, app, key, &scope, maps, &package_id);
+            self.scope_menu(ui, app, &package_id);
         }
         crate::ui::bring::dialog(ui, app);
         self.tag_action_dialogs(ui, app, entry.as_ref(), actions);
@@ -662,47 +664,26 @@ impl Studio {
         self.tags.drawn.bottom = sy + head.height;
     }
 
-    /// The scope chip's menu: where edits reach (this map only, or every
-    /// map that has the tag) and the package they are kept in, with a new
-    /// one; a line on where the map file stands.
-    fn scope_menu(&mut self, ui: &Ui, app: &mut App, key: &tags::repo::TagKey, scope: &Scope, maps: Option<usize>, package: &str) {
+    /// The package chip's menu: the package saves go to (Unsorted, the
+    /// other local packages, a new one). Where a save applies is the Save
+    /// receipt's (`ui/tags/receipt.rs`), not this chip's.
+    fn scope_menu(&mut self, ui: &Ui, app: &mut App, package: &str) {
         let Some(_menu) = controls::begin_popup_below(ui, SCOPE_MENU) else { return };
         #[derive(Clone)]
         enum Pick {
-            Reach(Scope),
             Scratch,
             Package(String),
             NewPackage,
         }
-        let here = app.browsing().map(str::to_owned).or_else(|| app.loaded_map().map(str::to_owned));
-        let mut rows = vec![controls::MenuRow::group("Reach")];
-        let level = match (scope, &here) {
-            (Scope::Level(m), _) => Some(m.clone()),
-            (Scope::Everywhere, m) => m.clone(),
-        };
-        if let Some(m) = &level {
-            rows.push(
-                controls::MenuItem::new(Pick::Reach(Scope::Level(m.clone())), "tag-scope-level", icon::MAP, format!("{m} only"), "")
-                    .current(matches!(scope, Scope::Level(_)))
-                    .row(),
-            );
-        }
-        let every = reach_words(&Scope::Everywhere, maps);
-        let browsed = app.browsing().is_some();
-        rows.push(
-            controls::MenuItem::new(Pick::Reach(Scope::Everywhere), "tag-scope-all", icon::LAYERS, capitalise(&every), "")
-                .current(matches!(scope, Scope::Everywhere))
-                .off(browsed.then_some("A browsed map's edits are saved over that map alone"))
+        let scratch = crate::app::patch_store::SCRATCH;
+        let mut rows = vec![
+            controls::MenuRow::group("Package"),
+            controls::MenuItem::new(Pick::Scratch, "tag-scope-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Saves with no package chosen")
+                .current(package == scratch)
                 .row(),
-        );
-        rows.push(controls::MenuRow::group("Package"));
-        rows.push(
-            controls::MenuItem::new(Pick::Scratch, "tag-scope-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "")
-                .current(package == crate::app::patch_store::SCRATCH)
-                .row(),
-        );
+        ];
         for (pid, label) in app.local_packages() {
-            if pid == crate::app::patch_store::SCRATCH {
+            if pid == scratch {
                 continue;
             }
             let on = pid == package;
@@ -712,11 +693,10 @@ impl Studio {
         let picked = controls::rich_rows(ui, &rows, false);
         {
             let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
-            ui.text_colored(theme::FAINT, "Changes are kept in a package. The map file is not touched until Export.");
+            ui.text_colored(theme::FAINT, "Saves go to this package. The map file is not touched until Export.");
         }
         match picked {
-            Some(Pick::Reach(next)) if next != *scope => self.tags.set_scope(app, key, next),
-            Some(Pick::Scratch) if package != crate::app::patch_store::SCRATCH => {
+            Some(Pick::Scratch) if package != scratch => {
                 let data = app.data_root();
                 match crate::app::package_doc::edit_target(&data, None, true) {
                     Ok(_) => app.packages_changed(),
@@ -730,12 +710,6 @@ impl Studio {
             _ => {}
         }
     }
-}
-
-/// `every map (3)` as a menu row starts it: `Every map (3)`.
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// The link in front shows `lens`.

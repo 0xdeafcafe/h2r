@@ -677,7 +677,7 @@ nothing of the service.
 
 **`voice.commit {tag, package?, class?, from?}`** adds a saved line
 (`from`, else the last one made, by `voice.say` or `voice.clone.say`) to
-`package` (default the edit target; `NO_TARGET` with none) as a `sound` item
+`package` (default the edit target; with none, Unsorted, `scratch`) as a `sound` item
 that writes the `snd!` `tag`. The WAV is copied in unchanged and the
 package's build encodes it, the way `import.sound` does (its reply, with
 `class` as there). A `from` inside a character's `dataset` or `model`
@@ -822,8 +822,8 @@ again, or `ids` (a done row too, asking the model again, not the cache).
 **`voice.batch.save {ids?, repo?, package?, replace?}`** saves done rows
 as `sound` items in the edit target or an explicit `package`. A row's
 `tag` or `clip` identifies the item to add or update. A row with neither
-fails with a reason. With neither a target nor a destination the call
-answers `NO_TARGET`. An explicit `repo` exports untagged rows to
+fails with a reason. With neither a target nor a destination the rows go
+to Unsorted (`scratch`), and the reply names it as `package`. An explicit `repo` exports untagged rows to
 `content/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.
 
@@ -849,7 +849,7 @@ way round.
 | `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | Three takes, each from another dataset reference at its own pace, said one per frame (`wait` runs them). REFUSED when the voice has no dataset; a take that fails fails alone with `why` |
 | `voice.newline.status {draft?, waveform?}` | Drafts, takes (`state`, `file`, `levels`, `verdict`, and with `waveform` n the peak envelope as n `[low, high]` pairs) and the setup chains. Read-only |
 | `voice.newline.play {draft, take}` | Plays a done take (the audition) |
-| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), and the subtitle goes to the package's `dialogue/new-lines.json`. `NO_TARGET` with no package. The owner's Accept is not involved |
+| `voice.newline.keep {draft, take, subtitle?, tag?, package?}` | The take's WAV becomes a `sound` item with a new tag beside the draft's sound (or `sound\dialog\<character>`), and the subtitle goes to the package's `dialogue/new-lines.json`. With no package, Unsorted (`scratch`). The owner's Accept is not involved |
 | `voice.newline.batch {lines? \| csv? \| file?, character?, tag?, context?, takes?, wait?}` | One draft with takes for each row. CSV rows are `text`, `text,tag` or `character,text[,tag]`, with an optional header and quoted fields. Rows are read before anything is made; a row the voice cannot say is in `failed` |
 | `voice.newline.discard {draft}` | Drops a draft |
 

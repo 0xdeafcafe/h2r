@@ -583,15 +583,6 @@ impl App {
                 }
             }
             Answer::Save => {
-                // A row that needs a package with none chosen: the list
-                // waits, the picker asks, and the same Save all goes on
-                // with the package picked; Cancel there leaves the list.
-                if let Some(edit) = list.edits.iter().find(|e| self.needs_package(e)) {
-                    let what = edit.label(self);
-                    self.pending = Some((action, Unsaved::List(list)));
-                    self.hold_list_save(None, &what);
-                    return;
-                }
                 let (failed, saved) = self.save_pending_receipts(&list.edits);
                 let saved: Vec<String> = list.saved.into_iter().chain(saved).collect();
                 if failed.is_empty() {
@@ -617,12 +608,6 @@ impl App {
         let Some((action, Unsaved::List(list))) = self.pending.take() else {
             unreachable!("held on a list, checked above");
         };
-        if self.needs_package(edit) {
-            let what = edit.label(self);
-            self.pending = Some((action, Unsaved::List(list)));
-            self.hold_list_save(Some(edit.clone()), &what);
-            return;
-        }
         let scope = scope_of(self, &action).unwrap_or(Scope::Exit);
         let mut failed: Vec<_> = list.failed.into_iter().filter(|(e, _)| !e.same_row(edit)).collect();
         let (now, saved) = self.save_pending_receipts(std::slice::from_ref(edit));
@@ -705,19 +690,6 @@ impl App {
         (failed, saved)
     }
 
-    /// Whether saving `edit` needs a package and none is chosen: the
-    /// playlist file (with edits going to the target), a skull set or a
-    /// campaign. Save asks for the package first and goes on with it.
-    pub(super) fn needs_package(&self, edit: &PendingEdit) -> bool {
-        let playlist = matches!(edit, PendingEdit::Tool(ToolKind::Playlists) | PendingEdit::Doc(Doc::Playlists));
-        let setup = matches!(
-            edit,
-            PendingEdit::Doc(Doc::Skulls | Doc::Campaigns)
-                | PendingEdit::Draft(Draft { item: Item::Tab(Doc::Skulls | Doc::Campaigns), .. })
-        );
-        ((playlist && self.edits.uses_target()) || setup) && self.edit_target().is_none()
-    }
-
     fn save_one(&mut self, edit: &PendingEdit) -> Result<(), String> {
         match edit {
             PendingEdit::Tool(tool) => self.save_tool(*tool),
@@ -783,14 +755,14 @@ impl App {
         }
     }
 
-    /// Save `map`'s `mode` layout as its map variant in the edit target,
+    /// Save `map`'s `mode` layout as its map variant in the save package,
     /// as the tool's Save does. Refused while another map is open: the
     /// layout names the map's entries.
     fn save_map_mode(&mut self, map: &str, mode: MapMode) -> Result<(), String> {
         if self.session.map_name() != Some(map) {
             return Err(format!("{map} is not open: its {} layout saves with it open", mode.label()));
         }
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let saved = match mode {
             MapMode::Firefight => self.firefight_save(&package),
             MapMode::Siege => self.siege_save(&package),
@@ -804,19 +776,13 @@ impl App {
         let mark = self.log_mark();
         match tool {
             ToolKind::Scenario | ToolKind::Textures => match self.save_target() {
-                SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_)) => {
+                SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_) => {
                     self.run(Action::Save)
                 }
                 _ => return Err("it needs Export map: Review opens it".into()),
             },
-            // With no package yet the list asks for one first
-            // (`App::needs_package`); this is a row saved some other way.
-            ToolKind::Playlists => {
-                if self.edits.uses_target() && self.edit_target().is_none() {
-                    return Err("it needs a package to save to: Save asks for one".into());
-                }
-                self.run(Action::SaveHopper);
-            }
+            // With no package chosen it goes to Unsorted (`App::save_package`).
+            ToolKind::Playlists => self.run(Action::SaveHopper),
             ToolKind::Hud => return Err("the HUD saves with Save as: Review opens it".into()),
             ToolKind::UiScreens => {
                 self.ui_save_ours()?;

@@ -68,8 +68,6 @@ pub mod code {
     pub const FAILED: i64 = 14;
     /// Nothing renders here (no wgpu adapter).
     pub const NO_GPU: i64 = 15;
-    /// The call writes to the edit target and none is set (`package.target`).
-    pub const NO_TARGET: i64 = 16;
 }
 
 /// Method names, by namespace. `session.methods` lists them with their

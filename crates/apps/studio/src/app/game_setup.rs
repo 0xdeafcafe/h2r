@@ -277,12 +277,6 @@ impl super::App {
             }
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
             SetupAction::OpenCampaign { package, path } => self.campaign_replace(Replace::Open { package, path }),
-            // With no package to save in, the picker asks which and the
-            // save runs once one is chosen (`App::hold_target_save`).
-            SetupAction::Save(what) if self.edit_target().is_none() => {
-                self.hold_target_save(super::Action::GameSetup(SetupAction::Save(what)));
-                Ok(())
-            }
             SetupAction::Save(what) => {
                 self.game_setup.rows = None;
                 self.save_setup(what)
@@ -404,9 +398,10 @@ impl super::App {
         }
     }
 
-    /// Save `what` to the edit target.
+    /// Save `what` to the save package (`App::save_package`: the edit
+    /// target, else Unsorted).
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save(&package),
             Saved::Campaign => self.campaign_save(&package),
@@ -418,11 +413,11 @@ impl super::App {
         Ok(())
     }
 
-    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the edit
-    /// target, as a copy beside a different one saved under its file, or
+    /// [`SetupAction::SaveAs`]: a skull set or a campaign to the save
+    /// package, as a copy beside a different one saved under its file, or
     /// over it.
     fn save_setup_as(&mut self, what: Saved, how: SaveAs) -> Result<(), String> {
-        let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let package = self.save_package(None)?;
         let path = match what {
             Saved::Skulls => self.skulls_save_as(&package, how),
             Saved::Campaign => self.campaign_save_as(&package, how),
@@ -475,15 +470,14 @@ impl super::App {
     }
 
     /// Why Save cannot work now for the open skull set or campaign, as its
-    /// page knows it: a campaign with no mission, or no package to save in.
-    /// The question New or another row waits on offers no Save then: it
-    /// says why and offers to go back and fix it.
+    /// page knows it: a campaign with no mission (with no package chosen it
+    /// saves to Unsorted). The question New or another row waits on offers
+    /// no Save then: it says why and offers to go back and fix it.
     pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
-        let page = match what {
+        match what {
             Saved::Campaign => self.game_setup.campaign.refusal(),
             _ => None,
-        };
-        page.or_else(|| self.edit_target().is_none().then(|| "choose a package to save in first (the edit target)".to_owned()))
+        }
     }
 
     /// New or a saved campaign in the open one's place, as

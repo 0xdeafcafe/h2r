@@ -636,7 +636,7 @@ build made. Nothing builds at open or while placing.
   layers and `nav.pathfinding` reads it in place of the map's own.
 
 - `ground.save {name?}` writes the labels placed on the open map to the edit
-  target (`NO_TARGET` with none) as a `map` item and its ground file
+  target (with none, Unsorted, `scratch`) as a `map` item and its ground file
   (`maps/<name>/map.toml` and `maps/<name>/ground.yaml`;
   `workspace::GroundFile`) and answers `{package, name, item, file, labels,
   changed}`. The map is `onto` over the open map and served as `name`
@@ -680,9 +680,9 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 `api/game_setup.rs` covers the Skulls and Campaigns pages, Game content, the game type page and its presets, and the
 Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
-goes to `package`, or else to the edit target. It answers `{package,
-path}`, and with neither `package` nor a target it is `NO_TARGET`. A
-refused edit changes nothing, even when the call made several.
+goes to `package`, or else to the edit target, or else to Unsorted
+(`scratch`). It answers `{package, path}`. A refused edit changes
+nothing, even when the call made several.
 
 | Method | Params | Does |
 |---|---|---|
