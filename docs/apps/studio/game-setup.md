@@ -219,7 +219,7 @@ rows alone. The columns:
 
 | Column | Shows |
 |---|---|
-| Name | the game type's title, cut in the middle at word edges to its column (names that share a start keep the ends that tell them apart; `theme::fit_middle_words`) with the whole as its tooltip; under **All** a package's row adds its package faint where the whole name fits beside it; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
+| Name | the game type's title, cut in the middle at word edges to its column (names that share a start keep the ends that tell them apart; `theme::fit_middle_words`) with the whole as its tooltip; under **All** a package's row adds its package faint, after the name where both fit, else on a second line under it; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
 | From | only under the **Packages** filter: the package's id. Elsewhere a group's heading or the filter says where a row is from |
 | Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`), on two lines when one is too narrow for it (measured against the column's width before the table is drawn: `ui::game_content::about_width`), the second cut, the whole as its tooltip where either is; a dash for neither |
 | In playlists | only while the open playlist file names a preset of one of them: the entries that do, the first and how many more; a dash for none |
@@ -246,9 +246,10 @@ Rules) with **Show all**.
 A row opens one game type (`App::game_type_open`) in the rules editor's
 document (`Doc::Rules`), seen through its lenses. The page shows all
 three on every view, so the tabs never move (`game_script::lenses`);
-only Firefight and Siege have a map setup (`game_type.status` says which
-it offers), and any other game type's **Map setup** says it has none,
-with **Open Forge**, where the map's own spawns are set. A map setup
+only Firefight and Siege have a map setup (`game_type.status`'s
+`map_mode`), and any other game type's **Map setup** says it has none,
+with **Open Forge**, where the map's own spawns are set, or **Open
+Scenarios…** while no map is open. A map setup
 with no multiplayer map open says what to open, with **Open
 Scenarios…** (`ui::game_setup::map_setup_lens`):
 
@@ -304,8 +305,8 @@ is written back into that text (`Preset` → `rules::preset::render` →
 | Area | Holds |
 |---|---|
 | Head | the page head: the game type's name and kind, the lenses, **Save**; the status line under it |
-| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it changes faint at its right (**11 changed**, counted as **Changed** counts the form's rows: `ui::game_presets::shown_values`; its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
-| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in at most two lines, the second cut (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560; a line wider than its field is whole on hover); with no disc one blue line, **Built-in settings: a disc gives the game's own names and ranges**, with **Open disc or map…** beside it; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it changes faint at its right (**11 changed**, counted as **Changed** counts the form's rows: `ui::game_presets::shown_values`; then the values only the Rules lens shows, **11 changed +2**, or **Rules sets 2** for a preset of only those, **No changes** only for one that sets nothing; its about and those values as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
+| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes, wrapped and never cut (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560, two lines tall with its words wrapped; Enter commits it, as one line); with no disc one blue line, **Built-in settings: a disc gives the game's own names and ranges**, with **Open disc or map…** beside it; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
 
 **Changed** shows only the values the preset sets, every section holding
 one open, and counts what it shows (`game_presets::shown_values`): a
