@@ -305,7 +305,8 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     // A selectable's rectangle may take half the item spacing each side.
     let half = compact.item_spacing[0] * 0.5;
     // The outer card stands on the edge. The row starts inside its padding.
-    let edge = crumb[0] + compact.bar_control_pad + crate::ui::controls::sheet::CARD_PAD[0] + crate::ui::controls::sheet::LEAD;
+    let (_, pad) = crate::ui::controls::sheet::section_metrics(crate::theme::tag_look::requested());
+    let edge = crumb[0] + compact.bar_control_pad + pad[0] + crate::ui::controls::sheet::LEAD;
     let crumbs: Vec<(String, [f32; 4])> = h.scene.items.iter().filter(|i| i.label.contains("tag-path")).map(|i| (i.label.clone(), i.rect)).collect();
     assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the card inset: {speed:?} {crumb:?} {crumbs:?}");
     assert!((speed[0] - mode[0]).abs() < 0.5);

@@ -3429,7 +3429,8 @@ group weap 0x10
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
-                let expected = sheet::CARD_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
+                let (_, pad) = sheet::section_metrics(theme::tag_look::requested());
+                let expected = pad[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
                 for (c, l) in controls.iter().zip(&labels) {
                     assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
                     if width < 480.0 {

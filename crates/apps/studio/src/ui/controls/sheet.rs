@@ -13,6 +13,16 @@ use crate::theme;
 
 /// Section body insets, horizontal and vertical.
 pub const CARD_PAD: [f32; 2] = [16.0, 12.0];
+
+/// Title height and body insets. Keep one grid across all sections.
+pub(crate) fn section_metrics(look: theme::tag_look::Look) -> (f32, [f32; 2]) {
+    use theme::tag_look::Look;
+    match look {
+        Look::Cards => (theme::CARD_HEAD_H, CARD_PAD),
+        Look::Flat | Look::Lined => (26.0, [8.0, 6.0]),
+        Look::Dense => (24.0, [8.0, 4.0]),
+    }
+}
 /// The lead column: the change bar and the gap after it.
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.
@@ -325,6 +335,7 @@ impl Section {
     }
 
     pub(super) fn draw(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32, band: f32) -> bool {
+        let plain = theme::tag_look::active() != theme::tag_look::Look::Cards;
         let mut end = dots - GAP;
         {
             let _caption = theme::push_caption(ui);
@@ -344,7 +355,8 @@ impl Section {
             }
         }
         {
-            let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
+            let size = if plain { theme::FONT_SIZE } else { theme::PANE_TITLE_SIZE };
+            let _title = theme::push_title_at(ui, size);
             let top = Self::top(y, band, ui.text_line_height());
             let shown = super::fit_text(ui, title, (end - left).max(1.0));
             // Measure the painted title, keeping the fold's full name for navigation.
@@ -353,7 +365,12 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
-        if theme::inset_dots(ui, "##section-more", "Copy section", MENU) {
+        let clicked = if plain {
+            theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu"))
+        } else {
+            theme::inset_dots(ui, "##section-more", "Copy section", MENU)
+        };
+        if clicked {
             super::open_popup_below(ui, "##section-menu");
         }
         let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
@@ -510,8 +527,8 @@ mod tests {
     /// centre, including the half-point rounding of the 15 pt title.
     #[test]
     fn a_section_heads_parts_share_one_centre_line() {
-        let band = theme::CARD_HEAD_H;
-        assert_eq!(band, 30.0);
+        let (band, pad) = section_metrics(theme::tag_look::Look::Cards);
+        assert_eq!((band, pad), (30.0, [16.0, 12.0]));
         for height in [theme::PANE_TITLE_SIZE, theme::CAPTION_SIZE, MENU] {
             let centre = Section::top(100.0, band, height) + height * 0.5;
             assert!((centre - 115.0).abs() <= 0.5);
