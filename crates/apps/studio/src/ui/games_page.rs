@@ -1112,18 +1112,8 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     let once = |key: Key| ui.is_key_pressed_with_repeat(key, false);
     let again = |key: Key| ui.is_key_pressed(key);
     if st.zone == Zone::Search {
-        if once(Key::Escape) {
-            // Discard the input's edit buffer too. Otherwise it restores
-            // the text it held on entry when it processes Escape.
-            theme::leave_text();
-            if st.query.is_empty() {
-                st.zone = Zone::List;
-            } else {
-                st.query.clear();
-                st.focus_search = true;
-            }
-            return;
-        }
+        // The input handles Escape. Clearing the active ID here would
+        // write the old edit buffer back over the cleared query in head().
         if again(Key::DownArrow) {
             theme::leave_text();
             st.zone = if !lens.is_empty() && !st.query.trim().is_empty() { Zone::Cards } else { Zone::List };

@@ -186,10 +186,12 @@ impl Band<'_> {
     }
 
     /// [`Band::search`] taking the keyboard when `focus` (Cmd+F asked, or a
-    /// key of the page moved to it).
+    /// key of the page moved to it). Escape clears the text first, then
+    /// releases the field when it is already empty.
     pub fn search_focus(&mut self, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
         let [_, y] = self.slot(width);
-        let changed = theme::search_focus(self.ui, id, hint, text, width, focus);
+        let flags = dear_imgui_rs::InputTextFlags::ESCAPE_CLEARS_ALL;
+        let changed = theme::search_with_flags(self.ui, id, hint, text, width, focus, flags);
         self.note(id, y, theme::control_h());
         changed
     }

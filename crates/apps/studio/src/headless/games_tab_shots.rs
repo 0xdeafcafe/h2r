@@ -457,6 +457,10 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         h.capture(&mut a, 2).unwrap();
         assert!(probe(&h).2.is_empty(), "Escape clears the search");
         assert_eq!(probe(&h).0, "search", "clearing the query keeps focus in the search");
+        h.step(&mut a, &Step::Type("new".into())).unwrap();
+        assert_eq!(probe(&h).2, "new", "the field accepts another query without a click");
+        h.step(&mut a, &key(Key::Escape, 1)).unwrap();
+        assert!(probe(&h).2.is_empty());
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert_eq!(probe(&h).0, "list", "the next Escape leaves it");

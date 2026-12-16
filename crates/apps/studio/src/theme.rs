@@ -3415,6 +3415,20 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
 /// `ui::interact::find_asked`): the input itself, not the clear button
 /// drawn before it.
 pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
+    search_with_flags(ui, id, hint, text, width, focus, dear_imgui_rs::InputTextFlags::empty())
+}
+
+/// A search whose input owns its editing keys, including any page-specific
+/// behaviour for Escape.
+pub(crate) fn search_with_flags(
+    ui: &Ui,
+    id: &str,
+    hint: &str,
+    text: &mut String,
+    width: f32,
+    focus: bool,
+    flags: dear_imgui_rs::InputTextFlags,
+) -> bool {
     let w = width.max(60.0);
     let [x, y] = ui.cursor_screen_pos();
     let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
@@ -3440,7 +3454,7 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
     if focus {
         ui.set_keyboard_focus_here();
     }
-    let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).build();
+    let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).flags(flags).build();
     pop_colours(1);
     pop_vars(1);
     let active = ui.is_item_active();
