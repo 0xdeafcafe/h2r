@@ -167,3 +167,56 @@ At 23 actors after the change: the sim tick table 18.0%, `draw_view`
 
 Readings in this scene move by several fps between runs of one build;
 a step of less than about 15% needs repeated runs.
+
+## Outskirts, 2026-12-16: idle actors against a fight
+
+Same recipe on `4ebc56ac82` (job 0035, a fresh boot), one run:
+
+| Actors alive | fps | Game thread, ms a frame |
+|---|---|---|
+| 4 | 30.0 | 18 |
+| 9 | 30.0 | 23 |
+| 15 | 30.0 | 27 to 31 |
+| 22 | 30.0 | 20 to 26 |
+| 38 | 30.0 | 22 |
+
+The 38-actor row is job 0036 (`3325559fdb`). The same steps on
+`8000b01606` a day earlier read 24.6, 20.5, 15.2 and 14.6 fps. No commit
+between the two was found that explains the difference; the AI update
+and the Havok shell take far fewer samples in the later run.
+
+Placed actors with nobody to shoot are close to free: the AI update is
+1.2 to 1.4% of the game thread's samples at 22 actors. A fight is the
+load. Job 0038 (`deeadfa74d`): `sim.state.set` puts `player.0` at
+(-575, -618, 1.3), `player.bot {"on":true,"difficulty":"normal"}` plays
+it, and the same squads are placed around it. 10 s windows:
+
+| Actors alive | Bot goal | fps | Game thread, ms | Longest frame, ms |
+|---|---|---|---|---|
+| 8 to 12 | roam, chase | 30.0 | 21 to 27 | 62 |
+| 14 to 16 | roam, fight | 24.7 to 29.9 | 33 to 39 | 447 |
+| 20 to 25 | chase, fight | 22.1 to 26.0 | 38 to 43 | 639 |
+| 40 | fight | 12.7 | 69 | 513 |
+
+After the 40-actor window the game closed: `stop: thread 2:
+TransferLimit`, `last eip: 0x00270610`, inside the path builder's set
+test `270600`.
+
+A 30 s profile at 1 kHz over the 20 to 25 actor step, share of the game
+thread's running samples:
+
+| Where | Share, % |
+|---|---|
+| `havok_shell::row_body`, of which `sim_havok::island_solve::solve` | 12.1, 9.3 |
+| `_platform_memmove` | 7.7 |
+| software SSE float (`simd::add1`, `norm_round_pack`, `mul1`, `round_pack`), self | 6.6 |
+| the AI update row | 5.5 |
+| `runtime::runner::step`, self | 4.0 |
+| guest `270600`, entered by transfer | 4.4 |
+| `BTreeMap<u32, u32>::insert` under `sim_havok` | 2.6 |
+| `ObjectReads::sync` | 3.2 |
+
+To reproduce: `h2 lab run --level 03a_oldmombasa --perf --build-env
+H2_OPT=2 --env H2_SKIP_CUTSCENES=1 --serve`, then the calls above with
+`host.threads {"window_ms":10000}`, `render.stats`, `world.ai` and
+`profile.sample.start {"hz":1000}`.
