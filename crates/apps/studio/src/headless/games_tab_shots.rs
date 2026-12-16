@@ -352,14 +352,21 @@ fn the_games_tab_in_each_state() {
         h.capture(&mut a, 3).unwrap();
         assert!(h.scene.find("###games-open-path").is_ok(), "a path that exists is a row that opens it");
         shot(&mut h, &mut a, &mut found, "search-path");
+        // The next launch shares the ImGui context. Leave the field before
+        // replacing the app or its active buffer writes the path back into
+        // the next fixture's empty query.
+        h.step(&mut a, &click("##document-tabs>###page-home")).unwrap();
+        assert!(a.home_front());
 
         // The package rows with nothing in them, then with packages.
         let mut a = App::new();
         a.set_data_root(t.0.join(format!("data-nopkg-{w}")));
         a.set_content_for_shot(states(Found::for_test(FOLDER.into(), mock().0, mock().1)));
         launch(&mut h, &mut a);
+        assert!(h.studio.workspace.games.probe().2.is_empty(), "the package fixture starts unfiltered");
         h.step(&mut a, &click("###games-row-mine")).unwrap();
         h.capture(&mut a, 3).unwrap();
+        assert_eq!(h.studio.workspace.games.probe().3.as_deref(), Some("mine"));
         assert!(h.scene.find("###games-new-scenario").is_ok());
         shot(&mut h, &mut a, &mut found, "my-content-empty");
         h.step(&mut a, &click("###games-row-downloaded")).unwrap();
@@ -457,6 +464,10 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         h.capture(&mut a, 2).unwrap();
         assert!(probe(&h).2.is_empty(), "Escape clears the search");
         assert_eq!(probe(&h).0, "search", "clearing the query keeps focus in the search");
+        h.step(&mut a, &Step::Type("new".into())).unwrap();
+        assert_eq!(probe(&h).2, "new", "the field accepts another query without a click");
+        h.step(&mut a, &key(Key::Escape, 1)).unwrap();
+        assert!(probe(&h).2.is_empty());
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert_eq!(probe(&h).0, "list", "the next Escape leaves it");

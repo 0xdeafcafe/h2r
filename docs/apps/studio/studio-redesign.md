@@ -192,7 +192,7 @@ a glyph.
 
 | From | To | How |
 |---|---|---|
-| A tag in Tags | A map that holds it, with the tag in its editor | a **Maps** row under the tag's Links (`ui::tags::open_link`) |
+| A tag in Tags | A map that holds it, with the tag in its editor | an **In maps** row under the tag's Links (`ui::tags::open_link`) |
 | A tag in a Map | The global view of the same tag | **Open in Tags** on its row's menu (`ui::frame::open_in_tags`) |
 | A tag dragged in Tags | The open map, to drop it there | hold the drag over the Scenario tab: the Scenario home opens |
 
@@ -204,7 +204,7 @@ a glyph.
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
 | Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
-| Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
+| Every user across maps | the tag's **Links**: Uses, Used by, Placements, In maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
 A tag of another map dropped on the open one is brought in: the drop's
 line reads **copies warthog into ascension (already shared by 4 maps)**,

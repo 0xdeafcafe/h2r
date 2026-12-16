@@ -325,6 +325,8 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         assert!(app.frame.library.showing() && app.frame.library.inside);
         assert!(!app.frame.library.focus, "the search took the ask");
         snap(&mut h, &mut app, &mut found, "cmd-l-shown-search-focused");
+        h.step(&mut app, &Step::Type("blaster".into())).unwrap();
+        h.scene.find("##library-text-here-clear").expect("Cmd+L sends typing into the Everything search");
 
         // Back to the page, then back to the search, without moving the page.
         cmd_l(&mut h, &mut app);

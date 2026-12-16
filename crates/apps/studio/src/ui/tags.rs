@@ -878,7 +878,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         ("holds", "Holds", index_rows(&index, &["holds"], doc)),
         ("held-by", "Held by", index_rows(&index, &["held by"], doc)),
         ("placed", "Placements", index_rows(&index, &["placed as"], doc)),
-        ("maps", "Maps", index_rows(&index, &["in maps"], doc)),
+        ("maps", "In maps", index_rows(&index, &["in maps"], doc)),
     ];
     let groups: Vec<LinkGroup> = kinds
         .into_iter()
@@ -902,7 +902,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         return;
     }
     // The chips: All links, then each kind with its count, wrapped to the
-    // width ("All" is the level sidebar's type chip; names are distinct).
+    // width. In maps names the relationship and keeps the Maps menu distinct.
     const GAP: f32 = 4.0;
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut click = None;
@@ -985,7 +985,7 @@ fn link_label(row: &LinkRow) -> String {
 }
 
 /// Open a Links row: in a tab beside the front one, a kept tab, or the
-/// preview tab. A **Maps** row of a tag opens that map's home with the
+/// preview tab. An **In maps** row of a tag opens that map's home with the
 /// tag (`from`) in its editor; a scenario's opens the map.
 fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, keep: bool, actions: &mut Vec<Action>) {
     if let (LinkTarget::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
