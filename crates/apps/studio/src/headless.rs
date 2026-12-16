@@ -1853,13 +1853,18 @@ mod tests {
             .expect("the stray has a rectangle");
         let (x, y) = ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0);
         assert_eq!(app.hud.widget_at([x, y]), Some(stray));
-        // Move from the widget's middle by 20 HUD pixels.
-        let at = |x: f32, y: f32| format!("{},{}", origin[0] + x * zoom, origin[1] + y * zoom);
+        // Move from the widget's middle by 20 HUD pixels. Dear ImGui floors
+        // the pointer to whole points, so the drag starts on one and moves
+        // a whole number of points: n HUD pixels are round(n * zoom) of
+        // them, which the drag reads back as n while the zoom is over 1.
+        assert!(zoom > 1.0, "the HUD is drawn larger than its pixels: {zoom}");
+        let (x0, y0) = ((origin[0] + x * zoom).floor(), (origin[1] + y * zoom).floor());
+        let at = |n: f32| format!("{},{}", x0 + (n * zoom).round(), y0);
         for step in [
-            Step::Move(at(x, y)),
+            Step::Move(at(0.0)),
             Step::Down,
-            Step::Move(at(x + 10.0, y)),
-            Step::Move(at(x + 20.0, y)),
+            Step::Move(at(10.0)),
+            Step::Move(at(20.0)),
             Step::Up,
         ] {
             h.step(&mut app, &step).unwrap();
