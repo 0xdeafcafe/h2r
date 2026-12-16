@@ -2380,10 +2380,19 @@ mod tests {
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
-        // The list's commands sit at the line's right end, open or not.
-        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
-            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
-        }
+        // One permanent menu on the head, word buttons on the tab row.
+        let find = |suffix: &str| h.scene.items.iter().find(|i| i.label.ends_with(suffix)).unwrap().rect;
+        let add = find("+ Add###block-add");
+        let more = find("###block-more");
+        assert_eq!(add[1], more[1]);
+        assert!(add[2] <= more[0]);
+        assert_eq!(h.scene.items.iter().filter(|i| {
+            (i.rect[1] - more[1]).abs() < 1.0 && (i.label.ends_with("block-more") || i.label.ends_with("row-more"))
+        }).count(), 1);
+        let duplicate = find("Duplicate###block-duplicate");
+        let delete = find("Delete###block-delete");
+        assert!(duplicate[1] > more[1] && duplicate[2] <= delete[0]);
+        assert_eq!(duplicate[1], delete[1]);
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
@@ -2395,6 +2404,9 @@ mod tests {
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
         // The element's menu, from the line's More.
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        for word in ["Show bytes", "Compare with element 0", "##block-move-to", "Copy list"] {
+            assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in More");
+        }
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -2448,7 +2460,8 @@ mod tests {
         assert_eq!(values(&app), original);
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
-        h.step(&mut app, &click("Paste###paste-empty")).unwrap();
+        h.step(&mut app, &click("…###block-more")).unwrap();
+        h.step(&mut app, &click("Paste at end")).unwrap();
         assert_eq!(values(&app), original);
     }
 
