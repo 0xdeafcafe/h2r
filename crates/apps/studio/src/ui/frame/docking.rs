@@ -354,7 +354,10 @@ impl Studio {
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
         let name = format!("##dock-divider-{}", d.cut.id());
-        let window = pinned(ui.window(&name), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        // A newly opened sidebar adds its divider after its search box.
+        // Appearing must not move keyboard focus to the resize handle.
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
+        let window = pinned(ui.window(&name), r, flags);
         window.build(|| {
             let _popups = theme::popup_padding(ui);
             let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");

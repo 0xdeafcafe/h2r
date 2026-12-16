@@ -180,7 +180,9 @@ impl Studio {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
-        let window = pinned(ui.window("##dock-divider-library"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        // As in the dock, the divider appears after the search takes focus.
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
+        let window = pinned(ui.window("##dock-divider-library"), r, flags);
         window.build(|| {
             let _popups = theme::popup_padding(ui);
             let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
