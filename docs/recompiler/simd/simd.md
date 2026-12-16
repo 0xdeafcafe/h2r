@@ -13,9 +13,17 @@ sides:
 - the C side, `crates/recompiler/simd/c/h2simd.h`, which the generated code calls.
 
 The C side is the Rust side written again line for line. Both are integer
-soft-float only. Neither uses the host's floating point or its floating-point
-environment, so the results don't depend on the host CPU, the compiler or
-fast-math. The C side is header-only C11 (`static inline`) and has no
+soft-float, so the results don't depend on the host CPU, the compiler or
+fast-math. The one exception is the Rust side's fast path for add, subtract,
+multiply and divide (`add_fast`, `mul_fast`, `div_fast`): under
+round-to-nearest, with normal (or, for add, zero) operands and a result
+clear of the denormal and overflow ranges, it returns the host's IEEE
+binary32 result, with PE computed exactly (Fast2Sum for add, an exact f64
+product for mul and div). Everything else falls to the soft-float code. The
+comment above `add_fast` proves the bits and flags equal the soft-float
+path's; `fast_paths_match_*` in `src/tests.rs` check it. Rust defines `f32`
+arithmetic as IEEE round-to-nearest, so this holds on every host Rust
+supports. The C side is header-only C11 (`static inline`) and has no
 undefined behaviour. It builds cleanly with
 `-std=c11 -Wall -Wextra -Werror -pedantic` (and `-Wconversion`) on arm64 and
 x86_64.

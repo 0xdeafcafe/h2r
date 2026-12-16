@@ -731,10 +731,14 @@ new key for every crate. xtask does not use it.
 
 ### 5. The gate
 
-For a focused Studio run, dispatch **Studio checks** in GitHub Actions
-or push a branch under `checks/studio/`. The workflow
-(`.github/workflows/studio.yml`) runs Studio, map loading, scheduling and
-timing, and content tools on separate macOS runners. These jobs need no
+**Studio checks** (`.github/workflows/studio.yml`) runs Studio, map
+loading, scheduling and timing, and content tools on separate macOS
+runners, with Studio split by module (`api`, `headless`, `director`,
+the rest) because one Studio job runs past the 90-minute limit. It runs
+on every master push that touches one of the crates those jobs test (or
+the workflow or `Cargo.lock`), on a push to a branch under
+`checks/studio/` touching the same paths, and by dispatch in GitHub
+Actions. These jobs need no
 game files. Disc checks and first-frame measurements run on a machine
 with the game installed.
 
