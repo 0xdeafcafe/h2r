@@ -145,6 +145,25 @@ fn close_drops_the_link_and_those_past_it() {
 }
 
 #[test]
+fn chain_close_refuses_to_remove_home_directly_or_by_truncation() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    app.open_page("home").unwrap();
+    let home = app.frame.chain.current().unwrap().clone();
+    assert_eq!(home.address.to_string(), "home:Home");
+    app.open_page("games").unwrap();
+    app.frame.chain.hop(home);
+    let before = app.frame.chain.clone();
+    for index in [1, 0] {
+        let refused = api.call(&mut app, m::CHAIN_CLOSE, json!({"index": index})).unwrap_err();
+        assert_eq!(refused.code, code::REFUSED);
+        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+        assert_eq!(app.frame.chain, before);
+        assert!(app.home_front());
+    }
+}
+
+#[test]
 fn node_peek_reads_without_moving_the_chain() {
     let t = GraphTemp::new("chain-peek");
     let (mut app, mut api) = ready(&t);
@@ -264,7 +283,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     for drawer in ["console", "problems", "jobs", "patches", "review"] {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
-        assert!(app.home_front(), "the drawer stays under Get Started");
+        assert!(app.home_front(), "the drawer stays under Home");
     }
     // Imports is a page of the strip (imports.view), not a drawer tab.
     for gone in ["library", "map-tags", "generate", "imports"] {

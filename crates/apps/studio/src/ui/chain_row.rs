@@ -74,22 +74,26 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                 if controls::type_crumb(ui, glyph, &name, &format!("chain-link-{i}"), cursor == Some(i)) {
                     app.frame.chain.restore(Some(i));
                 }
+                let pinned = app.frame.chain.close_off(i);
                 if ui.is_item_hovered() {
                     app.frame.hovered = Some(link.address.clone());
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
                     let peek = if name == full { peek } else { format!("{full} \u{b7} {peek}") };
-                    ui.set_item_tooltip(controls::tooltip(&format!("{peek} (middle-click or right-click to close)")));
+                    let hint = pinned.unwrap_or("Middle-click or right-click to close");
+                    ui.set_item_tooltip(controls::tooltip(&format!("{peek} · {hint}")));
                 }
                 // Closing a link drops it and the links hopped to from it.
-                let mut close = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
-                if let Some(_popup) = controls::context_menu(ui, &format!("chain-{i}"))
-                    && theme::MenuEntry::new("Close").icon(icon::CLOSE).show(ui)
-                {
-                    close = true;
-                }
-                if close {
-                    let _ = app.frame.chain.close(i);
+                if pinned.is_none() {
+                    let mut close = ui.is_item_clicked_with_button(MouseButton::Middle);
+                    if let Some(_popup) = controls::context_menu(ui, &format!("chain-{i}"))
+                        && theme::MenuEntry::new("Close").icon(icon::CLOSE).show(ui)
+                    {
+                        close = true;
+                    }
+                    if close {
+                        let _ = app.frame.chain.close(i);
+                    }
                 }
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);
@@ -264,7 +268,7 @@ enum Pick {
 /// The empty picker's source setup: a path to open, or **Choose disc or
 /// map…** and **Choose maps folder…** side by side, and the disc folder
 /// Studio looks in. A first start reaches a level from here without tags or
-/// packages (docs/apps/studio/home.md, "Get Started"). The path is checked
+/// packages (docs/apps/studio/home.md, "Home"). The path is checked
 /// before anything closes: one that is not there, or not a disc image or
 /// map, is said under it and stays to be corrected ([`source_problem`]).
 fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
