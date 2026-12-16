@@ -616,7 +616,7 @@ fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
 }
 
-/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// Blind-5 ux #23: the unsaved list (the Changes page's) holds an unsaved playlist,
 /// the row Quit asks about, rather than saying it holds nothing.
 #[test]
 fn the_pending_edits_drawer_lists_unsaved_documents() {

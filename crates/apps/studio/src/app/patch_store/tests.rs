@@ -277,7 +277,7 @@ fn scratch_is_named_local_scratch_and_other_packages_by_their_id() {
     assert_eq!(super::package_label("mine"), "mine");
 }
 
-/// A Pending edits row reads as words: the tag's name, the field's label
+/// A patch row reads as words: the tag's name, the field's label
 /// path and the change, the old value first when the patch names it; the
 /// id stays out of the row.
 #[test]
