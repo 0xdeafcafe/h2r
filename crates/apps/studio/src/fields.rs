@@ -3295,8 +3295,9 @@ mod tests {
             actions
         }
 
+        #[track_caller]
         fn rect(h: &Headless, label: &str) -> [f32; 4] {
-            h.scene.find(label).unwrap_or_else(|e| panic!("{label}: {e}")).0
+            h.scene.find(label).expect(label).0
         }
 
         /// The items the window drew.
