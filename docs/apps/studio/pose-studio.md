@@ -316,12 +316,22 @@ character's eye with the same lens (`pose_stage::sky_view`):
 A retail sky's model is built round its level: it has no surface where
 the level's ground and walls stand in the game (Lockout's has almost
 none toward -y; Coagulation's dome stops about 6 degrees below the horizon).
-The view is held level for that, and where the model still has no
-surface the backdrop pass fills from the nearest drawn sky, eight ways
-out, turning into the sky's horizon colour away from it: its tag's first
-fog colour, else its fallback lighting colour (`HostSky::horizon`). The
-stage's clear never shows. While the sky loads the character stands
-over the clear.
+The view is held level for that, and the backdrop pass
+(`pose_backdrop_gpu.rs`, `sky_at`) fills what the model leaves:
+
+| Where | Fill |
+|---|---|
+| below the horizon band's rim: nothing drawn, or darker than a quarter of the band | a hazy ground: the band's own colour, fading toward the frame's foot to 35% of it |
+| any other hole | the nearest drawn sky, eight ways out up to a quarter of the frame, turning into the sky's horizon colour away from it |
+
+The band is the bright drawn rows within a seventh of the frame's height
+of the view's horizon, in the column and its neighbours; its rim is the
+lowest of them still half as bright. Read only there, a sun or moon
+higher up never colours the ground. The horizon colour is the tag's
+first fog colour, else its fallback lighting colour
+(`HostSky::horizon`), either counted missing when black or near it (no
+channel over 0.05), else a pale haze. The stage's clear never shows.
+While the sky loads the character stands over the clear.
 
 ```text
  sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load

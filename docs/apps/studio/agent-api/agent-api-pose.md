@@ -111,7 +111,7 @@ case) or index.
   `{model, scale, camera_share, angle, extent, offset, horizon, turn,
   turn_auto, near, far, eye, forward, survey, drawn, pixels, sections}`:
   the sky tag's placement, its model's extent and the executable's node
-  offset, its horizon colour (the fill where it has no surface), the turn
+  offset, its horizon colour (the fill of a hole away from the horizon band), the turn
   its view took and the one left to the sky (degrees), the view of the sky's
   own frame, `survey` where the drawn parts' corners stand for that view
   (`HostSky::survey`: their world box, how many lie in the frustum, how

@@ -99,16 +99,95 @@ fn sky_drawn(c: vec3<f32>) -> bool {
     return any(abs(c - u.clear.rgb) > vec3<f32>(0.6 / 255.0));
 }
 
-// The sky at `at`: its frame's texel where the sky drew; where it has no
-// surface, the nearest drawn colours (eight ways out, nearer weighing
-// more) turning into the sky's horizon colour (`u.floor`, its alpha
-// whether there is one) away from them, never the clear.
+fn luma(c: vec3<f32>) -> f32 {
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+// The sky's horizon band in column `x`: the bright drawn texels in the
+// rows about the view's horizon (a third up the frame, `sky_view`; a
+// seventh of the height either side), averaged, and the rim, the lowest
+// row still half as bright. Only these rows, so nothing far from the
+// horizon (a sun, a moon high up) colours the ground. w is -1 where the
+// column has no band, or one black or near it.
+fn sky_band(x: i32, size: vec2<i32>) -> vec4<f32> {
+    let h = f32(size.y);
+    let top = max(0, i32(h * (2.0 / 3.0 - 1.0 / 7.0)));
+    let bottom = min(size.y - 1, i32(h * (2.0 / 3.0 + 1.0 / 7.0)));
+    let every = max(1, size.y / 320);
+    let col = clamp(x, 0, size.x - 1);
+    var most = 0.0;
+    for (var y = top; y <= bottom; y = y + every) {
+        let c = textureLoad(sky, vec2<i32>(col, y), 0).rgb;
+        if (sky_drawn(c)) {
+            most = max(most, luma(c));
+        }
+    }
+    if (most < 0.05) {
+        return vec4<f32>(0.0, 0.0, 0.0, -1.0);
+    }
+    var sum = vec3<f32>(0.0);
+    var n = 0.0;
+    var rim = f32(top);
+    for (var y = top; y <= bottom; y = y + every) {
+        let c = textureLoad(sky, vec2<i32>(col, y), 0).rgb;
+        if (sky_drawn(c)) {
+            let l = luma(c);
+            if (l >= most * 0.7) {
+                sum = sum + c;
+                n = n + 1.0;
+            }
+            if (l >= most * 0.5) {
+                rim = f32(y);
+            }
+        }
+    }
+    return vec4<f32>(sum / n, rim);
+}
+
+// The sky's horizon colour (`u.floor`, its alpha whether the tag gives
+// one), else a pale haze.
+fn sky_horizon() -> vec3<f32> {
+    return select(vec3<f32>(0.55, 0.62, 0.7), u.floor.rgb, u.floor.a > 0.5);
+}
+
+// The sky at `at`: its frame's texel where the sky drew. Below the
+// horizon band's rim, where the sky drew nothing or something darker than
+// a quarter of the band (retail skies leave out or darken what the
+// level's ground hides), a hazy ground: the band's own colour (its column
+// and one either side) fading toward the frame's foot, never under a
+// quarter of it. Other holes take the nearest drawn colours (eight ways
+// out, a quarter of the frame at most, nearer weighing more) turning into
+// the sky's horizon colour away from them; never the clear.
 fn sky_at(at: vec2<i32>) -> vec3<f32> {
     let s = textureLoad(sky, at, 0).rgb;
-    if (sky_drawn(s)) {
+    let drawn = sky_drawn(s);
+    let size = vec2<i32>(textureDimensions(sky));
+    let h = f32(size.y);
+    if (f32(at.y) > h * (2.0 / 3.0 - 1.0 / 7.0) && !(drawn && luma(s) > 0.3)) {
+        let d = max(1, size.x / 48);
+        var sum = vec3<f32>(0.0);
+        var n = 0.0;
+        var rim = 0.0;
+        for (var k = -1; k <= 1; k = k + 1) {
+            let b = sky_band(at.x + k * d, size);
+            if (b.w >= 0.0) {
+                sum = sum + b.rgb;
+                rim = rim + b.w;
+                n = n + 1.0;
+            }
+        }
+        if (n > 0.0) {
+            let band = sum / n;
+            rim = rim / n;
+            if (f32(at.y) > rim && (!drawn || luma(s) < luma(band) * 0.25)) {
+                let t = clamp((f32(at.y) - rim) / max(h - rim, 1.0), 0.0, 1.0);
+                return band * mix(1.0, 0.35, smoothstep(0.0, 1.0, t));
+            }
+        }
+    }
+    if (drawn) {
         return s;
     }
-    let size = vec2<i32>(textureDimensions(sky));
     let reach = f32(max(size.x, size.y));
     let stride = max(2.0, reach / 96.0);
     var sum = vec3<f32>(0.0);
@@ -117,7 +196,7 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
     for (var k = 0; k < 8; k = k + 1) {
         let a = f32(k) * 0.7853982;
         let d = vec2<f32>(cos(a), sin(a));
-        for (var i = 1; i < 97; i = i + 1) {
+        for (var i = 1; i < 25; i = i + 1) {
             let p = vec2<i32>(vec2<f32>(at) + d * stride * f32(i));
             if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
                 break;
@@ -132,16 +211,13 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
             }
         }
     }
-    let horizon = select(vec3<f32>(0.55, 0.62, 0.7), u.floor.rgb, u.floor.a > 0.5);
+    let horizon = sky_horizon();
     if (weight <= 0.0) {
         return horizon;
     }
-    let edge = sum / weight;
-    if (u.floor.a < 0.5) {
-        return edge;
-    }
-    return mix(edge, horizon, smoothstep(0.0, reach * 0.3, nearest));
+    return mix(sum / weight, horizon, smoothstep(0.0, reach * 0.25, nearest));
 }
+
 
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(pos.xy);

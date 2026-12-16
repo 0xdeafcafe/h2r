@@ -421,22 +421,22 @@ impl RestModel {
     }
 }
 
-/// The word at `offset` of `tag`'s root in the map's metadata.
 /// The colour the sky's tag gives its horizon: its first fog element's
 /// colour (`sky +0x48`, the block the view's fog blends, `0x00131030`),
 /// else its fallback object-lighting colour (`+0x34`), when either is
-/// not black. `None` when neither reads.
+/// not black or near it (a channel over 0.05). `None` when neither reads.
 fn sky_horizon(o: &Opened, sky: TagId) -> Option<[f32; 3]> {
     let colour = |address: u32| -> Option<[f32; 3]> {
         let bytes = o.ctx.meta.slice(address, 12).ok()?;
         let c: [f32; 3] = std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().expect("four bytes")));
-        c.iter().all(|v| v.is_finite()).then(|| c.map(|v| v.clamp(0.0, 1.0))).filter(|c| c.iter().any(|v| *v > 0.0))
+        c.iter().all(|v| v.is_finite()).then(|| c.map(|v| v.clamp(0.0, 1.0))).filter(|c| c.iter().any(|v| *v > 0.05))
     };
     let root = o.map.tags().iter().find(|t| t.id == sky).and_then(|t| t.location)?;
     let fog = (tag_word(o, sky, 0x48).ok()? > 0).then(|| tag_word(o, sky, 0x4c).ok()).flatten().and_then(colour);
     fog.or_else(|| colour(root.address + 0x34))
 }
 
+/// The word at `offset` of `tag`'s root in the map's metadata.
 fn tag_word(o: &Opened, tag: TagId, offset: u32) -> Result<u32, String> {
     let root = o.map.tags().iter().find(|t| t.id == tag).and_then(|t| t.location).ok_or_else(|| format!("tag {:#010x} has no data", tag.0))?;
     let bytes = o.ctx.meta.slice(root.address + offset, 4).map_err(|e| format!("tag {:#010x} +{offset:#x}: {e}", tag.0))?;
