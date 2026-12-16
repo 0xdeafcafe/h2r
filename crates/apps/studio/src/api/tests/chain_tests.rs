@@ -256,6 +256,11 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     for bad in [json!({"home": "tags"}), json!({"library": {"scope": "nope"}})] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
+    for bad in [json!(false), json!({"scope":"all","width":0}), json!({"open":1}), json!({"overlay":true})] {
+        let request = json!({"library": bad, "drawer": "jobs"});
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, request)), code::INVALID_PARAMS);
+        assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({})), v);
+    }
     for drawer in ["console", "problems", "jobs", "patches", "review"] {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);

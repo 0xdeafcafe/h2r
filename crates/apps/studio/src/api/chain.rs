@@ -184,30 +184,42 @@ fn close(app: &mut App, p: &P) -> Reply {
 }
 
 /// `library: {open?, width?, scope?}`: show or fold the sidebar, size it, set its scope.
-fn apply_library(app: &mut App, v: &Value) -> Result<(), RpcError> {
-    let l = P(v);
-    if let Some(scope) = l.opt_str("scope")? {
-        let scope = frame::LibraryScope::parse(scope).ok_or_else(|| err(code::INVALID_PARAMS, format!("library.scope: {scope:?} is not scenario or all")))?;
-        if scope == frame::LibraryScope::Scenario && !app.session.is_open() {
+fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
+    let fields = v.as_object().ok_or_else(|| err(code::INVALID_PARAMS, "library: an object {open?, width?, scope?}"))?;
+    if let Some(key) = fields.keys().find(|k| !matches!(k.as_str(), "open" | "width" | "scope")) {
+        return Err(err(code::INVALID_PARAMS, format!("library: unknown field {key:?}")));
+    }
+    let mut library = app.frame.library.clone();
+    if let Some(value) = fields.get("scope") {
+        library.scope = value.as_str().and_then(frame::LibraryScope::parse)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario or all"))?;
+        if library.scope == frame::LibraryScope::Scenario && !app.session.is_open() {
             return Err(err(code::REFUSED, "library.scope: open a scenario first"));
         }
-        app.set_library_scope(scope);
     }
-    if let Some(w) = v.get("width").and_then(Value::as_f64) {
-        app.frame.library.set_width(w as f32);
+    if let Some(width) = super::layout::size(&P(v), "width")? {
+        if app.frame.panel.locked {
+            return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
+        }
+        match width {
+            Some(w) => library.set_width(w),
+            None => library.width = None,
+        }
     }
-    match v.get("open").and_then(Value::as_bool) {
-        Some(true) => app.frame.library.show(),
-        Some(false) => app.frame.library.fold(),
+    match fields.get("open") {
+        Some(Value::Bool(true)) => library.show(),
+        Some(Value::Bool(false)) => library.fold(),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "library.open: true or false")),
         None => {}
     }
-    Ok(())
+    Ok(library)
 }
 
 /// The tag library sidebar: whether it shows, its width, scope and overlay.
 pub(super) fn library_json(app: &App) -> Value {
     let l = &app.frame.library;
-    json!({"open": l.showing(), "width": l.open_width(), "scope": l.scope.id(), "overlay": l.overlay})
+    let scope = if app.session.is_open() { l.scope } else { frame::LibraryScope::Everything };
+    json!({"open": l.showing(), "width": l.open_width(), "scope": scope.id(), "overlay": l.narrow() && l.overlay})
 }
 
 /// The frame's home, the Map home's tool, the divider, the drawer and the
@@ -272,10 +284,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;
-    if p.opt_str("home")?.is_some() {
-        return Err(err(code::INVALID_PARAMS, "home: the Tags home is the tag library sidebar; set library: {open, width, scope}"));
-    }
-    let library = p.0.get("library").cloned();
+    let library = p.0.get("library").map(|v| read_library(app, v)).transpose()?;
     let mut tags = app.frame.map_tags.clone();
     let mut home_tags = app.frame.tags_home.clone();
     if let Some(filter) = p.get("tags") {
@@ -371,7 +380,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         app.frame.drawer = drawer;
     }
     if let Some(l) = library {
-        apply_library(app, &l)?;
+        app.frame.library = l;
     }
     // Find uses outlines the placements that reach the tag, as the list does.
     if tags.uses_of != app.frame.map_tags.uses_of {

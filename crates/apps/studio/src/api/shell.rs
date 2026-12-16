@@ -35,6 +35,7 @@ pub fn tabs(app: &App) -> Value {
         "front": front,
         "home": app.home_front(),
         "body": app.frame.body_drawn,
+        "library": super::chain::library_json(app),
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
