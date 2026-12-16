@@ -381,7 +381,9 @@ During play the host verifies every squad against the actor and object
 pools. A death requires a depleted unit with the original salted ID.
 After that observation its body may disappear. Missing pools, broken
 ownership or an unexplained disappearance fail the encounter and trigger
-cleanup. Only active samples report a current roster. Studio checks the
+cleanup.
+
+Only active samples report a current roster. Studio checks the
 receipt, every identity and the living counts on every update.
 
 An ally may transfer squads when boarding a vehicle. `squad` keeps the
@@ -415,7 +417,9 @@ Stop retires this encounter's phantoms.
 Defeating or retiring the last defender keeps the round open for the
 next patrol. The private command-line host skips the last-player forfeit
 while its original squad still has one human. A local menu launch accepts
-only native squads. Both local encounter authority and the forfeit exception
+only native squads.
+
+Both local encounter authority and the forfeit exception
 require the menu's owned map and epoch, the Incursion team script, local
 simulation and controller one alone. A connected squad must use local
 protocol with no remote peers. This grants no phantom hosting rights.

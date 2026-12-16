@@ -8,7 +8,7 @@ Switch: none.
 ## One road, several ways to play
 
 Drive past a fight, take a side path, or head back to a familiar landmark.
-Nothing on this list unlocks the road. Only the current visit can pay out.
+The main road stays open. Only the current visit can pay out.
 A later visit can use the same ground with another task.
 
 ### Activity matrix
@@ -90,7 +90,7 @@ post before spawning. The AI can hold and hunt locally. Player shortcuts,
 road travel between sites and the full return walk have no squad path.
 The Director can reuse a site after the prior crew retires.
 
-### Example choices on one journey
+### Example choices in one run
 
 | What the player does | What changes | What stays available |
 |---|---|---|
