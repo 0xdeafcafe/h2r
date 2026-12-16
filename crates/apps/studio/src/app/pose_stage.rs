@@ -13,7 +13,7 @@
 //!  the shown map + default.xbe's tables
 //!        |  HostObjects::load (off the UI thread)
 //!        v
-//!  CharacterLayer: HostPlacement { nodes: the pose, light: the key,
+//!  CharacterLayer: HostPlacement { nodes: the pose, light: the rig's,
 //!        |                  colours: the definition's } -> stage_sorted
 //!        |   Opaque: layer 1 (depth, accumulation), layer 3
 //!        |   AfterLights: layer 2 (the emblem), layer 15
@@ -36,7 +36,8 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
-use super::pose::{Backdrop, Character, Light};
+use super::pose::{Backdrop, Character};
+use super::stage_light::Rig;
 use crate::viewport::level::Loading;
 
 /// Which renderer drew the stage's picture: what `pose.render` answers as
@@ -121,8 +122,11 @@ pub(crate) struct CharacterLayer {
     sections: Vec<String>,
     /// The last frame's layer-2 parts (Chief's emblem).
     overlay: usize,
-    /// Toward the page's key light (`Light::key`), for [`stage_light`].
-    key: [f32; 3],
+    /// The lighting record of the page's rig at the stage's camera
+    /// (`stage_light::Rig::object_light`): the lighting record an object
+    /// takes from its level (`HostPlacement::light`), which also carries
+    /// the change colours a record-less object cannot.
+    light: ObjectLight,
     /// The draws the last frame's opaque and sorted stages carried.
     issued: [usize; 2],
     /// Draw at rest, not in [`Self::nodes`]: the probe's second frame.
@@ -165,7 +169,7 @@ impl SceneLayer for CharacterLayer {
             key: CHARACTER,
             definition: self.definition,
             placement: frame_scene::NodeMatrix::IDENTITY,
-            light: Some(stage_light(self.key)),
+            light: Some(self.light),
             nodes: (!self.at_rest).then(|| self.nodes.clone()),
             colours: self.objects.change_colours(self.definition),
         };
@@ -319,13 +323,13 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
-        light: Light,
+        light: Rig,
         size: [u32; 2],
     ) -> Result<Drew, String> {
         {
             let mut l = lock(layer);
             l.nodes = model.nodes.clone();
-            l.key = light.key(camera);
+            l.light = light.object_light(camera);
         }
         let renderer = self
             .renderer
@@ -369,7 +373,7 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
-        light: Light,
+        light: Rig,
         size: [u32; 2],
     ) -> Result<(Vec<u8>, u32, u32, Drew), String> {
         let mut drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
@@ -411,7 +415,7 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
-        light: Light,
+        light: Rig,
         size: [u32; 2],
     ) -> Result<(), String> {
         if self.checked == Some(size) {
@@ -462,7 +466,7 @@ impl GameStage {
         model: &PoseModel,
         camera: &Camera,
         backdrop: Backdrop,
-        light: Light,
+        light: Rig,
         size: [u32; 2],
     ) -> Result<(), String> {
         use native_render::object_tap;
@@ -549,25 +553,9 @@ fn covered(rgba: &[u8], backdrop: Backdrop) -> usize {
     scenario_edit::native_view::preview::covered(rgba, backdrop.colour())
 }
 
-/// The character's light: the lighting record an object takes from its level
-/// (`HostPlacement::light`), made from the page's key light (`key`, toward
-/// it) as the 3D sky's far models make theirs from the sun: the key at half
-/// range (0.5 draws the base map whole), travelling away from `key`; a
-/// fill a fifth as strong from the other side; a low ambient. The record
-/// also carries the change colours, which a record-less object cannot.
-fn stage_light(key: [f32; 3]) -> ObjectLight {
-    ObjectLight {
-        ambient: [0.2; 3],
-        primary: [0.5; 3],
-        primary_direction: key.map(|c| -c),
-        secondary: [0.1; 3],
-        secondary_direction: key,
-    }
-}
-
 /// The stage's look: the noon sun of the game's Dynamic lighting over the
 /// backdrop's colour, no fog and no clouds. The character is lit by the
-/// page's light choice ([`stage_light`]).
+/// page's rig (`stage_light::Rig::object_light`).
 fn look(backdrop: Backdrop) -> Look {
     let [r, g, b] = backdrop.colour();
     Look { sky: [r as f32, g as f32, b as f32, 1.0], ..Look::noon() }
@@ -611,7 +599,7 @@ fn character_load(
             first: 0,
             sections: Vec::new(),
             overlay: 0,
-            key: [0.0, 0.0, 1.0],
+            light: Rig::default().object_light(&Camera::default()),
             issued: [0, 0],
             at_rest: false,
         })

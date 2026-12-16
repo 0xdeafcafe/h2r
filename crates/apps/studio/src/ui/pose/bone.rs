@@ -1,6 +1,6 @@
 //! The right column: the **Bone** tab (the selected bone, its limb and the
-//! whole pose) and the **Look** tab (the stage's backdrop and light), a
-//! card each (`controls::card`).
+//! whole pose) and the **Look** tab (the stage's backdrop, and its light
+//! in `lighting.rs`), a card each (`controls::card`).
 
 use super::*;
 
@@ -33,6 +33,7 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Ch
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
             controls::card(ui, "##pose-stage-card", controls::CardHead::new("Stage"), || stage_look(ui, app));
+            lighting_card(ui, app, st);
         }
     }
 }
@@ -214,9 +215,9 @@ fn whole_pose(ui: &Ui, app: &mut App) {
     }
 }
 
-/// The stage's backdrop and key light.
+/// The stage's backdrop.
 pub(super) fn stage_look(ui: &Ui, app: &mut App) {
-    let column = controls::field_column(ui, &[("Backdrop", ""), ("Light", "")]);
+    let column = controls::field_column(ui, &[("Backdrop", "")]);
     controls::field_row(ui, "Backdrop", "", column, |_| {
         let at = Backdrop::ALL.iter().position(|b| *b == app.pose.backdrop).unwrap_or(0);
         let labels: Vec<&str> = Backdrop::ALL.iter().map(|b| b.label()).collect();
@@ -224,14 +225,6 @@ pub(super) fn stage_look(ui: &Ui, app: &mut App) {
             app.pose.backdrop = Backdrop::ALL[i];
         }
         ui.set_item_tooltip("What the character stands against");
-    });
-    controls::field_row(ui, "Light", "", column, |_| {
-        let at = Light::ALL.iter().position(|l| *l == app.pose.light).unwrap_or(0);
-        let labels: Vec<&str> = Light::ALL.iter().map(|l| l.label()).collect();
-        if let Some(i) = controls::segmented(ui, &labels, "pose-light", at) {
-            app.pose.light = Light::ALL[i];
-        }
-        ui.set_item_tooltip("Where the key light comes from: over the camera, above, or behind for a rim");
     });
 }
 

@@ -39,6 +39,7 @@ pub const POSE: &[Key] = &[
     k("redo", "Redo", "\u{21e7}\u{2318}Z"),
     k("save", "Save the pose", "\u{2318}S"),
     k("find", "Search the bones", "\u{2318}F"),
+    k("light_next", "Next light preset (the one before with \u{21e7})", "L"),
     k("fold", "Fold the right column", "\u{2325}\u{2318}0"),
     k("keys", "This key map", "?"),
 ];
@@ -51,6 +52,7 @@ pub const MOUSE: &[(&str, &str)] = &[
     ("Click", "Select a bone; on nothing, deselect"),
     ("\u{2325} click", "The next bone under the pointer"),
     ("Double-click", "Frame the bone, or the character"),
+    ("\u{2325} drag", "Turn the key light"),
 ];
 
 /// The keys of `id` as this platform writes them; empty for an unknown id.

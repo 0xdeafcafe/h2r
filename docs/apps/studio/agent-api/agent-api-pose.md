@@ -1,7 +1,7 @@
 # The editor's agent API: the Pose page
 
 Status: Built. The page's gaps are in [pose-studio.md](../pose-studio.md#rules-and-limits).
-Code: `crates/apps/studio/src/api/pose/mod.rs` (`PoseApi`), `crates/apps/studio/src/api/pose/controls.rs` (the stage's controls). Tests: `crates/apps/studio/src/api/tests/pose_tests.rs`, `crates/apps/studio/src/app/pose_tests.rs`.
+Code: `crates/apps/studio/src/api/pose/mod.rs` (`PoseApi`), `crates/apps/studio/src/api/pose/controls.rs` (the stage's controls), `crates/apps/studio/src/api/pose/lights.rs` (the light). Tests: `crates/apps/studio/src/api/tests/pose_tests.rs`, `crates/apps/studio/src/app/pose_tests.rs`.
 Switch: none.
 
 `pose.*` drives the Pose page ([pose-studio.md](../pose-studio.md)) through
@@ -35,6 +35,8 @@ case) or index.
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
 | `pose.render` | `{path?, size?, view?, backdrop?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
+| `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
+| `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -97,9 +99,28 @@ case) or index.
   the game keeps its own data in the alpha. `parts` is null for the preview. `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
-  `backdrop` is `dark`, `mid` or `light`; `light` is `camera`, `top` or
-  `rim`. Each defaults to the stage's own. With no renderer `png` is
-  null and a note says why.
+  `backdrop` is `dark`, `mid` or `light`; `light` is a light preset's id
+  or a saved rig's name (`pose.lights`). Each defaults to the stage's
+  own. With no renderer `png` is null and a note says why.
+- `pose.lights` and `pose.light` are the Look tab's Lighting card
+  ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
+  rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
+  colour, strength}` (degrees; yaw 0 from the right, 90 from behind the
+  character, 180 from the left, 270 from the camera), the ambient `{sky,
+  ground, strength}`, the exposure in stops. The presets are `studio`,
+  `soft_front`, `rim`, `top_down`, `noon`, `dusk`, `night`, `covenant`,
+  `forerunner` and `flat`. `current.name` is the preset or saved rig the
+  rig came from, `(changed)` after it once edited; `preset` is the fixed
+  preset it still is (null once changed); `record` is the lighting record
+  the game's object shaders take at the stage's camera (`{ambient,
+  primary, primary_direction, secondary, secondary_direction}`, null with
+  no character drawn).
+- `pose.light` applies `preset` (a preset's id or label, or a saved
+  rig's name) first, then `reset`, then the fields given over the rig,
+  each clamped to its range; a field the rig has not is
+  `INVALID_PARAMS`. `save_as` keeps the rig in
+  `<data root>/studio/pose-lights.json`; a fixed preset's name is
+  `REFUSED`. The light is not on the undo stack.
 
 ## Tests
 

@@ -30,7 +30,7 @@ use super::controls::dock::{self, Side};
 use super::controls::{self, Anchor, Dial, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
-use crate::app::pose::{self, Angle, Backdrop, LeftTab, Light, RightTab, Space, Tool, View};
+use crate::app::pose::{self, Angle, Backdrop, LeftTab, RightTab, Space, Tool, View};
 use crate::app::pose_catalog;
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
@@ -39,12 +39,14 @@ mod bone;
 mod head;
 pub(crate) mod keys;
 mod left;
+mod lighting;
 mod picker;
 mod stage;
 
 use bone::*;
 use head::*;
 use left::*;
+use lighting::*;
 use picker::*;
 use stage::*;
 
@@ -52,6 +54,8 @@ const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
 /// How far the pointer moves before a press on the stage is a drag.
 const SLACK: f32 = 3.0;
+/// How far an Alt-drag on the stage turns the key light, degrees a point.
+const KEY_TURN: f32 = 0.5;
 /// How fast the camera closes on where it is sent, per second.
 const EASE: f32 = 14.0;
 /// The stage never goes narrower.
@@ -116,7 +120,7 @@ struct Drawn {
     view: View,
     size: [u32; 2],
     backdrop: Backdrop,
-    light: Light,
+    light: crate::app::stage_light::Rig,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
 }
@@ -138,6 +142,8 @@ pub struct PoseUi {
     shown: Option<View>,
     skeleton: Skeleton,
     preset_name: String,
+    /// The Lighting card's Save as field, while it is open.
+    light_name: Option<String>,
     /// A dial or bar being dragged: one undo step for the whole drag.
     dial: Option<(Gesture, usize)>,
     gizmo: Option<Gesture>,
@@ -194,6 +200,7 @@ impl Default for PoseUi {
             shown: None,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
+            light_name: None,
             dial: None,
             gizmo: None,
             drag: None,

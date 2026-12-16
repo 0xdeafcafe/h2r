@@ -15,10 +15,11 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
-use crate::app::pose::{self, Angle, Backdrop, Light};
+use crate::app::pose::{self, Angle, Backdrop};
 use crate::app::pose_stage::Quality;
 
 mod controls;
+mod lights;
 
 const OPEN: MethodDef = def(
     m::POSE_OPEN,
@@ -99,8 +100,8 @@ const LIPSYNC: MethodDef = def(
 );
 const RENDER: MethodDef = def(
     m::POSE_RENDER,
-    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
-    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"camera|top|rim","renderer?":"game|preview (default game)"}"#,
+    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light, default the stage's; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
     r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
@@ -128,6 +129,8 @@ impl Provider for PoseApi {
             UNDO,
             controls::CAMERA,
             controls::PANEL,
+            lights::LIGHTS,
+            lights::LIGHT,
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
@@ -158,6 +161,8 @@ impl Provider for PoseApi {
             m::POSE_SELECT => controls::select(app, &p),
             m::POSE_CAMERA => controls::camera(app, &p),
             m::POSE_PANEL => controls::panel(app, &p),
+            m::POSE_LIGHTS => lights::lights(app),
+            m::POSE_LIGHT => lights::light(app, &p),
             _ => return None,
         })
     }
@@ -408,8 +413,8 @@ impl PoseApi {
             None => app.pose.backdrop,
         };
         let light = match p.opt_str("light")? {
-            Some(l) => Light::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("light is camera, top or rim, not {l:?}")))?,
-            None => app.pose.light,
+            Some(l) => app.pose_light_named(l).map_err(|e| err(code::INVALID_PARAMS, e))?.0,
+            None => app.pose.light.rig,
         };
         let size = size(p)?;
         let want_game = match p.opt_str("renderer")? {

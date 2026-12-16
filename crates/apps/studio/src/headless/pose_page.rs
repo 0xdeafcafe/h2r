@@ -675,3 +675,5 @@ fn thumb_row_states_shot() {
         }
     });
 }
+
+mod lights;
