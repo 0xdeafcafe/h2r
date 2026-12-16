@@ -5249,9 +5249,9 @@ pub struct Weap {
     pub active_camo_ding: f32,
     /// `+0x280`
     pub active_camo_regrowth_rate: f32,
-    /// `+0x288`
+    /// `+0x288`: Names the animation class a holder uses for this weapon, such as rifle or pistol.
     pub weapon_class: StringId,
-    /// `+0x28c`
+    /// `+0x28c`: Names this weapon's own animations inside its class in the holder's animation graph, such as sr for the sniper rifle.
     pub weapon_name: StringId,
     /// `+0x290`
     pub multiplayer_weapon_type: u16,
