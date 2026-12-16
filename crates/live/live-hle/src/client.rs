@@ -135,8 +135,11 @@ pub(crate) enum Reply {
     /// A rules IR blob as the server sent it, or why there is none
     /// (`NotFound` kept apart from the other refusals).
     RulesIr(Result<Vec<u8>, crate::game_variants::FetchError>),
-    /// The first signed-in account's Live game variants.
-    GameVariants(Vec<crate::game_variants::LiveVariant>),
+    /// The first signed-in account's Live game types, newest first.
+    GameTypes(Vec<live_proto::rules::ScriptSummary>),
+    /// One preset's `.h2variant` file as the server sent it, or why there
+    /// is none.
+    PresetVariant(Result<Vec<u8>, crate::game_variants::FetchError>),
     /// The first signed-in account's Live map variants.
     MapVariants(Vec<crate::map_variants::LiveMapVariant>),
     /// One map variant's document as the server sent it, or why there is none.
@@ -437,8 +440,11 @@ enum Work {
     ClankerHoppers,
     /// `GET /v1/game-types/{hash}/ir`, as the first account signed in.
     RulesIr(String),
-    /// `GET /v1/variants?author=<xuid>`, the first signed-in account's.
-    GameVariants,
+    /// `GET /v1/game-types?author=<xuid>`, the first signed-in account's.
+    GameTypes,
+    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`, as the first
+    /// account signed in: the hash and the preset's name.
+    PresetVariant(String, String),
     /// `GET /v1/accounts/{xuid}/map-variants`, the first signed-in account's.
     MapVariants,
     /// `GET /v1/map-variants/{id}/document`, as the first account signed in.
@@ -763,9 +769,13 @@ impl Service {
     pub fn rules_ir(&self, s: &Session, hash: String) -> Result<Pending, u32> {
         self.submit(s, Work::RulesIr(hash))
     }
-    /// The first signed-in account's game variants (`GET /v1/variants`).
-    pub fn game_variants(&self, s: &Session) -> Result<Pending, u32> {
-        self.submit(s, Work::GameVariants)
+    /// The first signed-in account's game types (`GET /v1/game-types?author=`).
+    pub fn game_types(&self, s: &Session) -> Result<Pending, u32> {
+        self.submit(s, Work::GameTypes)
+    }
+    /// One preset's `.h2variant` file, as the first account signed in.
+    pub fn preset_variant(&self, s: &Session, hash: String, name: String) -> Result<Pending, u32> {
+        self.submit(s, Work::PresetVariant(hash, name))
     }
     /// The first signed-in account's map variants (`GET /v1/accounts/{xuid}/map-variants`).
     pub fn map_variants(&self, s: &Session) -> Result<Pending, u32> {
@@ -2679,8 +2689,8 @@ impl Worker {
                     },
                 ))
             }
-            Work::GameVariants => {
-                use crate::game_variants::{MAX_LIST, VariantList, list_path};
+            Work::GameTypes => {
+                use crate::game_variants::{MAX_LIST, list_path};
                 let active = self
                     .active
                     .as_ref()
@@ -2691,9 +2701,26 @@ impl Worker {
                 let bytes = self
                     .retried(|| self.request("GET", &path, user, lxm::READ), None, MAX_LIST)
                     .map_err(Error::result)?;
-                serde_json::from_slice::<VariantList>(&bytes)
-                    .map(|l| Reply::GameVariants(l.items))
+                serde_json::from_slice::<live_proto::rules::ScriptList>(&bytes)
+                    .map(|l| Reply::GameTypes(l.items))
                     .map_err(|_| Error::Protocol.result())
+            }
+            Work::PresetVariant(hash, name) => {
+                use crate::game_variants::{FetchError, MAX_PRESET_FILE, preset_path};
+                let active = self
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session.id == c.session.id)
+                    .ok_or(NO_SESSION)?;
+                let user = active.users.values().next().ok_or(NO_USER)?;
+                let path = preset_path(hash, name);
+                Ok(Reply::PresetVariant(
+                    match self.retried(|| self.request("GET", &path, user, lxm::READ), None, MAX_PRESET_FILE) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(Error::Status(404)) => Err(FetchError::NotFound),
+                        Err(e) => Err(FetchError::Server(e.describe())),
+                    },
+                ))
             }
             Work::MapVariants => {
                 use crate::map_variants::{MAX_LIST, MapVariantList, list_path};

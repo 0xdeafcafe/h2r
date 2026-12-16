@@ -307,16 +307,19 @@ pub type JoinGate =
 /// What `XNetRegisterKey` answers for a join [`JoinGate`] refused
 /// (`WSAEACCES`).
 const JOIN_REFUSED: u32 = 10013;
-/// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_variants`]
-/// and [`Hle::players_lacking`] asked the worker and have no answer to yet
-/// (the browser, [`client::Waits::Poll`]), by what they asked.
+/// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_types`],
+/// [`Hle::fetch_preset_variant`] and [`Hle::players_lacking`] asked the
+/// worker and have no answer to yet (the browser,
+/// [`client::Waits::Poll`]), by what they asked.
 #[derive(Default)]
 struct Asks {
     /// The session id refreshed.
     joined: client::Asked<String>,
     /// The blob's hash.
     rules_ir: client::Asked<String>,
-    game_variants: client::Asked<()>,
+    game_types: client::Asked<()>,
+    /// The game type's hash and the preset's name.
+    preset_variant: client::Asked<(String, String)>,
     map_variants: client::Asked<()>,
     /// The document's id.
     map_variant_doc: client::Asked<String>,
@@ -883,19 +886,46 @@ impl Hle {
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
     }
-    /// The first signed-in account's Live game variants, from
-    /// `GET /v1/variants?author=<xuid>`. Waits at most `wait`; never takes
-    /// guest memory, so call it off the game thread. In the browser it
-    /// never waits, as [`Hle::fetch_rules_ir`].
-    pub fn my_game_variants(
+    /// The first signed-in account's Live game types with their presets'
+    /// names, newest first, from `GET /v1/game-types?author=<xuid>` (its
+    /// unlisted ones too: the token names the author). Waits at most
+    /// `wait`; never takes guest memory, so call it off the game thread. In
+    /// the browser it never waits, as [`Hle::fetch_rules_ir`].
+    pub fn my_game_types(
         &self,
         wait: std::time::Duration,
-    ) -> Result<Vec<game_variants::LiveVariant>, game_variants::FetchError> {
+    ) -> Result<Vec<live_proto::rules::ScriptSummary>, game_variants::FetchError> {
         use game_variants::FetchError;
-        let answer = self.asks.game_variants.answer((), wait, || self.lock().game_variants())?;
+        let answer = self.asks.game_types.answer((), wait, || self.lock().game_types())?;
         match answer {
-            Some(Ok(client::Reply::GameVariants(v))) => Ok(v),
-            Some(Ok(_)) => Err(FetchError::Server("not a variant list".into())),
+            Some(Ok(client::Reply::GameTypes(v))) => Ok(v),
+            Some(Ok(_)) => Err(FetchError::Server("not a game type list".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// Preset `name` of game type `hash` as a whole `.h2variant` file, from
+    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`, as the server
+    /// sent it: the caller reads and checks it. `NotFound` when the game
+    /// type or the preset is gone. Waits as [`Hle::my_game_types`] does.
+    pub fn fetch_preset_variant(
+        &self,
+        hash: &str,
+        name: &str,
+        wait: std::time::Duration,
+    ) -> Result<Vec<u8>, game_variants::FetchError> {
+        use game_variants::FetchError;
+        if !game_variants::valid_hash(hash) {
+            return Err(FetchError::BadHash(hash.to_owned()));
+        }
+        let key = (hash.to_owned(), name.to_owned());
+        let answer = self
+            .asks
+            .preset_variant
+            .answer(key, wait, || self.lock().preset_variant(hash, name))?;
+        match answer {
+            Some(Ok(client::Reply::PresetVariant(r))) => r,
+            Some(Ok(_)) => Err(FetchError::Server("not a preset file".into())),
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
@@ -903,7 +933,7 @@ impl Hle {
     /// The first signed-in account's Live map variants, from
     /// `GET /v1/accounts/{xuid}/map-variants`. Waits at most `wait`; never
     /// takes guest memory. In the browser it never waits, as
-    /// [`Hle::my_game_variants`].
+    /// [`Hle::my_game_types`].
     pub fn my_map_variants(
         &self,
         wait: std::time::Duration,
