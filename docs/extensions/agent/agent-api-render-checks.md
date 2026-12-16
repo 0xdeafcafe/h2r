@@ -510,8 +510,10 @@ h2 agent render.parity '{"arm": true}'
   `pixels` or `fraction`). The window is the one the UI is drawn at
   (`render.stats`' `ui.output`). `view` is a view key; without it the
   main player view, as `render.object` chooses it. The view is taken to
-  fill the window. The ray is `RenderCamera::ray` through the point of the
-  view's camera, with the display lens the frame draws with, cast at:
+  fill the window. The ray uses `RenderCamera::ray` with the display lens.
+  When an editor moves the private eye between seals, game view zero
+  uses the live position and orientation as the display does. The lens
+  and the list of objects still come from the sealed scene.
 
   | `kind` | Tested against | Fields |
   |---|---|---|
