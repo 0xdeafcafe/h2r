@@ -273,7 +273,7 @@ impl Cx<'_, '_> {
             // The red well: the map lacks the tag its datum names.
             ui.get_window_draw_list()
                 .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
-                .rounding(if arrow { theme::FORM_R } else { 3.0 })
+                .rounding(if arrow { theme::form_radius() } else { 3.0 })
                 .build();
         }
         let takes = (!groups.is_empty()).then(|| {

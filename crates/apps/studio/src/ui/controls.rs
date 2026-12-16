@@ -1282,7 +1282,7 @@ const DIALOG_MARGIN: f32 = 16.0;
 /// Width available to a content-sized form before its first layout.
 /// Keep a practical minimum for inputs. Narrower screens can scroll.
 pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
-    let outer = DIALOG_MARGIN + theme::DIALOG_PADDING[0];
+    let outer = DIALOG_MARGIN + theme::dialog_metrics().0[0];
     (ui.main_viewport().work_size()[0] - 2.0 * outer).max(180.0).min(preferred)
 }
 
@@ -1480,9 +1480,12 @@ mod tests {
                         assert_eq!(theme::current_density(), theme::Density::Comfortable);
                         assert_eq!(ui.current_font(), font);
                         let [x, y] = ui.window_pos();
-                        let [px, py] = theme::DIALOG_PADDING;
+                        let ([px, py], height) = theme::dialog_metrics();
+                        if !theme::depth().enabled() {
+                            assert_eq!(([px, py], height), (theme::DIALOG_PADDING, theme::DIALOG_HEADER_H));
+                        }
                         theme::section(ui, "Maps");
-                        assert_eq!(ui.item_rect_min(), [x + px, y + theme::DIALOG_HEADER_H + py]);
+                        assert_eq!(ui.item_rect_min(), [x + px, y + height + py]);
                         ui.dummy([1.0, 800.0]);
                         if frame == 2 {
                             assert_eq!(ui.window_size(), [468.0, 328.0]);

@@ -128,6 +128,15 @@ pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
 pub(crate) const DIALOG_PADDING: [f32; 2] = [16.0, 14.0];
 pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
+pub(crate) fn dialog_metrics() -> ([f32; 2], f32) {
+    #[cfg(feature = "native")]
+    if depth().enabled() {
+        use crate::ui::tags::grid;
+        return ([grid::EDGE, grid::GAP], grid::HEAD_H);
+    }
+    (DIALOG_PADDING, DIALOG_HEADER_H)
+}
+
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     excludes_outside(TERMINAL_SYMBOLS)
@@ -405,6 +414,10 @@ impl Depth {
             Self::Framed => FRAMED_PANE,
         };
         if front { premix(RAISED, face, 0.5) } else { face }
+    }
+
+    fn control(self, original: [f32; 4]) -> [f32; 4] {
+        if self.enabled() { RAISED } else { original }
     }
 
     pub(crate) fn line(self) -> [f32; 4] {
@@ -1444,9 +1457,9 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::PopupBg, depth().pane(POPUP, true)),
         (C::Border, RULE_STRONG),
         (C::BorderShadow, clear),
-        (C::FrameBg, INPUT),
-        (C::FrameBgHovered, WELL_HOVER),
-        (C::FrameBgActive, WELL_HOVER),
+        (C::FrameBg, depth().control(INPUT)),
+        (C::FrameBgHovered, if depth().enabled() { RAISED_HOVER } else { WELL_HOVER }),
+        (C::FrameBgActive, if depth().enabled() { RAISED_HOVER } else { WELL_HOVER }),
         (C::TitleBg, CHROME),
         (C::TitleBgActive, CHROME),
         (C::TitleBgCollapsed, CHROME),
@@ -1593,9 +1606,18 @@ pub(crate) fn unset_ink() -> [f32; 4] {
     if current_density() == Density::Form { DIM } else { FAINT }
 }
 
-/// Native inputs and painted choices share the same canvas and 1 pt line.
+pub(crate) fn form_radius() -> f32 {
+    if depth().enabled() { 0.0 } else { FORM_R }
+}
+
+/// Native inputs and painted choices share the same face and 1 pt line.
 fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
-    (CANVAS, if hot || ROW_SELECTED.get() { LINE_STRONG } else { LINE })
+    let strong = hot || ROW_SELECTED.get();
+    if depth().enabled() {
+        (RAISED, if strong { LINE_HOVER } else { LINE_STRONG })
+    } else {
+        (CANVAS, if strong { LINE_STRONG } else { LINE })
+    }
 }
 
 /// Scope the well to the input, leaving its popup and nearby commands alone.
@@ -1610,7 +1632,7 @@ pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     let editing = unsafe { dear_imgui_rs::sys::igGetActiveID() } == ui.get_id(id).raw();
     let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
     let (fill, line) = form_well(hot);
-    let _round = ui.push_style_var(StyleVar::FrameRounding(FORM_R));
+    let _round = ui.push_style_var(StyleVar::FrameRounding(form_radius()));
     let _border = ui.push_style_var(StyleVar::FrameBorderSize(1.0));
     let _edge = ui.push_style_color(StyleColor::Border, line);
     let _shadow = ui.push_style_color(StyleColor::BorderShadow, FLAT_BUTTON);
@@ -2471,6 +2493,7 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
             let fill = control_fill(s.selected, s.hovered, s.held);
             ((fill != FLAT_BUTTON).then_some(fill), None)
         }
+        Face::Field | Face::Well if depth().enabled() && !s.selected => face_colours(Face::Raised, s),
         Face::Raised => {
             let fill = if s.held { RAISED_PRESS } else if s.hovered { RAISED_HOVER } else { RAISED };
             (Some(fill), Some(border))
@@ -2506,15 +2529,16 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
     let (h, p) = motion::item_states(s.hovered, s.held);
     let (fill, border) = eased_face(face, s.selected, h, p);
+    let radius = if depth().enabled() && matches!(face, Face::Well | Face::Field) { 0.0 } else { CONTROL_R };
     if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
         let edge = faded(SHADOW, 0.6 * (1.0 - p));
         dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
     }
     if let Some(fill) = fill {
-        dl.add_rect(a, b, ink(fill)).rounding(CONTROL_R).filled(true).build();
+        dl.add_rect(a, b, ink(fill)).rounding(radius).filled(true).build();
     }
     if let Some(border) = border {
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(border)).rounding(CONTROL_R).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(border)).rounding(radius).build();
     }
 }
 
@@ -3429,9 +3453,9 @@ fn field_button_inked(
     if form {
         let end = [x + w, y + control_h()];
         let (fill, line) = form_well(hovered || held);
-        dl.add_rect([x, y], end, ink(fill)).rounding(FORM_R).filled(true).build();
+        dl.add_rect([x, y], end, ink(fill)).rounding(form_radius()).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(line))
-            .rounding(FORM_R)
+            .rounding(form_radius())
             .build();
     } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
@@ -3561,7 +3585,7 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let inset = FOCUS_RING_W * 0.5;
     paint()
         .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(if current_density() == Density::Form { FORM_R } else { CONTROL_R })
+        .rounding(if current_density() == Density::Form { form_radius() } else { CONTROL_R })
         .thickness(FOCUS_RING_W)
         .build();
 }
@@ -5203,13 +5227,14 @@ pub(crate) fn dialog_surface<'ui>(
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
     let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), PANE_TITLE_SIZE);
-    let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
-    let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, depth().pane(CHROME, true));
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, depth().pane(CHROME, true));
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
     let _radius = ui.push_style_var(StyleVar::WindowRounding(popup_radius()));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
-    let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
-    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - PANE_TITLE_SIZE) * 0.5]));
+    let (padding, height) = dialog_metrics();
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(padding));
+    let _header = ui.push_style_var(StyleVar::FramePadding([padding[0], (height - PANE_TITLE_SIZE) * 0.5]));
     // Centred on the main window every frame and never dragged
     // (docs/apps/studio/design-standards.md, "Views are anchored").
     if ui.is_popup_open(id) {
@@ -5704,7 +5729,8 @@ mod tests {
         }
         assert_eq!(face_colours(Face::Bare, Press::default()), (None, None));
         // A quiet value: the fill alone at rest, its border under the pointer.
-        assert_eq!(face_colours(Face::Field, Press::default()), (Some(INPUT), None));
+        let field = if depth().enabled() { (Some(RAISED), Some(CONTROL_BORDER)) } else { (Some(INPUT), None) };
+        assert_eq!(face_colours(Face::Field, Press::default()), field);
         assert!(face_colours(Face::Field, Press { hovered: true, ..Press::default() }).1.is_some());
     }
 
@@ -5894,7 +5920,15 @@ mod tests {
     /// Tag data keeps a line at rest and brightens it on hover or selection.
     #[test]
     fn tag_data_wells_have_two_point_corners_and_a_persistent_line() {
-        assert_eq!(FORM_R, 2.0);
+        if depth().enabled() {
+            assert_eq!(form_radius(), 0.0);
+            assert_eq!(form_well(false), (RAISED, LINE_STRONG));
+            assert_eq!(form_well(true), (RAISED, LINE_HOVER));
+            let _selected = field_row(true);
+            assert_eq!(form_well(false), (RAISED, LINE_HOVER));
+            return;
+        }
+        assert_eq!(form_radius(), 2.0);
         assert_eq!(form_well(false), (CANVAS, LINE));
         assert_eq!(form_well(true), (CANVAS, LINE_STRONG));
         let _selected = field_row(true);
