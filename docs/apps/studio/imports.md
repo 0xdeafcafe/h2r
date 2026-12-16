@@ -52,11 +52,11 @@ map is. Times are local.
 Each map row has one full-width selection target and starts with a state
 dot: green for converted, amber for out of date or converted with errors,
 red for failed, accent on the map being converted, a ring for a map that
-is not converted or is queued. After the title come two columns as wide as
-the longest in the list, so they hold still from row to row: the status
-(**Failed**, **Not converted**, **In this run**, the error and skipped counts; an out-of-date map shows only what differs, its amber dot says the rest)
-and the map's code. In a narrow list (under 22 lines wide) the code and
-status move below the title. Hover a row for its full text.
+is not converted or is queued. Each open group names its states once,
+with counts when the group has a mix. The map code sits beside the
+title or below it in a narrow list.
+
+Hover a row for its state and gaps.
 
 A group opens when the search or **Problems only** changes, so a match is
 never behind a closed group; with no match the list says so and offers

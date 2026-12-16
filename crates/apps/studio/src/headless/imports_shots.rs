@@ -135,6 +135,11 @@ fn shared_maps_count_once_in_the_overview_and_once_per_conversion_source() {
         assert!(h.controls.iter().any(|c| c.label.starts_with("31 unique maps") && c.label.contains("shared by sources count once")));
         h.scene.find("Convert disc (24 maps)").unwrap();
         h.scene.find("Convert source (8 maps)").unwrap();
+        let list = || h.controls.iter().filter(|c| c.window.contains("##imports-maps-"));
+        for title in ["Truth and Reconciliation", "The Silent Cartographer", "Assault on the Control Room"] {
+            assert!(list().any(|c| c.shown == title && !c.cut), "{size:?} clipped {title}");
+        }
+        assert_eq!(list().filter(|c| c.shown == "Not converted").count(), 2, "one per expanded group");
     }
     assert!(found.0.is_empty(), "{:#?}", found.0);
 }
