@@ -496,7 +496,9 @@ impl GameLink for Game {
                     _ => self.tick == 6,
                 };
                 let parent = riding.then_some("0x0002");
-                let z = if matches!(self.fault, Fault::NativeJourney { .. }) {
+                // The native journey crosses on the bed, but starts, as the
+                // game does, with the player standing on the pad.
+                let z = if matches!(self.fault, Fault::NativeJourney { .. }) && self.tick > 0 {
                     4
                 } else {
                     1

@@ -345,7 +345,17 @@ impl Layout {
             1. - ease(u / 26.)
         };
         let throat = start.max(end);
-        let shoulder = ease(((y - self.bend(u)).abs() - 8.) / 10.);
+        // The notch rises beside the roads. A legacy destination's second
+        // road leaves the line before its throat ends (past 8 wu on a wide
+        // one), so its shoulder is measured from the nearer road, not
+        // raised under that road's wheels. The port, where both meet, and
+        // the canyon and shaped forks keep theirs.
+        let off_road = if self.index != 0 && self.design.shape.is_none() {
+            dist
+        } else {
+            (y - self.bend(u)).abs()
+        };
+        let shoulder = ease((off_road - 8.) / 10.);
         // Keep the passage cut below the skyline. Vary the height of
         // each exposed buttress along its face, not across the join.
         let bluff = ease((y.abs() + 7. * crag + 3. * stone - 25.) / 6.);

@@ -909,7 +909,9 @@ mod tests {
             solids: place.instances.iter().flat_map(|i| &i.hulls).collect(),
             gate: vec![],
         };
-        let visible = |station: f32, offset: f32, far: f32| {
+        // The ray from `station` to the cleft (offset `offset`), carried on
+        // to `far`: what first stands in it, ground or stone, if anything.
+        let visible = |station: f32, offset: f32, far: f32| -> Result<(), String> {
             let &[x, y, _] = place.waypoints.iter().find(|p| p[0] == station).unwrap();
             let eye = world.z(x, y).unwrap() + 0.64;
             let centre = world.z(89., 0.).unwrap() + 11.7;
@@ -918,28 +920,39 @@ mod tests {
             let end = (far - x) / (89. - x);
             let steps =
                 ((89. - x).hypot(offset - y).hypot(centre - eye) * end * 8.).ceil() as usize;
-            (0..=steps).all(|i| {
+            for i in 0..=steps {
                 let t = end * i as f32 / steps as f32;
                 let u = x + t * (89. - x);
                 let v = y + t * (offset - y);
                 let z = eye + t * (centre - eye);
                 let a = (u * 2.).floor() * 0.5;
                 let b = (v * 2.).floor() * 0.5;
-                [a, a + 0.5]
-                    .into_iter()
-                    .all(|p| [b, b + 0.5].into_iter().all(|q| world.z(p, q).unwrap() < z))
-                    && !world
-                        .solids
-                        .iter()
-                        .any(|h| intersects(h, [u, v, z - 0.125], 0.125, 0.25))
-            })
+                for p in [a, a + 0.5] {
+                    for q in [b, b + 0.5] {
+                        let ground = world.z(p, q).unwrap();
+                        if ground >= z {
+                            return Err(format!("ground {ground} at {p},{q} over the ray at {u},{v},{z} (eye {x},{y},{eye})"));
+                        }
+                    }
+                }
+                for instance in &place.instances {
+                    if instance.hulls.iter().any(|h| intersects(h, [u, v, z - 0.125], 0.125, 0.25)) {
+                        return Err(format!("{} at {u},{v},{z} (eye {x},{y},{eye})", instance.id));
+                    }
+                }
+            }
+            Ok(())
         };
         for offset in [-1., 0., 1.] {
-            assert!(visible(56., offset, 100.), "56 to the cleft at offset {offset}");
-            assert!(visible(116., offset, 76.), "116 to the cleft at offset {offset}");
+            visible(56., offset, 100.).unwrap_or_else(|e| panic!("56 to the cleft at offset {offset}: {e}"));
+            // On the return the cleft is in view across its width...
+            visible(116., offset, 89.).unwrap_or_else(|e| panic!("116 to the cleft at offset {offset}: {e}"));
         }
+        // ...and the spire's slot (`kit/forerunner/approach/spire.rs`) is
+        // open deep along its axis, the walk's: its blades frame the rest.
+        visible(116., 0., 76.).unwrap_or_else(|e| panic!("116 through the spire's slot: {e}"));
         // At the dismount the near stone hides even the centre.
-        assert!(!visible(68., 0., 89.));
+        assert!(visible(68., 0., 89.).is_err());
     }
 
     #[test]
@@ -1015,7 +1028,42 @@ mod tests {
             assert_eq!(checks["east_return"], json!(route));
             let walk = checks["max_walk_grade_deg"].as_f64().unwrap();
             assert!((walk - (3.5_f64 / 17.).atan().to_degrees()).abs() < 0.001);
-            assert_eq!(checks["max_grade_deg"].as_f64(), Some(0.), "index {index} {scale:?}: {checks}");
+            // Where the drives are steepest, sampled as `World::path` does:
+            // the step and the point it ends at.
+            let steepest = {
+                let world = World {
+                    cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+                    solids: vec![],
+                    gate: vec![],
+                };
+                let mut worst = (0f32, [0f32; 2]);
+                for line in [&place.waypoints[..], &alt[..]] {
+                    for pair in line.windows(2) {
+                        let [dx, dy] = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
+                        let length = dx.hypot(dy);
+                        let steps = (length * 2.).ceil().max(1.) as usize;
+                        let mut last: Option<f32> = None;
+                        for n in 0..=steps {
+                            let t = n as f32 / steps as f32;
+                            let (x, y) = (pair[0][0] + t * dx, pair[0][1] + t * dy);
+                            let z = world.z(x, y).unwrap();
+                            if let Some(old) = last {
+                                let grade = (z - old).abs() * steps as f32 / length;
+                                if grade > worst.0 {
+                                    worst = (grade, [x, y]);
+                                }
+                            }
+                            last = Some(z);
+                        }
+                    }
+                }
+                (worst.0.atan().to_degrees(), worst.1)
+            };
+            assert_eq!(
+                checks["max_grade_deg"].as_f64(),
+                Some(0.),
+                "index {index} {scale:?}: steepest drive step {steepest:?}: {checks}"
+            );
             assert_eq!(route.first(), Some(&place.deck));
             assert_eq!(route.last(), Some(&place.yard));
             assert!(route[1][0] > place.deck[0] + 6.);
