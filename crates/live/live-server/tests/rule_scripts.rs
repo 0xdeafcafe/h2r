@@ -2,7 +2,9 @@
 //! run and the built-ins are public and rate-limited; an account publishes
 //! a game type that verifies, and only its first publisher publishes the
 //! hash again; anyone reads it back, its IR, its presets' variants and an
-//! author's list; a second server on the log reads the same. Run with
+//! author's list (unlisted ones to its author only); its author deletes
+//! it; anyone makes a file of one not published; a second server on the
+//! log reads the same. Run with
 //! the server's own timers and with none (the Worker's Durable Object).
 use crate::common::*;
 use axum::{http::Method, http::StatusCode};
@@ -11,6 +13,9 @@ use live_server::app::Timers;
 use live_server::store::{MemoryStore, Store};
 use serde_json::{Value, json};
 use std::sync::Arc;
+
+#[path = "support/variant_scripts.rs"]
+pub(crate) mod scripts;
 
 const BROKEN: &str = "rules \"Broken\" 1\ntype slayer\non kill(v, k) {\n    score(k, )\n}\n";
 
@@ -536,12 +541,12 @@ async fn simulate_shares_the_workbench_bucket_and_a_batch_costs_more() {
 #[tokio::test]
 async fn the_script_view_lists_settings_and_quick() {
     let h = harness().await;
-    let r = post(&h, "/v1/game-types/check", json!({"source": crate::variants::scripts::DUEL}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": scripts::DUEL}), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
     assert_eq!(v["scoring"], "carrier");
-    let ir = rules::compile(crate::variants::scripts::DUEL).unwrap();
+    let ir = rules::compile(scripts::DUEL).unwrap();
     assert_eq!(v["about"], ir.header.about);
     let settings = v["settings"].as_array().unwrap();
     assert_eq!(settings.len(), ir.settings.len());
@@ -646,4 +651,124 @@ async fn a_game_types_presets_are_variants_its_author_publishes_again() {
         let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
         assert_eq!(b.script.as_ref().unwrap().modules["waves.rules"], waves);
     }
+}
+
+async fn delete(h: &Harness, who: Option<&User>, hash: &str) -> Resp {
+    let headers: Vec<_> = who.map(|u| h.bearer(u, lxm::CONTENT_WRITE)).into_iter().collect();
+    h.call(Method::DELETE, &format!("/v1/game-types/{hash}"), &headers, String::new()).await
+}
+
+/// `?author=` as `who` reads it (a `read` bearer), or anonymously.
+async fn listed(h: &Harness, who: Option<&User>, author: &str) -> Value {
+    let headers: Vec<_> = who.map(|u| h.bearer(u, lxm::READ)).into_iter().collect();
+    let r = h.call(Method::GET, &format!("/v1/game-types?author={author}"), &headers, String::new()).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    r.json()["items"].clone()
+}
+
+async fn visibility_and_delete(timers: Timers) {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+    let h = start_with(store.clone(), live_server::Policy::default(), timers).await;
+    let me = h.create("Scripter").await;
+    let other = h.create("Other").await;
+    let hash = rules::compile(COUNT_UP).unwrap().id().to_string();
+
+    // An unlisted game type: its author's lists only, readable by hash.
+    let r = publish(&h, &me, json!({"source": COUNT_UP, "visibility": "unlisted"})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+    assert_eq!(r.json()["script"]["visibility"], "unlisted");
+    assert_eq!(listed(&h, None, "Scripter").await, json!([]));
+    assert_eq!(listed(&h, Some(&other), "Scripter").await, json!([]));
+    assert_eq!(listed(&h, Some(&me), "Scripter").await[0]["hash"], hash);
+    let r = h.get(&format!("/v1/game-types/{hash}")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    let v = r.json();
+    assert_eq!(v["eligible"], json!(["custom", "hopper", "ranked"]));
+    assert_eq!(v["variants"][0]["name"], "Pro");
+    assert_eq!(v["variants"][0]["bundle_url"], live_proto::rules::preset_path(&hash, "Pro"));
+    assert!(v["variants"][0]["settings"].as_array().unwrap().iter().any(|s| s["value"] == "50"), "{v}");
+
+    // Its author publishes the same file public: a newer event.
+    let r = publish(&h, &me, json!({"source": COUNT_UP, "visibility": "public"})).await;
+    assert_eq!((r.status, r.json()["saved"].clone()), (StatusCode::OK, json!(true)), "{}", r.error());
+    assert_eq!(listed(&h, None, "Scripter").await[0]["visibility"], "public");
+
+    // Nobody posts the tombstone by hand.
+    let forged = h.event(
+        &me,
+        &live_proto::rules::stream(&hash),
+        live_proto::rules::RULES_DELETED,
+        json!({"hash": hash, "by": me.xuid}),
+    );
+    assert_eq!(h.post_event(&me, forged).await.status, StatusCode::FORBIDDEN);
+
+    // Only its author deletes it, and then it is gone from every route.
+    assert_eq!(delete(&h, None, &hash).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(delete(&h, Some(&other), &hash).await.status, StatusCode::FORBIDDEN);
+    let r = delete(&h, Some(&me), &hash).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    assert_eq!(r.json(), json!({"ok": true, "hash": hash}));
+    assert_eq!(delete(&h, Some(&me), &hash).await.status, StatusCode::NOT_FOUND);
+    for h in [&h, &start_with(store.clone(), live_server::Policy::default(), timers).await] {
+        for path in ["", "/ir", "/presets/Pro/h2variant"] {
+            let r = h.get(&format!("/v1/game-types/{hash}{path}")).await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}");
+        }
+        assert_eq!(listed(h, Some(&me), "Scripter").await, json!([]));
+    }
+
+    // The hash is anyone's to publish again.
+    let r = publish(&h, &other, json!({"source": COUNT_UP})).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+    assert_eq!(r.json()["script"]["gamertag"], "Other");
+    assert_eq!(listed(&h, None, "Other").await[0]["hash"], hash);
+}
+
+#[tokio::test]
+async fn visibility_and_delete_with_the_servers_own_timers() {
+    visibility_and_delete(Timers::Spawned).await;
+}
+
+#[tokio::test]
+async fn visibility_and_delete_with_no_timers() {
+    visibility_and_delete(Timers::Driven).await;
+}
+
+#[tokio::test]
+async fn a_file_of_a_game_type_not_published() {
+    let h = harness().await;
+    let c = rules::lang::diagnose(COUNT_UP);
+    let ir = c.ir.as_ref().unwrap();
+
+    // A preset's, by any case: from_preset, its source attached, no author.
+    let r = post(&h, "/v1/game-types/h2variant", json!({"source": COUNT_UP, "preset": "pro"}), &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    let v = r.json();
+    assert_eq!(v["file_name"], "Pro.h2variant");
+    let b: variants::portable::Bundle = serde_json::from_value(v["bundle"].clone()).unwrap();
+    assert_eq!(b, variants::game_type::from_preset(ir, Some(COUNT_UP), &c.presets[0]).unwrap());
+    assert_eq!(v["id"], b.id());
+
+    // No preset: the script's own variant.
+    let r = post(&h, "/v1/game-types/h2variant", json!({"source": COUNT_UP}), &[]).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    let b: variants::portable::Bundle = serde_json::from_value(r.json()["bundle"].clone()).unwrap();
+    assert_eq!(b, variants::portable::from_script(ir, Some(COUNT_UP), &[]).unwrap());
+
+    for bad in [
+        json!({"source": COUNT_UP, "preset": "Nope"}),
+        json!({"source": BROKEN}),
+        json!({"source": COUNT_UP, "name": "X"}),
+    ] {
+        let r = post(&h, "/v1/game-types/h2variant", bad.clone(), &[]).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+/// The parity suite's game type cases: the same requests the Worker's SQL
+/// store runs (`live-worker`, `worker_variant_scripts`).
+#[tokio::test]
+async fn native_variant_scripts() {
+    let h = harness().await;
+    scripts::exercise(h.live.clone()).await;
 }
