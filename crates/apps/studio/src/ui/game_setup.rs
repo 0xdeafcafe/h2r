@@ -29,8 +29,10 @@ type LevelsRead = (Option<std::path::PathBuf>, Option<std::path::PathBuf>, usize
 
 #[derive(Default)]
 pub struct GameSetupUi {
-    sets: Option<Vec<Listed>>,
-    campaigns: Option<Vec<(String, String, content::campaign_list::CampaignManifest)>>,
+    /// The saved skull sets and campaigns, keyed on the edit target and
+    /// `GameSetup::written`: read again after a write or a package change.
+    sets: Option<(String, Vec<Listed>)>,
+    campaigns: Option<(String, Vec<(String, String, content::campaign_list::CampaignManifest)>)>,
     /// The levels Add mission offers and the missions' states, keyed on
     /// what the level catalogue reads them from.
     levels: Option<(LevelsRead, Vec<Pickable>)>,
@@ -196,7 +198,8 @@ fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<
 /// Cancel, which keeps the open one and its selection. While Save cannot
 /// work (`refusal`, the page's own reason: `App::setup_save_refusal`), the
 /// question says why, offers no Save, and its first choice is `fix`, which
-/// goes back to the page with the draft kept.
+/// goes back to the page with the draft kept. It steps aside while the package
+/// picker asks where a Save goes, and comes back if that is cancelled.
 fn replace_dialog(ui: &Ui, popup: &str, id: &str, name: &str, waiting: bool, refusal: Option<&str>, fix: &str) -> Option<Resolve> {
     let mut want = waiting;
     if !want && !ui.is_popup_open(popup) {
@@ -253,7 +256,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     let page = &app.game_setup.skulls;
     let refusal = app.setup_save_refusal(Saved::Skulls);
     let fix = "Keep editing";
-    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some(), refusal.as_deref(), fix) {
+    if let Some(answer) = replace_dialog(ui, SKULLS_REPLACE_POPUP, "skulls-replace", &page.set.name, page.pending.is_some() && app.edits.picker.is_none(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveSkulls(answer));
     }
     page_heading(ui, "Skull set", page.dirty());
@@ -266,7 +269,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     // Where Save writes: read again when the set, its name or the target
     // changes, not every frame (it reads the package).
     let target = app.edit_target();
-    let key = format!("{target:?}|{}|{:?}", page.set.name, page.source);
+    let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, page.set.name, page.source);
     if st.skull_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.skull_place = Some((key, target.as_deref().map(|t| app.skulls_destination(t))));
     }
@@ -278,22 +281,20 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
         if row.button(&format!("{} New###skulls-new", icon::PLUS), ButtonKind::Secondary) {
             skulls(actions, SkullsEdit::New);
         }
-        if save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions) {
-            st.sets = None;
-            st.skull_place = None;
-        }
+        save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions);
     });
     save_reason(ui, app, "skulls-save", own.as_deref(), actions);
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
-    if save_place(ui, "skulls-save", Saved::Skulls, place, actions) {
-        st.sets = None;
-        st.skull_place = None;
-    }
+    save_place(ui, "skulls-save", Saved::Skulls, place, actions);
     if let Some(s) = &page.source {
         controls::note(ui, &format!("Opened from {} in {}", s.path, s.package), None);
     }
     theme::section(ui, "Saved sets");
-    let sets = st.sets.get_or_insert_with(|| app.skull_sets());
+    let read = format!("{target:?}|{}", app.game_setup.written);
+    if st.sets.as_ref().is_none_or(|(k, _)| *k != read) {
+        st.sets = Some((read, app.skull_sets()));
+    }
+    let sets = st.sets.as_ref().map(|(_, s)| s.as_slice()).unwrap_or_default();
     // A short note under its heading: the cards beside it are the page's
     // starting point, not this list.
     if sets.is_empty() {
@@ -488,7 +489,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     let e = &app.game_setup.campaign;
     let refusal = app.setup_save_refusal(Saved::Campaign);
     let fix = if e.missions.is_empty() { "Return to add a mission" } else { "Keep editing" };
-    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some(), refusal.as_deref(), fix) {
+    if let Some(answer) = replace_dialog(ui, CAMPAIGN_REPLACE_POPUP, "campaign-replace", &e.info.name, e.pending.is_some() && app.edits.picker.is_none(), refusal.as_deref(), fix) {
         send(actions, SetupAction::ResolveCampaign(answer));
     }
     page_heading(ui, "Campaign", e.dirty());
@@ -508,7 +509,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     // Where Save writes: read again when the key, where it came from or
     // the target changes, not every frame (it reads the package).
     let target = app.edit_target();
-    let key = format!("{target:?}|{}|{:?}", e.info.key, e.source);
+    let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, e.info.key, e.source);
     if st.campaign_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.campaign_place = Some((key, target.as_deref().map(|t| app.campaign_destination(t))));
     }
@@ -520,22 +521,20 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
         if row.button(&format!("{} New###campaign-new", icon::PLUS), ButtonKind::Secondary) {
             campaign(actions, CampaignEdit::New);
         }
-        if save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions) {
-            st.campaigns = None;
-            st.campaign_place = None;
-        }
+        save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions);
     });
     save_reason(ui, app, "campaign-save", own.as_deref(), actions);
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
-    if save_place(ui, "campaign-save", Saved::Campaign, place, actions) {
-        st.campaigns = None;
-        st.campaign_place = None;
-    }
+    save_place(ui, "campaign-save", Saved::Campaign, place, actions);
     if let Some((package, path)) = &e.source {
         controls::note(ui, &format!("Opened from {path} in {package}"), None);
     }
     theme::section(ui, "Saved campaigns");
-    let list = st.campaigns.get_or_insert_with(|| app.campaigns());
+    let read = format!("{target:?}|{}", app.game_setup.written);
+    if st.campaigns.as_ref().is_none_or(|(k, _)| *k != read) {
+        st.campaigns = Some((read, app.campaigns()));
+    }
+    let list = st.campaigns.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default();
     // A short note under its heading: the missions beside it ask for the
     // first choice.
     if list.is_empty() {

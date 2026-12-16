@@ -242,6 +242,12 @@ fn save_what(action: &Action) -> &'static str {
             super::game_setup::Saved::Campaign => "this campaign",
             super::game_setup::Saved::Firefight | super::game_setup::Saved::Siege => "this map variant",
         },
+        Action::GameSetup(super::game_setup::SetupAction::ResolveSkulls(_)) => "this skull set",
+        Action::GameSetup(super::game_setup::SetupAction::ResolveCampaign(_)) => "this campaign",
+        Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)) => match lens {
+            super::game_setup::game_type::Lens::MapSetup => "this map variant",
+            _ => "this rules script",
+        },
         _ => "this document",
     }
 }

@@ -462,6 +462,7 @@ impl App {
         let text = e.manifest().to_text().map_err(|err| Refusal::Refused(err.0))?;
         let rel = source_of(&e.info.key);
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &rel, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let e = &mut self.game_setup.campaign;
         e.saved = Some((e.info.clone(), e.missions.clone()));
         e.source = Some((package.to_owned(), rel.clone()));

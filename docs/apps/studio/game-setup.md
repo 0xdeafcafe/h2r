@@ -143,8 +143,12 @@ The Skulls and Campaigns pages show under **Save** the file it writes and
 the package (`App::skulls_destination`, `App::campaign_destination`).
 Why Save is off is said under it in words (`ui::game_setup::save_reason`).
 With no edit target Save stays on and asks which package first, as every
-other Save does (`App::hold_target_save`); **Choose package…** under it
-picks one now (`Action::PickEditTarget`).
+other Save does (`App::hold_target_save`), from the page, Map setup and
+the Presets shortcut alike (`SetupAction::SaveLens`); **Choose
+package…** under it picks one now (`Action::PickEditTarget`).
+
+A page's saved list and where Save writes are read again after a write
+(`GameSetup::written`) and when the edit target changes.
 
 Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
@@ -166,11 +170,14 @@ a prompt of their own.
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
 `campaign.pending`). Cancel keeps the draft and its selection. While
-Save cannot work (a campaign with no mission, or no package chosen yet:
-`App::setup_save_refusal`, the page's own reason), the question says why
-and offers no Save: its first choice goes back to the page with the draft
-kept (**Return to add a mission**, else **Keep editing**), beside
-**Discard**. Clicking the row that is open does nothing.
+Save cannot work (a campaign with no mission: `App::setup_save_refusal`,
+the page's own reason), the question says why and offers no Save: its
+first choice goes back to the page with the draft kept (**Return to add a
+mission**, else **Keep editing**), beside **Discard**. With no package
+chosen yet, its Save asks which, as every Save does
+(`App::hold_target_save`): the question steps aside for the picker and
+runs once a package is picked, or comes back on Cancel. Clicking the
+row that is open does nothing.
 
 ### Campaigns
 

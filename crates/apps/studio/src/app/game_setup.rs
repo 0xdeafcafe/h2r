@@ -168,6 +168,10 @@ pub struct GameSetup {
     pub hub_focus: Option<MapMode>,
     /// The game type page's lens.
     pub game_type: game_type::GameTypePage,
+    /// Skull sets and campaigns written so far: a page's saved list and
+    /// where Save writes are read again when it moves, after the write
+    /// rather than when Save is pressed.
+    pub written: u64,
     /// The open level's kind, by map name: read from its header once.
     level: Option<(Option<String>, OpenLevel)>,
 }
@@ -322,6 +326,12 @@ impl super::App {
                 self.game_type_lens(lens);
                 Ok(())
             }
+            // Map setup and the Presets shortcut save as Save does: with no
+            // package, the picker asks which first.
+            SetupAction::SaveLens(lens) if self.edit_target().is_none() && self.game_type_save_refusal(lens).is_none() => {
+                self.hold_target_save(super::Action::GameSetup(SetupAction::SaveLens(lens)));
+                Ok(())
+            }
             SetupAction::SaveLens(lens) => {
                 self.game_setup.rows = None;
                 self.game_type_save(lens).map(|said| self.info(said))
@@ -464,6 +474,13 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.skulls_replace_now(next),
+            // With no package to save in, the picker asks which and the
+            // answer runs again once one is chosen: Save as every Save.
+            Resolve::Save if self.edit_target().is_none() => {
+                self.game_setup.skulls.pending = Some(next);
+                self.hold_target_save(super::Action::GameSetup(SetupAction::ResolveSkulls(Resolve::Save)));
+                Ok(())
+            }
             Resolve::Save => match self.save_setup(Saved::Skulls) {
                 Ok(()) => self.skulls_replace_now(next),
                 Err(why) => {
@@ -475,15 +492,15 @@ impl super::App {
     }
 
     /// Why Save cannot work now for the open skull set or campaign, as its
-    /// page knows it: a campaign with no mission, or no package to save in.
-    /// The question New or another row waits on offers no Save then: it
-    /// says why and offers to go back and fix it.
+    /// page knows it: a campaign with no mission. The question New or
+    /// another row waits on offers no Save then: it says why and offers to
+    /// go back and fix it. No package to save in is no refusal: Save asks
+    /// which, as every Save does.
     pub fn setup_save_refusal(&self, what: Saved) -> Option<String> {
-        let page = match what {
+        match what {
             Saved::Campaign => self.game_setup.campaign.refusal(),
             _ => None,
-        };
-        page.or_else(|| self.edit_target().is_none().then(|| "choose a package to save in first (the edit target)".to_owned()))
+        }
     }
 
     /// New or a saved campaign in the open one's place, as
@@ -516,6 +533,11 @@ impl super::App {
         match answer {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.campaign_replace_now(next),
+            Resolve::Save if self.edit_target().is_none() && self.setup_save_refusal(Saved::Campaign).is_none() => {
+                self.game_setup.campaign.pending = Some(next);
+                self.hold_target_save(super::Action::GameSetup(SetupAction::ResolveCampaign(Resolve::Save)));
+                Ok(())
+            }
             // The page's own reason, before a save is tried.
             Resolve::Save => match self.setup_save_refusal(Saved::Campaign).map_or_else(|| self.save_setup(Saved::Campaign), Err) {
                 Ok(()) => self.campaign_replace_now(next),
@@ -689,6 +711,28 @@ mod tests {
         app.run_game_setup(SetupAction::ResolveCampaign(Resolve::Cancel));
         add(&mut app, "01a_tutorial");
         assert_eq!(app.setup_save_refusal(Saved::Campaign), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Blind review, pass 4: with no package chosen, the unsaved-changes
+    /// prompt's Save asks which as every Save does, keeps the question,
+    /// and saves then replaces once a package is picked; the written count
+    /// moves only after the write.
+    #[test]
+    fn a_prompt_save_with_no_package_asks_which_then_saves() {
+        let (mut app, dir) = with_package("prompt-target");
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::Name("Floaty".into())));
+        app.run_game_setup(SetupAction::Skulls(SkullsEdit::New));
+        assert_eq!(app.game_setup.skulls.pending, Some(Replace::New));
+        assert_eq!(app.setup_save_refusal(Saved::Skulls), None, "no package is no refusal");
+        app.run_game_setup(SetupAction::ResolveSkulls(Resolve::Save));
+        assert!(app.edits.picker.is_some(), "the picker asks which package");
+        assert_eq!(app.game_setup.skulls.pending, Some(Replace::New), "the question waits");
+        assert_eq!(app.game_setup.written, 0);
+        app.dispatch(crate::app::Action::ChooseEditTarget(crate::app::EditChoice::Existing("ux".into())));
+        assert_eq!(app.game_setup.written, 1, "saved once the package is picked");
+        assert!(app.game_setup.skulls.pending.is_none(), "then replaced");
+        assert!(saved_text(&app, "skulls/floaty.skulls.toml").contains("Floaty"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
