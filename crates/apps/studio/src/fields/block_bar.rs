@@ -752,9 +752,12 @@ impl Cx<'_, '_> {
             }
         };
         let chip_width = |text: &str| theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
-        // The room the chips have, less the count of those that do not fit.
+        // The room the chips have: the line, less the count of the chips
+        // past it when not all of them fit.
         let inline = reserve > 0.0;
-        let room = ui.content_region_avail()[0] - reserve - ui.calc_text_size("+0000")[0] - CHIP_GAP;
+        let avail = ui.content_region_avail()[0] - reserve;
+        let all: f32 = (0..n).map(|i| chip_width(&chip_text(i)) + CHIP_GAP).sum();
+        let room = if all <= avail { avail } else { avail - ui.calc_text_size("+0000")[0] - CHIP_GAP };
         let right = ui.cursor_screen_pos()[0] + room;
         // The chips that fit from the first element; past them, the strip
         // starts so that the element shown is about its middle.
