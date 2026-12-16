@@ -178,7 +178,7 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
+| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
@@ -271,6 +271,13 @@ the six solved `to_deck` points and `native: {commit, generation, start, deck, f
 Use the commit of the last acknowledged portal removal. From the destination's
 original `walk` receipt copy `generation`, `start` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
+
+Optional `guide_walk` supplies player HUD waypoints for a native start.
+Use `checks.intel_route` for Relay or `checks.dispatch_walk` for compact
+Single. Omit the field for other routes.
+
+The host checks the points against
+the destination and aisle layout. The six `to_deck` points still bind the AI.
 
 The Marine holds the flat start. The `crew` point on the upper ramp
 is a sightline witness. The host checks all distinct selectable positions

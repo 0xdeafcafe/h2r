@@ -106,6 +106,42 @@ impl Objective {
         }
     }
 
+    // Follow only the local leg of the verified walk. A player on the
+    // original ramp, a different floor or a flank keeps the final marker.
+    #[cfg(any(test, feature = "rules"))]
+    pub(super) fn turn(plan: &Plan, pos: Option<Point>) -> Option<(&'static str, Point)> {
+        let walk = plan.guide_walk.as_deref()?;
+        let p = pos?;
+        let (leg, d, at_end) = walk
+            .windows(2)
+            .enumerate()
+            .map(|(i, pair)| {
+                let [a, b] = [pair[0], pair[1]];
+                let dot: f32 = (0..3).map(|k| (p[k] - a[k]) * (b[k] - a[k])).sum();
+                let t = (dot / super::distance2(a, b)).clamp(0., 1.);
+                let q = std::array::from_fn(|k| a[k] + t * (b[k] - a[k]));
+                (i, super::distance2(p, q), t >= 1.)
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let label = if plan.sequence == Sequence::Relay {
+            "Stores"
+        } else {
+            "Ramp"
+        };
+        if d > 1.5 * 1.5 {
+            // A straight approach down the road meets the foot of the
+            // ramp or loading turn side-on, outside the diagonal guide.
+            if (plan.yard[0]..=walk[1][0] + 0.55).contains(&p[0])
+                && p[1].abs() <= 1.5 && (p[2] - plan.yard[2]).abs() <= 1.5
+            {
+                return Some((label, walk[1]));
+            }
+            return (p[0] < plan.yard[0] && p[1].abs() <= 3.).then_some(("Yard", plan.yard));
+        }
+        let next = leg + 1 + usize::from(at_end || super::distance2(p, walk[leg + 1]) <= 0.55 * 0.55);
+        (next < walk.len() - 1).then(|| (label, walk[next]))
+    }
+
     #[cfg(feature = "rules")]
     pub fn native_guidance(
         &self,
@@ -114,6 +150,9 @@ impl Objective {
         defenders: &[Point],
     ) -> crate::hud_kit::IncursionObjective {
         let origin = pos.unwrap_or(plan.deck);
+        let turn = Self::turn(plan, pos);
+        let pickup = turn.unwrap_or(("Intel", self.pickup(plan)));
+        let ascent = turn.unwrap_or(("Upper deck", plan.deck));
         let (text, at, alternative) = if self.complete() {
             ("Proceed to the exit", ("Exit", plan.exit), None)
         } else if let Some(&nearest) = defenders
@@ -123,14 +162,15 @@ impl Objective {
             if defenders.len() > 2 && plan.native.is_some() {
                 let (text, marker) = match plan.sequence {
                     Sequence::Relay if self.secured.is_empty() => {
-                        ("Breach the stores - take the intel", ("Intel", self.pickup(plan)))
+                        ("Breach the stores - take the intel", pickup)
                     }
                     Sequence::Relay => ("Protect the intel - secure the route",
                         match self.current {
                             Zone::Yard => ("Yard", plan.yard),
                             Zone::Deck => ("Upper deck", plan.deck),
-                        }),
-                    Sequence::Single => ("Secure the upper deck", ("Upper deck", plan.deck)),
+                        },
+                    ),
+                    Sequence::Single => ("Secure the upper deck", ascent),
                     Sequence::Either => ("Clear the extraction zone", ("Yard", plan.yard)),
                 };
                 return crate::objective_hud::incursion(text, pos, marker, None, None);
@@ -139,7 +179,7 @@ impl Objective {
                 return crate::objective_hud::incursion(
                     "Flank the defenders - take the intel",
                     pos,
-                    ("Intel", self.pickup(plan)),
+                    pickup,
                     Some(("Defender", nearest)),
                     None,
                 );
@@ -153,11 +193,7 @@ impl Objective {
             (text, ("Defender", nearest), None)
         } else {
             match plan.sequence {
-                Sequence::Relay if self.secured.is_empty() => (
-                    "Recover the intel",
-                    ("Intel", self.pickup(plan)),
-                    None,
-                ),
+                Sequence::Relay if self.secured.is_empty() => ("Recover the intel", pickup, None),
                 Sequence::Relay => {
                     let label = if self.current == Zone::Yard {
                         "Yard"
@@ -171,7 +207,7 @@ impl Objective {
                     ("Yard", plan.yard),
                     Some(("Upper deck", plan.deck)),
                 ),
-                Sequence::Single => ("Sweep the upper deck", ("Upper deck", plan.deck), None),
+                Sequence::Single => ("Sweep the upper deck", ascent, None),
             }
         };
         crate::objective_hud::incursion(text, pos, at, alternative, None)

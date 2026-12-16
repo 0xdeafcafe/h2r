@@ -85,6 +85,19 @@ fn inert_finish([metal, masonry, panel, _light]: [f32; 4], draw: f32) -> &'stati
 struct Section(Vec<Hull>);
 
 impl Kit {
+    pub(super) fn transverse(
+        &mut self,
+        name: &str,
+        mat: &str,
+        x: [f32; 2],
+        side: f32,
+        yz: &[[f32; 2]],
+    ) {
+        let mut section = Section::default();
+        section.cut(mat, x, side, yz);
+        section.place(self, name, [0.; 3], 0.);
+    }
+
     // Reuse the same extrusion for a longitudinal section. Rotate both
     // faces and normals a quarter turn before translating into the slot.
     pub(super) fn longitudinal(&mut self, name: &str, mat: &str, y: [f32; 2], xz: &[[f32; 2]]) {

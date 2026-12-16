@@ -210,7 +210,16 @@ impl Layout {
             ("divider", 96., -7.45, 1),
             ("east_load", 106., -5.65, 1),
             ("west_load", 91.5, 6.9, 1),
-            ("handoff", 103., 6.6, 1),
+            (
+                "handoff",
+                if self.design.scale == super::super::super::Scale::Compact {
+                    102.
+                } else {
+                    103.
+                },
+                6.6,
+                1,
+            ),
             ("inbound", 110.55, -6.75, 3),
             ("outbound", 128., 7.2, 2),
         ] {

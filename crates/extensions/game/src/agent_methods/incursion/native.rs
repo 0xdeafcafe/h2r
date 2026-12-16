@@ -68,8 +68,51 @@ impl Intent {
                 "native endpoints do not match the destination crossing",
             ));
         }
+        if let Some(walk) = &p.guide_walk
+            && !valid_guide(p, walk)
+        {
+            return Err(invalid("guide_walk does not match the native objective"));
+        }
         Ok(())
     }
+}
+
+// Keep the checked player shortcut separate from the packed AI flight.
+fn valid_guide(p: &Plan, walk: &[Point]) -> bool {
+    let [x, y, top] = p.deck;
+    let sign = y.signum();
+    if p.sequence == Sequence::Single {
+        return y.abs() == 23.
+            && walk
+                == [
+                    p.yard,
+                    [x - 10.85, sign * 3., 4.],
+                    [x - 10.85, sign * 19.35, top],
+                    [x - 10.85, y, top],
+                    p.deck,
+                ];
+    }
+    let Some(intel) = p.intel else { return false };
+    // The three checked aisles turn around different pairs of bulkheads.
+    let at = |u, v| [x - 116. + u, y + sign * v, 4.03];
+    [(4.2, 117., 2.4), (2.4, 118., 4.2), (4.2, 116.25, 4.2)]
+        .into_iter()
+        .any(|(first, middle, last)| {
+            let mut expected = vec![
+                p.yard,
+                [x - 4.6, sign * 3., 4.],
+                at(111.4, -7.5),
+                at(111.4, 0.),
+                at(113., 0.),
+                at(113., first),
+                at(middle, first),
+            ];
+            if first != last {
+                expected.push(at(middle, last));
+            }
+            expected.extend([at(122., last), intel]);
+            walk == expected.as_slice()
+        })
 }
 
 #[derive(Clone)]
@@ -764,6 +807,64 @@ mod tests {
             "to_deck":[[320,0,4],[300,y*0.4,4],[286,y,4],[292,y,4],[328,y,7.5],[340,y,7.5]]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn dispatch_guidance_stays_off_the_original_ramp() {
+        let mut p = plan();
+        let foot = [329.15, 3., 4.];
+        let crest = [329.15, 19.35, 7.5];
+        p.guide_walk = Some(vec![p.yard, foot, crest, [329.15, 23., 7.5], p.deck]);
+        p.check().unwrap();
+        assert_eq!(Objective::turn(&p, Some(p.yard)), Some(("Ramp", foot)));
+        assert_eq!(Objective::turn(&p, Some([329.15, 0., 4.])), Some(("Ramp", foot)));
+        assert_eq!(Objective::turn(&p, Some(foot)), Some(("Ramp", crest)));
+        assert_eq!(Objective::turn(&p, Some([330., 3., 4.])), Some(("Ramp", crest)));
+        assert_eq!(Objective::turn(&p, Some([310., 23., 5.75])), None);
+        assert_eq!(Objective::turn(&p, Some(p.deck)), None);
+        p.sequence = Sequence::Either;
+        assert!(p.check().is_err());
+        p.sequence = Sequence::Single;
+        p.guide_walk.as_mut().unwrap()[2][2] = 4.;
+        assert!(p.check().is_err());
+        p.guide_walk = None;
+        p.check().unwrap();
+        assert_eq!(Objective::turn(&p, Some(p.yard)), None);
+    }
+
+    #[test]
+    fn relay_guidance_turns_at_the_door_and_between_bulkheads() {
+        let mut p = plan();
+        let intel = [346., 26.5, 4.03];
+        p.sequence = Sequence::Relay;
+        p.intel = Some(intel);
+        let walk = vec![
+            p.yard,
+            [335.4, 3., 4.],
+            [335.4, 15.5, 4.03],
+            [335.4, 23., 4.03],
+            [337., 23., 4.03],
+            [337., 27.2, 4.03],
+            [341., 27.2, 4.03],
+            [341., 25.4, 4.03],
+            [346., 25.4, 4.03],
+            intel,
+        ];
+        p.guide_walk = Some(walk.clone());
+        p.check().unwrap();
+        for pair in walk[..walk.len() - 1].windows(2) {
+            assert_eq!(
+                Objective::turn(&p, Some(pair[0])),
+                Some(("Stores", pair[1]))
+            );
+        }
+        assert_eq!(Objective::turn(&p, Some(intel)), None);
+        assert_eq!(Objective::turn(&p, Some(p.deck)), None);
+        p.guide_walk.as_mut().unwrap().remove(6);
+        assert!(p.check().is_err());
+        p.guide_walk = Some(walk);
+        p.intel = None;
+        assert!(p.check().is_err());
     }
 
     #[test]

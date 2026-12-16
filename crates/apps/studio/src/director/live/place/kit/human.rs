@@ -174,7 +174,8 @@ impl Layout {
                 slab([116., y - s * 5.], [13., 4.], h, 0.22),
             ],
         )?;
-        fittings::trestles(kit, y, s, h)?;
+        let shortcut = self.design.scale == super::super::Scale::Compact;
+        fittings::trestles(kit, y, s, h, shortcut)?;
         self.stores(kit, y, s, h - 0.22)?;
         kit.add(
             "stores_floor",
@@ -205,7 +206,33 @@ impl Layout {
         }
         // Leave the rear landing beside the return flight accessible.
         rails.push(slab([114.75, y + s * 5.64], [21., 0.6], h + 0.46, 0.46));
+        let first = kit.items.len();
         kit.add("rails", TRIM, rails)?;
+        if shortcut {
+            // Ick 84e4e5573090, UNSC architecture. The dispatch stair
+            // meets the west end of the tent, outside the AI strip.
+            // Keep the landing and incline in one solid so a capsule
+            // straddling the crest cannot catch a vertical lip.
+            kit.transverse(
+                "access",
+                PLATE,
+                [104.22, 106.08],
+                s,
+                &[[3., -0.5], [20., -0.5], [20., h], [19.35, h], [3., 0.]],
+            );
+            // Leave the toe clear for the diagonal turn from the yard.
+            let toe = h / (19.35 - 3.);
+            for x in [104.22, 105.94] {
+                kit.transverse(
+                    "edge",
+                    TRIM,
+                    [x, x + 0.14],
+                    s,
+                    &[[4., toe], [19.35, h], [19.35, h + 0.32], [4., toe + 0.32]],
+                );
+            }
+            fittings::pack(kit, "rails", first);
+        }
         self.back_ramp(kit)?;
         // Stagger the short, dry stops to leave the last approach to
         // the strip open and the pier's long view over the inlet clear.
@@ -245,6 +272,8 @@ impl Layout {
     // The front aisle runs between the stair and the loading doors. Slip
     // through the west hatch to bypass it, then rejoin by the east door.
     fn stores(&self, kit: &mut Kit, y: f32, s: f32, ceiling: f32) -> Result<(), String> {
+        use crate::director::live::place::Scale;
+
         let at = |u, v| [u, y + s * v];
         let panel = |a, b| wall(a, b, ceiling, 0.28);
         let mut partitions = vec![
@@ -270,7 +299,35 @@ impl Layout {
             panel(at(108.8, 5.4), at(127., 5.4)),
             panel(at(127., 5.4), at(127., 1.35)),
         ];
-        let lintels = [113., 125.].map(|u| slab(at(u, 1.35), [2.4, 0.55], ceiling, ceiling - 2.05));
+        // Ick brief 84e4e5573090, unsc-architecture and unsc-lighting.
+        // Keep the full 2.42 wu between the aisle walls for the packed
+        // walk. Lower a short stretch between the two loading bays, leaving
+        // the rest open to the deck. The timing output moves this
+        // stretch along the aisle. The vault output controls its height.
+        let [_, _, timing, _, _, _, _, vault] = self.design.shape.unwrap_or([128; 8]);
+        let compact = self.design.scale == Scale::Compact;
+        let run = if compact { 8. } else { 5. };
+        let centre = 111.4 + 9.5 * f32::from(timing) / 255.;
+        let underside = 1.92 + 0.18 * f32::from(vault) / 255.;
+        let aisle = slab(at(centre, 0.), [run, 2.42], ceiling, ceiling - underside);
+
+        // Put the low turn on the other branch away from the low aisle.
+        // Fit between bulkheads, clear of the lamp and cache at the east
+        // end. The hatch lintels finish flush with the aisle and extend
+        // only into the rear passage.
+        let [(a, _), (b, _)] = self.design.kind.bulkheads();
+        let (west, east) = if timing < 128 {
+            (a + 0.14, b - 0.14)
+        } else {
+            (108.94, a - 0.14)
+        };
+        let bypass = slab(
+            at((west + east) * 0.5, (1.71 + 5.26) * 0.5),
+            [east - west, 5.26 - 1.71],
+            ceiling,
+            ceiling - underside,
+        );
+        let lintels = [113., 125.].map(|u| slab(at(u, 1.46), [2., 0.5], ceiling, ceiling - 2.05));
         fittings::assembly(
             kit,
             "stores",
@@ -278,6 +335,7 @@ impl Layout {
                 (CONCRETE, shell),
                 (STEEL, partitions),
                 (TRIM, lintels.into()),
+                (METAL, vec![aisle, bypass]),
             ],
         )
     }
@@ -560,6 +618,66 @@ mod tests {
             }
         }
         assert_eq!(panels, 2);
+    }
+
+    #[test]
+    fn stores_change_headroom_without_losing_the_walk_or_the_cache_bay() {
+        use pathfind::incursion::{blocks_walk, obscures_posts};
+
+        for side in [Side::North, Side::South] {
+            for scale in [Scale::Compact, Scale::Wide] {
+                for kind in [Kind::Freight, Kind::Landing, Kind::Shore] {
+                    for timing in [0, 127, 128, 255] {
+                        let mut shape = [128; 8];
+                        shape[2] = timing;
+                        shape[7] = 255 - timing;
+                        let layout = Layout::destination(
+                            1,
+                            Design {
+                                kind,
+                                side,
+                                scale,
+                                shape: Some(shape),
+                                ..Default::default()
+                            },
+                        );
+                        let mut kit = Kit {
+                            prefix: "test".into(),
+                            origin: [0., 0., BED],
+                            items: vec![],
+                        };
+                        let s = layout.side();
+                        let y = s * layout.depth();
+                        layout.stores(&mut kit, y, s, DECK - BED - 0.22).unwrap();
+                        assert_eq!(kit.items.len(), 1);
+                        let hulls = &kit.items[0].hulls;
+                        let low = |u: f32, v: f32| {
+                            hulls.iter().any(|h| {
+                                h.planes.iter().all(|&[a, b, c, d]| {
+                                    a * u + b * (y + s * v) + c * (BED + 2.2) <= d
+                                })
+                            })
+                        };
+                        let [(a, _), (b, _)] = kind.bulkheads();
+                        assert_eq!(low(113., 2.4), timing >= 128);
+                        assert_eq!(low((a + b) * 0.5, 4.2), timing < 128);
+                        assert!(!low(122., 3.5));
+                        if timing == 0 || timing == 255 {
+                            let u = if timing == 0 { 111.4 } else { 120.9 };
+                            assert!(low(u, 0.));
+                            assert_eq!(low(u + 3., 0.), scale == Scale::Compact);
+                            assert!(!low(u + 4.5, 0.));
+                        }
+                        let west = [107.4, y, BED + 0.03];
+                        let east = [128., y, BED + 0.03];
+                        for h in hulls {
+                            assert!(!blocks_walk(&h.planes, west, east));
+                            assert!(!obscures_posts(&h.planes, [west, east]));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

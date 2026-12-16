@@ -72,6 +72,27 @@ runs captures and rewards. Studio opens the earned gates.
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first.
 
+In native play, Studio sends an optional `guide_walk` from the destination
+checks in [place/check.rs](../../../crates/apps/studio/src/director/live/place/check.rs).
+Both walks start at the yard and must pass in both directions.
+
+| Task | Checked route used for guidance |
+|---|---|
+| Recover | `checks.intel_route` turns at the loading door and follows the start of `checks.stores_walk` between the bulkheads to the intel. |
+| Sweep on a compact site | `checks.dispatch_walk` takes the short ramp beside dispatch to the upper deck. |
+| Sweep on a wide site or Extract | No `guide_walk`. The usual objective markers apply. |
+
+The host checks the route against the objective and deck coordinates.
+The [objective HUD](../../../crates/extensions/game/src/agent_methods/incursion/objective.rs)
+points to the yard on the central approach. Within 1.5 world units of
+the walk it shows the next turn, advancing when the player gets within
+0.55 units or passes the turn. The road centreline also leads to the first turn.
+
+On the final leg or away from the walk on a
+flank or the original ramp, the marker points to the destination.
+Defender cleanup and delivery keep their own markers. The native squad
+still uses the original ramp and its bound walk.
+
 A living player
 on either fork activates the encounter 12 world units before the Marine
 on foot or 44 in a vehicle. Both distances are measured
@@ -178,8 +199,9 @@ The offline `opening` report includes the design, scores and rejected tries.
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage response. Distance and affinity are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage and stores responses. Distance and affinity are null without a previous shaped design. |
 | `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
+| `stores_response` | The portion of affinity that scores where the stores aisle ceiling drops. It contributes zero without shape values for both designs. |
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
@@ -200,6 +222,22 @@ projecting tunnel rib, it favours a wider approach. On a wide approach,
 exploring on foot increases the preference for a low tunnel at the exit.
 Driving favours headroom and longer openings, while revisiting favours
 daylight farther around the turn.
+
+In [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
+`shape[2]` moves the low ceiling along the main aisle. The bypass narrows
+overhead at the opposite end. The low stretch runs for 8 world units on
+compact sites and 5 on wide sites. `shape[7]` sets the underside between
+1.92 and 2.10 units above the yard.
+
+The [ranker](../../../crates/apps/studio/src/director/live/creative/policy.rs)
+favours earlier cover on foot and a longer opening view when driving.
+With a neutral travel signal, the first destination favours a longer
+view after a facility and earlier cover after an outdoor start.
+
+Later
+destinations favour moving the low stretch relative to the last site.
+Exploration on foot or a qualified return increases that preference.
+The score ranks whole proposals, so consecutive sites can still match.
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values

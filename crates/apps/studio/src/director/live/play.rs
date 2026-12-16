@@ -1158,8 +1158,14 @@ impl Run {
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1],"formation":layout});
+            let checks = &self.place.report["checks"];
             if plan.sequence == super::gate::Sequence::Relay {
                 request["intel"] = json!(self.place.stores_point());
+                request["guide_walk"] = checks["intel_route"].clone();
+            } else if plan.sequence == super::gate::Sequence::Single
+                && checks["dispatch_walk"].is_array()
+            {
+                request["guide_walk"] = checks["dispatch_walk"].clone();
             }
             if self.reward_room {
                 request["reward_room"] = json!(true);

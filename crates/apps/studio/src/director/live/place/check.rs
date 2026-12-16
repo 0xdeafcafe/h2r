@@ -237,6 +237,11 @@ impl World<'_> {
     }
 }
 
+fn loading_turn(place: &Place) -> Point {
+    let [x, y, _] = place.deck;
+    [x - 4.6, y.signum() * 3., place.yard[2]]
+}
+
 // Stay on the dispatch side of the lane all the way back to the dismount.
 // The two turns in stores put solid walls between the player and anyone
 // coming up the front ramp. Coordinates mirror with the actual deck.
@@ -254,14 +259,14 @@ fn east_return(place: &Place) -> [Point; 10] {
         [x - 8.6, back, bed],
         [x - 8.6, y, bed],
         [x - 4.6, y, bed],
-        [x - 4.6, s * 4.8, bed],
+        loading_turn(place),
         place.yard,
     ]
 }
 
-// Enter through the tied-back flap on the yard side and leave through
-// the open east end. Turn between the bulkheads on the way to the cache.
-fn stores_walk(place: &Place) -> Vec<Point> {
+// Enter through the tied-back flap on the yard side and turn between
+// the bulkheads on the way to the intel.
+fn stores_entry(place: &Place) -> Vec<Point> {
     let [x, y, _] = place.deck;
     let [_, _, z] = place.stores_point();
     let at = |u, v| [x - 116. + u, y + y.signum() * v, z];
@@ -279,14 +284,30 @@ fn stores_walk(place: &Place) -> Vec<Point> {
     if first != last {
         walk.push(at(middle, last));
     }
+    walk.extend([at(122., last), place.stores_point()]);
+    walk
+}
+
+fn stores_walk(place: &Place) -> Vec<Point> {
+    let [x, y, _] = place.deck;
+    let [_, _, z] = place.stores_point();
+    let mut walk = stores_entry(place);
     walk.extend([
-        at(122., last),
-        place.stores_point(),
-        at(125., 3.5),
-        at(125., 0.),
-        at(128., 0.),
+        [x + 9., y + y.signum() * 3.5, z],
+        [x + 9., y, z],
+        [x + 12., y, z],
     ]);
     walk
+}
+
+impl Place {
+    /// The relay's foot route leaves the dismount towards the lit loading
+    /// door. The front ascent stays bound to the native flight.
+    pub(in super::super) fn intel_route(&self) -> Vec<Point> {
+        let mut route = vec![self.yard, loading_turn(self)];
+        route.extend(stores_entry(self));
+        route
+    }
 }
 
 // A single convex backing must contain all eight corners, so there is no
@@ -507,13 +528,29 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     let mut crown = None;
     let mut stores = None;
+    let mut intel = None;
+    let mut shortcut = None;
     let (escape, max_walk_grade_deg) = if place.arrivals.is_empty() {
         let walk = world.crown_walk(&place.waypoints, alternative)?;
         let grade = world.walk_both_ways(&walk, ["crown to wash", "crown to ridge"])?;
         crown = Some(json!({"waypoints": walk, "max_grade_deg": grade}));
         (None, None)
     } else {
-        let front = world.walk_both_ways(&place.to_deck, ["front ascent", "front descent"])?;
+        let mut front = world.walk_both_ways(&place.to_deck, ["front ascent", "front descent"])?;
+        let [dx, dy, top] = place.deck;
+        if dy.abs() == 23. {
+            let s = dy.signum();
+            let path = [
+                place.yard,
+                [dx - 10.85, 3. * s, place.yard[2]],
+                [dx - 10.85, 19.35 * s, top],
+                [dx - 10.85, dy, top],
+                place.deck,
+            ];
+            front =
+                front.max(world.walk_both_ways(&path, ["dispatch ascent", "dispatch descent"])?);
+            shortcut = Some(path);
+        }
         let route = east_return(place);
         let east = world.walk_both_ways(&route, ["east descent", "east ascent"])?;
         let walk = stores_walk(place);
@@ -524,6 +561,14 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         // The covered bypass and the direct aisle meet at both ends.
         world.sweep_clear(route[6], *walk.last().unwrap(), 0.55, 1.6)?;
         stores = Some(walk);
+        // The stores check covers the rest of the walk. Sweep the two
+        // connecting chords too, including the transition onto the slab.
+        let direct = place.intel_route();
+        world.walk_both_ways(&direct[..3], ["yard to stores", "stores to yard"])?;
+        for pair in direct[..3].windows(2) {
+            world.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
+        }
+        intel = Some(direct);
         for &[x, y, z] in &place.arrivals {
             world.clear([x, y, z], 1., 2.)?;
             for u in [-1., 0., 1.] {
@@ -548,6 +593,8 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "crown_walk": crown,
         "east_return": escape,
         "stores_walk": stores,
+        "intel_route": intel,
+        "dispatch_walk": shortcut,
         "exit_sealed": !world.gate.is_empty(),
         "portal_webs": place.webs.len(),
     });
@@ -976,6 +1023,11 @@ mod tests {
                 let walk = stores_walk(&place);
                 assert_eq!(place.report["checks"]["stores_walk"], json!(walk));
                 assert!(walk.contains(&place.stores_point()));
+                let direct = place.intel_route();
+                assert_eq!(place.report["checks"]["intel_route"], json!(direct));
+                assert_eq!(direct.first(), Some(&place.yard));
+                assert_eq!(direct.last(), Some(&place.stores_point()));
+                assert!(walk.starts_with(&direct[2..]));
                 let y = place.deck[1];
                 let [u, _, z] = place.stores_point();
                 let panels = place
@@ -1028,8 +1080,34 @@ mod tests {
             let route = east_return(&place);
             let checks = &place.report["checks"];
             assert_eq!(checks["east_return"], json!(route));
+            let direct = place.intel_route();
+            assert_eq!(direct[1], route[8]);
+            let distance = |points: &[Point]| {
+                points
+                    .windows(2)
+                    .map(|p| {
+                        let [x, y, z] = p[0];
+                        (p[1][0] - x).hypot(p[1][1] - y).hypot(p[1][2] - z)
+                    })
+                    .sum::<f32>()
+            };
+            // The pickup remains downstairs even when dispatch is mirrored
+            // or further from the road. Do not route it over the front flight.
+            assert!(distance(&direct) < distance(&place.to_deck) * 2. / 3.);
+            assert!(direct.iter().all(|p| p[2] <= place.yard[2] + 0.04));
             let walk = checks["max_walk_grade_deg"].as_f64().unwrap();
-            assert!((walk - (3.5_f64 / 17.).atan().to_degrees()).abs() < 0.001);
+            let run = if scale == Scale::Compact {
+                let stair: Vec<Point> =
+                    serde_json::from_value(checks["dispatch_walk"].clone()).unwrap();
+                assert_eq!(stair.first(), Some(&place.yard));
+                assert_eq!(stair.last(), Some(&place.deck));
+                assert!(distance(&stair) < distance(&place.to_deck) * 0.45);
+                16.35
+            } else {
+                assert!(checks["dispatch_walk"].is_null());
+                17.
+            };
+            assert!((walk - (3.5_f64 / run).atan().to_degrees()).abs() < 0.001);
             // Where the drives are steepest, sampled as `World::path` does:
             // the step and the point it ends at.
             let steepest = {
