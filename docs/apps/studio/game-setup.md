@@ -175,34 +175,49 @@ kept (**Return to add a mission**, else **Keep editing**), beside
 ### Campaigns
 
 A campaign lists its missions in play order. Each mission is a level of
-Halo 1, 2 or 3 that `levels.list` finds (`App::campaign_levels`). **Add
-mission…** opens a picker (`ui::game_setup::add_mission_dialog`): a
-search over the level's name, map and game, then the levels to add
-grouped by game (**Halo 1 to add**), each with its map faint, then **In
-the campaign**, the missions already in it, off, each marked **not
-found** when Studio has no level for it.
+Halo 1, 2 or 3 from the level catalogue the play path opens from
+(`App::campaign_levels`, `App::level_catalog`): the scanned sources and
+the disc or map opened by hand. A level is in one of three states
+(`campaign::LevelState`, `campaign.levels`' `state`):
 
-A level is in a campaign once, by its map name: the picker and `CampaignEdit::Add` share the check
-(`campaign::mission_taken`). The levels are read again when a source
-opens or closes and when the content folder is read again (a disc or map
-added, a level imported), not only once. With no level to add the
-picker says so in place of the search (**No levels found**, or **Every
-level found is in the campaign**) and offers **Open disc or map…** and
-**Imports**, the page where Halo 1 and Halo 3 maps are brought in.
-Drag a row to reorder. A mission whose level Studio does not have is
-marked **Not found** in the list, in amber, with why as its tooltip.
+| State | Meaning | Action offered |
+|---|---|---|
+| ready | it opens | **Open level** |
+| needs import | its source is not imported yet | **Imports** |
+| missing | no game file Studio has holds it | **Open disc or map…** |
+
+**Add mission…** opens a picker (`ui::game_setup::add_mission_dialog`):
+a search over the level's name, map and game, then the levels to add
+grouped by game (**Halo 1 to add**), each with its map faint and
+**needs import** where so, then **In the campaign**, the missions already
+in it, off, each marked **missing** or **needs import** where so.
+
+A level is in a campaign once, by its map name: the picker and
+`CampaignEdit::Add` share the check (`campaign::mission_taken`). The
+levels are read again when a source opens or closes, when the content
+folder is read again (a disc or map added, a level imported) and when an
+import starts or ends. With no level to add the picker says so in place
+of the search (**No levels to add**, or **No more levels to add** when
+every level is in the campaign) and offers **Open disc or map…** and
+**Imports**, the page where Halo 1 and Halo 3 maps are brought in. Drag
+a row to reorder. A mission whose level does not open is marked
+**Needs import** or **Missing** in the list, in amber, with why as its
+tooltip; the row measures that mark before it fits the name.
 
 With no mission the centre is the page's one prompt: pick a level under
 **Add mission**, or, with no campaign level installed, **Open a disc or
 scenario...**; the inspector is away and the centre takes its rail until
 there is a mission to select (`Studio::game_setup_windows`).
 
-The inspector heads with **Open level** and **Remove**, so a narrow
-pane's skull chips never push them out of sight, then sets the mission's
-difficulty, co-op seats, skulls, **Starting location** and **Ends at
-trigger volume** (empty: the level's own end). For a mission Studio has
-no level for, a note says so and **Open level** is off with the same
-reason. **Open level** opens the mission's
+The inspector heads with **Open level** and **Remove**, then sets the
+mission's difficulty, co-op seats, skulls, **Starting location** and
+**Ends at trigger volume** (empty: the level's own end). For a mission
+whose level does not open, one line says which state, with why as its
+tooltip, **Open level** is off with the same reason, and the state's
+action sits beside it. The skulls are one line, how many are on and
+which, and **Choose skulls…**, a picker of all of them under **Gold**
+and **Silver**, ticked while on (`ui::game_setup::mission_skulls_dialog`).
+**Open level** opens the mission's
 level; once it is open the button is **Start level with defaults**, which
 asks for the editor's own game on it (`App::campaign_play`). Neither sends
 the mission's settings, and the tooltip says so
