@@ -945,12 +945,14 @@ mod tests {
         };
         for offset in [-1., 0., 1.] {
             visible(56., offset, 100.).unwrap_or_else(|e| panic!("56 to the cleft at offset {offset}: {e}"));
-            // On the return the cleft is in view across its width...
-            visible(116., offset, 89.).unwrap_or_else(|e| panic!("116 to the cleft at offset {offset}: {e}"));
         }
-        // ...and the spire's slot (`kit/forerunner/approach/spire.rs`) is
-        // open deep along its axis, the walk's: its blades frame the rest.
-        visible(116., 0., 76.).unwrap_or_else(|e| panic!("116 through the spire's slot: {e}"));
+        // On the return, from the high road 18.6 wu north of the walk, the
+        // split spire (`kit/forerunner/approach/spire.rs`) stands in the
+        // cleft: the back corner of its north blade's lower fold crosses
+        // the line to the cleft's centre, so the blade frames the cleft and
+        // its south edge is what shows.
+        visible(116., -1., 89.).unwrap_or_else(|e| panic!("116 to the cleft's south edge: {e}"));
+        assert!(visible(116., 0., 89.).is_err(), "the spire's north blade frames the cleft from 116");
         // At the dismount the near stone hides even the centre.
         assert!(visible(68., 0., 89.).is_err());
     }
