@@ -945,7 +945,7 @@ fn disc_the_spartan_laser_carries_its_halo_3_kinds() {
     let w = record(&o, b"weap", &o.key.path);
     assert_eq!(src.weapon_type, 7, "the Halo 3 tag says the laser");
     assert_eq!(w.at("h3_weapon_type"), Some(&Val::Enum(7)));
-    assert_eq!(w.at("weapon_type"), Some(&Val::Int(0)), "retail: undefined");
+    assert_eq!(w.at("weapon_type"), Some(&Val::Enum(0)), "retail: undefined");
     assert_eq!(w.at("h3_weapon_flags"), Some(&Val::Flags(src.weapon_flags)));
     assert_eq!(w.at("h3_secondary_flags"), Some(&Val::Flags(src.weapon_secondary_flags)));
     assert_eq!(w.at("h3_melee_damage_reporting_type"), Some(&Val::Enum(src.melee_damage_reporting_type)));
@@ -1019,7 +1019,7 @@ fn disc_the_plasma_pistol_charges_in_halo_2_s_fields() {
     assert_eq!(h2_float(&triggers[charge], "charging_time"), t.charging_time);
     assert_eq!(h2_float(&triggers[charge], "charged_time"), t.charged_time);
     assert_eq!(h2_float(&sidecar[charge], "charged_drain_rate"), t.charged_drain_rate);
-    assert_eq!(w.at("weapon_type"), Some(&Val::Int(i64::from(src.weapon_type))), "retail type keeps Halo 2's range");
+    assert_eq!(w.at("weapon_type"), Some(&Val::Enum(src.weapon_type)), "retail type keeps Halo 2's range");
     assert_eq!(w.at("h3_weapon_type"), Some(&Val::Enum(src.weapon_type)));
 }
 
@@ -1074,7 +1074,7 @@ fn disc_the_rocket_launcher_tracks_by_halo_2_s_fields() {
     let o = convert_halo_3_weapon(&mut set, id, "rocket_launcher");
     let w = record(&o, b"weap", &o.key.path);
     assert_eq!(w.at("tracking_type"), Some(&Val::Enum(src.tracking_type)), "Halo 2's tracking field");
-    assert_eq!(w.at("weapon_type"), Some(&Val::Int(5)), "both games' rocket launcher type");
+    assert_eq!(w.at("weapon_type"), Some(&Val::Enum(5)), "both games' rocket launcher type");
     let triggers = blocks(&w, "triggers");
     assert_eq!(triggers.len(), src.triggers.len());
     for (i, t) in src.triggers.iter().enumerate() {

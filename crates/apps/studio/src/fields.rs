@@ -1730,7 +1730,9 @@ impl Cx<'_, '_> {
     /// A node row's tooltip; a Sheet row's `?` says more ([`Cx::help_body`]).
     fn details(&self, r: &Row) -> String {
         let f = r.field;
-        let mut tip = format!("{} at +{:#x}", r.type_words, f.offset);
+        // A named field says its type; its offset is the Bytes tab's and the
+        // `?` popover's. An unnamed one is known by its offset.
+        let mut tip = if f.named { r.type_words.to_string() } else { format!("{} at +{:#x}", r.type_words, f.offset) };
         if let Some(unit) = r.unit {
             tip.push_str(&format!(", in {unit}"));
         }
@@ -2020,6 +2022,10 @@ impl Cx<'_, '_> {
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
+            // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
+            Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
+                note = self.fixed_text(a, f, &b, *count, value_width);
+            }
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
             }
@@ -2291,6 +2297,36 @@ impl Cx<'_, '_> {
             self.actions.push(Action::Tag(TagAction::Seal));
         }
         refused.map(|why| (why, theme::ERROR))
+    }
+
+    /// A fixed text field (`row::fixed_text`): one box of its characters,
+    /// written NUL padded when the typing ends. Text it cannot hold is
+    /// refused under the box (the note returned) and nothing is written.
+    fn fixed_text(&mut self, a: u32, f: &Field, b: &[u8], count: u32, width: f32) -> Option<(String, [f32; 4])> {
+        let ui = self.ui;
+        let key = (self.tag, a);
+        let current = row::fixed_text(&f.kind, b).unwrap_or_default();
+        let text = self.st.text.entry(key).or_insert_with(|| current.clone());
+        ui.set_next_item_width(width.max(1.0));
+        let entered = ui.input_text("##v", text).hint("no text").enter_returns_true(true).build();
+        let active = ui.is_item_active();
+        let typed = text.clone();
+        let refused = row::fixed_text_bytes(&typed, count).err();
+        if (entered || ui.is_item_deactivated_after_edit()) && typed != current {
+            match row::fixed_text_bytes(&typed, count) {
+                Ok(bytes) => {
+                    self.write(a, bytes, &f.name);
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+                Err(_) => {
+                    self.st.text.insert(key, current);
+                }
+            }
+        } else if !active {
+            // Follow the field (undo, another element) while not typing.
+            self.st.text.insert(key, current);
+        }
+        refused.filter(|_| active).map(|why| (why, theme::ERROR))
     }
 
     /// A float run: a box each, four decimals (an angle two, in degrees;

@@ -234,9 +234,10 @@ fn a_peek_says_where_it_opens_what_reaches_it_and_what_an_edit_does() {
     assert_eq!(p["edit"], "br-tuning, beta only");
     assert_eq!(
         peek_text(&p),
-        "[B] BITMAP  pixels\nobjects\\pixels\nOpens in    Pixels\nIn          3 maps, 2 variants\n\
-         Here        beta: holds it\nChanged by  nothing\nAn edit     goes to br-tuning, beta only"
+        "pixels \u{b7} Bitmap\nobjects\\pixels\nOpens in: Pixels\nIn: 3 maps, 2 variants\n\
+         Here: beta: holds it\nChanged by: nothing\nAn edit goes to: br-tuning, beta only"
     );
+    assert_eq!(peek_rows(&p)[0], ("Opens in", "Pixels".to_owned()));
     assert_eq!(p["thumb"], true);
     assert_eq!(p["actions"], json!(["open", "pin", "where_used"]));
     // A level that lacks the tag.
@@ -247,6 +248,19 @@ fn a_peek_says_where_it_opens_what_reaches_it_and_what_an_edit_does() {
     let p = peek(&tag("tag:weap:objects\\weapons\\rifle"), Some(&ix), &Scope::Everywhere, None, None);
     assert_eq!(p["here"], Value::Null);
     assert!(p["actions"].as_array().unwrap().contains(&json!("place")));
+}
+
+/// A peek closes on any click and on the pointer reaching another row or
+/// chip; the pointer off every row, or still on the peeked one, keeps it.
+#[test]
+fn a_peek_closes_on_a_click_or_another_row() {
+    let a = tag("tag:bitm:objects\\pixels");
+    let b = tag("tag:weap:objects\\weapons\\rifle");
+    assert!(peek_stays(&a, None, false));
+    assert!(peek_stays(&a, Some(&a), false));
+    assert!(!peek_stays(&a, Some(&b), false));
+    assert!(!peek_stays(&a, None, true));
+    assert!(!peek_stays(&a, Some(&a), true));
 }
 
 /// The HUD and Screen benches open their tool's document, which comes to

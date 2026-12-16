@@ -222,7 +222,8 @@ Notes on some:
   [...]}` for the root or a block element such as `parts[1]`. Offsets
   such as `+0x8[1]` also select a block element. The rows are the field
   panel's (`fields::rows`, [tag-editing.md](../tag-editing.md)), in its
-  order: the named rows, then the Unnamed fields group's (padding last);
+  order: the named rows, then the Unnamed fields group's (unnamed and
+  reserved fields; padding is not a row);
   `unnamed: false` leaves those out. Each row has `name`, `offset` in
   bytes, `kind`, `size` in bytes, `value`, `description` (the
   definition's `doc` text, or null), `evidence` (its meaning text),
