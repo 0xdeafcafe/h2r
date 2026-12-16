@@ -445,6 +445,13 @@ struct WorldStage {
     phase: Phase,
 }
 
+/// `worlds` as a frame's opaque and after-lights layers, as the World
+/// viewport draws its level: the Pose stage's Level background
+/// (`app::pose_level`).
+pub(crate) fn world_layers(worlds: &SharedWorlds) -> (Shared, Shared) {
+    (share(WorldStage { worlds: Arc::clone(worlds), phase: Phase::Opaque }), share(WorldStage { worlds: Arc::clone(worlds), phase: Phase::After }))
+}
+
 impl LevelLayer for WorldStage {
     fn name(&self) -> &'static str {
         match self.phase {

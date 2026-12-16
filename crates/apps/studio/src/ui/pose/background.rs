@@ -1,8 +1,9 @@
 //! The Look tab's **Background** card (docs/apps/studio/pose-studio.md,
-//! "Background"): the kind's switch (Studio, Colour, Sky, Transparent),
+//! "Background"): the kind's switch (Studio, Colour, Sky, Level, Transparent),
 //! then the kind's rows: the sweep's floor and backdrop colours, its Floor
 //! switch and its contact shadow; the Colour's swatch and chips; the Sky's
-//! map and **Change...** (the map picker, [`skies_dialog`]); a line for
+//! map and **Change...** (the map picker, [`skies_dialog`]); the Level's map,
+//! spots, facing, light and saving a spot ([`level_rows`]); a line for
 //! Transparent. Every control sets `app.pose.background`
 //! (`app::pose_background`), as `pose.background` does.
 
@@ -11,7 +12,7 @@ use crate::app::pose_background::{CHIPS, Kind};
 
 /// The card, first in the Look tab.
 pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
-    let changed = app.pose.background != Default::default() || app.pose.sky.is_some();
+    let changed = app.pose.background != Default::default() || app.pose.sky.is_some() || app.pose.level.is_some() || app.pose.spot.is_some();
     let acts = [controls::drawer::Act::button("Reset", "pose-background-reset", ButtonKind::Ghost)
         .off((!changed).then_some("The background is the stage's own"))
         .tip("Back to the default studio background and shadow")];
@@ -19,6 +20,8 @@ pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     if controls::card(ui, "##pose-background-card", head, || body(ui, app, st)).is_some() {
         app.pose.background = Default::default();
         app.pose.sky = None;
+        app.pose.level = None;
+        app.pose.spot = None;
     }
 }
 
@@ -118,7 +121,9 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 controls::note(ui, line, None);
             }
         }
+        Kind::Level => level_rows(ui, app, st, &mut b),
         Kind::Transparent => {
+
             controls::note(ui, "The checker shows transparency; renders leave it out.", None);
         }
     }
@@ -128,31 +133,39 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
     }
 }
 
-/// The Sky background's map picker: a search, then the source's maps by
-/// group (Campaign, Multiplayer, Other; `pose_background::sky_groups`),
-/// each by its title over its file name, the one shown marked. A pick
-/// shows its sky.
+/// The Sky and Level backgrounds' map picker: a search, then the source's
+/// maps by group (Campaign, Multiplayer, Other;
+/// `pose_background::sky_groups`), each by its title over its file name,
+/// the one shown marked. A pick shows its sky, or stands the character in
+/// its level. One dialog serves both (`level` picks which).
 pub(super) fn skies_dialog(ui: &Ui, app: &mut App) {
-    let mut want = app.pose.skies.open;
-    let mut query = std::mem::take(&mut app.pose.skies.query);
-    let on = app.pose_sky_map();
+    maps_dialog(ui, app, false);
+    maps_dialog(ui, app, true);
+}
+
+fn maps_dialog(ui: &Ui, app: &mut App, level: bool) {
+    let picker = if level { &mut app.pose.levels } else { &mut app.pose.skies };
+    let mut want = picker.open;
+    let mut query = std::mem::take(&mut picker.query);
+    let on = if level { app.pose_level_map() } else { app.pose_sky_map() };
     let maps = app.pose_sky_maps();
     let mut picked = None;
-    controls::dialog(ui, SKIES, &mut want, [380.0, 320.0], [560.0, 640.0], || {
+    let (title, key) = if level { (LEVELS, "pose-level") } else { (SKIES, "pose-sky") };
+    controls::dialog(ui, title, &mut want, [380.0, 320.0], [560.0, 640.0], || {
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "pose-sky-search", "Search maps", &mut query, width);
+        theme::search(ui, &format!("{key}-search"), "Search maps", &mut query, width);
         let groups = crate::app::pose_background::sky_groups(&maps, &query);
         if groups.is_empty() {
             crate::ui::states::empty(ui, if maps.is_empty() { "Open a disc or a folder of maps first" } else { "No map matches" });
             return false;
         }
         let rows: usize = groups.iter().map(|g| g.1.len() + 1).sum();
-        theme::bounded_list(ui, "##pose-sky-list", width, 38.0, rows, 12, || {
+        theme::bounded_list(ui, &format!("##{key}-list"), width, 38.0, rows, 12, || {
             let inner = ui.content_region_avail()[0];
             for (group, names) in &groups {
                 theme::list_caption(ui, group);
                 for (stem, title) in names {
-                    let item = controls::MenuItem::new((), format!("pose-sky-{stem}"), icon::MAP, *title, format!("{stem}.map"))
+                    let item = controls::MenuItem::new((), format!("{key}-{stem}"), icon::MAP, *title, format!("{stem}.map"))
                         .current(on.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(stem)));
                     if controls::rich_row(ui, &item, inner) {
                         picked = Some((*stem).to_owned());
@@ -162,12 +175,118 @@ pub(super) fn skies_dialog(ui: &Ui, app: &mut App) {
         });
         false
     });
-    app.pose.skies.open = want;
-    app.pose.skies.query = query;
+    let picker = if level { &mut app.pose.levels } else { &mut app.pose.skies };
+    picker.open = want;
+    picker.query = query;
     if let Some(map) = picked {
-        app.pose.skies.open = false;
-        if let Err(why) = app.pose_sky_pick(Some(&map)) {
+        picker.open = false;
+        let done = if level { app.pose_level_pick(Some(&map)) } else { app.pose_sky_pick(Some(&map)) };
+        if let Err(why) = done {
             app.pose.said = Some(Err(why));
         }
     }
+}
+
+/// The Level kind's rows: the map and **Change...**, the spots (the World
+/// view's target, the scenario's starting locations and camera points, the
+/// saved ones), the facing, whether the level lights the character, and
+/// saving the spot stood on.
+fn level_rows(ui: &Ui, app: &mut App, st: &PoseUi, b: &mut crate::app::pose_background::Background) {
+    use crate::app::pose_spots::{Spot, SpotKind};
+    let map = app.pose_level_map();
+    let title = map.as_deref().map(|m| app.pose_sky_title(m));
+    let column = controls::field_column(ui, &[("Level", ""), ("Spot", ""), ("Facing", ""), ("Light", ""), ("Save", "")]);
+    controls::field_row(ui, "Level", "", column, |_| {
+        controls::readout(ui, title.as_deref().unwrap_or("No map"), Some(theme::TEXT));
+        ui.same_line_with_spacing(0.0, 10.0);
+        if controls::ghost(ui, "Change\u{2026}", "pose-background-level-change") {
+            app.pose.levels.open = true;
+        }
+        ui.set_item_tooltip("Pick the map whose level the character stands in");
+    });
+    if let Some(line) = &st.level_line {
+        controls::note(ui, line, None);
+    }
+    let Some(map) = map else { return };
+    let on = st.game.spot().cloned();
+    let own = st.game.level_spots();
+    let saved = app.pose_map_spots_saved(&map);
+    let mut picked: Option<Result<Spot, String>> = None;
+    controls::field_row(ui, "Spot", "", column, |w| {
+        let groups: [(&str, Vec<&Spot>); 3] = [
+            ("Starting locations", own.iter().filter(|s| s.kind == SpotKind::Start).collect()),
+            ("Camera points", own.iter().filter(|s| s.kind == SpotKind::Camera).collect()),
+            ("Saved", saved.iter().collect()),
+        ];
+        let rows: usize = 1 + groups.iter().filter(|g| !g.1.is_empty()).map(|g| g.1.len() + 1).sum::<usize>();
+        theme::bounded_list(ui, "##pose-spot-list", w, 38.0, rows, 6, || {
+            let inner = ui.content_region_avail()[0];
+            let world = controls::MenuItem::new((), "pose-spot-world".to_owned(), icon::MAP, "From the World view", "The World view's target")
+                .current(on.as_ref().is_some_and(|s| s.kind == SpotKind::World));
+            if controls::rich_row(ui, &world, inner) {
+                picked = Some(app.pose_world_spot(&map));
+            }
+            for (caption, spots) in &groups {
+                if spots.is_empty() {
+                    continue;
+                }
+                theme::list_caption(ui, caption);
+                for (i, s) in spots.iter().enumerate() {
+                    let at = format!("{:.1}, {:.1}, {:.1}", s.position[0], s.position[1], s.position[2]);
+                    let item = controls::MenuItem::new((), format!("pose-spot-{}-{i}", s.kind.name()), icon::MAP, s.name.as_str(), at)
+                        .current(on.as_ref().is_some_and(|o| o.kind == s.kind && o.name == s.name));
+                    if controls::rich_row(ui, &item, inner) {
+                        picked = Some(Ok((*s).clone()));
+                    }
+                }
+            }
+        });
+    });
+    match picked {
+        Some(Ok(spot)) => {
+            app.pose.spot = Some(spot);
+            b.level_facing = None;
+        }
+        Some(Err(why)) => app.pose.said = Some(Err(why)),
+        None => {}
+    }
+    controls::field_row(ui, "Facing", "", column, |w| {
+        let reset = 64.0;
+        let mut facing = b.level_facing.or(on.as_ref().map(|s| s.facing)).unwrap_or(0.0);
+        let bar = ValueBar { label: "Facing", lo: -180.0, hi: 180.0, decimals: 0, unit: "\u{b0}" };
+        if controls::value_bar(ui, "pose-background-level-facing", &mut facing, (w - reset - 8.0).max(80.0), bar) {
+            b.level_facing = Some(facing);
+        }
+        ui.set_item_tooltip("The way the character faces in the level, the camera turning with it");
+        ui.same_line_with_spacing(0.0, 8.0);
+        let _off = theme::off_if(ui, b.level_facing.is_none(), "The facing is the spot's own");
+        if controls::ghost(ui, "Spot's", "pose-background-level-facing-auto") {
+            b.level_facing = None;
+        }
+    });
+    controls::field_row(ui, "Light", "", column, |_| {
+        controls::toggle(ui, "Lit by the level", "pose-background-level-light", &mut b.level_light);
+        ui.set_item_tooltip("On, the level's light under the spot lights the character; off, the Lighting card's rig");
+    });
+    controls::field_row(ui, "Save", "", column, |w| {
+        let button = 120.0;
+        ui.set_next_item_width((w - button - 8.0).max(80.0));
+        ui.input_text("##pose-spot-name", &mut app.pose.spot_name).hint("Name this spot").build();
+        ui.same_line_with_spacing(0.0, 8.0);
+        let _off = theme::off_if(ui, on.is_none() || app.pose.spot_name.trim().is_empty(), "Name the spot first");
+        if controls::ghost(ui, "Save this spot", "pose-background-spot-save") {
+            if let Some(spot) = &on {
+                let spot = Spot { facing: b.level_facing.unwrap_or(spot.facing), ..spot.clone() };
+                let name = std::mem::take(&mut app.pose.spot_name);
+                match app.pose_spot_save(&map, &spot, &name) {
+                    Ok(_) => {
+                        b.level_facing = None;
+                        app.pose.said = Some(Ok(format!("Saved the spot {name}")));
+                    }
+                    Err(why) => app.pose.said = Some(Err(why)),
+                }
+            }
+        }
+        ui.set_item_tooltip("Keep this spot and facing for this map (pose-spots.json)");
+    });
 }

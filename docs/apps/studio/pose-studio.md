@@ -2,8 +2,10 @@
 
 Status: Partly built. No brow sliders, no thumbnails in the picker and no
 save of a pose as an animation; the game's renderer lights the character
-with a lighting record made from the page's light rig, not a level's
-light, and there is no Level preset yet.
+with a lighting record made from the page's light rig, or, standing in
+a level, from the light of the level's floor under it; the Lighting card
+has no Level preset (the Level background's **Lit by the level** switch
+stands in), and a level draws its worlds and sky, not its objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
@@ -258,17 +260,22 @@ its settings while another is shown.
 
 | Control | Does |
 |---|---|
-| Kind switch | Studio, Colour, Sky, Transparent (a menu when the column is too narrow for the tabs) |
+| Kind switch | Studio, Colour, Sky, Level, Transparent (a menu when the column is too narrow for the tabs) |
 | **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
 | **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
 | **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each by its title (the name the level lists give it, as the Open level picker shows it) over its file name; the search matches either. A line under it says the sky is loading, or why it did not load |
 | **Turn** (Sky) | the sky's turn about the character, -180 to 180 degrees, the camera staying put; **Auto** (dimmed while in use) gives it back to the sky: the way that sees most of it |
-| **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
+| **Level** | the map whose level the character stands in (the character's own until one is picked) and **Change...**: the same map picker. A line under it says the level is loading (with a 2 pt activity line along the stage's top and a chip saying which), or why it did not load |
+| **Spot** (Level) | a list: **From the World view** (the World view's target, facing its eye; only on the map the World view shows), the scenario's **Starting locations** (`Start 1`, ...) and **Camera points** (the cutscene camera points by name), the **Saved** spots of the map; each row gives its position. The level's first spot until one is picked |
+| **Facing** (Level) | the way the character faces, -180 to 180 degrees, the camera turning with the character; **Spot's** gives it back to the spot |
+| **Light** (Level) | **Lit by the level**: on, the character takes the light of the level's floor under the spot; off, the Lighting card's rig |
+| **Save** (Level) | a name and **Save this spot**: the spot and facing kept for the map in `<data root>/studio/pose-spots.json` |
+| **Reset** (the head) | back to the studio sweep as it comes, the character's own sky and level, and the level's first spot |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
-Colour's colour, the sweep's backdrop, the Stage chip under a sky and under the checker).
+Colour's colour, the sweep's backdrop, the Stage chip under a sky, a level and the checker).
 The backdrop pass (`app::pose_backdrop_gpu`) then reads the frame's
 colour and depth and writes the stage's texture:
 
@@ -348,6 +355,53 @@ check count the character on its own frame, which holds no sky. A sky the stage 
 and `pose.render` notes a sky that did not load.
 
 The skies are each map's own. Presets of ick's 3D sky come later.
+
+### Level
+
+The Level background draws a map's level by the game's renderer as the
+World viewport draws it: its BSPs' worlds (`NativeWorld`, Game
+lighting, `viewport::level::world_layers`) and its sky
+(`app::pose_level`), loaded off the UI thread (`GameStage::level_route`).
+The level is a frame of its own from the stage's camera carried into the
+level (`pose_level::level_view`): the stage's point under the
+character's soles goes to the spot, the stage's +x (the character's
+front) turns to the facing, and the far plane reaches past any level
+(`LEVEL_FAR`, 4000 units). The character orbits as on any background;
+the level turns with the camera.
+
+```text
+ level map ─► read_all_with_palette ─► NativeWorld per BSP ─► world layers ─┐
+           └► scenario_skies ─► HostSky ─► SkyLayer ──────────────────────┤
+ stage view ─► level_view(spot, facing, soles) ─► LevelFrame ─► the level's frame
+ character's frame ─► backdrop pass (kind 4) ─► nearer of the two per pixel
+```
+
+Both frames keep the game's W-buffer depth (view depth over the far
+plane) from the same eye and lens, so the backdrop pass compares them
+as view depths: the level hides the character where it stands in
+front, and the character's glows and edges stay over the level.
+
+| Spot | From |
+|---|---|
+| Starting locations | the scenario's player starting locations, `Start 1` on (`pose_spots::level_spots`), facing their own way |
+| Camera points | the scenario's cutscene camera points by name (`app::cinematics::read`), facing their yaw |
+| From the World view | the World view's camera target, facing its eye (`App::pose_world_spot`) |
+| Saved | `<data root>/studio/pose-spots.json`: map, name, position, facing (`App::pose_spot_save`) |
+
+Every spot stands on the floor under it: the highest world triangle
+within 200 units below a point a quarter unit over it
+(`PoseLevel::floor_under`), so a camera point in the air puts the
+character on the ground beneath it. The light there is the lightmap texel
+of the highest lightmapped part under the spot (`NativeLoad::light_at`,
+as the editor's scene reads it, `Scene::light_at`); **Lit by the level**
+makes it the character's rig (`Rig::level`: the colour from everywhere,
+a little more from above, a soft key from above the front). With no
+lightmapped floor there the page's own rig lights the character.
+
+The level draws no objects (scenery, weapons, vehicles) and casts no
+shadow of the character. `pose.render`'s `level` reports the spot, the
+light, the level frame's view and how much of it the level drew, and its
+gaps (`level: ...`).
 
 
 `pose.render` checks its picture on the frame as drawn, against the clear
