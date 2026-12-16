@@ -54,6 +54,37 @@ pub fn from_preset(ir: &rules::Ir, source: Option<&str>, p: &Preset) -> Result<B
     Bundle::of_preset(&v, &p.name, about, attach)
 }
 
+/// A built-in entry's variant: a script's own, or a preset of a game type
+/// (`rules::builtin::Script::preset`, `Matchmaking::preset`).
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub ir: rules::Ir,
+    /// The variant's name: the preset's, else the script's.
+    pub name: String,
+    /// Its description: the preset's `about`, else the script's.
+    pub about: String,
+    pub record: GameVariant,
+}
+
+/// The variant of `source`, or of its preset named `preset`: the record
+/// [`record_for_preset`] makes of the preset, else the script's own
+/// ([`portable::record_for`], default options). Why there is none, as text.
+pub fn entry(source: &str, preset: Option<&str>) -> Result<Entry, String> {
+    let ir = rules::compile(source).map_err(|e| format!("its script does not compile: {e}"))?;
+    let Some(name) = preset else {
+        let record = portable::record_for(&ir, &[]).map_err(|e| format!("its script makes no record: {e}"))?;
+        return Ok(Entry { name: ir.header.name.clone(), about: ir.header.about.clone(), ir, record });
+    };
+    let presets = rules::lang::diagnose(source).presets;
+    let p = presets
+        .iter()
+        .find(|p| p.name == name)
+        .ok_or_else(|| format!("{} has no preset {name:?}", ir.header.name))?;
+    let record = record_for_preset(&ir, p).map_err(|e| format!("its preset {name:?} makes no record: {e}"))?;
+    let about = p.about.clone().unwrap_or_else(|| ir.header.about.clone());
+    Ok(Entry { name: p.name.clone(), about, ir, record })
+}
+
 /// What [`preset_of`] could not carry: each setting whose value the
 /// preset's record does not match, by our name for it.
 pub type Lost = Vec<String>;
@@ -303,6 +334,18 @@ mod tests {
         let own = portable::record_for(&ir, &[]).unwrap();
         assert_eq!(v.ext().script.prefix, own.ext().script.prefix);
         assert_eq!(row_value(&own, "score_limit"), 25);
+    }
+
+    #[test]
+    fn an_entry_is_its_presets_variant_or_the_scripts_own() {
+        let (ir, presets) = compiled(SLAYER);
+        let pro = entry(SLAYER, Some("Pro")).unwrap();
+        assert_eq!((pro.name.as_str(), pro.about.as_str()), ("Pro", "Fifty kills."));
+        assert_eq!(pro.record, record_for_preset(&ir, &presets[0]).unwrap());
+        let own = entry(SLAYER, None).unwrap();
+        assert_eq!(own.name, "Slayer");
+        assert_eq!(own.record, portable::record_for(&ir, &[]).unwrap());
+        assert_eq!(entry(SLAYER, Some("Team Pro")).unwrap_err(), "Slayer has no preset \"Team Pro\"");
     }
 
     #[test]

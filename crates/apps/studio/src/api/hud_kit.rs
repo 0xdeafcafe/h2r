@@ -591,6 +591,7 @@ fn list_item(checkout: &Path, path: &Path) -> Result<(), RpcError> {
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     });
     manifest.validate().map_err(|e| err(code::REFUSED, e.to_string()))?;
     std::fs::write(&manifest_path, manifest.to_toml()).map_err(|e| failed(format!("{}: {e}", manifest_path.display())))

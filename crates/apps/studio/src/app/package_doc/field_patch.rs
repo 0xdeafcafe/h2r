@@ -39,6 +39,7 @@ pub(crate) fn put_field_patch(
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         };
         new_with_item(data, id, name, Some((item, text.as_bytes())))?;
         (suggested, 0)

@@ -347,6 +347,7 @@ fn item(kind: Kind, path: String, tag: Option<&TagKey>, served: &str) -> Item {
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     }
 }
 

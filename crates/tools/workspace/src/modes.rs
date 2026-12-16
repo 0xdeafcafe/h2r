@@ -67,6 +67,11 @@ pub fn check_rules(job: &Job<'_>) -> Result<(), Failure> {
 }
 
 pub fn check_variant(job: &Job<'_>) -> Result<(), Failure> {
+    // A preset of a game type another package holds: the set's registry
+    // resolves it and names one it cannot ([`script_registry`]).
+    if job.item.preset.is_some() {
+        return no_tag(job);
+    }
     if job.item.source.as_deref().is_some_and(|name| name.ends_with(".h2variant")) {
         no_tag(job)?;
         return variants::portable::import(&text(job)?)

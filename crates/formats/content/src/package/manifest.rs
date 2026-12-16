@@ -97,6 +97,13 @@ pub struct Item {
     /// Omitted is image 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub like: Option<u32>,
+    /// `preset = "<game type>/<preset name>"`, on a `variant` item in
+    /// place of a source: a preset of a game type another package's
+    /// `rules` item holds, named by that file's stem and the preset's name
+    /// (`slayer/SWAT`; docs/formats/rules/rules-presets.md, "Preset
+    /// references").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 impl Item {
@@ -438,6 +445,8 @@ pub enum ManifestError {
     Escapes(String),
     #[error("item {index} ({kind:?}) needs a source")]
     NoSource { index: usize, kind: Kind },
+    #[error("item {index}: preset {preset:?} is not `<game type>/<preset name>` on a `variant` item without a source")]
+    BadPreset { index: usize, preset: String },
     #[error("item {index}: tag path {tag:?} is empty or escapes")]
     BadTag { index: usize, tag: String },
     #[error("item {index}: maps lists no map, or {name:?} is not a map name")]
@@ -586,7 +595,14 @@ impl Manifest {
             }
         }
         for (index, item) in self.items.iter().enumerate() {
-            if item.source.is_none() && !matches!(item.kind, Kind::Kit | Kind::BitmapImages) {
+            if let Some(preset) = &item.preset {
+                let ok = preset.split_once('/').is_some_and(|(ty, name)| {
+                    !ty.is_empty() && !name.trim().is_empty() && ty.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                });
+                if item.kind != Kind::Variant || item.source.is_some() || !ok {
+                    return Err(ManifestError::BadPreset { index, preset: preset.clone() });
+                }
+            } else if item.source.is_none() && !matches!(item.kind, Kind::Kit | Kind::BitmapImages) {
                 return Err(ManifestError::NoSource {
                     index,
                     kind: item.kind,

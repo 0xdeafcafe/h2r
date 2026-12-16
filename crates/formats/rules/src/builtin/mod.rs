@@ -10,7 +10,7 @@
 use crate::types::Type;
 
 mod registry;
-pub use registry::{EXAMPLE_KEYS, LISTED_FILES, Registry, Role, Script, Source, package_sources};
+pub use registry::{EXAMPLE_KEYS, LISTED_FILES, PresetRef, Registry, Role, Script, Source, package_sources};
 
 /// Slayer (engine index 2): kill, suicide and betrayal scoring.
 pub const SLAYER: &str = include_str!("../../../../../content/core/rules/slayer.rules");
@@ -111,35 +111,42 @@ pub const BUMPER_CARS: &str = include_str!("../../../../../content/modes/rules/b
 /// by its hash. `key` is the name Live's admin API gives the variant
 /// (`live_proto::hopper::defaults::builtin_variants`).
 pub const MATCHMAKING: &[Matchmaking] = &[
-    Matchmaking { key: "rumble_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/rumble_slayer.rules") },
-    Matchmaking { key: "team_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_slayer.rules") },
-    Matchmaking { key: "team_snipers", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_snipers.rules") },
-    Matchmaking { key: "team_heavies", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_heavies.rules") },
-    Matchmaking { key: "oddball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/oddball.rules") },
-    Matchmaking { key: "teamball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/teamball.rules") },
-    Matchmaking { key: "king_of_the_hill", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/king_of_the_hill.rules") },
-    Matchmaking { key: "team_king", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/team_king.rules") },
-    Matchmaking { key: "classic_ctf", engine: 1, source: include_str!("../../../../../content/modes/rules/matchmaking/classic_ctf.rules") },
-    Matchmaking { key: "assault", engine: 9, source: include_str!("../../../../../content/modes/rules/matchmaking/assault.rules") },
-    Matchmaking { key: "territories", engine: 8, source: include_str!("../../../../../content/modes/rules/matchmaking/territories.rules") },
+    Matchmaking { key: "rumble_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/rumble_slayer.rules"), preset: None },
+    Matchmaking { key: "team_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_slayer.rules"), preset: None },
+    Matchmaking { key: "team_snipers", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_snipers.rules"), preset: None },
+    Matchmaking { key: "team_heavies", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_heavies.rules"), preset: None },
+    Matchmaking { key: "oddball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/oddball.rules"), preset: None },
+    Matchmaking { key: "teamball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/teamball.rules"), preset: None },
+    Matchmaking { key: "king_of_the_hill", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/king_of_the_hill.rules"), preset: None },
+    Matchmaking { key: "team_king", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/team_king.rules"), preset: None },
+    Matchmaking { key: "classic_ctf", engine: 1, source: include_str!("../../../../../content/modes/rules/matchmaking/classic_ctf.rules"), preset: None },
+    Matchmaking { key: "assault", engine: 9, source: include_str!("../../../../../content/modes/rules/matchmaking/assault.rules"), preset: None },
+    Matchmaking { key: "territories", engine: 8, source: include_str!("../../../../../content/modes/rules/matchmaking/territories.rules"), preset: None },
 ];
 
-/// One script of [`MATCHMAKING`].
+/// One entry of [`MATCHMAKING`]: a settings script, keyed by its file's
+/// stem, or a preset, keyed by its reference ([`PresetRef`], `slayer/Team
+/// Slayer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Matchmaking {
     pub key: &'static str,
     /// The engine index its record is on (`ir::Header::engine`).
     pub engine: u8,
+    /// The script's source; for a preset, its game type's.
     pub source: &'static str,
+    /// For a preset, its name in `source`.
+    pub preset: Option<&'static str>,
 }
 
-/// A built-in script: its name, the engine index its record is on
-/// (`ir::Header::engine`) and its source.
+/// A built-in script or preset: its name, the engine index its record is
+/// on (`ir::Header::engine`), its source (a preset's game type's) and, for a
+/// preset, the preset's name in that source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Builtin {
     pub name: &'static str,
     pub engine: u8,
     pub source: &'static str,
+    pub preset: Option<&'static str>,
 }
 
 /// A built-in map layout: the labels a script reads on one map, as a
@@ -190,13 +197,13 @@ pub const RETAIL_OPTIONS: &[(&str, &str)] = &[
 
 /// Every built-in script, by engine index.
 pub const ALL: &[Builtin] = &[
-    Builtin { name: "Capture the Flag", engine: 1, source: CTF },
-    Builtin { name: "Slayer", engine: 2, source: SLAYER },
-    Builtin { name: "Oddball", engine: 3, source: ODDBALL },
-    Builtin { name: "King of the Hill", engine: 4, source: KING },
-    Builtin { name: "Juggernaut", engine: 7, source: JUGGERNAUT },
-    Builtin { name: "Territories", engine: 8, source: TERRITORIES },
-    Builtin { name: "Assault", engine: 9, source: ASSAULT },
+    Builtin { name: "Capture the Flag", engine: 1, source: CTF, preset: None },
+    Builtin { name: "Slayer", engine: 2, source: SLAYER, preset: None },
+    Builtin { name: "Oddball", engine: 3, source: ODDBALL, preset: None },
+    Builtin { name: "King of the Hill", engine: 4, source: KING, preset: None },
+    Builtin { name: "Juggernaut", engine: 7, source: JUGGERNAUT, preset: None },
+    Builtin { name: "Territories", engine: 8, source: TERRITORIES, preset: None },
+    Builtin { name: "Assault", engine: 9, source: ASSAULT, preset: None },
 ];
 
 /// The scripts that are built-in variants, in list order: the entries the
@@ -206,26 +213,26 @@ pub const ALL: &[Builtin] = &[
 /// Headhunter) are
 /// examples too, so `examples()` names them by key.
 pub const LISTED: &[Builtin] = &[
-    Builtin { name: "Zombies", engine: 2, source: ZOMBIES },
-    Builtin { name: "Hide and Seek", engine: 7, source: HIDE_AND_SEEK },
-    Builtin { name: "Jousting", engine: 2, source: JOUSTING },
-    Builtin { name: "SWAT", engine: 2, source: SWAT },
-    Builtin { name: "Duel", engine: 2, source: DUEL },
-    Builtin { name: "Clint Eastwood", engine: 7, source: CLINT_EASTWOOD },
-    Builtin { name: "Sun King", engine: 4, source: SUN_KING },
-    Builtin { name: "Tower of Power", engine: 2, source: TOWER_OF_POWER },
-    Builtin { name: "Wheeeeee!", engine: 3, source: WHEEEEEE },
-    Builtin { name: "Cops and Robbers", engine: 2, source: COPS_AND_ROBBERS },
-    Builtin { name: "Bounce Practice", engine: 2, source: BOUNCE_PRACTICE },
-    Builtin { name: "Glitch Hunt", engine: 2, source: GLITCH_HUNT },
-    Builtin { name: "Bumper Cars", engine: 2, source: BUMPER_CARS },
-    Builtin { name: "Superbounce", engine: 2, source: SUPERBOUNCE },
-    Builtin { name: "Siege", engine: 2, source: SIEGE },
-    Builtin { name: "Gun Game", engine: 2, source: GUN_GAME },
-    Builtin { name: "Race", engine: 2, source: RACE },
-    Builtin { name: "VIP", engine: 2, source: VIP },
-    Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER },
-    Builtin { name: "Incursion", engine: 2, source: INCURSION },
+    Builtin { name: "Zombies", engine: 2, source: ZOMBIES, preset: None },
+    Builtin { name: "Hide and Seek", engine: 7, source: HIDE_AND_SEEK, preset: None },
+    Builtin { name: "Jousting", engine: 2, source: JOUSTING, preset: None },
+    Builtin { name: "SWAT", engine: 2, source: SWAT, preset: None },
+    Builtin { name: "Duel", engine: 2, source: DUEL, preset: None },
+    Builtin { name: "Clint Eastwood", engine: 7, source: CLINT_EASTWOOD, preset: None },
+    Builtin { name: "Sun King", engine: 4, source: SUN_KING, preset: None },
+    Builtin { name: "Tower of Power", engine: 2, source: TOWER_OF_POWER, preset: None },
+    Builtin { name: "Wheeeeee!", engine: 3, source: WHEEEEEE, preset: None },
+    Builtin { name: "Cops and Robbers", engine: 2, source: COPS_AND_ROBBERS, preset: None },
+    Builtin { name: "Bounce Practice", engine: 2, source: BOUNCE_PRACTICE, preset: None },
+    Builtin { name: "Glitch Hunt", engine: 2, source: GLITCH_HUNT, preset: None },
+    Builtin { name: "Bumper Cars", engine: 2, source: BUMPER_CARS, preset: None },
+    Builtin { name: "Superbounce", engine: 2, source: SUPERBOUNCE, preset: None },
+    Builtin { name: "Siege", engine: 2, source: SIEGE, preset: None },
+    Builtin { name: "Gun Game", engine: 2, source: GUN_GAME, preset: None },
+    Builtin { name: "Race", engine: 2, source: RACE, preset: None },
+    Builtin { name: "VIP", engine: 2, source: VIP, preset: None },
+    Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER, preset: None },
+    Builtin { name: "Incursion", engine: 2, source: INCURSION, preset: None },
 ];
 
 /// The built-in script source for a retail engine index, for the engines
@@ -389,7 +396,7 @@ mod tests {
             counted,
             [(1, 20, 0), (2, 5, 0), (3, 8, 3), (4, 9, 0), (7, 5, 6), (8, 8, 0), (9, 20, 0)]
         );
-        for b in LISTED.iter().chain(&[Builtin { name: "Infection", engine: 2, source: INFECTION }]) {
+        for b in LISTED.iter().chain(&[Builtin { name: "Infection", engine: 2, source: INFECTION, preset: None }]) {
             let ir = crate::lang::compile(b.source).unwrap();
             assert!(option_bits(&ir) <= crate::ir::OPTION_BITS, "{}", b.name);
         }
