@@ -846,8 +846,10 @@ pub const SEGMENT_GAP: f32 = 2.0;
 /// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
 pub const CONTROL_R: f32 = 5.0;
+/// Native frames outside Tag data.
+const FRAME_R: f32 = 0.0;
 /// Tag data wells and their focus rings.
-pub(crate) const FORM_R: f32 = 0.0;
+pub(crate) const FORM_R: f32 = 2.0;
 /// A check box's radius.
 pub const CHECK_R: f32 = 4.0;
 /// A child well's radius (`panel_body`, a well inside a pane; a waveform,
@@ -1287,7 +1289,7 @@ pub fn apply(style: &mut Style) {
     // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(CHILD_R);
-    style.set_frame_rounding(FORM_R);
+    style.set_frame_rounding(FRAME_R);
     style.set_popup_rounding(POPUP_R);
     style.set_scrollbar_rounding(SCROLLBAR_R);
     style.set_grab_rounding(GRAB_R);
@@ -1486,9 +1488,9 @@ pub(crate) fn unset_ink() -> [f32; 4] {
 }
 
 /// Native inputs and painted choices share the same face and 1 pt line.
-fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
+pub(crate) fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
     let strong = hot || ROW_SELECTED.get();
-    (RAISED, if strong { LINE_HOVER } else { LINE_STRONG })
+    (PANE, if strong { LINE_HOVER } else { LINE })
 }
 
 /// Scope the well to the input, leaving its popup and nearby commands alone.
@@ -2378,7 +2380,11 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
     let (h, p) = motion::item_states(s.hovered, s.held);
     let (fill, border) = eased_face(face, s.selected, h, p);
-    let radius = if matches!(face, Face::Well | Face::Field) { FORM_R } else { CONTROL_R };
+    let radius = if matches!(face, Face::Well | Face::Field) {
+        if current_density() == Density::Form { FORM_R } else { FRAME_R }
+    } else {
+        CONTROL_R
+    };
     if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
         let edge = faded(SHADOW, 0.6 * (1.0 - p));
         dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
@@ -5747,11 +5753,11 @@ mod tests {
     /// Tag data keeps a line at rest and brightens it on hover or selection.
     #[test]
     fn tag_data_wells_are_square_with_a_persistent_line() {
-        assert_eq!(FORM_R, 0.0);
-        assert_eq!(form_well(false), (RAISED, LINE_STRONG));
-        assert_eq!(form_well(true), (RAISED, LINE_HOVER));
+        assert_eq!(FORM_R, 2.0);
+        assert_eq!(form_well(false), (PANE, LINE));
+        assert_eq!(form_well(true), (PANE, LINE_HOVER));
         let _selected = field_row(true);
-        assert_eq!(form_well(false), (RAISED, LINE_HOVER));
+        assert_eq!(form_well(false), (PANE, LINE_HOVER));
     }
 
     /// The canvas stands off the clear by more than a pane's own step.

@@ -1889,7 +1889,7 @@ impl Cx<'_, '_> {
             return;
         };
         let f = r.field;
-        if self.form && matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
             self.reference_menu(r);
         }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
@@ -2102,7 +2102,7 @@ impl Cx<'_, '_> {
                 let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
                 // A tag reference's kind word, which a missing tag's well names.
                 let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
-                self.reference(r, groups, id, word);
+                note = self.reference(r, groups, id, word);
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
@@ -3263,7 +3263,15 @@ mod tests {
                 assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
                 assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
                 inside(&h, 600.0);
-                widths.push(button[2] - button[0]);
+                let end = if index == 0 {
+                    let arrow = rect(&h, "##ref-open");
+                    assert_eq!((arrow[0], arrow[1], arrow[3]), (button[2], button[1], button[3]));
+                    arrow[2]
+                } else {
+                    assert!(h.scene.find("##ref-open").is_err());
+                    button[2]
+                };
+                widths.push(end - button[0]);
             }
             assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
             let _ = std::fs::remove_dir_all(&dir);

@@ -2266,7 +2266,8 @@ mod tests {
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
-        // The direct Clear button preserves the tag kind and is one undo step.
+        // Clear in the row menu preserves the tag kind and is one undo step.
+        h.step(&mut app, &Step::Click("Item##label".into(), Button::Right)).unwrap();
         h.step(&mut app, &click("Clear###ref-clear")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS, 8), none);
         app.dispatch(Action::Undo);
