@@ -156,7 +156,7 @@ pub(super) const SPOTS: MethodDef = def(
     "The spots the Level background can stand the character on, of `map` (else the level pose.background draws): the scenario's player starting locations (`Start 1`, ...) and cutscene camera points by name, then the spots saved for that map (pose.spot.save, `<data root>/studio/pose-spots.json`), each with its kind (start, camera, saved), position (where the scenario puts it; the stage stands the character on the floor under it) and facing (degrees about up, 0 along +x). `world` (pose.background's spot `world`) is the World view's target, offered when the World view shows that map. `current` is the spot asked for (null: the level's first)",
     r#"{"map?":"string"}"#,
     r#"{"map":"string","title":"string","spots":"[{name,kind,position,facing}]","world":"boolean","current":"{name,kind,position,facing}|null"}"#,
-    r#"{"map":"lockout"}"#,
+    r#"{"map":"example"}"#,
 );
 
 pub(super) fn spots(app: &mut App, p: &P) -> Reply {
