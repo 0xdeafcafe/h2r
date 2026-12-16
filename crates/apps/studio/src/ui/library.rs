@@ -671,7 +671,7 @@ pub fn draw(
                 level.as_ref().map(|(m, n)| (m.as_str(), *n)),
                 crate::app::tags_side::Library::of(Some(e.as_str())),
             );
-            if super::frame::bench_is_empty(app) && state.list_quiet() {
+            if super::frame::bench_is_empty(app) && !app.home_front() && state.list_quiet() {
                 return;
             }
             theme::section(ui, state.title());
@@ -690,6 +690,9 @@ pub fn draw(
                 if pressed {
                     match act {
                         crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            if app.frame.library.overlay {
+                                app.frame.library.fold();
+                            }
                             app.frame.home_extract = true;
                             actions.push(Action::ShowHome);
                         }

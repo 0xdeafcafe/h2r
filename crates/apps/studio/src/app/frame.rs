@@ -632,6 +632,7 @@ impl LibraryState {
 
     /// Fold it to the strip, or close its overlay.
     pub fn fold(&mut self) {
+        self.focus = false;
         self.inside = false;
         if self.narrow() {
             self.overlay = false;

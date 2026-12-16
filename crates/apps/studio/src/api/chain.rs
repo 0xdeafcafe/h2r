@@ -218,8 +218,7 @@ fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
 /// The tag library sidebar: whether it shows, its width, scope and overlay.
 pub(super) fn library_json(app: &App) -> Value {
     let l = &app.frame.library;
-    let scope = if app.session.is_open() { l.scope } else { frame::LibraryScope::Everything };
-    json!({"open": l.showing(), "width": l.open_width(), "scope": scope.id(), "overlay": l.narrow() && l.overlay})
+    json!({"open": l.showing(), "width": l.open_width(), "scope": app.library_scope().id(), "overlay": l.narrow() && l.overlay})
 }
 
 /// The frame's home, the Map home's tool, the divider, the drawer and the

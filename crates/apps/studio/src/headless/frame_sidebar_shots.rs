@@ -76,6 +76,7 @@ fn get_started_is_a_tab_in_each_state() {
         snap(&mut h, &mut app, &mut found, "get-started-launch");
         assert_eq!(strip(&app), (vec!["home".to_owned()], "home".to_owned()));
         assert!(app.home_front());
+        assert!(h.scene.find("###workspace-resume").is_err(), "Get Started alone has no editor to return to");
         assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
         // The wordmark is painted directly, so check the captured pixels
         // against the first tile's content edge at both sidebar widths.
@@ -213,7 +214,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         assert!(window(&h, "tag-library-strip"));
         assert!(body_width(&h).is_none());
         if narrow {
-            app.frame.library.show();
+            h.step(&mut app, &Step::Click("##tag-library-open".into(), Button::Left)).unwrap();
             snap(&mut h, &mut app, &mut found, "overlay-over-the-page");
             assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)));
             assert!(h.scene.find("win:tag-library").is_ok());
@@ -269,6 +270,11 @@ fn cmd_l_shows_focuses_then_folds_the_library() {
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
+        h.step(&mut app, &Step::Click("###tag-library-scope-0".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("test".into())).unwrap();
+        assert_eq!(app.frame.map_tags.text, "test", "Tab from the scope reaches the search");
         app.library_key();
         assert!(!app.frame.library.showing());
         h.frames(&mut app, 3).unwrap();

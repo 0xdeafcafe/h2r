@@ -186,7 +186,8 @@ pub fn ready(app: &mut App) -> bool {
 /// Repository (`repo`); in the drawer a double click or Enter does.
 pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: &str, repo: bool) {
     let avail = ui.content_region_avail()[0];
-    theme::search(ui, &format!("##library-bible-text-{id}"), "Search cards and articles", text, avail);
+    let focus = std::mem::take(&mut app.frame.library.focus);
+    theme::search_focus(ui, &format!("##library-bible-text-{id}"), "Search cards and articles", text, avail, focus);
     let entries = app.reference.entries().to_vec();
     let notes = app.reference.notes().clone();
     let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();

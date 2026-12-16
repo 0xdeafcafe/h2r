@@ -564,10 +564,15 @@ impl Studio {
     ) {
         app.sync_bench();
         self.library.follow(app);
+        app.frame.library.window = ui.main_viewport().work_size()[0];
+        if !app.frame.library.narrow() {
+            app.frame.library.overlay = false;
+        } else if app.frame.library.focus {
+            // A request before the first frame did not yet know the width.
+            app.frame.library.show();
+        }
         self.frame_keys(ui, app);
         app.sync_pages();
-        // The sidebar's mode follows the window it sits in.
-        app.frame.library.window = ui.main_viewport().work_size()[0];
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
         // "Pages and focus"). The body is drawn from it, never picked here.
@@ -592,6 +597,11 @@ impl Studio {
         // A page with no dock takes the sidebar's place off its left edge.
         let body_main = if docked { r.main } else { places.page };
         if !docked {
+            app.frame.dock_seen.clear();
+            if let (Some(drawer), Some(rect)) = (active_drawer(app), r.drawer) {
+                use crate::app::dock::{Area, Panel};
+                app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
+            }
             self.sidebar(ui, app, gpu, places.sidebar, actions);
             self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
         }
@@ -619,6 +629,12 @@ impl Studio {
         }
         app.frame.body_drawn = Some(shown.id());
         self.sidebar_overlay(ui, app, gpu, &places, actions);
+        if !docked || places.overlay.is_some() {
+            use crate::app::dock::{Area, Panel};
+            let rect = places.overlay.unwrap_or(places.sidebar);
+            app.frame.dock_seen.retain(|(panel, _)| *panel != Panel::Library);
+            app.frame.dock_seen.push((Panel::Library, Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
+        }
         app.check_body(page, shown);
         {
             let _t = crate::perf::span("ui.drawer");
@@ -638,7 +654,7 @@ impl Studio {
     /// that came.
     fn get_started(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let _t = crate::perf::span("ui.first_start");
-        let can_resume = app.front_doc().is_some() || bench_of(app) != Bench::Empty;
+        let can_resume = app.front_doc().is_some() || app.loaded_map().is_some();
         let window = pinned(ui.window("##first-start"), r, WindowFlags::empty());
         let exit = window.build(|| {
             super::workspace::first_start(
@@ -711,7 +727,7 @@ impl Studio {
         let io = ui.io();
         let cmd = io.key_ctrl() || io.key_super();
         // Cmd+L works from inside the sidebar's own search, where it folds it.
-        if cmd && ui.is_key_pressed(Key::L) && !app.pairing.input.captured() {
+        if cmd && !io.key_shift() && !io.key_alt() && ui.is_key_pressed_with_repeat(Key::L, false) && !app.pairing.input.captured() {
             app.library_key();
             return;
         }
