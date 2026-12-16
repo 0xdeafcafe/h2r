@@ -62,7 +62,7 @@ pub fn store() -> Arc<Mutex<Store>> {
 }
 
 /// The store and the Live client the installs bound
-/// (docs/formats/rules/rules-engine-host.md, "Live game types at sign-in").
+/// (docs/formats/rules/rules-engine-host.md, "Live game variants in the game").
 /// A registry made only for its plan installs too, in the same process
 /// and before the boot's: the lift's profile plans
 /// (`boot::registration::profiles`, run by the image build `h2 run` does
