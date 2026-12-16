@@ -27,6 +27,10 @@
 (settings_declaration
   "settings" @name) @item
 
+(preset_declaration
+  "preset" @context
+  name: (string) @name) @item
+
 (requires_declaration
   "requires" @name) @item
 
