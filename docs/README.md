@@ -337,6 +337,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [collision-queries-entries.md](engine/sim-collision/collision-queries-entries.md): the per-entry contracts of the collision queries (E, F, G, H, I, J) and the sphere pretest
 - [asset-store.md](tools/workspace/asset-store.md): the asset store (slices AS1 to AS5 built, not run on the disc): every disc tag extracted once into a shared, deduplicated store; levels assembled from it as images and extents; assets by hash; mods as packages of patches and new assets; `LevelId`
 - [asset-store-packages.md](tools/workspace/asset-store-packages.md): how packages lay over the asset store, conflicts, and level identity on the network and in films
+- [package-journal.md](tools/workspace/package-journal.md): a package's history: each Save one named change in `journal.yaml` with field-level before and after, renamed and reverted (`change.*`); no git
 - [asset-store-plan.md](engine/asset-store-plan.md): the asset store's risks, build slices, decisions and evidence
 - [sim-ownership.md](engine/sim-ownership.md): designated blocks, one owner per range of the sim arena behind the page table's permission bits, chosen from `h2 graph weigh`'s time, traffic and separation figures (design)
 - [h1-physics.md](games/h1/physics.md): design for Halo 1 vehicles and bipeds moving by Halo 1's own physics, hand-ported to a native sim system (tags kept as-is, Havok for object contacts only, the Xbox executable on the interpreter as the oracle, slices)
