@@ -248,7 +248,9 @@ pub(crate) struct GameStage {
     /// The map and object the load is for.
     key: Option<(Option<String>, TagId)>,
     load: Option<Loading<CharacterLayer>>,
-    renderer: Option<Renderer>,
+    /// Boxed: the renderer is tens of kilobytes, and this stage sits by
+    /// value in the Pose page and the API, so in `Studio` and `Headless`.
+    renderer: Option<Box<Renderer>>,
     /// The last frame, kept alive while the stage copies it.
     frame: Option<HostedFrame>,
     tick: u32,
@@ -333,7 +335,7 @@ impl GameStage {
         }
         let renderer = self
             .renderer
-            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+            .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];
         let frame = LevelFrame {
