@@ -67,6 +67,8 @@ pub struct Imports {
     pub only_problems: bool,
     /// The map (a stem of the tab's game) whose gaps and log the view shows.
     pub picked: Option<String>,
+    /// The search and switch the list last opened its groups for.
+    pub filter_seen: String,
     /// The last refusal, under the list.
     pub note: Option<String>,
     /// Read the selected section only on request, never on the draw path.

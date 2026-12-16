@@ -549,6 +549,22 @@ impl App {
         self.content.store = Some(levels);
     }
 
+    /// [`Self::set_content_for_test`] with a worker that stays silent, so a
+    /// drawn page keeps `found` (shot tests).
+    #[cfg(test)]
+    pub(crate) fn set_content_for_shot(&mut self, found: Found) {
+        let (ask, _) = mpsc::channel();
+        let (_, look) = mpsc::channel();
+        self.content.watch = Some(Watch { found: look, ask });
+        self.set_content_for_test(found);
+    }
+
+    /// An install in flight with `progress` (shot tests).
+    #[cfg(test)]
+    pub(crate) fn install_progress_for_test(&mut self, progress: Progress) {
+        self.content.install = Some(Arc::new(Mutex::new(progress)));
+    }
+
     /// An install of `source` in flight (`finished` None) or just ended with
     /// `finished` (tests).
     #[cfg(test)]

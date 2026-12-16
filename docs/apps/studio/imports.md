@@ -1,7 +1,7 @@
 # Imports
 
-Status: Built. Halo 1, Halo 3 and Campaign Evolved conversions listed per game and group on a page of the strip, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind beside the list; Convert, Convert again and Open run the installer and Home's card open.
-Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_page.rs` (the page), `app/shell/view.rs` (`LinkPage::Imports`), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `ui/imports_page.rs`, `api/tests/imports_tests.rs`.
+Status: Built. Halo 1, Halo 3 and Campaign Evolved conversions listed per game and group on a page of the strip, with the running conversion's band, a state dot on each map, the game's sources and last conversion beside the list, and the picked map's failure, facts and gaps; Convert, Convert again and Open run the installer and Home's card open.
+Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_page.rs` (the page), `app/shell/view.rs` (`LinkPage::Imports`), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `ui/imports_page.rs`, `api/tests/imports_tests.rs`, `headless/imports_shots.rs` (the page in every state at 1440 x 900 and 1100 x 760).
 Switch: none.
 
 **Content > Imports...** opens Imports as a page of the strip, one of it,
@@ -15,50 +15,88 @@ under `<data>/tags/<game>/` for conversions run by `h2 import`, `h2 play`
 or Studio (see [Halo 3 import](../../games/h3/import.md), "Console and log").
 
 While a conversion runs, the footer's activity element shows it with the
-other running work ([activity.md](activity.md)), and the stat line under the
-page's head shows its share. A click on the activity element, while the
-conversion leads it, opens the Imports page (`App::imports_task`); the page
-shows the progress bar and the latest line of output.
+other running work ([activity.md](activity.md)). A click on the activity
+element, while the conversion leads it, opens the Imports page
+(`App::imports_task`); the page's running band names what converts, its
+share and the installer's latest line.
 
 ```text
-▣ Imports 37%  11 converted · 3 not converted   [Halo 1|Halo 3|Campaign Evolved]  [Search maps]   Problems only ◯
-──────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[■■■■□□□□□□] Halo 3 (Xbox 360 disc) 37 %: 040_voi
- ▣ Sources and conversion     │ Sierra 117  010_jungle · 1,933 left out        [Open] [Convert again] [Open log]
-                              │ ─────────────────────────────────────────────────────────────────────────────
- v Campaign (10)              │ 010_jungle · campaign · from disc
- ▌Sierra 117      010_jungle  │ Left out (1,933)
-   The Storm      040_voi     │   > Shaders (1,800)
- > Multiplayer (10)           │   > Effects (133)
- > Other (2)                  │
-
-with **Sources and conversion** picked, beside the list:
- Sources and conversion ─────────────────────────────────────────
- Converter h3.119 · last import 2026-12-11 15:46
- Halo 3 (Xbox 360 disc)    11/14 converted      [Convert]
- 2,506 errors · 3 refused · 41,200 left out across 11 maps
+▣ Imports                          [Halo 1|Halo 3|Campaign Evolved]  [Search maps]   Problems only ◯
+─────────────────────────────────────────────────────────────────────────────────────────────────
+11 converted · 3 not converted                                                       (stat line)
+┃ Converting Halo 3 (Xbox 360 disc)                                                          37%
+┃ ■■■■■■■■■■□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□□  040_voi
+ ▣ Overview                   │ Sources ─────────────────────────────────────────────────────
+ v Campaign (10)              │ Halo 3 (Xbox 360 disc)                                [Convert]
+ ● Sierra 117       010_jungle│ 11 of 14 maps converted
+ ○ The Storm         040_voi  │ ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░░
+ > Multiplayer (10)           │ Last conversion ─────────────────────────────────────────────
+ > Other (2)                  │ Converter     h3.119
+                              │ Last import   2026-12-11 15:46
+                              │ Gaps          2,506 errors · 3 skipped · 41,200 left out across 11 maps
 ```
 
 The head runs across the page ([Page head](design-standards.md#page-head)):
 **Imports**, then the game filter, search and **Problems only**. The
 converted counts are the stat line under it, so the head holds still as
-they change. Conversion progress sits under that. The maps by group
-fill the list column on the left (a third of the page, 300 to 480 pt; 42 %
-under 640 pt); a hairline parts it from the picked map's view on the right
-(`drawer::beside`). The list's first row, **Sources and conversion**, shows
-the game's converter, its sources with their Convert, and the gaps across
-the maps; it is picked until a map is. Times are local.
+they change. The running band sits under that. The maps by group fill the
+list column on the left (a third of the page, 300 to 480 pt; 42 % under
+640 pt); a hairline parts it from the picked map's view on the right
+(`drawer::beside`). The list's first row, **Overview**, is picked until a
+map is. Times are local.
 
-Each map has one full-width selection target, including maps with no status
-text. In a narrow list (under 22 lines wide) the stem and status move below
-the title. Hover a shortened row to see its full text.
+Each map row has one full-width selection target and starts with a state
+dot: a green dot for converted, amber for out of date or converted with
+errors, red for failed, accent while converting, a ring for not converted.
+Its status text (only for a problem, with the gap counts) and its stem sit at
+the right. In a narrow list (under 22 lines wide) the stem and status move
+below the title. Hover a shortened row to see its full text. A group opens
+when the search or **Problems only** changes, so a match is never behind a
+closed group; with no match the list says so and offers **Clear filters**.
 
-Select **Campaign Evolved** in the game filter. **Open pak…** opens one
-`.utoc` or legacy `.pak`; **Open folder…** opens an installation's Paks
-folder in the same background browser. The importable levels list on the
+## The overview
+
+With no map picked, the pane beside the list shows the game as a whole.
+
+| Part | Shows |
+|---|---|
+| Notice | **Nothing converted yet** while the store holds none of the sources' maps and nothing converts |
+| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and **Convert** (**Update**, **Convert again**) at the right; **Convert** is the primary verb while nothing is converted. While a source converts its bar is the run's share and its command is off, with the reason. A failed conversion shows its cause under the block |
+| **Last conversion** card | the converter version, when the last import ended, how many maps are converted and the gaps across them |
+| Empty | no source and no map: **No Halo 3 maps yet**, what to add and **Open Games** |
+
+The running band is the same for every conversion: a rail and the soft
+accent fill, what converts (**Converting Halo 3 (Xbox 360 disc)**) and
+its share at the right, a bar across the width (a sweep while the share is
+unknown) and the installer's latest line under it. A Campaign Evolved
+import shows its stage there. A refused command (the last refusal, or a
+failed import) is a red band under it with **Dismiss**.
+
+## The picked map
+
+The pane's head holds the map's name, its stem and status, and its
+commands. The next valid step is the primary verb: **Open** once the map is
+converted or out of date, else **Convert**. Under the head:
+
+| State | Shows |
+|---|---|
+| failed | a red band with the first error as the cause |
+| not converted | a notice: convert it to open the map |
+| converting | a notice: every map of the source converts together |
+| out of date | an amber band: update converts it again |
+
+then the map's facts (code, group, what it was converted from), a line
+that says **Converted cleanly** when nothing was left out, or the gaps:
+the counts, then **Errors** and **Left out** with what each means, grouped
+by tag kind and folded closed.
+
+Select **Campaign Evolved** in the game filter. The importable levels list on the
 left; the list's first row, **Source browser**, shows the live inventory
-beside it, with import progress kept visible under the head. The file
-pickers open in the window only.
+beside it, under the source commands **Open pak…** (one `.utoc` or legacy
+`.pak`), **Open folder…** (an installation's Paks folder, in the same
+background browser), **Definitions…** and **Import weapons and player**.
+Import progress is the running band under the head. The file pickers open in
+the window only.
 
 **Definitions…** remembers the external tag definitions folder in Studio's
 data root and reloads the open source. Choose the `haloce_evolved` schema
@@ -120,13 +158,13 @@ stamped under the current converter):
 | Severity | Is | Source |
 |---|---|---|
 | errors | a tag the conversion could not write | each `error` under the level in `errors.txt` |
-| refused | a tag whose closure reaches an errored tag, so it was not written | each `refused` line |
+| refused (shown as **skipped**) | a tag whose closure reaches an errored tag, so it was not written | each `refused` line |
 | left out | what the conversion dropped or changed; the map plays | each line of the level's section in `losses.txt` (Halo 3) |
 
 A converted map with gaps is playable; the counts are what is missing from it.
-Each row of the list and the **Sources and conversion** view count them by severity
-(`2,506 errors · 3 refused · 41,200 left out across 11 maps`). **Problems
-only** keeps the maps that are not converted, or have errors or refused tags;
+Each row of the list and the overview count them by severity
+(`2,506 errors · 3 skipped · 41,200 left out across 11 maps`). **Problems
+only** keeps the maps that are not converted, or have errors or skipped tags;
 a map that only left things out is expected and not a problem.
 
 The picked map's gaps list under **Errors** and **Left out**, grouped by tag
