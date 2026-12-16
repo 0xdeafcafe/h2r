@@ -245,6 +245,9 @@ pub enum Edit {
     /// most), in every pane that has a list: the panes of a screen share
     /// one list, so a row count is the screen's, not the file's pane's.
     SetListRows { block: BlockName, rows: i16 },
+    /// Set the first item's anchor Y (UI units, upwards) in every pane
+    /// with a list, preserving each pane's X.
+    SetListY { block: BlockName, y: i16 },
     /// Set which list skin the screen's list draws from, an index into
     /// the shared UI globals' skins (`wigl +0x138`; `0` is the default
     /// skin), in every pane that has a list. The skin sets where the
@@ -266,6 +269,7 @@ impl Edit {
             Edit::Duplicate { .. } => "duplicate",
             Edit::SetString { .. } => "set_string",
             Edit::SetListRows { .. } => "set_list_rows",
+            Edit::SetListY { .. } => "set_list_y",
             Edit::SetListSkin { .. } => "set_list_skin",
             Edit::SetImage { .. } => "set_image",
         }
@@ -279,6 +283,7 @@ impl Edit {
             | Edit::Duplicate { block, .. }
             | Edit::SetString { block, .. }
             | Edit::SetListRows { block, .. }
+            | Edit::SetListY { block, .. }
             | Edit::SetListSkin { block, .. }
             | Edit::SetImage { block, .. } => *block,
         }
@@ -358,7 +363,8 @@ impl EditFile {
                     }
                     continue;
                 }
-                (Edit::SetListRows { .. }, _) => {
+                (Edit::SetListY { .. }, BlockName::List) => continue,
+                (Edit::SetListRows { .. } | Edit::SetListY { .. }, _) => {
                     return Err(at(format!("{block} is not the list")));
                 }
                 (Edit::SetListSkin { skin, .. }, BlockName::List) => {
@@ -371,7 +377,7 @@ impl EditFile {
                     return Err(at(format!("{block} is not the list")));
                 }
                 (_, BlockName::List) => {
-                    return Err(at("the list takes only set_list_rows and set_list_skin".into()));
+                    return Err(at("the list takes only set_list_rows, set_list_y and set_list_skin".into()));
                 }
                 _ => {}
             }
@@ -444,7 +450,7 @@ impl EditFile {
                         return Err(at(format!("image: {image} is not an image index (0 or more)")));
                     }
                 }
-                Edit::SetListRows { .. } | Edit::SetListSkin { .. } => {}
+                Edit::SetListRows { .. } | Edit::SetListY { .. } | Edit::SetListSkin { .. } => {}
             }
         }
         for name in self.shows.keys() {
@@ -500,6 +506,7 @@ pub fn to_yaml(file: &EditFile, comment: &str) -> String {
             }
             Edit::SetString { name, .. } => out.push_str(&format!("    name: {name}\n")),
             Edit::SetListRows { rows, .. } => out.push_str(&format!("    rows: {rows}\n")),
+            Edit::SetListY { y, .. } => out.push_str(&format!("    y: {y}\n")),
             Edit::SetListSkin { skin, .. } => out.push_str(&format!("    skin: {skin}\n")),
             Edit::SetImage { image, .. } => out.push_str(&format!("    image: {image}\n")),
         }

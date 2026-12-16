@@ -1,5 +1,5 @@
 # Choose Rules shows every game type at once (docs/formats/variants/community-gametypes.md,
-# "Choose Rules"; docs/extensions/game/ui-in-maps.md, "Retail edits as data"). The
+# "Tweakers"; docs/extensions/game/ui-in-maps.md, "Retail edits as data"). The
 # disc's list shows nine rows, seven of them its own game types. Ours
 # (Party Games, Firefight, Siege, Incursion) make eleven and
 # none is off the bottom. This is Game Setup's
@@ -11,3 +11,9 @@ edits:
   - op: set_list_rows
     block: list
     rows: 11
+  # Retail centred seven types at Y 69. The first bar sits 52 UI units
+  # below the pane top (180 pixels at 1662 high). Raise it by that gap.
+  # At 22 units per row the eleventh still clears the legend.
+  - op: set_list_y
+    block: list
+    y: 121

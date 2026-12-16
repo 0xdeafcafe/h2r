@@ -273,7 +273,8 @@ the window and the API stay one path.
   (`content/ui/retail-edits/`) on the shown screen's pane 0 through the
   same actions, after putting the screen back to the loaded map: `ui.render`
   then draws the package's design. It draws the file's `shows` text for
-  each string it names, skips `set_list_rows` (listed in `skipped`), and
+  each string it names, sets the visible count with `set_list_rows`,
+  moves the first list's vertical anchor with `set_list_y` and
   draws the PNG `art` gives for an appended image index
   (`app/ui_screens.rs` `show_image`); it needs the `mainmenu` map open.
   A screen of
