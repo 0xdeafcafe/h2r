@@ -106,9 +106,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, mut preview: Option<Preview<'_, '_>>,
     app.poll_content();
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
-    let bare = !is_evolved(game) && rows.is_empty() && app.imports_source_rows(game, &rows).is_empty();
+    let sources = app.imports_source_rows(game, &rows);
+    let bare = !is_evolved(game) && rows.is_empty() && sources.is_empty();
     app.imports.running_map = running_map(app, &rows);
-    head(ui, app, game, &rows, bare);
+    head(ui, app, game, &rows, &sources, bare);
     progress(ui, app, game, &rows);
     if let Some(note) = app.imports.note.clone()
         && states::error_action(ui, &crate::app::panel_state::Failure::new("That did not start", note), "Dismiss###imports-note")
@@ -127,11 +128,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, mut preview: Option<Preview<'_, '_>>,
     theme::panel_body(ui, "##imports-detail", || {
         let row = app.imports.picked.as_deref().and_then(|stem| rows.iter().find(|r| r.stem == stem));
         match (app.imports.picked.is_some(), row) {
-            (true, Some(row)) => detail(ui, app, game, row, &rows, preview.as_mut(), dialogs),
+            (true, Some(row)) => detail(ui, app, game, row, &sources, preview.as_mut(), dialogs),
             (true, None) => {
                 drawer::empty(ui, icon::SEARCH, "That map is not in the list", "Pick another on the left.", None);
             }
-            (false, _) => overview(ui, app, game, &rows, dialogs),
+            (false, _) => overview(ui, app, game, &rows, &sources, dialogs),
         }
     });
 }
@@ -163,10 +164,14 @@ fn last_state(r: &MapRow) -> &'static str {
 /// line under it, so the head never moves as they change. While a source
 /// converts the line says how far it is and keeps the last run's results as
 /// the last run's.
-fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
+fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], sources: &[SourceRow], bare: bool) {
     let evolved = is_evolved(game);
     let s = Summary::of(rows);
     let mut parts: Vec<(String, [f32; 4])> = Vec::new();
+    if sources.len() > 1 && !rows.is_empty() {
+        parts.push((crate::app::frame::plural(rows.len(), "unique map", "unique maps"), theme::TEXT));
+        parts.push(("Maps shared by sources count once".into(), theme::DIM));
+    }
     // The job is global: only the game whose maps it converts shows it.
     let running = app.content_progress().filter(|p| p.finished.is_none()).filter(|_| rows.iter().any(|r| r.state == "converting"));
     if bare {
@@ -281,7 +286,7 @@ fn list(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
 /// The game with no map picked: Campaign Evolved's source browser, or the
 /// game's sources, the maps that need a look, worst first, and the last
 /// conversion.
-fn overview(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) {
+fn overview(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], list: &[SourceRow], dialogs: bool) {
     if is_evolved(game) {
         evolved_sources(ui, app, dialogs);
         let query = app.imports.query.clone();
@@ -289,12 +294,11 @@ fn overview(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) 
         return;
     }
     let label = crate::app::store_levels::label(game);
-    let list = app.imports_source_rows(game, rows);
     let s = Summary::of(rows);
     if s.converted + s.stale == 0 && s.converting == 0 && !list.is_empty() {
         controls::notice(ui, icon::INFO, "Nothing converted yet", &format!("Convert a {label} source below. Its maps then open in Studio and in the game."), None);
     }
-    sources(ui, app, game, &list);
+    sources(ui, app, game, list);
     needs_attention(ui, app, rows);
     last_conversion(ui, app, game, rows);
 }
@@ -905,10 +909,10 @@ const PREVIEW_W: f32 = 176.0;
 /// answers whether the map can be used, its commands, then what the
 /// conversion made of it (what is missing, what looks different), or its
 /// log.
-fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], preview: Option<&mut Preview<'_, '_>>, dialogs: bool) {
+fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, sources: &[SourceRow], preview: Option<&mut Preview<'_, '_>>, dialogs: bool) {
     let evolved = is_evolved(game);
-    let source = row.source.as_ref().and_then(|id| app.imports_source_rows(game, rows).into_iter().find(|s| s.id == *id));
-    header(ui, app, game, row, source.as_ref(), preview);
+    let source = row.source.as_ref().and_then(|id| sources.iter().find(|s| s.id == *id));
+    header(ui, app, game, row, source, preview);
     let ok = matches!(row.state, "converted" | "stale");
     let busy = app
         .content_progress()
@@ -918,7 +922,7 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
     let off = busy.or_else(|| (!evolved && row.source.is_none()).then(|| "No source found for this map".to_owned()));
     // One map cannot convert alone (docs/apps/studio/imports.md, "Not
     // built"): the command is the source's, named as its state says.
-    let action = source.as_ref().map(source_action);
+    let action = source.map(source_action);
     let force = action.as_ref().is_some_and(|a| a.force);
     let convert = match (&action, evolved) {
         (_, true) => (if ok { "Import again" } else { "Import" }).to_owned(),
