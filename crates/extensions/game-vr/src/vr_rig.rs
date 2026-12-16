@@ -8,7 +8,9 @@
 //! Everything here reads those records; nothing is recomputed from the
 //! game's state, so the numbers are the ones the frame used.
 
-use agent_proto_vr::{VrAimPoint, VrAngles, VrFrame, VrGates, VrRigHand, VrRigReply};
+use agent_proto_vr::{VrAngles, VrFrame, VrGates, VrRigHand, VrRigReply};
+#[cfg(feature = "gpu")]
+use agent_proto_vr::VrAimPoint;
 use input_hands::hand_aim::{Frame, Output};
 
 use crate::hand_aim_glue::{Gates, Last};

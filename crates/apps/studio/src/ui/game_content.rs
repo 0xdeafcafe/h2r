@@ -244,12 +244,18 @@ fn column_count(l: Layout) -> usize {
 /// Known before the table is drawn, so the first frame and a resize
 /// measure each row against the width it gets.
 fn about_width(ui: &Ui, l: Layout, avail: f32) -> f32 {
+    stretch_width(ui, l, avail, 3.4)
+}
+
+/// A stretch column's width (`weight`, as [`columns`] gives it) in a
+/// table `avail` wide.
+fn stretch_width(ui: &Ui, l: Layout, avail: f32, weight: f32) -> f32 {
     let style = ui.clone_style();
     let pad = 2.0 * style.cell_padding()[0];
     let fixed = l.from.unwrap_or(0.0) + acts_w(theme::control_h() - 4.0);
     let weights = 2.0 + 3.4 + if l.playlists { 1.4 } else { 0.0 };
     let room = avail - fixed - pad * column_count(l) as f32 - style.item_spacing()[0];
-    (room * 3.4 / weights - 2.0).max(8.0)
+    (room * weight / weights - 2.0).max(8.0)
 }
 
 /// The columns' names once, over the first group.
@@ -322,10 +328,16 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
     }
     let line = ui.text_line_height();
     let about_w = about_width(ui, l, ui.content_region_avail()[0]);
+    let name_w = stretch_width(ui, l, ui.content_region_avail()[0], 2.0);
     for r in rows {
         // A description wider than its column takes a second line.
         let two = r.presets.is_empty() && !r.about.is_empty() && ui.calc_text_size(&r.about)[0] > about_w;
-        let row_h = if two { (line + ui.text_line_height_with_spacing() + 10.0).max(row_h) } else { row_h };
+        // A package's row names its package faint: after the name where
+        // both fit, else on a line of its own under it.
+        let package = (l.from.is_none() && r.origin == Origin::Package).then(|| from_text(r));
+        let mark_w = if r.ok { 0.0 } else { theme::caption_width(ui, "Doesn't build") + 2.0 * theme::BADGE_PAD + 8.0 };
+        let under = package.as_ref().is_some_and(|p| ui.calc_text_size(&r.title)[0] + 6.0 + ui.calc_text_size(p)[0] + mark_w > name_w);
+        let row_h = if two || under { (line + ui.text_line_height_with_spacing() + 10.0).max(row_h) } else { row_h };
         ui.table_next_row_with_flags(TableRowFlags::NONE, row_h);
         ui.table_next_column();
         let menu = format!("##content-more-{}-menu", r.id);
@@ -365,22 +377,28 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
             let mark = (!r.ok).then_some("Doesn't build");
             let mark_w = mark.map_or(0.0, |m| theme::caption_width(ui, m) + 2.0 * theme::BADGE_PAD + 8.0);
             let room = (name_room - mark_w).max(8.0);
-            let package = (l.from.is_none() && r.origin == Origin::Package).then(|| from_text(r));
-            let full_w = ui.calc_text_size(&r.title)[0];
-            // The package only where the whole name fits beside it.
-            let package = package.filter(|p| full_w + 6.0 + ui.calc_text_size(p)[0] <= room);
+            // Two lines: the name on the first, the package under it.
+            let top = lo[1] + ((row_h - line - ui.text_line_height_with_spacing()) * 0.5).round();
+            let name_y = if under { top } else { text_y };
             // Cut in the middle at word edges, so names that share a start
             // keep the ends that tell them apart.
             let title = theme::fit_middle_words(ui, &r.title, room);
-            theme::paint().add_text([x, text_y], theme::TEXT, &title);
+            theme::paint().add_text([x, name_y], theme::TEXT, &title);
             let mut title_w = ui.calc_text_size(&title)[0];
-            if let Some(p) = &package {
-                theme::paint().add_text([x + title_w + 6.0, text_y], theme::FAINT, p);
-                title_w += 6.0 + ui.calc_text_size(p)[0];
+            match &package {
+                Some(p) if under => {
+                    let shown = controls::fit_text(ui, p, name_room.max(8.0));
+                    theme::paint().add_text([x, top + ui.text_line_height_with_spacing()], theme::FAINT, &shown);
+                }
+                Some(p) => {
+                    theme::paint().add_text([x + title_w + 6.0, text_y], theme::FAINT, p);
+                    title_w += 6.0 + ui.calc_text_size(p)[0];
+                }
+                None => {}
             }
             if let Some(m) = mark {
                 let at = x + title_w + 8.0;
-                let pill_y = lo[1] + ((row_h - 18.0) * 0.5).round();
+                let pill_y = if under { name_y + ((line - 18.0) * 0.5).round() } else { lo[1] + ((row_h - 18.0) * 0.5).round() };
                 let end = at + theme::pill_at(ui, [at, pill_y], theme::ERROR, m);
                 if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [end, hi[1]]) {
                     ui.set_item_tooltip(controls::tooltip(&r.checks));

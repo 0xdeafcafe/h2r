@@ -25,7 +25,7 @@
 //! than [`LONG_MENU`] names opens a searchable picker, never a long menu.
 use std::collections::BTreeMap;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{InputTextMultilineFlags, Key, Ui};
 use variants::panel::OptionKind;
 use variants::record::SettingId;
 
@@ -123,6 +123,28 @@ fn commit_field(ui: &Ui, id: &str, width: f32, held: &mut Option<Held>, now: &st
         return None;
     }
     (ui.is_item_deactivated_after_edit() && h.text != now).then(|| h.text.clone())
+}
+
+/// About's editor: two lines tall, its words wrapped, so a sentence reads
+/// whole as it is typed. Enter commits it (one line: a new line is never
+/// typed), Escape puts back what it was. The text to commit, as
+/// [`commit_field`].
+fn commit_about(ui: &Ui, width: f32, held: &mut Option<Held>, now: &str) -> Option<String> {
+    let h = held.get_or_insert_with(|| Held { from: now.to_owned(), text: now.to_owned() });
+    if h.from != now {
+        *h = Held { from: now.to_owned(), text: now.to_owned() };
+    }
+    let pad = ui.clone_style().frame_padding()[1];
+    let height = 2.0 * ui.text_line_height() + 2.0 * pad;
+    ui.input_text_multiline("##preset-about", &mut h.text, [width, height])
+        .flags(InputTextMultilineFlags::WORD_WRAP | InputTextMultilineFlags::CTRL_ENTER_FOR_NEW_LINE)
+        .build();
+    if ui.is_item_deactivated() && ui.is_key_pressed(Key::Escape) {
+        h.text = now.to_owned();
+        return None;
+    }
+    let text = h.text.replace(['\r', '\n'], " ");
+    (ui.is_item_deactivated_after_edit() && text != now).then_some(text)
 }
 
 /// The lens: the script's error first when it has one, else the list and
@@ -309,14 +331,17 @@ fn list(ui: &Ui, app: &App, listed: &[presets::Listed], counts: Option<&[Shown]>
     for (i, p) in listed.iter().enumerate() {
         let on = selected.as_deref() == Some(p.name.as_str());
         let id = format!("{}###preset-{}", p.name, p.name);
-        let meta = match counts.and_then(|c| c.get(i)) {
-            Some(s) if s.changed == 0 => "No changes".to_owned(),
-            Some(s) => format!("{} changed", s.changed),
-            None => p.values_text(),
-        };
+        let shown = counts.and_then(|c| c.get(i)).copied();
+        let meta = shown.map_or_else(|| p.values_text(), changed_text);
+        // Its about, then the values only the Rules lens shows.
+        let hidden = shown.filter(|s| s.unshown > 0).map(|s| match s.unshown {
+            1 => "1 more value is set by a line the form has no name for".to_owned(),
+            n => format!("{n} more values are set by lines the form has no name for"),
+        });
+        let tip = [p.about.clone(), hidden].into_iter().flatten().collect::<Vec<_>>().join("\n");
         let mut row = drawer::Row::new(&id, &p.name).meta(&meta, theme::FAINT).selected(on);
-        if let Some(about) = &p.about {
-            row = row.tip(about);
+        if !tip.is_empty() {
+            row = row.tip(&tip);
         }
         if row.draw(ui).clicked && !on {
             edit(actions, PresetEdit::Select(p.name.clone()));
@@ -400,15 +425,10 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
     ui.same_line_with_pos(left + label);
     let about = p.about.clone().unwrap_or_default();
     let about_w = (avail - label).min(WIDE_W);
-    if let Some(text) = commit_field(ui, "##preset-about", about_w, &mut st.about, &about) {
+    if let Some(text) = commit_about(ui, about_w, &mut st.about, &about) {
         edit(actions, PresetEdit::About(text));
     }
-    // A line wider than its field is whole on hover.
-    if ui.calc_text_size(&about)[0] + 16.0 > about_w {
-        controls::tooltip_data(ui, &[about.as_str(), "One line players see under its name"]);
-    } else {
-        ui.set_item_tooltip("One line players see under its name");
-    }
+    ui.set_item_tooltip("One line players see under its name: it wraps here, Enter keeps it");
     ui.spacing();
     if let Some(why) = app.game_setup.presets.refused.clone() {
         states::failed(ui, "These values don't make a game variant", why);
@@ -446,7 +466,12 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         controls::note(ui, &text, None);
     }
     if st.changed_only && shown.changed == 0 {
-        if states::empty_action(ui, "This preset changes nothing here yet. Every value shown is the game type's own", "Show all values") {
+        let what = if shown.unshown > 0 {
+            "Every value this preset sets is one the form has no name for: the Rules lens shows them"
+        } else {
+            "This preset changes nothing here yet. Every value shown is the game type's own"
+        };
+        if states::empty_action(ui, what, "Show all values") {
             st.changed_only = false;
         }
         return;
@@ -485,6 +510,19 @@ fn shown_values(app: &mut App, presets: &[rules::preset::Preset]) -> Option<Vec<
             })
             .collect(),
     )
+}
+
+/// A list row's count, as the form's Changed counts it, then the values
+/// only the Rules lens shows (the row's tooltip says which): **3 changed**,
+/// **3 changed +2**, **Rules sets 2**, and **No changes** only for a
+/// preset that sets nothing at all.
+fn changed_text(s: Shown) -> String {
+    match (s.changed, s.unshown) {
+        (0, 0) => "No changes".to_owned(),
+        (c, 0) => format!("{c} changed"),
+        (0, u) => format!("Rules sets {u}"),
+        (c, u) => format!("{c} changed +{u}"),
+    }
 }
 
 /// The form's counts: [`shown_values`].
@@ -552,20 +590,12 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, shown: Shown, dialogs: bo
             st.delete = true;
         }
     }
-    // What it changes, in words, in at most two lines, the second cut
-    // (whole on hover).
+    // What it changes, in words, wrapped to the pane: never cut.
     let summary = presets::preset_summary(p);
-    let line = if summary.is_empty() { "Changes nothing: every value is the game type's own".to_owned() } else { summary.clone() };
-    let (first, second) = crate::ui::game_content::two_lines(ui, &line, ui.content_region_avail()[0]);
-    let shown = if second.is_empty() { first.clone() } else { format!("{first} {second}") };
-    ui.group(|| {
-        ui.text_colored(theme::DIM, &first);
-        if !second.is_empty() {
-            ui.text_colored(theme::DIM, &second);
-        }
-    });
-    if shown != line && ui.is_item_hovered() {
-        ui.set_item_tooltip(controls::tooltip(&line));
+    let line = if summary.is_empty() { "Changes nothing: every value is the game type's own".to_owned() } else { summary };
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        ui.text_colored(theme::DIM, &line);
     }
     ui.spacing();
 }
@@ -1056,7 +1086,7 @@ fn options(ui: &Ui, app: &mut App, p: &rules::preset::Preset, cols: Columns, st:
 mod tests {
     use variants::record::SettingId;
 
-    use super::{Control, byte_at, control_of, number_label, switch_values};
+    use super::{Control, Shown, byte_at, changed_text, control_of, number_label, switch_values};
     use crate::app::game_setup::presets::{number_meaning, preset_summary};
 
     /// Slayer's engine index.
@@ -1102,6 +1132,17 @@ mod tests {
         assert_eq!(number_meaning(SettingId(16), SLAYER, 0).as_deref(), Some("Unlimited"));
         assert_eq!(number_meaning(SettingId(16), SLAYER, 3), None);
         assert_eq!(number_meaning(SettingId(17), SLAYER, 5), None);
+    }
+
+    /// Blind review, pass 5: a preset of only values the form has no row
+    /// for never reads as changing nothing.
+    #[test]
+    fn a_list_row_counts_the_values_only_rules_shows() {
+        let s = |changed, unshown| Shown { all: 30, changed, unshown };
+        assert_eq!(changed_text(s(0, 0)), "No changes");
+        assert_eq!(changed_text(s(3, 0)), "3 changed");
+        assert_eq!(changed_text(s(0, 2)), "Rules sets 2");
+        assert_eq!(changed_text(s(3, 2)), "3 changed +2");
     }
 
     /// A preset in one line, in plain words.

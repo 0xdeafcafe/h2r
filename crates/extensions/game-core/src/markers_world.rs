@@ -399,12 +399,14 @@ pub fn nav_problems(problems: &[forge::NavProblem]) -> Vec<Entry> {
 // ---- what the session publishes ----
 
 #[derive(Clone, Default)]
+#[cfg(any(feature = "gpu", test))]
 struct Published {
     entries: Arc<Vec<Entry>>,
     aimed: Option<Endpoint>,
     held: Option<Endpoint>,
 }
 
+#[cfg(any(feature = "gpu", test))]
 static PUBLISHED: Mutex<Option<Published>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static WALLS: Mutex<Vec<Wall>> = Mutex::new(Vec::new());
@@ -545,17 +547,25 @@ pub fn frame_entries(session: Arc<Vec<Entry>>) -> Arc<Vec<Entry>> {
 /// held, which take priority over the other markers.
 pub fn publish(entries: &Arc<Vec<Entry>>, aimed: Option<Endpoint>, held: Option<Endpoint>) {
     ACTIVE.store(!entries.is_empty(), Ordering::Release);
-    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Published {
-        entries: entries.clone(),
-        aimed,
-        held,
-    });
+    #[cfg(any(feature = "gpu", test))]
+    {
+        *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Published {
+            entries: entries.clone(),
+            aimed,
+            held,
+        });
+    }
+    #[cfg(not(any(feature = "gpu", test)))]
+    let _ = (aimed, held);
 }
 
 /// No session: nothing is drawn and nothing was drawn.
 pub fn clear() {
     ACTIVE.store(false, Ordering::Release);
-    *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    #[cfg(any(feature = "gpu", test))]
+    {
+        *PUBLISHED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Report::default();
 }
 
