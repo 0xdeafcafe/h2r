@@ -266,16 +266,14 @@ pub struct Saved {
 
 impl App {
     /// **Save AI ground** and `ground.save`: write the labels placed on the
-    /// open map to the edit target as a `map` item (`onto`, over this map,
-    /// served as `name`, else `<map>-ai`) with a ground file. The game
+    /// open map to the edit target (else Unsorted, `App::save_package`) as a
+    /// `map` item (`onto`, over this map, served as `name`, else
+    /// `<map>-ai`) with a ground file. The game
     /// builds the ground when it prepares its maps (`workspace::build_maps`,
     /// `boot::map_ground`); nothing is built here. The edits made to the open
     /// map in the target are taken by the new map as well, so its ground is
     /// built over the map as edited.
     pub fn save_ground(&mut self, name: Option<&str>) -> Result<Saved, String> {
-        let package = self
-            .edit_target()
-            .ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
         let scenario = self.session.scenario().ok_or("no scenario is open")?;
         let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
         let labels = labels_of(scenario)?;
@@ -283,6 +281,7 @@ impl App {
         let file = ground_file_of(&labels);
         let yaml = file.to_yaml()?;
         let name = name.map_or_else(|| default_name(&map), str::to_owned);
+        let package = self.save_package(None)?;
         let put = super::package_doc::put_map_ground(
             &self.data_root(),
             &package,

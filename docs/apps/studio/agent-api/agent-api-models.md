@@ -374,7 +374,7 @@ metadata, including blocks shared between tags in a store-built level.
   `{doc, revision, changed, key}` with the current key or null.
 - `anim.save {doc, package?, mode?, class?, weapon_type?, action?}`
   writes an `animation` item for the Tags tool's current map. It uses
-  the edit target by default and answers `NO_TARGET` when no package
+  the edit target by default, and Unsorted (`scratch`) when no package
   is specified and the target is unset. A document opened from a source clip replaces that clip
   and keeps its action. New and duplicate documents require an
   `action`. Their mode, class and weapon type each default to `any`.

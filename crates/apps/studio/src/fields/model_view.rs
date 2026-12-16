@@ -681,14 +681,15 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelForm) {
         ui.tooltip_text("Make the clips as documents on this model's graph and play the first");
     }
     ui.same_line();
-    let save_tip = package
-        .as_deref()
-        .map_or_else(|| crate::app::edit_target::NO_TARGET.to_owned(), |p| format!("Port and write them into {p}"));
+    // With no package chosen the port goes to Unsorted; nothing asks.
+    let save_tip = match package.as_deref() {
+        Some(p) => format!("Port and write them into {p}"),
+        None => "Port and save to Unsorted".to_owned(),
+    };
     if controls::action(ui, "Port to package", "model-port-save") {
-        if package.is_some() {
-            run = Some((false, package.clone()));
-        } else {
-            f.said = Some(Err(crate::app::edit_target::NO_TARGET.into()));
+        match app.save_package(None) {
+            Ok(p) => run = Some((false, Some(p))),
+            Err(why) => f.said = Some(Err(why)),
         }
     }
     if ui.is_item_hovered() {

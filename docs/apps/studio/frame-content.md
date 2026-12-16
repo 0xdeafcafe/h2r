@@ -137,7 +137,7 @@ show the same glyph and count.
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
 | Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (the tag, field and change; where it applies; **Maps…**, **Revert**, a switch), what the game already holds, the edits waiting for it by effect |
+| Game sync | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
@@ -225,7 +225,7 @@ wide
 | 2 unsaved strings · 1 here, 1 elsewhere  Review 2 edits  [Save all]   Discard all…   |
 | [Find words or a string name]                                                   [en] |
 | 212 matches · lockout                                            1-200 of 212  < >   |
-| Name            Text                    | ▤ flag_taken   ● Local scratch ·           |
+| Name            Text                    | ▤ flag_taken   ● Unsorted ·                |
 | a_button_prompt Press (A) to start      |                 lockout  1 unsaved          |
 | flag_taken      Taken by the en… unsaved|   [Save] [Revert draft] [Use game text…]   |
 | ...                                     | [string] ui\mp_messages · 0x08000001        |
@@ -248,7 +248,7 @@ wide
 | Part | What it does |
 |---|---|
 | List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
-| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Local scratch** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
+| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Unsorted** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
 | **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
 | **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
 | **Use game text…** | asks first, naming the package, the language, the other tags that hold the key and change too, and the unsaved edit it drops; **Remove package text** then runs `strings.reset`, which takes the package's line out and the draft with it, and the map's own text shows again. Off where the package holds no text for the string |
@@ -498,8 +498,8 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Package ▾**, labelled with the display name of the package every edit is written to (its tooltip adds the ID; **Local scratch** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Local scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
-| Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where edits go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
+| The package chip, `Package: <name> · <n>  • <k> unsaved`: the working package every save goes to (its tooltip adds the ID; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages…** (the Changes page, `[K]`), **New package…**, **Save to ›** and **Open Changes** ([frame.md](frame.md#the-package-chip)) |
+| The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): the local packages at the left, then **Now** (the unsaved edits, and the shown package's rows with ticks: **Move to…**, **Revert**, **Turn on**, **Turn off**, **Save all**), **History** and **Against disc** (coming) and **Stack**: the stack in load order, a box per package (`core` and `ui` are always on), Up and Down, Export, and which fields it overrides or is overridden in (the later package wins). Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
@@ -507,5 +507,5 @@ A toggle rebuilds only the maps the package's patches reach
 (`App::changed_package`). `package.stack`, `package.move`,
 `package.import.check` and `package.import` do the same without the window;
 see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
-The state is `app/package_stack.rs`; a patch toggle made in the Patches
-window waits the same way (`App::patches_write`).
+The state is `app/package_stack.rs`; a patch toggle made on the Changes
+page waits the same way (`App::patches_write`).

@@ -77,7 +77,10 @@ fn skulls_switch_tune_save_and_open_again() {
     assert_eq!(code_of(r), code::INVALID_PARAMS);
     let list = call(&mut api, &mut app, m::SKULLS_LIST, json!({}));
     assert_eq!(list["on"], json!(["low_gravity"]), "{list}");
-    assert_eq!(code_of(api.call(&mut app, m::SKULLS_SAVE, json!({}))), code::NO_TARGET);
+    // No package and no edit target: Unsorted (`scratch`); nothing asks.
+    let unsorted = call(&mut api, &mut app, m::SKULLS_SAVE, json!({}));
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    assert!(t.path("data/packages/scratch").join(unsorted["path"].as_str().unwrap()).is_file(), "{unsorted}");
     call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "s", "name": "s"}));
     call(&mut api, &mut app, m::SKULLS_SET, json!({"name": "Floaty"}));
     let saved = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "s"}));
@@ -428,7 +431,8 @@ fn a_preset_value_says_it_is_set_and_null_puts_back_the_game_types_own() {
 
     let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
     let offered: Vec<&str> = status["lenses"].as_array().unwrap().iter().filter(|l| l["offered"] == true).filter_map(|l| l["lens"].as_str()).collect();
-    assert_eq!(offered, ["rules", "presets"], "Slayer has no map setup: {status}");
+    assert_eq!(offered, ["rules", "presets", "map-setup"], "every lens is a tab on every view: {status}");
+    assert!(status["map_mode"].is_null(), "Slayer has no map setup of its own: {status}");
 }
 
 /// A preset through the API: made, set by a setting's name and a choice's

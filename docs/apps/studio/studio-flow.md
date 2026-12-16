@@ -262,12 +262,9 @@ the list's saves already wrote stays at its top, a receipt a row with
 where it went (`PendingList::saved`: "Saved Skull set · Winter tour:
 saved skulls/winter-tour.skulls.toml in mine"), since Cancel does not
 take a written file back; once the action goes on the receipts go to the
-Log. A row that needs a package with none chosen (the playlist file, a
-skull set, a campaign: `App::needs_package`) makes **Save all** or its
-**Save** wait on the package picker, which the list gives way to, headed
-with what waits ("Choose where to save Playlists · ..."); the same save
-goes on once a package is picked (`HeldSave::List`), and Cancel there
-returns to the list as it was. **Discard** runs only while the list is still what was shown; a
+Log. A row that saves into a package with none chosen (the playlist file,
+a skull set, a campaign) saves to Unsorted (`scratch`, `App::save_package`);
+nothing asks. **Discard** runs only while the list is still what was shown; a
 new edit asks again. One dirty tool alone keeps that tool's own question,
 which offers Save, Export map or Save as; a UI screen or the bitmaps
 alone, whose question has no save, get the list and its row **Save**
@@ -368,8 +365,8 @@ details are folded separately.
 | an item of another package | a new item of the target, `map-variants/<map>/<name>.h2mapvariant` | the new item |
 | a file saved in the game (`forge:<map>:<file>`) | a new item of the target; the file stays as it is. **Save** is offered with no edit made | the new item |
 
-With no edit target the one picker asks, and the API answers
-`NO_TARGET`. Studio writes no file under `<data>/map-variants/`: the
+With no edit target the variant saves to Unsorted (`scratch`) and the API
+answers `package: "scratch"`. Studio writes no file under `<data>/map-variants/`: the
 game lists a package's variants with the ones saved in it. A variant is
 an item row of its package in the Packages root, under the **Forge
 variants** kind, and the command bar finds it as it finds any item. A
@@ -499,8 +496,8 @@ Kind columns, at most 760 pt wide (`ui/package.rs`).
 **Check**, **Build**, **Play** and **Export...** use the corresponding
 `package.*` calls. The page and the status bar say what each did in words
 (`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
-ux-5."); the Log keeps the reply. The global bar's **Package ▾** names the
-edit target by its display name, its tooltip adding the ID. Build takes a map of the open
+ux-5."); the Log keeps the reply. The global bar's package chip names the
+working package by its display name, its tooltip adding the ID. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
 game. Export creates a folder with the manifest, lock and named files.
 **Publish...** is disabled pending the Live package service (PK14 in
@@ -521,9 +518,8 @@ the paths available in Studio, follow the walkthroughs in the
 [editor guide](guide/editor-guide.md#document-header-and-links).
 
 **A new weapon.** Browser > Objects > a weapon > **New from this...**
-makes the copy in the edit target (`asset.copy`), asking for a package
-first when there is none (the edit target picker, with **New
-package...**). The copy opens in a source tab marked **new in** its
+makes the copy in the edit target (`asset.copy`), or in Unsorted
+(`scratch`) when there is none; nothing asks. The copy opens in a source tab marked **new in** its
 package. Open a map that contains the built tag to edit its fields. **Links** lists its model, animations,
 sounds, HUD and projectile by role; each opens its own editor, and Back
 returns. **Check** counts the weapon's findings and those of what it
@@ -606,7 +602,7 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 | FL4 (built) | **Items open**: item rows open the editor of what they build; the **Game types** and **Playlists** kinds; script and variant tabs with `item:` ids | M | FL2 | `app/assets.rs`, `ui/browser.rs`, `app/shell.rs`, `app/rules_edit.rs`, `ui.rs`, `api/shell.rs` | a double-click on an invented package's `rules`, `variant`, `sound` and `edits` items opens the script editor, the variant's settings, the sound editor and the edited tag; `shell.open {asset: "item:..."}` leaves the same tabs |
 | FL5 (built) | **Voices as documents**: `Doc::Voice`, the **Voices** kind, the voice document (Setup, Lines), the sound document's Lines pane with the two waveforms; the floating window and **View > Voices** removed | M | FL2, FL4 | `ui/voices.rs` and `ui/voices/{setup,lines}.rs` (voice editor panes), `ui/sound.rs`, `app/shell.rs`, `app/assets.rs`, `app/voice_batch.rs`, `api/voice_clone.rs` | with the fake sidecar: the Voices kind lists every character with its dataset state; a line said from an invented sound's Lines pane is a row whose target is that sound and whose levels draw under the original's; a voice with no dataset opens on Setup |
 | FL6 (built) | **One check**: `check.run {asset}`, **Check** in the header with the count, the editors' lists drawn from Problems | M | FL2 | `app/problems.rs`, `ui/problems.rs`, `api/checks.rs`, `ui/hud.rs`, `ui/ui_screens.rs`, `ui/game_script.rs` | a finding on an invented HUD shows once, in Problems and in the HUD document, with the same text; the header's count for an asset equals `problems.list` filtered to it; a script error is a Problems row that opens its line |
-| FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/anim.rs` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each asks through the one picker, and the API answers `NO_TARGET` |
+| FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/anim.rs` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each goes to Unsorted (`scratch`) and nothing asks |
 | FL8 (built) | **One undo**: the editors' own Undo buttons run `Action::UndoDoc` on the front document; the mouth curve, Modeling, Textures and Animation steps are steps of their tab | S | nothing | `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/sound.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit` (`AnimDoc::share_steps`) | a mouth redraw and a field edit on one invented sound undo in the order made with Cmd+Z; two documents keep two stacks; no `ui/` module holds an undo button that is not `UndoDoc` |
 | FL9 (built) | **One preview**: **In game** in the header and menu, sent to the one session, with the Game panel showing the result | M | FL2 | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs`, `play.rs`, `ui/game_script.rs` | the button and API queue the same unsaved variant record, and the launch uses it; the fake own game receives `rules.reload` for the open script; session kinds use the plans from `game.preview {doc}` |
 | FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/package.rs` (new), `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |

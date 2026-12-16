@@ -8,6 +8,7 @@ use h1_contract::cinematics::{Field, MARKER};
 mod tests;
 
 /// The feature that registers the draw ([`hooks`]).
+#[cfg(feature = "gpu")]
 const FEATURE: &str = "h1-script-builtins";
 
 const OBJECT_RENDER_STATES: u32 = 0x0050_9434;

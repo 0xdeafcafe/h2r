@@ -146,12 +146,8 @@ pub fn inspector(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let picked = app.cinematics.authored.picked;
     let unsaved = app.cinematics.authored.unsaved(&doc);
     theme::section(ui, format!("{} · package cinematic", doc.title));
-    let target = app.edit_target();
-    let off = match (&target, unsaved) {
-        (None, _) => Some("No edit target: pick one in the global bar"),
-        (Some(_), false) => Some("Saved"),
-        (Some(_), true) => None,
-    };
+    // With no edit target the save goes to Unsorted.
+    let off = (!unsaved).then_some("Saved");
     if controls::action_off(ui, "Save", "cine-auth-save", off) {
         actions.push(act(CinematicAction::Save(None)));
     }

@@ -40,11 +40,13 @@ code.
 |---|---|
 | `INVALID_PARAMS` | the params are wrong; the message names the field |
 | `NO_DOCUMENT` | no map, plan or document is open for it |
-| `NO_TARGET` | no edit target package is set |
 | `NO_GPU` | a render needs a GPU adapter; use a window or another machine |
 | `REFUSED` | Studio will not do it now: read the message and `data` |
 | `NOT_YET` | planned, not built |
 | `FAILED` | it ran and failed; the message names the step |
+
+A write with no package goes to Unsorted (`scratch`) and answers
+`package: "scratch"`; nothing asks for one.
 
 A `REFUSED` is an answer, not an obstacle. Do not retry it in a loop,
 route around it with a raw file edit or another method, or change the

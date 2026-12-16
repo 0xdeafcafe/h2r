@@ -36,6 +36,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
@@ -541,7 +542,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_TARGET,
-        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it answer NO_TARGET",
+        "Read the edit target (the package that receives every edit), set it to a local package, or clear it. A baked package is refused. With no target, the calls that write to it write to Unsorted (`scratch`) and answer `package: \"scratch\"`",
         r#"{"id?":"string","clear?":"boolean"}"#,
         r#"{"target":"string|null","name?":"string","dir?":"string","stale?":"string","why?":"string"}"#,
         r#"{"id":"kit-test"}"#,
@@ -601,6 +602,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","by":"integer"}"#,
         r#"{"order":"[string]","loaded":"[string]","left_out":"[{package,why}]","effect":"{live,reload,maps}"}"#,
         r#"{"id":"kit-test","by":-1}"#,
+    ),
+    def(
+        m::CHANGE_ROWS,
+        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
+        r#"{"package":"scratch"}"#,
+    ),
+    def(
+        m::CHANGE_MOVE,
+        "Move rows (`change.rows`' row ids) from one local package to another, `to`, or to a package made from `new_name`: a patch's lines are filed in the other package as Save files a draft, an item moves whole with its files. A row that cannot move stays with why in `left`; the rest move. Both packages say the move in the Log",
+        r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
+        r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
+        r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -793,7 +808,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_SAVE,
-        "Save a variant, rules script or playlist as an item of the edit target (NO_TARGET when unset). Save a map to its destination or record its edits in the edit target as patches",
+        "Save a variant, rules script or playlist as an item of the edit target (with none, Unsorted (`scratch`)). Save a map to its destination or record its edits in the edit target as patches",
         r#"{"doc?":"map|variant|rules|playlists (default: the tool shown)"}"#,
         r#"{"saved":"boolean","path?":"string","bytes?":"integer","edit_target?":"string","log?":"[string]","reload?":"object|null"}"#,
         r#"{"doc":"map"}"#,

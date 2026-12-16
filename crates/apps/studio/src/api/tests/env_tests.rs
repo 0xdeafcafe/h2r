@@ -82,19 +82,22 @@ fn an_old_environment_file_reads_and_its_save_names_the_package() {
     assert_eq!((saved["package"].clone(), saved["hour"].clone()), (json!("mine"), json!(7.0)), "{text}");
 }
 
-/// With no edit target a save answers `NO_TARGET` before anything changes:
-/// no file, and the draft as it was.
+/// With no edit target a save goes to Unsorted (`scratch`): the file names
+/// it as its `package`, and nothing asks.
 #[test]
-fn an_environment_save_with_no_edit_target_is_refused() {
+fn an_environment_save_with_no_edit_target_saves_to_unsorted() {
     let t = Temp::new("env-no-target");
     let (mut app, mut api) = ready(&t);
     let file = sky_light::environment::path(&app.data_root(), "example");
 
-    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"time": 9.0, "save": true}))), code::NO_TARGET);
-    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
-    assert_eq!(v["draft"]["hour"], Value::Null, "the refused call changed nothing: {v}");
-    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"save": true}))), code::NO_TARGET);
-    assert!(!file.exists(), "nothing written");
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"time": 9.0, "save": true}));
+    assert_eq!(v["saved_package"], "scratch", "{v}");
+    assert!(app.data_root().join("packages/scratch/package.toml").is_file(), "Unsorted is made");
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(saved["package"], "scratch", "{saved}");
+    let v = call(&mut api, &mut app, m::ENV_SKY, json!({"save": true}));
+    assert_eq!(v["saved_package"], "scratch", "{v}");
+    std::fs::remove_file(&file).unwrap();
 
     // A change without a save still goes in the draft.
     let v = call(&mut api, &mut app, m::ENV_SET, json!({"time": 9.0}));

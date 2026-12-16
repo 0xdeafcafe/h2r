@@ -114,6 +114,7 @@ fn copy(app: &mut App, p: &P) -> Reply {
         to: p.opt_str("to")?.map(str::to_owned),
     };
     app.create_asset(request, &package).map_err(super::import::copy_error)
+        .map(|v| super::packages::named(v, &package))
 }
 
 fn links(app: &mut App, p: &P) -> Reply {
@@ -175,17 +176,10 @@ fn drop_file(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-/// `package`, else the edit target; with neither, `NO_TARGET`.
+/// `package`, else the edit target, else Unsorted (`scratch`): the one
+/// rule a save follows (`App::save_package`).
 pub(super) fn package_or_target(app: &App, p: &P) -> Result<String, agent_proto::RpcError> {
-    match p.opt_str("package")? {
-        Some(id) => Ok(id.to_owned()),
-        None => package_doc::target(&app.data_root()).ok_or_else(|| {
-            err(
-                code::NO_TARGET,
-                "no package was given and there is no edit target: package.target {id} sets one",
-            )
-        }),
-    }
+    super::packages::save_target(app, p.opt_str("package")?)
 }
 
 fn refuse(r: Refusal) -> agent_proto::RpcError {
@@ -234,13 +228,13 @@ fn fork(app: &mut App, p: &P) -> Reply {
     let map = p.str("map")?;
     let package = package_or_target(app, p)?;
     let set = set_lines(p)?;
-    mods::fork(&app.data_root(), &package, &key, map, set).map_err(refuse)
+    mods::fork(&app.data_root(), &package, &key, map, set).map_err(refuse).map(|v| super::packages::named(v, &package))
 }
 
 fn revert(app: &mut App, p: &P) -> Reply {
     let key = mods::parse_tag(p.str("tag")?).map_err(refuse)?;
     let package = package_or_target(app, p)?;
-    mods::revert(&app.data_root(), &package, &key, p.opt_str("map")?).map_err(refuse)
+    mods::revert(&app.data_root(), &package, &key, p.opt_str("map")?).map_err(refuse).map(|v| super::packages::named(v, &package))
 }
 
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {

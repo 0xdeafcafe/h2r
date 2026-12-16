@@ -210,8 +210,135 @@ fn a_teleport_the_placement_refuses_is_an_error_and_nothing_turns() {
         },
         |_, _| al(0),
     );
-    assert!(out.unwrap_err().message.contains("0x14e970"));
+    let why = out.unwrap_err().message;
+    assert!(why.contains("0x14e970") && why.contains("kept the unit"), "{why}");
     assert_eq!(calls.len(), 1, "no turn after a refused placement");
+}
+
+#[test]
+fn a_refused_placement_that_took_the_unit_gives_it_back_where_it_stood() {
+    const GLOBALS: u32 = 0x8050_0000;
+    let mut w = world();
+    let global = guest_layout::global::PLAYER_GLOBALS.base;
+    w.g.map(global, 4).put_u32(global, GLOBALS);
+    w.g.map(GLOBALS, 0x100)
+        .put_u8(GLOBALS + 4, 0)
+        .put_u8(GLOBALS + 5, 1)
+        .put_u32(GLOBALS + 0xac, u32::MAX);
+    let p = guest_layout::view::players::array(&w.g)
+        .unwrap()
+        .unwrap()
+        .get(&w.g, guest_layout::handle::DatumHandle(w.player))
+        .unwrap()
+        .unwrap();
+    w.g.put_u32(p.addr + 0x30, u32::MAX);
+    Body::at(UNIT_BODY).set_position(&mut w.g, [1.0, 2.0, 3.0]).unwrap();
+    let (player, unit) = (w.player, w.unit);
+    let (out, calls, g) = one(
+        w,
+        Call::Teleport {
+            player,
+            pos: Some([50.0, 60.0, 70.0]),
+            facing: Some([0.0, 1.0, 0.0]),
+            exact: false,
+        },
+        |c, m| {
+            match c.target {
+                // 0x14e200 moved the unit, then refused and 0x14ee20 took
+                // it from the player for the next spawn.
+                addr::PLAYER_PLACE_NEAR => {
+                    Body::at(UNIT_BODY).set_position(m, [50.0, 60.0, 70.0]).unwrap();
+                    p.set_unit(m, None).unwrap();
+                    m.set_u32(p.addr + 0x30, unit).unwrap();
+                    m.set_u32(GLOBALS + 0xac, unit).unwrap();
+                    m.set_u8(GLOBALS + 5, 0).unwrap();
+                    return al(0);
+                }
+                addr::OBJECT_SET_POSITION => {
+                    let at = vec3(m, c.eax.unwrap());
+                    Body::at(UNIT_BODY).set_position(m, at).unwrap();
+                }
+                addr::PLAYER_SET_UNIT => {
+                    p.set_unit(m, guest_layout::handle::DatumHandle::from_raw(c.ebx.unwrap()))
+                        .unwrap();
+                }
+                _ => {}
+            }
+            Regs::default()
+        },
+    );
+    let why = out.unwrap_err().message;
+    assert!(why.contains("no room") && why.contains("back where it was"), "{why}");
+    let targets: Vec<u32> = calls.iter().map(|c| c.target).collect();
+    assert_eq!(
+        targets,
+        [
+            addr::PLAYER_PLACE_NEAR,
+            addr::OBJECT_SET_POSITION,
+            place_near::OBJECT_SET_HIDDEN,
+            place_near::OBJECT_ACTIVATE,
+            addr::PLAYER_SET_UNIT,
+        ],
+        "the spawn's give-back, and no turn"
+    );
+    // Its own position, forward and up, as the spawn passes them.
+    assert_eq!(vec3(&g, calls[1].ecx.unwrap()), [1.0, 0.0, 0.0]);
+    assert_eq!(calls[1].args, vec![unit, 0, 0]);
+    assert_eq!((calls[2].eax, calls[2].args.clone()), (Some(unit), vec![0]), "shown");
+    assert_eq!(calls[3].edi, Some(unit));
+    assert_eq!((calls[4].ebx, calls[4].args.clone()), (Some(unit), vec![player]));
+    assert_eq!(Body::at(UNIT_BODY).position(&g).unwrap(), [1.0, 2.0, 3.0]);
+    assert_eq!(p.unit(&g).unwrap().map(|h| h.raw()), Some(unit));
+    assert_eq!(g.u32(p.addr + 0x30).unwrap(), u32::MAX);
+    assert_eq!(g.u32(GLOBALS + 0xac).unwrap(), u32::MAX);
+    assert_eq!(g.u8(GLOBALS + 5).unwrap(), 1);
+}
+
+#[test]
+fn a_point_in_a_switch_volume_out_of_the_loaded_bsp_is_refused_before_any_call() {
+    const SCENARIO: u32 = 0x8060_0000;
+    const VOLUMES: u32 = 0x8061_0000;
+    const SWITCHES: u32 = 0x8062_0000;
+    let scenario_world = |loaded: u16| {
+        let mut w = world();
+        w.g.put_u32(guest_layout::points::SCENARIO.base, SCENARIO)
+            .put_u32(SCENARIO + 0x108, 1)
+            .put_u32(SCENARIO + 0x10c, VOLUMES)
+            .put_u32(SCENARIO + 0x130, 1)
+            .put_u32(SCENARIO + 0x134, SWITCHES)
+            .put(VOLUMES, &[0; 0x44])
+            .put_u16(VOLUMES + 4, 0xffff)
+            // Switch 0: volume 0, BSP 0 to BSP 1.
+            .put_u16(SWITCHES, 0)
+            .put_u16(SWITCHES + 2, 0)
+            .put_u16(SWITCHES + 4, 1)
+            .put_u16(addr::LOADED_STRUCTURE_BSP, loaded);
+        for (at, v) in [(0xc, [1.0, 0.0, 0.0]), (0x18, [0.0, 0.0, 1.0]), (0x30, [10.0; 3])] {
+            for (k, c) in v.into_iter().enumerate() {
+                w.g.put_f32(VOLUMES + at + 4 * k as u32, c);
+            }
+        }
+        w
+    };
+    let teleport = |w: &World| Call::Teleport {
+        player: w.player,
+        pos: Some([5.0, 5.0, 5.0]),
+        facing: None,
+        exact: false,
+    };
+    let w = scenario_world(0);
+    let call = teleport(&w);
+    let (out, calls, _) = one(w, call, |_, _| al(1));
+    let why = out.unwrap_err().message;
+    assert!(why.contains("trigger volume") && why.contains("BSP 0 to BSP 1"), "{why}");
+    assert!(why.contains("sim.bsp.switch {\"bsp\":1}") && why.contains("not moved"), "{why}");
+    assert!(calls.is_empty(), "nothing changed");
+    // With BSP 1 loaded the switch leaves another BSP: the game places.
+    let w = scenario_world(1);
+    let call = teleport(&w);
+    let (out, calls, _) = one(w, call, |_, _| al(1));
+    assert!(out.is_ok());
+    assert_eq!(calls[0].target, addr::PLAYER_PLACE_NEAR);
 }
 
 #[test]

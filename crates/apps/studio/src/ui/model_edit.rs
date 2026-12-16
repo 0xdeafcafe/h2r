@@ -256,12 +256,13 @@ fn header(ui: &Ui, app: &App, st: &mut ModelEditor, target: Target, mesh: &Mesh,
     controls::strip_rule(ui);
     let (can_undo, can_redo) = app.doc_can(Doc::Map);
     let refusal = save_refusal(app);
+    let save_tip = if app.edit_target().is_none() { "Save to Unsorted" } else { "Save to package" };
     let icon = crate::theme::icon::FOCUS;
     let verbs = [
         ToolItem::new(Mark::Font(icon), "model-edit-frame", "Frame the model (Home)"),
         ToolItem::new(Mark::Font(crate::theme::icon::UNDO), "model-edit-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
         ToolItem::new(Mark::Font(crate::theme::icon::REDO), "model-edit-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
-        ToolItem::new(Mark::Font(crate::theme::icon::SAVE), "model-edit-save", "Save to package").off(refusal),
+        ToolItem::new(Mark::Font(crate::theme::icon::SAVE), "model-edit-save", save_tip).off(refusal),
     ];
     match controls::icon_toolbar(ui, &[verbs.as_slice()]) {
         Some((_, 0)) => st.framed = None,
@@ -346,9 +347,6 @@ fn rail_command(app: &App, st: &mut ModelEditor, target: Target, mesh: &Mesh, co
 fn save_refusal(app: &App) -> Option<String> {
     if !app.modeling.session.has_changes() {
         return Some("Nothing is edited yet.".into());
-    }
-    if app.edit_target().is_none() {
-        return Some(crate::app::edit_target::NO_TARGET.into());
     }
     app.geometry_save_refusal()
 }

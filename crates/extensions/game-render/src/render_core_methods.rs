@@ -9,8 +9,10 @@
 //!   ([`crate::coop_look::LookReader`]).
 
 use agent::{Access, Agent};
+#[cfg(feature = "gpu")]
 use agent_proto::{RpcError, code};
 use agent_proto_render::method;
+#[cfg(feature = "gpu")]
 use timeline::host_clock::Instant;
 
 /// `render.marks` (docs/extensions/agent/agent-api.md, "render.marks"):

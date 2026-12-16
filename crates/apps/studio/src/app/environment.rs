@@ -1032,11 +1032,11 @@ pub struct Saved {
     pub package: String,
 }
 
-/// The package a save of the map's environment is for: the edit target, as
-/// every Studio write takes it; refused with `edit_target::NO_TARGET` (the
-/// API's `NO_TARGET`) with none.
+/// The package a save of the map's environment is for, as every Studio
+/// save takes it (`App::save_package`): the edit target, else Unsorted
+/// (`scratch`).
 pub fn save_target(app: &App) -> Result<String, String> {
-    app.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())
+    app.save_package(None)
 }
 
 /// Saves the draft through the store, for the edit target; where it went.

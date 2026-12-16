@@ -544,7 +544,7 @@ Two facts, kept apart everywhere:
 
 - **Saved** is about the packages. An edit changes the tag's draft and is
   an undo step ([editor-tags.md](editor-tags.md), "The document"); Save
-  (Cmd+S) writes the draft to the scope chip's package and reads the
+  (Cmd+S) writes the draft to the package chip's package and reads the
   package's build receipt back. The head's **3 unsaved**, the Changes tab's
   mark, the outline's foot and the drawer's **Changes** button count the tag's changes the draft holds that
   no package does (`● 3 unsaved`): one number, `Counts::not_clean` of the
@@ -561,7 +561,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 
 | Band | Says | Offers |
 |---|---|---|
-| Receipt | the last Save, by outcome, each after its icon (check, skip forward, alert triangle, close): `Saved 12 changes to tag-b · this map only`, `1 skipped: …`, `2 need Export map: …`, `1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
+| Receipt | the last Save, by outcome, each after its icon (check, skip forward, alert triangle, close): `Saved 12 changes to Reach BR` (`Unsorted` when no package is chosen), `1 skipped: …`, `2 need Export map: …`, `1 failed: …`, and other packages that change the tag; then, after a save that applied, where the tag's saves apply: **Applies to: this map (lockout) ▾** or **every map that has this tag (32)** (`receipt::applies_to`). A pick there moves the tag's patches in the package from one reach to the other (`App::reach_saved`) and the tag's next saves follow it; a browsed map's tag shows no receipt | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Applies to ▾**, **Close** |
 | Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
 | Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
 
@@ -671,8 +671,8 @@ every tag, kept in the layout's file (`frame::aside_ini`).
 
 | Part | What it holds |
 |---|---|
-| Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the scope chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
-| Scope chip | Where edits go: `● package · reach ▾`, the reach **<map> only** or **every map (n)** (a browsed map's tag reaches **<map> only**), the dot amber while the draft holds unsaved changes, green once a package holds the tag's. A click opens its menu: **Reach** (this map only, every map) and **Package** (Local scratch, each package, **New package…**), with a sentence under them saying what Save writes. **Read only** with an eye glyph for a tag nothing here may change, the whole reason its tooltip; **Save** is off with the same reason |
+| Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the package chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
+| Package chip | Where saves go: `● Package: <name> ▾` ([The package chip](frame.md#the-package-chip)), the dot amber while the draft holds unsaved changes, green once a package holds the tag's. A click opens its menu: **Package** (Unsorted, each local package, **New package…**), with a sentence under them saying what Save writes. Where a save applies (this map or every map) is the receipt's **Applies to**, not the chip's. **Read only** with an eye glyph for a tag nothing here may change, the whole reason its tooltip; **Save** is off with the same reason |
 | Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
 | Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`): **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking)), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
 | Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no band |

@@ -927,12 +927,7 @@ impl App {
 
     /// A new package track at `path` holding `track`, its tab opened.
     pub fn camera_track_create(&mut self, path: &str, package: Option<&str>, track: &Track) -> Result<Value, CopyRefusal> {
-        let package = match package {
-            Some(p) => p.to_owned(),
-            None => self
-                .edit_target()
-                .ok_or_else(|| CopyRefusal::Refused(crate::app::edit_target::NO_TARGET.to_owned()))?,
-        };
+        let package = self.save_package(package).map_err(CopyRefusal::Failed)?;
         let key = self.new_tag_check(Some(&package), TRAK, path)?;
         let dir = crate::app::sound_import::package_dir(&self.data_root(), &package)?;
         let text = source_text(track);
@@ -1023,12 +1018,7 @@ impl App {
                 tag_id(&unit_key)
             )));
         }
-        let package = match package {
-            Some(p) => p.to_owned(),
-            None => self
-                .edit_target()
-                .ok_or_else(|| Refused(crate::app::edit_target::NO_TARGET.to_owned()))?,
-        };
+        let package = self.save_package(package).map_err(CopyRefusal::Failed)?;
         let value = json!(format!("trak:{}", found.key.path));
         let line = SetLine::from_json(&field, &value).map_err(Params)?;
         let mut reply = crate::app::mods::fork(&self.data_root(), &package, &unit_key, map, Some(vec![line]))

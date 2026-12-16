@@ -717,6 +717,18 @@ pub fn new(data: &Path, id: &str, name: &str) -> Res {
     new_with_item(data, id, name, None)
 }
 
+/// Make Unsorted (the local package `scratch`, `patch_store::SCRATCH`)
+/// when it is not there: every save with no package chosen goes to it
+/// (docs/apps/studio/frame.md, "The package chip"). Answers whether it was made.
+pub fn ensure_unsorted(data: &Path) -> Res<bool> {
+    let id = super::patch_store::SCRATCH;
+    if read(data, id).is_ok() {
+        return Ok(false);
+    }
+    new(data, id, super::patch_store::SCRATCH_LABEL)?;
+    Ok(true)
+}
+
 fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(Item, &[u8])>) -> Res {
     if !valid_slug(id) {
         return Err(Params(format!(

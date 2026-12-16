@@ -248,7 +248,8 @@ fn the_moves_and_deletes_a_variant_holds_are_shown_when_the_mode_starts_and_take
     app.dispatch(Action::GestureSet { position: to, ypr: second.ypr() });
     app.dispatch(Action::EndGesture);
     let gone = forge_doc::Endpoint::base(BlockKind::StartingLocations, 0);
-    let _ = app.perform(Action::Forge(ForgeAction::Delete { target: crate::app::forge_variants::target_text(gone) }), true);
+    app.perform(Action::Forge(ForgeAction::Delete { target: crate::app::forge_variants::target_text(gone) }), true)
+        .expect("delete the first base entry in Forge mode");
     assert_eq!(ops(&app).len(), 2);
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
     assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
@@ -287,15 +288,18 @@ fn a_reset_puts_a_displayed_move_and_a_displayed_delete_back_and_is_undone_with_
     app.dispatch(Action::EndGesture);
     let first = target_text(forge_doc::Endpoint::base(BlockKind::StartingLocations, 0));
     // A reset of the moved entry puts its position back.
-    let _ = app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true);
+    app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true)
+        .expect("reset the moved base entry");
     assert_eq!(ops(&app).len(), 2);
     app.session.select(Some((BlockKind::StartingLocations, 0)));
     assert_eq!(app.session.selected_transform().unwrap().position, start.position);
     // A delete takes it out (the last entry moves into its slot); a reset
     // puts it back at the end of the list, as the map has it.
-    let _ = app.perform(Action::Forge(ForgeAction::Delete { target: first.clone() }), true);
+    app.perform(Action::Forge(ForgeAction::Delete { target: first.clone() }), true)
+        .expect("delete the reset base entry");
     assert_eq!(list(&app), spawns - 1);
-    let _ = app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true);
+    app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true)
+        .expect("restore the deleted base entry");
     assert_eq!(list(&app), spawns);
     app.session.select(Some((BlockKind::StartingLocations, spawns - 1)));
     assert_eq!(app.session.selected_transform().unwrap().position, start.position);

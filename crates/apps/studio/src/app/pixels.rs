@@ -337,8 +337,8 @@ impl App {
         let tag = self.pixels.tag.clone().ok_or("no bitmap is open in Pixels")?;
         let pkg = self.patch_package(package);
         let data = self.data_root();
-        if package_dir(&data, &pkg).is_err() && pkg == "scratch" {
-            super::package_doc::new(&data, "scratch", "Scratch").map_err(|e| e.to_string())?;
+        if pkg == super::patch_store::SCRATCH {
+            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
         let name = px::name_of(&tag);

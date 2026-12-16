@@ -72,6 +72,8 @@ pub mod map_text;
 pub mod draft_journal;
 pub mod string_drafts;
 pub mod pending_edits;
+pub mod changes;
+pub mod changes_rows;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -305,9 +307,9 @@ pub enum Selection {
 pub enum SaveTarget {
     File(PathBuf),
     Package(PathBuf),
-    /// The edits are lines in the edit target: a package, or `None` while
-    /// there is none and Save asks for one.
-    EditTarget(Option<String>),
+    /// The edits are lines in a package: the edit target, else Unsorted
+    /// (`scratch`).
+    EditTarget(String),
     Nothing,
 }
 
@@ -356,10 +358,9 @@ pub enum Action {
     /// **Export map...**: write the edited map as a whole `.map` file, a
     /// copy. Save keeps its destination.
     ExportMap(PathBuf),
-    /// The answer to the first-edit picker.
+    /// The answer to the package picker.
     ChooseEditTarget(EditChoice),
-    /// Open the first-edit picker with no change held: **Add to project**
-    /// on the strip of a document with no edit target.
+    /// Open the package picker (the bar's **New package...**).
     PickEditTarget,
     /// Open one of the open map's packages (by directory name).
     OpenPackage(String),
@@ -1575,7 +1576,7 @@ impl App {
         } else if let Some(dir) = self.session.package_dir() {
             SaveTarget::Package(self.session.maps_dir().join(dir))
         } else {
-            SaveTarget::EditTarget(Some(self.patch_package(None)))
+            SaveTarget::EditTarget(self.patch_package(None))
         }
     }
 
@@ -1824,15 +1825,6 @@ impl App {
             Unsaved::Tool(tool) => tool,
             Unsaved::List(list) => return self.resolve_list(action, list, answer),
         };
-        if matches!(answer, Answer::Save)
-            && self.edits.uses_target()
-            && tool == ToolKind::Playlists
-            && self.edit_target().is_none()
-        {
-            self.pending = Some((action, Unsaved::Tool(tool)));
-            self.hold_prompt_save();
-            return;
-        }
         match answer {
             Answer::Cancel => return,
             Answer::Discard => self.close_tool(tool),
@@ -3105,10 +3097,7 @@ impl App {
                     self.game_maps_stale = true;
                 }
             }
-            SaveTarget::EditTarget(Some(id)) => self.save_to_edit_target(&id),
-            SaveTarget::EditTarget(None) => {
-                self.edits.picker.get_or_insert_with(Picker::default);
-            }
+            SaveTarget::EditTarget(id) => self.save_to_edit_target(&id),
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
         self.light_bake_saved();

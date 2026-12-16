@@ -310,8 +310,8 @@ sound, or a character's voice) or from the Chat
    that fails fails alone. The pane draws each waveform; **Play** is the
    audition, **Again** asks the model again, not the cache.
 5. **Keep** (`voice.newline.keep`, the pane's **Keep**) writes into the
-   edit target package (the picker opens when there is none, and the Keep
-   goes on once one is chosen): a `sound` item with a new tag beside the
+   edit target package (Unsorted, `scratch`, when there is none; nothing
+   asks): a `sound` item with a new tag beside the
    sound the line started from (`new_line::new_tag`:
    `<folder>\<character>_new_<first words>_<4 hex of the text>`, or
    `sound\dialog\<character>`), as `voice.batch.save` writes one; and

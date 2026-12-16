@@ -264,7 +264,7 @@ skip is decided per patch, because the builder's own refusal would turn a
 whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
 
-In the Pending edits drawer (`ui/patches.rs`) a patch's row reads as words:
+In the **Package patches** fold of a tag's Changes lens (`ui/patches.rs`) a patch's row reads as words:
 the tag's type glyph and name, the field's label path and the change, the
 old value first when the patch names it (`battle_rifle · Barrels 0 ›
 Rounds per second › Upper: 8.0 → 10.0`); at its right where it applies and
@@ -321,7 +321,7 @@ The journal writes each `set` line with a `from`: the value the file held
 a map that holds another value keeps it and the receipt says why. The write
 target is one package; with none chosen it is `scratch`, made on the first
 write (`App::patch_package`), and no picker asks first. Saving a variant, a
-script or a voice line still asks for a package.
+script or a voice line goes there too (`App::save_package`).
 
 #### Taking from a converted level
 

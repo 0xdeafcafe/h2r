@@ -616,7 +616,7 @@ fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
     assert_eq!(app.front_page(), Page::Doc(Doc::Playlists), "the playlist comes forward");
 }
 
-/// Blind-5 ux #23: the Pending edits drawer lists an unsaved playlist,
+/// Blind-5 ux #23: the unsaved list (the Changes page's) holds an unsaved playlist,
 /// the row Quit asks about, rather than saying it holds nothing.
 #[test]
 fn the_pending_edits_drawer_lists_unsaved_documents() {
@@ -797,7 +797,7 @@ fn save_records_a_read_only_base_maps_edits_in_scratch() {
     assert_eq!(app.save_target(), SaveTarget::Nothing);
     app.dispatch(Action::OpenSource(map));
     move_flag(&mut app, 7.0);
-    assert_eq!(app.save_target(), SaveTarget::EditTarget(Some("scratch".into())));
+    assert_eq!(app.save_target(), SaveTarget::EditTarget("scratch".into()));
     app.dispatch(Action::Save);
     assert!(app.edits.picker.is_none(), "nothing was asked");
     assert!(app.is_dirty());
@@ -840,7 +840,7 @@ fn save_to_an_edit_target_names_a_move_it_cannot_hold_and_quit_offers_export() {
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(map.clone()));
     move_flag(&mut app, 7.0);
-    let SaveTarget::EditTarget(Some(id)) = app.save_target() else {
+    let SaveTarget::EditTarget(id) = app.save_target() else {
         panic!("a disc map saves to the edit target: {:?}", app.save_target());
     };
 
