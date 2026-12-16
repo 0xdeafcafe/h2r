@@ -370,15 +370,19 @@ The list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when i
 has more rows than item widgets, so the "add items" hook (`0x24bb60`) links
 two extra widgets (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
 
-Both pickers show each row's picture from the UI package's images appended to
-`mp_games`. Incursion uses the Firefight picture and requires a lobby launch. The pause menu omits it.
+Each row has a 256 by 128 picture in both Select Game panes
+(`game_type_picture::pane_image`) and a 40 by 40 icon in the pregame
+lobby (`ui_kit::dialog::icon::for_mode`). The table gives the image
+indices in the [UI package](../../extensions/game/adding-ui.md#7-art-for-a-new-screen).
+If the map lacks an image the widget keeps its own picture.
+Incursion requires a lobby launch and the pause menu omits it.
 
-| Type | Row | Examples |
-|---|---|---|
-| `party` | Party Games | Zombies, Gun Game, Hide and Seek, Bounce Practice, Glitch Hunt, Superbounce |
-| `firefight` | Firefight | Director wave sets, including map-specific variants such as Basin on Beaver Creek |
-| `siege` | Siege | Siege |
-| `incursion` | Incursion | Solo expedition with a generated map |
+| Type | Row | Pane (`mp_games`) | Icon (`mp_games2`) | Examples |
+|---|---|---|---|---|
+| `party` | Party Games | 12 | 21 | Zombies, Gun Game, Hide and Seek, Bounce Practice, Glitch Hunt, Superbounce |
+| `firefight` | Firefight | 13 | 11 | Director wave sets, including map-specific variants such as Basin on Beaver Creek |
+| `siege` | Siege | 14 | 19 | Siege |
+| `incursion` | Incursion | 15 | 22 | Solo expedition with a generated map |
 
 `community_variants::filed_type` reads the type of the script named by
 the record's hash prefix. A renamed save stays in the same row. During

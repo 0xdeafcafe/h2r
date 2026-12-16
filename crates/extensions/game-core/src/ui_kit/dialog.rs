@@ -446,7 +446,7 @@ pub mod icon {
     /// `None` (the list keeps the type's retail icon).
     pub fn for_mode(key: &str) -> Option<u16> {
         match key {
-            "siege" | "firefight" | "forge" | "clankermatch" => ours(key),
+            "siege" | "firefight" | "incursion" | "forge" | "clankermatch" => ours(key),
             "party" | "party-games" | "party_games" => ours("party-games"),
             _ => None,
         }

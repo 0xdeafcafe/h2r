@@ -279,15 +279,16 @@ only ours shows there.
 `dialog::icon` names all eleven `mp_games2` icons by what they show:
 Spartan, crown on a hill, lightning bolt, skull, helmet in a sunburst,
 sack, flag, bomb, four squares, banner of three stars, question mark.
-Our eleven follow them (`ui_art::MP_GAMES2`, image 11 and up): a doc
+Our twelve follow them (`ui_art::MP_GAMES2`, image 11 and up). A doc
 names one by its id with or without `icon-` (`firefight`, `clankers`,
 `clankermatch`, `halo1`, `filters`, `quick-options`, `video`, `voice`,
-`siege`, `forge`, `party-games`), through `dialog::icon::named`.
+`siege`, `forge`, `party-games`, `incursion`), through `dialog::icon::named`.
+
 `dialog::icon::for_mode` gives a rules-script mode's own icon (Siege,
-Firefight, Forge, Clankermatch, Party Games) for a list that shows a
+Firefight, Forge, Clankermatch, Party Games, Incursion) for a list that shows a
 game type's picture. The lobby's game type picture calls it for Siege,
-Firefight and Party Games records ("The game type picture"); Forge and
-Clankermatch are lobby modes and playlists, not record types, so their
+Firefight, Party Games and Incursion records ("The game type picture"). Forge and
+Clankermatch are lobby modes and playlists, so their
 icons show only where a page names them.
 
 ### The game type picture
@@ -306,13 +307,13 @@ image.
 `game_type_picture` is that function in Rust over the table
 (`GAME_TYPE_PICTURE`, installed with `lobby-options`). It reads the
 record, takes the type the record files under
-(`community_variants::filed_type`) and, for Siege, Firefight or Party
-Games, shows that mode's `icon::for_mode` image through
-`list_class::set_image`; a script record of any other type gets the image
-of that type's engine index (a Slayer script the Spartan, never the
-question mark); every other record gets retail's image. An icon
-the user's `mainmenu.map` lacks leaves the widget's own image. No other
-caller of `0x2b0a14` picks a game type's image.
+(`community_variants::filed_type`) and, for Siege, Firefight, Party Games
+or Incursion, shows that mode's `icon::for_mode` image through
+`list_class::set_image`. Other scripts use their type's engine index
+(a Slayer script gets the Spartan) and other records use retail's image.
+An icon the user's `mainmenu.map` lacks leaves the widget's own image.
+
+No other caller of `0x2b0a14` picks a game type's image.
 
 | Page | Icon | Name | About |
 |---|---|---|---|

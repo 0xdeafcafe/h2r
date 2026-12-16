@@ -66,6 +66,7 @@ pub const MP_GAMES2: Art = Art {
         "icon-siege",
         "icon-forge",
         "icon-party-games",
+        "icon-incursion",
     ],
 };
 
@@ -158,7 +159,15 @@ pub const SETTINGS_RETAIL_IMAGES: i16 = 3;
 pub const MP_GAMES: Art = Art {
     bitmap: r"ui\screens\game_shell\mp_game_select\mp_games",
     retail_images: Some(9),
-    ids: &["picture-party-games", "picture-firefight", "picture-siege"],
+    ids: &[
+        "picture-party-games",
+        "picture-firefight",
+        "picture-siege",
+        "picture-party-games-2",
+        "picture-firefight-2",
+        "picture-siege-2",
+        "picture-incursion",
+    ],
 };
 
 /// Every bitmap, in the order `content/ui/package.toml` lists its item.
@@ -218,6 +227,32 @@ mod tests {
         assert_eq!(SETTINGS.image("picture-video"), Some(3));
         assert_eq!(SETTINGS.image("picture-voice"), Some(4));
         assert_eq!(SETTINGS.image("icon-video"), None, "the pane shows a picture, not an icon");
+    }
+
+    #[test]
+    fn select_game_keeps_existing_picture_and_icon_indices() {
+        for (index, id) in [
+            (9, "picture-party-games"),
+            (10, "picture-firefight"),
+            (11, "picture-siege"),
+        ] {
+            assert_eq!(MP_GAMES.image(id), Some(index), "{id}");
+        }
+        for (index, id) in [
+            (11, "icon-firefight"),
+            (12, "icon-clankers"),
+            (13, "icon-clankermatch"),
+            (14, "icon-halo1"),
+            (15, "icon-filters"),
+            (16, "icon-quick-options"),
+            (17, "icon-video"),
+            (18, "icon-voice"),
+            (19, "icon-siege"),
+            (20, "icon-forge"),
+            (21, "icon-party-games"),
+        ] {
+            assert_eq!(MP_GAMES2.image(id), Some(index), "{id}");
+        }
     }
 
     #[test]
