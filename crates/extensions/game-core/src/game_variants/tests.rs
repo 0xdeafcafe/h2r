@@ -410,6 +410,42 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     assert_eq!(merged.added, [listed, 101 - 39 - listed]);
     assert_eq!(merged.over, 60 - (101 - 39 - listed));
     assert_eq!(m.u32(GOOF + BUILTINS), Some(101));
+
+    // After sign-in: the store's new variant is staged for the loader in
+    // place, numbered after the listed ones; the listed ones are not
+    // staged again.
+    const LIST: u32 = 0x8200_0000;
+    let (_, _) = inject::entries(&s, &offered, 101);
+    let mut m = world(39);
+    let groups = [Group { entries: &stored[..2], start: super::PAIRS_BASE, end: super::PAIRS_BASE + super::PAIRS_SIZE }];
+    cv::extend_with(&mut m, GOOF, &groups, ENTRIES).unwrap();
+    m.set_u32(crate::tweakers::BUILTIN_LIST, LIST);
+    m.set_u32(LIST, 41);
+    let store = crate::game_variants::store::Store::in_memory();
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &store, &offered).is_none(), "an empty store adds nothing");
+    let mut late = store_of(&["Tag", "Hunt"]);
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &late, &offered).is_none(), "both are listed");
+    assert!(cv::plan_append(&mut m, OLD, ENTRIES, &late, &offered).is_none(), "a goof the load did not extend");
+    late.add(Origin::Live, bundle("Late", 10, Some(self::ir(9)))).unwrap();
+    let plan = cv::plan_append(&mut m, GOOF, ENTRIES, &late, &offered).expect("Late is new");
+    assert_eq!(plan.entries, 1);
+    assert_eq!(plan.listed[0].display, "Late \u{e007}");
+    // The stand-in goof: the loaded header, its built-ins just Late's.
+    assert_eq!(m.u32(plan.goof + BUILTINS), Some(1));
+    let entry = m.u32(plan.goof + BUILTINS + 4).unwrap();
+    assert_eq!(m.u32(entry), Some(inject::name_id(2)), "after Tag and Hunt");
+    assert_eq!(m.u32(entry + 16), Some(inject::DESCRIPTION_BASE + 2));
+    assert_eq!(m.u32(entry + 12), Some(cv::APPEND_BASE));
+    assert_eq!((m.u32(cv::APPEND_BASE), m.u32(cv::APPEND_BASE + 4)), (Some(2), Some(10)));
+    assert_eq!(m.u32(GOOF + BUILTINS + 4), Some(ENTRIES), "the loaded goof is untouched");
+    assert_eq!(inject::text(inject::name_id(2)), None, "not listed until committed");
+    inject::commit_more(plan.listed);
+    assert_eq!(inject::text(inject::name_id(2)).as_deref(), Some("Late \u{e007}"));
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &late, &offered).is_none(), "listed now");
+    // A full content list takes none.
+    late.add(Origin::Live, bundle("Later", 10, Some(self::ir(10)))).unwrap();
+    m.set_u32(LIST, 101);
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &late, &offered).is_none());
 }
 
 #[test]

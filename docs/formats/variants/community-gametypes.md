@@ -280,6 +280,27 @@ For index 6 the loader uses the Slayer template. The wrapper puts index 6
 back on the record and clears the type area before a player can select,
 copy or edit it. Common settings and the display name survive.
 
+## After sign-in
+
+Halo 2 loads the main menu before a player signs in to Live, so the
+store's Live game types land after the load that filed the built-ins
+(`game_variants::on_sign_in`). They are appended in place, once the
+fetch is in the store, at the next screen request:
+
+| Step | Where | What |
+|---|---|---|
+| 1 | `SCREEN_REQUEST` (`0x149f49`), the outermost `before` (`community_variants::on_screen_request`) | while the last load's `goof` still points at the merged block, the store variants the listing does not hold (`inject::more_entries`: by name, engine and block), as many as the content list has room for |
+| 2 | page `0xa0fdc000` (16 KiB, `community_variants::APPEND_BASE`) | their pairs, their entries, numbered after the listed ones, and a copy of the `goof` header (`+0..+0x30`) whose built-ins are just them (`plan_append`) |
+| 3 | `0x149f88` on that copy, the wrapper's flag set | the game's own loader files them: defaults, the setter, the check, then `0x217080` appends each to the content list, at most 101 |
+| 4 | `write_blocks` | their bundle blocks on the new records |
+| 5 | the request (`Ret::tail` to `0x149f49`) | through the whole chain again, with its own return address, so the hooks inside see it as before |
+
+`0x149f88` and what it calls write nothing global but the content
+list, and `0x217080` only appends: the records already filed keep their
+places. A screen that is open keeps the list it built; the next one
+shows the new rows. The append adds only: a store variant that changes
+or leaves after a load keeps its row until the menu loads again.
+
 ## What the code does
 
 All three hooks are wrappers at function entries

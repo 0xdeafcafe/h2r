@@ -164,6 +164,7 @@ pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
+pub mod package_journal;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;

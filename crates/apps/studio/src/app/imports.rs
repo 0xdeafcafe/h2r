@@ -69,6 +69,8 @@ pub struct Imports {
     pub picked: Option<String>,
     /// The search and switch the list last opened its groups for.
     pub filter_seen: String,
+    /// Whether the overview's problem list shows every map, not the first few.
+    pub attention_all: bool,
     /// The map the running conversion is on, for the list.
     pub running_map: Option<String>,
     /// The last refusal, under the list.
@@ -141,6 +143,10 @@ impl MapRow {
     /// converted with errors or refused tags. What a conversion only left
     /// out or changed (`losses`) is expected and does not make it one.
     pub fn is_problem(&self) -> bool {
+        // A map in the running conversion keeps its earlier errors until the run ends.
+        if self.state == "converting" {
+            return false;
+        }
         !matches!(self.state, "converted" | "converting") || !self.errors.is_empty() || self.refused > 0
     }
 

@@ -242,6 +242,12 @@ fn save_what(action: &Action) -> &'static str {
             super::game_setup::Saved::Campaign => "this campaign",
             super::game_setup::Saved::Firefight | super::game_setup::Saved::Siege => "this map variant",
         },
+        Action::GameSetup(super::game_setup::SetupAction::ResolveSkulls(_)) => "this skull set",
+        Action::GameSetup(super::game_setup::SetupAction::ResolveCampaign(_)) => "this campaign",
+        Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)) => match lens {
+            super::game_setup::game_type::Lens::MapSetup => "this map variant",
+            _ => "this rules script",
+        },
         _ => "this document",
     }
 }
@@ -1077,6 +1083,18 @@ impl App {
     /// `from` to package `to`, then verify them in `to`'s receipt for the
     /// open map. Answers the receipt; `from` keeps its lines.
     pub fn copy_changes(&mut self, tag: &str, from: &str, to: &str) -> Result<SaveReceipt, String> {
+        self.copy_changes_as(tag, from, to, |_| ::workspace::journal::Note::default())
+    }
+
+    /// [`Self::copy_changes`] with the note `to`'s journal records, made
+    /// from the number of rows the copy writes (`App::move_changes`).
+    pub(crate) fn copy_changes_as(
+        &mut self,
+        tag: &str,
+        from: &str,
+        to: &str,
+        note: impl FnOnce(usize) -> ::workspace::journal::Note,
+    ) -> Result<SaveReceipt, String> {
         if from == to {
             return Err("from and to are the same package".into());
         }
@@ -1098,7 +1116,8 @@ impl App {
         }
         ids.sort();
         ids.dedup();
-        let receipt = self.patches_write(to, &list)?;
+        let n = super::package_journal::rows_between(&self.patches_read(to)?, &list);
+        let receipt = self.patches_write_as(to, &list, note(n), Vec::new())?;
         let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
         for id in &ids {
             let n = list.iter().find(|p| p.id == *id).map_or(0, |p| p.set.len() + p.block.len());
