@@ -108,9 +108,9 @@ The tag form uses one grid across all sections
 | Change bar | A 2 pt bar in the 8 pt gutter. Amber marks Unsaved or an unknown choice, accent marks Edited. `tag.data` reports the same `mark` |
 | Label | A 220 pt column, 180 below 720 pt of form width. Nested indents come out of this column. Regular 13 in `DIM`, bright on changed and selected rows. A cut label appears in full on hover |
 | Help | The last 16 pt of the label hold `?` on hover or selection. Hover gives the description, storage, range, path, offset, length, Disc and Saved values and preview use. Click to pin |
-| Control | Starts 12 pt after the column. A number takes 96 pt, a name, colour or short run up to 280, a reference, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
-| Choice | Fit the longest named option and the current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
-| Well | Square corners, a `RAISED` face and a 1 pt `LINE_STRONG` border. The border becomes `LINE_HOVER` on hover, selection or editing |
+| Control | Starts 12 pt after the column. A number takes 96 pt, a name, text, colour or short run up to 280, a reference, switch grid, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
+| Choice | Use segments for up to four named options. Fit a longer list's dropdown to the longest name and current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
+| Well | Use 2 pt corners, a `PANE` fill and a 1 pt `LINE` border. The border becomes `LINE_HOVER` on hover, selection or editing |
 | Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
 | Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click on the label also opens the menu |
@@ -402,7 +402,7 @@ face and keep the bevel neutral.
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
-| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off. A reserved zero reads `Unused (0)`, shown only, with no Clear; a tag the map lacks is a red well with its kind, id and **Copy** |
+| Reference | Show the type glyph, name, kind and an inset `↗` in one well. The name opens the picker and the arrow follows the target, even on a read-only tag. Put **Clear** in the row menu. Show a reserved zero as `Unused (0)` and mark a missing target with a red border and a reason |
 | Tag fields | [Sheet rows](#the-sheet-row) share a label column and stack under 480 pt |
 | Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
 | Block | A filled header names the list and counts its elements. Its commands sit at the header's right end in one order on every list: **Add**, **Duplicate**, **Delete**, **↑**, **↓** as icon squares, then **…** for the rest (insert, clipboard, move to an index). Two to eight elements are tabs; longer lists step and list. An open element has a leading rail and a line naming the nested selection and where a list change is kept. A list opens as its kind was last left |
@@ -476,7 +476,7 @@ and live. Keep pane edges and title bands neutral.
 | Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip and footer |
 | Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
-| Control | `RAISED` | `#303A49` | Buttons, inputs and lined field wells |
+| Control | `RAISED` | `#303A49` | Buttons and raised controls |
 
 The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
 the pane and control faces. Give each pane and dialog a square 1 pt
@@ -485,7 +485,7 @@ bottom and right. Use a 1 pt hairline between regions, including below
 each bar and above the footer.
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
-same surfaces at every density. Tag data keeps 24 pt square lined wells
+same layout at each density. Tag data uses 24 pt lined wells
 on a 26 pt pitch.
 
 | Means | Token | sRGB | Soft fill (16 % on the canvas) |

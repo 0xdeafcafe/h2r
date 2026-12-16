@@ -35,6 +35,11 @@ and block elements as fields tiling every byte, merged from:
 - the **definitions** (`tags::defs`, `defs/*.txt`): typed, named fields
   for groups used by the editor and converters, with their evidence.
 
+A `char[n]` definition gives the registry one text field of exactly
+`n` bytes. A `u8[n]` field holds numbers, even when its bytes happen to
+spell a word. The registry also keeps the original indices of named
+enum values and flag bits across gaps in a definition.
+
 A definition's field is used where its size matches the schema's
 element; its name counts as a name unless it is only its type and offset
 (`string_1c`). A schema field no definition covers keeps the schema's
@@ -489,44 +494,34 @@ in `App::tag_fields`; without a choice it reads as its bits suggest
 Tags tool. A field named by the navigation (`nav.go`, `tag.view`) is
 focused in the Tags tool as in the inspector.
 
-Numbers drag. Choices, tag references and **Show as** open the pick
-dialog (`fields::picker`): a modal with a search box, the list (never
-capped; clipped as it scrolls) and Cancel, each pick one undo step. A
-choice's row shows its value's name (`Value 7 (not named)` when none
-names it); the dialog lists the named values and **Enter a number...**
-sets any value the field's width holds.
+Numbers drag. A `char[n]` field edits one string, with a byte counter
+while typing. Up to four named options appear as segments and longer
+lists open beneath the value. **Enter a number...** in the row menu
+sets an unnamed value.
 
-A switches row shows `1 of 2 on:
-Loud` and opens to the named bits as checkboxes in two columns from
-the value column (one column where two would leave either under 120 pt),
-then the rest folded as **Unnamed bits**, each `Bit N` (shown directly
-when no bit is named). A list's, switches' or data's summary sits at the
-section's value column as a field's value does, and under its label when
-the label is wider than the column.
+A switches field shows a checkbox grid. Grids with more than twelve
+switches fold to a count and the active names. See
+[Choices, switches and references](tag-fields.md#choices-switches-and-references)
+for filtering, bulk edits and unnamed bits.
 
-A tag reference or datum shows its full group and path. When space is
-tight, the button shows a short name and kind, with the full path wrapped
-below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover-card)
-shows the kinds the field takes and why it cannot be changed.
+A reference well shows the name, type and an arrow to open the tag.
+Click the name to pick another target or use **Clear** in the row menu.
+The [tag hover card](frame.md#tag-hover-card) gives the full path and
+the kinds the field takes. See `fields/reference.rs`.
 
-Click the value to choose a tag. **Open** and **Clear** wrap together
-in a narrow pane. **More** holds **Choose tag...**, **Open in new tab**, **Copy name** and **Import...** in the Tags tool; an empty reference keeps its slot blank, so **Open** and **Clear** stay in one column down the form.
-See `fields/reference.rs`.
-
-| Button | What it does | Off when |
+| Action | What it does | Off when |
 |---|---|---|
 | **Choose tag...** | a click on the value, or More: opens the pick dialog with **No tag** and the tags of the allowed groups (including child groups), searched by group, path and kind name, scrolled to the field's tag, with **Recent** (the map's recently visited tags it takes) and the kinds as tabs when the field takes several ([tag-editing.md](tag-editing.md#choices-switches-and-references)) | the row is read-only |
 | **Open in new tab** | More: the tag it names in a tab beside this one, as a Cmd-click on **Open** | it names no tag, or one the map lacks |
 | **Copy name** | More: the tag's group and path | it names no tag |
 | **Open** | opens the tag it names in its tab, through the one resolver (`App::go` with `tag:<group>:<path>`), as any other link to it does; in the inspector, follows the reference along its trail with Back to the field; on a browsed map, shows it in place | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
-| **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
+| **Clear** | the row menu clears the reference and keeps its kind in one undo step | the row is read-only, or it names no tag already |
 
-A button that is off says why on hover (`fields::reference::buttons`).
-`tag.reference` returns the row and its buttons, and presses Clear.
-Colours pick; angles show degrees; bounds drag as a pair;
-string IDs are a searched text box ([string-ids.md](string-ids.md)); data is hex. `tag.choices` returns the dialog's
-lists.
+An unavailable action says why on hover (`fields::reference::buttons`).
+`tag.reference` returns the row and its actions, and can clear the target.
+[Colour and curve editors](rich-editors.md) open from their previews.
+[String IDs](string-ids.md) offer suggestions as you type.
 
 #### The form
 
@@ -643,7 +638,7 @@ and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
 | Copy list | `clipboard.copy {what: field, path: parts}` |
 | Paste before, after, over, at end | `clipboard.paste` with `to: element`, `after`, `over` (`path: parts[1]`) or `to: field` (`path: parts`) |
 | Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
-| A reference row's buttons, and Clear | `tag.reference {tag, path, clear?}` |
+| A reference row's actions, including Clear | `tag.reference {tag, path, clear?}` |
 | **Choose tag...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
 | **Import...** on a reference | `tag.import {path, tag}` |
 | Open alone | `tag.view {path}` |
@@ -688,7 +683,7 @@ edit bringing a tag into the project and an undo taking it out),
 rail takes the accent), `fields::form::tests` (folded on the first element at first, Collapse
 all under one element, the element shown after each command, a bar's
 commands on a full and an empty list, a section's note),
-`fields::reference::tests` (the four buttons on a set, an empty and a
+`fields::reference::tests` (the actions on a set, an empty and a
 missing reference; Clear as one undo step that keeps the kind),
 `api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
 `tag.block.move`, a chunk's `tag.block.remove`, `tag.reference` and
