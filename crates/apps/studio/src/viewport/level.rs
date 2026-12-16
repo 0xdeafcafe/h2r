@@ -417,6 +417,11 @@ impl SkyLayer {
     pub(crate) fn reach(&self, camera: [f32; 3]) -> Option<f32> {
         self.sky.reach(camera)
     }
+
+    /// What the sky is drawn from (`HostSky::facts`).
+    pub(crate) fn facts(&self) -> game_render::native_objects_glue::host::SkyFacts {
+        self.sky.facts()
+    }
 }
 
 /// The world's phases as a stage.

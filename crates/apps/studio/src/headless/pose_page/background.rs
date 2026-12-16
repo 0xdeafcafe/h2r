@@ -40,6 +40,17 @@ fn disc_pose_backgrounds_behind_master_chief() {
     // The Sky: the character's own map's (lockout), then Coagulation's.
     let own_sky = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": null}));
     let sky_lockout = render_over(app, &mut api, "chief-bg-sky-lockout", "game", "sky");
+    // Lockout's sky from the front, the side and the back too: whether
+    // what it leaves undrawn stands in the world or follows the view.
+    let lockout_views: Vec<(&str, serde_json::Value)> = ["front", "side", "back"]
+        .into_iter()
+        .map(|v| {
+            let path = super::super::frame_shots::out_dir().join("pose").join(format!("chief-bg-sky-lockout-{v}.png"));
+            let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": v, "background": "sky"});
+            let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
+            (v, got)
+        })
+        .collect();
     let picked = api.call(app, studio_proto::method::POSE_BACKGROUND, serde_json::json!({"sky": "coagulation"}));
     let sky_coagulation = render_over(app, &mut api, "chief-bg-sky-coagulation", "game", "sky");
     let skies = api.call(app, studio_proto::method::POSE_SKIES, serde_json::json!({}));
@@ -177,9 +188,18 @@ fn disc_pose_backgrounds_behind_master_chief() {
     assert!(over_colour > 640 * 640 / 5, "a sky stands behind Chief: {over_colour} pixels differ from the flat colour");
     assert!(skies_apart > 640 * 640 / 10, "lockout's sky and Coagulation's differ: {skies_apart} pixels");
     // The sky stands around Chief in every direction: no cell of the
-    // frame is black (a sky's far parts cut away left the stage's dark
-    // clear), and nearly every cell is the sky's colour or Chief, not the
+    // frame is black (where the sky draws nothing the stage's dark clear
+    // shows), and nearly every cell is the sky's colour or Chief, not the
     // clear. Both skies are daylight ones.
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        eprintln!("{name}'s sky drawn from: {}", got["sky"]);
+    }
+    for (view, got) in &lockout_views {
+        if let Some(([w, hh], rgba)) = read(got) {
+            let (black, spread) = sky_cells(&rgba, w, hh);
+            eprintln!("lockout's sky from the {view}: {black} black cells, {spread:.2} of the cells off the clear; sky {}", got["sky"]);
+        }
+    }
     for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
         let ([w, hh], rgba) = read(got).expect("the sky picture");
         let (black, spread) = sky_cells(&rgba, w, hh);

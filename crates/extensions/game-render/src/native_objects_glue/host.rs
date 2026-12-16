@@ -105,6 +105,25 @@ impl HostSky {
         Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent })
     }
 
+    /// What the sky is drawn from: its tag's placement, its model's
+    /// extent and the shaders of the parts its layer-15 pass draws, by
+    /// section.
+    pub fn facts(&self) -> SkyFacts {
+        SkyFacts {
+            model: self.mode.0,
+            scale: self.placement.scale,
+            camera_share: self.placement.translation,
+            angle: self.placement.angle,
+            extent: self.extent,
+            offset: self.constants.offset,
+            parts: self
+                .sections
+                .iter()
+                .map(|s| (s.index, s.drawn()))
+                .collect(),
+        }
+    }
+
     /// The farthest the sky's geometry can lie from a camera at `camera`
     /// (world units): the model's extent at its scale, with its node
     /// offset, plus how far the camera stands from the sky's origin
@@ -149,6 +168,24 @@ impl HostSky {
             sky::Planned::Held => HostStage::Warming,
         })
     }
+}
+
+/// What a [`HostSky`] is drawn from ([`HostSky::facts`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyFacts {
+    /// The render model's datum.
+    pub model: u32,
+    /// The tag's model scale (`+0x14`), camera share (`+0x18`) and turn
+    /// about up (`+0x80`, radians).
+    pub scale: f32,
+    pub camera_share: f32,
+    pub angle: f32,
+    /// The model's extent in model units (`HostSky::reach`).
+    pub extent: Option<f32>,
+    /// The executable's per-node offset.
+    pub offset: [f32; 3],
+    /// Each drawn section's index and its parts: index and shader name.
+    pub parts: Vec<(u16, Vec<(u8, String)>)>,
 }
 
 /// What [`HostSky::stage`] gives a frame.

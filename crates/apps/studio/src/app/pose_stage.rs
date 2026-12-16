@@ -297,6 +297,8 @@ pub(crate) struct GameStage {
     /// ([`sky_view`]).
     sky_renderer: Option<Box<Renderer>>,
     sky_frame: Option<HostedFrame>,
+    /// The near and far planes the last sky frame took.
+    sky_planes: Option<[f32; 2]>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
     pub(crate) warming: bool,
@@ -401,6 +403,39 @@ impl GameStage {
         self.sky_on.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize)
     }
 
+    /// The last sky frame as `pose.render` reports it: what the sky is
+    /// drawn from (`HostSky::facts`), the planes its view took
+    /// ([`sky_view`]) and how many of its pixels the sky drew (not
+    /// `background`'s clear). `None` with no sky frame.
+    pub(crate) fn sky_report(&self, ctx: &gfx::GfxContext, background: Background) -> Option<serde_json::Value> {
+        let (frame, sky, planes) = (self.sky_frame.as_ref()?, self.sky_on.as_ref()?, self.sky_planes?);
+        let facts = lock(sky).facts();
+        let drawn = crate::headless::read_texture(&ctx.device, &ctx.queue, &frame.colour).ok().map(|mut rgba| {
+            for p in rgba.chunks_exact_mut(4) {
+                p[3] = 255;
+            }
+            covered(&rgba, background)
+        });
+        let parts: Vec<serde_json::Value> = facts
+            .parts
+            .iter()
+            .map(|(section, parts)| serde_json::json!({"section": section, "parts": parts.iter().map(|(i, n)| serde_json::json!({"part": i, "shader": n})).collect::<Vec<_>>()}))
+            .collect();
+        Some(serde_json::json!({
+            "model": format!("{:#010x}", facts.model),
+            "scale": facts.scale,
+            "camera_share": facts.camera_share,
+            "angle": facts.angle,
+            "extent": facts.extent,
+            "offset": facts.offset,
+            "near": planes[0],
+            "far": planes[1],
+            "drawn": drawn,
+            "pixels": frame.size.0 * frame.size.1,
+            "sections": parts,
+        }))
+    }
+
     /// Draws `model` (its pose) through `layer` at `camera` over
     /// `background`'s clear at `size`, leaving the frame in the renderer's targets
     /// ([`Self::colour`]). `Err` names why nothing of it can draw.
@@ -438,7 +473,9 @@ impl GameStage {
                 .sky_renderer
                 .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
             let scene = vec![Arc::clone(s) as SharedScene];
-            let frame = LevelFrame { camera: sky_view(view, reach), opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
+            let seen = sky_view(view, reach);
+            self.sky_planes = Some([seen.near, seen.far]);
+            let frame = LevelFrame { camera: seen, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
             frame.draw(renderer, (size[0], size[1]), self.tick)
         });
         let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);

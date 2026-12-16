@@ -34,7 +34,7 @@ case) or index.
 | `pose.preset.apply` | `{name}` | `{bones, missing}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
-| `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, notes}` |
+| `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
 | `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky, sky_title, sky_picked}` |
@@ -107,7 +107,12 @@ case) or index.
   the stage's settings for that kind (`pose.background`; a sky that does
   not load is a note); `light` is a light
   preset's id or a saved rig's name (`pose.lights`). Each defaults to the
-  stage's own. With no renderer `png` is null and a note says why.
+  stage's own. Under a sky drawn by the game's renderer, `sky` is
+  `{model, scale, camera_share, angle, extent, offset, near, far, drawn,
+  pixels, sections}`: the sky tag's placement, its model's extent and the
+  executable's node offset, the planes of the sky's own frame, how many of
+  its `pixels` the sky drew, and the parts its layer-15 pass draws (each
+  section's `{part, shader}`); null otherwise. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
   rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
