@@ -538,8 +538,16 @@ type's folder is removed at a refresh (`Store::keep_live`).
   game opens, Custom Games' Change Game Type among them
   ([community-gametypes.md](../variants/community-gametypes.md#after-sign-in)).
   The same sign-in fetches
-  the player's Live map variants (`map_variants_live::refresh_live`). The
-  refresh:
+  the player's Live map variants (`map_variants_live::refresh_from_live`).
+  Both read from the Live client that signed in. The store and client a
+  load's refresh uses are the ones the boot's install bound
+  (`game_variants::Bound`): the image build `h2 run` does first makes
+  the lift's profile plans (`boot::registration::profiles`), whose
+  install brings a Live client that never signs in and no data root, so
+  an install with a data root takes the place of what came before and
+  one without fills only what is unset. Each screen request says once
+  what the append found (`community_variants: screen request: N in the
+  variant store; ...`). The refresh:
 
   | Step | Read (as the first signed-in account) | Store |
   |---|---|---|

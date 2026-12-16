@@ -46,6 +46,9 @@ const SHARED_TEXT: &str = "A game variant from this machine's game-variant store
 /// One store variant as the last load listed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
+    /// The store bundle's id (`variants::portable::Bundle::id`): what says
+    /// a store variant is listed already, whatever its name.
+    pub id: String,
     pub display: String,
     pub description: String,
     pub engine: i32,
@@ -96,7 +99,7 @@ fn encode_listed(l: &[Listed]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&(l.len() as u32).to_le_bytes());
     for v in l {
-        for s in [&v.display, &v.description] {
+        for s in [&v.id, &v.display, &v.description] {
             out.extend_from_slice(&(s.len() as u32).to_le_bytes());
             out.extend_from_slice(s.as_bytes());
         }
@@ -136,12 +139,14 @@ fn decode_listed(bytes: &[u8]) -> Result<Vec<Listed>, String> {
     }
     let mut l = Vec::with_capacity(n);
     for _ in 0..n {
+        let id = c.text()?;
         let display = c.text()?;
         let description = c.text()?;
         let engine = c.u32()? as i32;
         let name_field: [u8; 0x40] = c.take(0x40)?.try_into().unwrap();
         let block: [u8; variants::ext::LEN] = c.take(variants::ext::LEN)?.try_into().unwrap();
         l.push(Listed {
+            id,
             display,
             description,
             engine,
@@ -294,16 +299,10 @@ pub fn commit_more(more: Vec<Listed>) {
     listed().extend(more);
 }
 
-/// Whether `l` lists the store variant `name` with record `v`: the same
-/// engine and block, and its name (with a " 2" when two share one).
-fn is_listed(l: &[Listed], name: &str, v: &GameVariant) -> bool {
-    let shown = display_name(name);
-    let stem = shown.trim_end_matches(ICON).trim_end();
-    l.iter().any(|x| {
-        x.engine == v.game_type().engine()
-            && x.block == *v.ext_block()
-            && (x.display == shown || x.display.strip_prefix(stem).is_some_and(|rest| rest.starts_with(' ')))
-    })
+/// Whether `l` lists the store bundle `id`. By the bundle's id, never by
+/// name: "Rush Pro" with Rush's engine and block is not Rush.
+fn is_listed(l: &[Listed], id: &str) -> bool {
+    l.iter().any(|x| x.id == id)
 }
 
 /// [`entries`] and [`more_entries`]: the store's variants that `before`
@@ -322,7 +321,8 @@ fn listing(
         let Ok(v) = GameVariant::from_bytes(&e.record) else {
             continue;
         };
-        if is_listed(before, name, &v) {
+        let id = e.bundle.id();
+        if is_listed(before, &id) {
             continue;
         }
         if out.len() >= room.min(MAX_LISTED.saturating_sub(before.len())) {
@@ -362,6 +362,7 @@ fn listing(
             description: description_number(i),
         });
         l.push(Listed {
+            id,
             name_field: name_field(&display),
             display,
             description: e.bundle.description.clone(),
@@ -471,6 +472,7 @@ mod snapshot_tests {
         block[variants::ext::LEN - 1] = 0x78;
         vec![
             Listed {
+                id: "a1".repeat(32),
                 display: format!("Bounce {ICON}"),
                 description: "Höhe".into(),
                 engine: 2,
@@ -478,6 +480,7 @@ mod snapshot_tests {
                 block,
             },
             Listed {
+                id: String::new(),
                 display: "Plain".into(),
                 description: String::new(),
                 engine: -1,
