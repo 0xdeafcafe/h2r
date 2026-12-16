@@ -1041,6 +1041,15 @@ impl App {
         }
     }
 
+    pub(crate) fn rename_save_receipt(&mut self, saved: &super::package_journal::ChangeRef, name: String) {
+        let of = self.shown_of();
+        if let Some(change) = self.notes_of(of).receipt.as_mut().and_then(|r| r.change.as_mut())
+            && change.package == saved.package && change.id == saved.id
+        {
+            change.name = name;
+        }
+    }
+
     /// The open map's last Save receipt, as a Save that wrote `r` leaves
     /// it: the headless shots draw the receipt band from it.
     #[cfg(test)]

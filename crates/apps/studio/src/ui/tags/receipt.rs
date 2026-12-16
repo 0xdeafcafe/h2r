@@ -20,6 +20,7 @@ use crate::app::tag_changes::SaveReceipt;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::changes_page::{self, history};
 use crate::ui::controls;
 
 /// The bands' memory: the receipt closed, and the recovered draft's line
@@ -28,6 +29,9 @@ use crate::ui::controls;
 pub struct Bands {
     closed: Option<SaveReceipt>,
     recovered: Option<(PathBuf, usize)>,
+    rename: Option<history::Rename>,
+    moving: Option<changes_page::MoveOpen>,
+    error: Option<String>,
 }
 
 /// A band: its lines at the cursor, then a rule, so the page's panes
@@ -64,7 +68,10 @@ pub enum Act {
 /// `name` is the package's display name (`App::package_name`).
 pub fn receipt_lines(r: &SaveReceipt, name: &str) -> Vec<(&'static str, String, Act)> {
     let mut out = Vec::new();
-    if r.applied > 0 || r.clean() {
+    if let Some(change) = &r.change {
+        let reach = if r.reach.is_empty() { String::new() } else { format!(" · {}", r.reach) };
+        out.push(("ok", format!("{} Saved “{}” to {name}{reach}", theme::icon::CHECK, change.name), Act::None));
+    } else if r.applied > 0 || r.clean() {
         out.push(("ok", format!("{} Saved {} to {}", theme::icon::CHECK, changes(r.applied), name), Act::None));
     }
     if !r.skipped.is_empty() {
@@ -217,6 +224,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     let mut act = None;
     let mut close = false;
     let mut reach = None;
+    let (mut rename, mut moving, mut show) = (false, false, false);
     band(ui, || {
         for (i, (tone, words, a)) in lines.iter().enumerate() {
             let _id = ui.push_id(i as i32);
@@ -226,32 +234,59 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
                 "error" => theme::ERROR,
                 _ => theme::FAINT,
             };
-            ui.text_colored(colour, words);
+            {
+                let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
+                ui.text_wrapped(words);
+            }
             let label = match a {
                 Act::None => None,
+                Act::Show if r.change.is_some() => Some("Show skipped"),
                 Act::Show => Some("Show in Changes"),
                 Act::ExportMap => Some("Export map\u{2026}"),
                 Act::SaveAgain => Some("Save again"),
             };
             if let Some(label) = label {
-                ui.same_line();
                 if controls::ghost(ui, label, "tag-receipt-act") {
                     act = Some(a.clone());
                 }
             }
         }
-        if r.applied > 0
-            && let Some(next) = applies_to(ui, app)
-        {
-            reach = Some(next);
+        if let Some(error) = &st.bands.error {
+            let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
+            ui.text_wrapped(error);
         }
+        controls::action_group(ui, |row| {
+            if r.change.is_some() {
+                rename = row.ghost("Rename", "tag-receipt-rename");
+                moving = row.ghost("Move…", "tag-receipt-move");
+                show = row.ghost("Show in Changes", "tag-receipt-history");
+            }
+            close = row.ghost("Close", "tag-receipt-close");
+        });
         if r.applied > 0 {
-            ui.same_line();
-        }
-        if controls::ghost(ui, "Close", "tag-receipt-close") {
-            close = true;
+            reach = applies_to(ui, app);
         }
     });
+    if let Some(change) = &r.change {
+        if rename {
+            st.bands.error = None;
+            st.bands.rename = Some(history::Rename::new(change.clone()));
+        }
+        if moving {
+            st.bands.error = None;
+            match changes_page::MoveOpen::from_save(app, change) {
+                Ok(dialog) => st.bands.moving = Some(dialog),
+                Err(error) => st.bands.error = Some(error),
+            }
+        }
+        if show {
+            changes_page::open_change(app, &change.package, &change.id);
+        }
+        if let Some(renamed) = history::rename_dialog(ui, app, &mut st.bands.rename) {
+            app.rename_save_receipt(change, renamed.name);
+        }
+        close |= changes_page::move_dialog(ui, app, &mut st.bands.moving);
+    }
     if let Some((key, from, to)) = reach {
         let tag = ::workspace::edits::key_text(&key);
         match app.reach_saved(&r.package, &tag, &crate::app::changes::scope_maps(&from), crate::app::changes::scope_maps(&to)) {
@@ -274,6 +309,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     }
     if close {
         st.bands.closed = Some(r);
+        st.bands.error = None;
     }
 }
 

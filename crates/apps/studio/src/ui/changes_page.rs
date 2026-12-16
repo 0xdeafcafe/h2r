@@ -16,6 +16,7 @@ use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
 use crate::app::changes::Summary;
 use crate::app::changes_rows::{PackageRows, RowKey};
 use crate::app::graph::Address;
+use crate::app::package_journal::ChangeRef;
 use crate::app::{Action, App, EditChoice};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::controls::{self, drawer};
@@ -49,14 +50,44 @@ pub struct PageState {
 }
 
 /// The Move dialog while it is open.
-#[derive(Clone, Debug, Default)]
-struct MoveOpen {
+pub(super) struct MoveOpen {
     from: String,
-    rows: Vec<RowKey>,
+    selection: MoveSelection,
     /// The package picked; empty for a new one.
     to: String,
     new_name: String,
     error: Option<String>,
+}
+
+enum MoveSelection {
+    Rows(Vec<RowKey>),
+    Save { id: String, rows: Vec<String> },
+}
+
+impl MoveOpen {
+    fn new(app: &App, from: &str, selection: MoveSelection) -> Self {
+        let working = app.working_summary().id;
+        let to = if working != from {
+            working
+        } else {
+            app.package_summaries().iter().find(|s| s.id != from).map_or_else(String::new, |s| s.id.clone())
+        };
+        Self { from: from.to_owned(), to, selection, new_name: String::new(), error: None }
+    }
+
+    pub(super) fn from_save(app: &App, saved: &ChangeRef) -> Result<Self, String> {
+        use ::workspace::journal::Row;
+        let change = app.change_read(&saved.package, &saved.id)?;
+        let rows: Vec<_> = change.rows.iter().filter(|row| match row {
+            Row::Field(f) => f.after.is_some(),
+            Row::Patch(p) => p.after.is_some(),
+            Row::File(_) => false,
+        }).map(Row::what).collect();
+        if rows.is_empty() {
+            return Err(format!("{} adds no saved rows to move", saved.id));
+        }
+        Ok(Self::new(app, &saved.package, MoveSelection::Save { id: saved.id.clone(), rows }))
+    }
 }
 
 thread_local! {
@@ -164,7 +195,9 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     if let Some(ask) = ask {
         run(app, st, &id, ask);
     }
-    move_dialog(ui, app, st);
+    if move_dialog(ui, app, &mut st.moving) {
+        st.ticked.clear();
+    }
 }
 
 /// A tab that is not built yet: what it will hold.
@@ -366,14 +399,7 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
             app.info(format!("{}: reverted {}", app.package_name(pkg), crate::app::frame::plural(n, "row", "rows")));
         }),
         Ask::Move(rows) => {
-            // The working package first, else the first other one.
-            let working = app.working_summary().id;
-            let to = if working != pkg {
-                working
-            } else {
-                app.package_summaries().iter().find(|s| s.id != pkg).map_or_else(String::new, |s| s.id.clone())
-            };
-            st.moving = Some(MoveOpen { from: pkg.to_owned(), rows, to, ..MoveOpen::default() });
+            st.moving = Some(MoveOpen::new(app, pkg, MoveSelection::Rows(rows)));
             Ok(())
         }
         Ask::SaveAll => {
@@ -399,34 +425,30 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
 }
 
 /// **Move N rows**: from, to (another package or a new one), and Move.
-fn move_dialog(ui: &Ui, app: &mut App, st: &mut PageState) {
-    let Some(mut open) = st.moving.take() else { return };
+pub(super) fn move_dialog(ui: &Ui, app: &mut App, slot: &mut Option<MoveOpen>) -> bool {
+    let Some(mut open) = slot.take() else { return false };
     if !ui.is_popup_open(MOVE) {
         ui.open_popup(MOVE);
     }
     let mut shown = true;
     let done = {
-        let Some(_modal) = controls::auto_dialog(ui, MOVE, Some(&mut shown)) else {
-            if shown {
-                st.moving = Some(open);
-            }
-            return;
-        };
-        move_body(ui, app, &mut open)
+        controls::auto_dialog(ui, MOVE, Some(&mut shown)).map(|_modal| move_body(ui, app, &mut open))
     };
-    if done {
-        st.ticked.clear();
-    } else if shown {
-        st.moving = Some(open);
+    if done.is_none_or(|(closed, _)| !closed) && shown {
+        *slot = Some(open);
     }
+    done.is_some_and(|(_, moved)| moved)
 }
 
-/// The Move dialog's body. Whether it closed.
-fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
+/// The Move dialog's body. Whether it closed and whether it moved rows.
+fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> (bool, bool) {
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
-    theme::section(ui, format!("Move {}", crate::app::frame::plural(open.rows.len(), "row", "rows")));
-    let words: Vec<String> = open.rows.iter().take(4).map(RowKey::word).collect();
-    let more = open.rows.len().saturating_sub(4);
+    let (n, words): (_, Vec<String>) = match &open.selection {
+        MoveSelection::Rows(rows) => (rows.len(), rows.iter().take(4).map(RowKey::word).collect()),
+        MoveSelection::Save { rows, .. } => (rows.len(), rows.iter().take(4).cloned().collect()),
+    };
+    theme::section(ui, format!("Move {}", crate::app::frame::plural(n, "row", "rows")));
+    let more = n.saturating_sub(4);
     ui.text_disabled(if more > 0 { format!("{} and {more} more", words.join(", ")) } else { words.join(", ") });
     ui.text(format!("From  {}", app.package_name(&open.from)));
     let list = app.package_summaries();
@@ -444,7 +466,7 @@ fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
         }
     }
     if open.to.is_empty() {
-        ui.input_text("##move-new-name", &mut open.new_name).hint("New package name").build();
+        controls::name_input(ui, "##move-new-name", &mut open.new_name, "New package name", controls::dialog_width(ui, 260.0), false);
     }
     ui.text_disabled("The rows leave one package and join the other. Both say it in the Log.");
     if let Some(e) = &open.error {
@@ -460,34 +482,43 @@ fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
     });
     if cancel {
         ui.close_current_popup();
-        return true;
+        return (true, false);
     }
     if !go {
-        return false;
+        return (false, false);
     }
     let to = if open.to.is_empty() {
         let name = open.new_name.trim().to_owned();
         let id = crate::app::edit_target::slug_of(&name);
         if let Err(e) = crate::app::package_doc::new(&app.data_root(), &id, &name) {
             open.error = Some(e.to_string());
-            return false;
+            return (false, false);
         }
         app.packages_changed();
         id
     } else {
         open.to.clone()
     };
-    match app.move_rows(&open.from, &to, &open.rows) {
-        Ok(moved) => {
+    let result = match &open.selection {
+        MoveSelection::Rows(rows) => app.move_rows(&open.from, &to, rows).map(|moved| {
+            let mut errors = Vec::new();
             for (k, why) in &moved.left {
-                app.error(format!("{}: {why}", k.word()));
+                errors.push(format!("{}: {why}", k.word()));
             }
+            for e in errors {
+                app.error(e);
+            }
+        }),
+        MoveSelection::Save { id, .. } => app.move_tag_save(&open.from, &to, id),
+    };
+    match result {
+        Ok(()) => {
             ui.close_current_popup();
-            true
+            (true, true)
         }
         Err(e) => {
             open.error = Some(e);
-            false
+            (false, false)
         }
     }
 }

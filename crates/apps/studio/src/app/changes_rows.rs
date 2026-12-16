@@ -17,7 +17,7 @@
 use std::path::Path;
 
 use ::workspace::TagEdit;
-use ::workspace::journal::Note;
+use ::workspace::journal::{self, Change, Note, Row};
 use ::workspace::patches::{self, OpKind, Patch};
 use content::package::Item;
 use serde_json::{Value, json};
@@ -156,6 +156,56 @@ fn dir_of(data: &Path, id: &str) -> Result<std::path::PathBuf, String> {
     package_doc::loaded_local(data, id).map(|(_, d)| d).map_err(|e| e.to_string())
 }
 
+/// File a moved tag patch the same way a tag draft is filed.
+fn file_moved_patch(list: &mut Vec<Patch>, p: &Patch) -> Vec<String> {
+    let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
+    let filed = patches::file_draft(list, &[e], &[], &|_| false, &|_| p.maps.clone());
+    let ids = filed.blocks.into_iter().map(|(_, id)| id).chain(filed.sets.into_iter().map(|(_, _, id)| id));
+    ids.inspect(|id| {
+        if let Some(q) = list.iter_mut().find(|q| q.id == *id) {
+            q.on = p.on;
+        }
+    }).collect()
+}
+
+/// Take the still-saved rows of this Save out of a copy of the source list.
+/// A field can share a patch with fields from earlier or later Saves.
+fn take_saved_rows(change: &Change, list: &mut Vec<Patch>) -> Result<Vec<Patch>, String> {
+    let mut carried = Vec::new();
+    for row in &change.rows {
+        match row {
+            Row::Field(f) if f.after.is_some() => {
+                let p = list.iter_mut().find(|p| p.id == f.patch && p.tag == f.key && p.maps == f.maps)
+                    .ok_or_else(|| format!("{} no longer has the scope {} saved", row.what(), change.id))?;
+                let index = p.set.iter().position(|l| l.path == f.field)
+                    .ok_or_else(|| format!("{} is no longer saved", row.what()))?;
+                let mut piece = Patch::set(&p.id, &p.tag, p.maps.clone(), p.set.remove(index));
+                piece.on = p.on;
+                carried.push(piece);
+            }
+            Row::Patch(p) if p.after.is_some() => {
+                let index = list.iter().position(|q| q.id == p.patch)
+                    .ok_or_else(|| format!("{} is no longer saved", row.what()))?;
+                if !matches!(list[index].op(), Ok(OpKind::Set | OpKind::Block)) {
+                    return Err(format!("{} is not a saved tag field or block", row.what()));
+                }
+                carried.push(list.remove(index));
+            }
+            Row::Field(_) | Row::Patch(_) => {}
+            Row::File(_) => return Err(format!("{} is not a tag Save", change.id)),
+        }
+    }
+    if carried.is_empty() {
+        return Err(format!("{} adds no saved rows to move", change.id));
+    }
+    list.retain(|p| {
+        !p.set.is_empty() || !p.block.is_empty() || p.raw.is_some() || p.new.is_some() || p.take.is_some()
+            || !carried.iter().any(|q| q.id == p.id)
+    });
+    carried.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(carried)
+}
+
 /// Copy the files `rels` from package folder `from` to `to`. A file the
 /// other package holds already with other bytes is refused.
 fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
@@ -181,6 +231,35 @@ fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
 }
 
 impl App {
+    /// Move only the tag rows a Save wrote, retaining other fields in
+    /// the same patches. Use the journal's overlap and current-value
+    /// checks before writing either package.
+    pub(crate) fn move_tag_save(&mut self, from: &str, to: &str, id: &str) -> Result<(), String> {
+        if from == to {
+            return Err("from and to are the same package".into());
+        }
+        let dir = dir_of(&self.data_root(), from)?;
+        let journal = journal::read(&dir)?;
+        let change = journal.changes.iter().find(|c| c.id == id).ok_or_else(|| format!("no change {id:?}"))?;
+        let mut source = self.patches_read(from)?;
+        journal::plan_revert(&journal, id, &source, &|_| None)?;
+        let carried = take_saved_rows(change, &mut source)?;
+        let to = self.save_package(Some(to))?;
+        let mut destination = self.patches_read(&to)?;
+        for p in &carried {
+            file_moved_patch(&mut destination, p);
+        }
+        let rows = super::frame::plural(carried.len(), "row", "rows");
+        let from_name = self.package_name(from);
+        let to_name = self.package_name(&to);
+        let note = Note { name: Some(format!("Moved {rows} from {from_name}")), moved_from: Some(from.to_owned()), ..Note::default() };
+        self.patches_write_as(&to, &destination, note, Vec::new())?;
+        let note = Note { name: Some(format!("Moved {rows} to {to_name}")), moved_to: Some(to), ..Note::default() };
+        self.patches_write_as(from, &source, note, Vec::new())?;
+        self.info(format!("{from_name}: moved {rows} to {to_name}"));
+        Ok(())
+    }
+
     /// Package `pkg`'s rows: its patches grouped by tag, in the order
     /// they first appear, then its items no patch lowers to.
     pub fn package_rows(&mut self, pkg: &str) -> PackageRows {
@@ -228,16 +307,7 @@ impl App {
             };
             match p.op() {
                 Ok(OpKind::Set | OpKind::Block) => {
-                    let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
-                    let maps = p.maps.clone();
-                    let filed = patches::file_draft(&mut mine, &[e], &[], &|_| false, &|_| maps.clone());
-                    let ids = filed.blocks.into_iter().map(|(_, id)| id).chain(filed.sets.into_iter().map(|(_, _, id)| id));
-                    for id in ids {
-                        if let Some(q) = mine.iter_mut().find(|q| q.id == id) {
-                            q.on = p.on;
-                        }
-                        out.patches.push(id);
-                    }
+                    out.patches.extend(file_moved_patch(&mut mine, &p));
                 }
                 _ => {
                     let files: Vec<&str> = p.raw.iter().map(|r| r.source.as_str()).chain(p.new.iter().map(|n| n.source.as_str())).collect();
@@ -415,6 +485,26 @@ mod tests {
         assert_eq!(again.rows, 0);
         assert!(again.left[0].1.contains("no patch p-0009"), "{again:?}");
         assert!(app.move_rows("br", "br", &[RowKey::Patch("p-0001".into())]).is_err(), "not to itself");
+    }
+
+    #[test]
+    fn a_tag_save_move_leaves_the_other_fields_in_its_patch() {
+        let earlier = guarded("p-0001", names(&["lockout"]));
+        let mut saved = earlier.clone();
+        let mut added = earlier.set[0].clone();
+        added.path = "rounds_per_second".into();
+        saved.set.push(added.clone());
+        let rows = journal::diff_patches(&[earlier.clone()], &[saved.clone()]);
+        let change = Change {
+            id: "c-0002".into(), name: "Rate of fire".into(), at: journal::now(), by: journal::OWNER.into(),
+            reverts: None, moved_from: None, moved_to: None, rows,
+        };
+        let mut source = vec![saved];
+        let taken = take_saved_rows(&change, &mut source).unwrap();
+        assert!(journal::diff_patches(&[earlier], &source).is_empty());
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].set[0].path, added.path);
+        assert_eq!(taken[0].maps, names(&["lockout"]));
     }
 
     #[test]
