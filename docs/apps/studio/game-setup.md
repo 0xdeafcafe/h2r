@@ -50,8 +50,9 @@ Game content (the whole bench; head and list in one column, 1600 at most)
 | Broken rush [Doesn't build] rules-x  —                                        |
 |▌Team Rush             rules-x        Rush, Long rush, Practice          ▢ ▶ ⋯ |
 | Built in 25 ───────────────────────────────────────────────────────────────── |
-| Bumper Cars           Built in       No weapons at all, only Warthogs and G…  |
-| Slayer                Built in       SWAT, Duel, Tower of Power +4            |
+| Bumper Cars                          No weapons at all, only Warthogs and    |
+|                                      Ghosts. Splatter everyone else. Try C…  |
+| Slayer                               SWAT, Duel, Tower of Power +4            |
 +-------------------------------------------------------------------------------+
 
 Game type page: Slayer, Presets lens
@@ -59,12 +60,12 @@ Game type page: Slayer, Presets lens
 | ⚔ Slayer  Built-in game type                  [Rules|Presets]  [Save a copy]  |
 | Unsaved changes · Saves a copy to rules/slayer.rules in Local scratch         |
 | Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
-| ▌SWAT       11 values │ No shields · Battle rifle · Magnum · Motion sensor off |
+| ▌SWAT       11 values │ Shields: None · Starting weapon: Battle Rifle · Mot… |
 |  Duel        5 values │ Name          [SWAT              ]                    |
 | [+ New preset]        │ About         [No shields, no motion sensor…     ]    |
 | [Start from…]         │ ⓘ Built-in settings          [Open disc or map…]      |
 |                       │ ⌄ Match options 5                                      |
-|                       │▌Score to win  [50]                      ↺ Default 25   |
+|                       │▌Score to win  [50] ················ ↺ Game type: 25  |
 |                       │ Time limit (seconds) [480]  8 minutes                  |
 |                       │ Lives per round      [0]    Unlimited                  |
 +-------------------------------------------------------------------------------+
@@ -140,6 +141,11 @@ gravity_scale = 0.3
 
 The Skulls and Campaigns pages show under **Save** the file it writes and
 the package (`App::skulls_destination`, `App::campaign_destination`).
+Why Save is off is said under it in words (`ui::game_setup::save_reason`).
+With no edit target Save stays on and asks which package first, as every
+other Save does (`App::hold_target_save`); **Choose package…** under it
+picks one now (`Action::PickEditTarget`).
+
 Save overwrites only the set or campaign opened from, or last saved to,
 that file in that package. Two names can give one skull set file
 (`Winter Storm` and `Winter-Storm`), and a new campaign can reuse a saved
@@ -160,7 +166,7 @@ a prompt of their own.
 New and a saved row never drop a changed set or campaign: each waits on
 **Save**, **Discard** or **Cancel** (`Replace`, `skulls.pending`,
 `campaign.pending`). Cancel keeps the draft and its selection. While
-Save cannot work (a campaign with no mission, or no package to save in:
+Save cannot work (a campaign with no mission, or no package chosen yet:
 `App::setup_save_refusal`, the page's own reason), the question says why
 and offers no Save: its first choice goes back to the page with the draft
 kept (**Return to add a mission**, else **Keep editing**), beside
@@ -174,20 +180,29 @@ mission…** opens a picker (`ui::game_setup::add_mission_dialog`): a
 search over the level's name, map and game, then the levels to add
 grouped by game (**Halo 1 to add**), each with its map faint, then **In
 the campaign**, the missions already in it, off, each marked **not
-found** when Studio has no level for it. With no level to add the
+found** when Studio has no level for it.
+
+A level is in a campaign once, by its map name: the picker and `CampaignEdit::Add` share the check
+(`campaign::mission_taken`). The levels are read again when a source
+opens or closes and when the content folder is read again (a disc or map
+added, a level imported), not only once. With no level to add the
 picker says so in place of the search (**No levels found**, or **Every
 level found is in the campaign**) and offers **Open disc or map…** and
 **Imports**, the page where Halo 1 and Halo 3 maps are brought in.
-Drag a row to reorder.
+Drag a row to reorder. A mission whose level Studio does not have is
+marked **Not found** in the list, in amber, with why as its tooltip.
 
 With no mission the centre is the page's one prompt: pick a level under
 **Add mission**, or, with no campaign level installed, **Open a disc or
 scenario...**; the inspector is away and the centre takes its rail until
 there is a mission to select (`Studio::game_setup_windows`).
 
-The inspector sets the mission's difficulty, co-op seats, skulls,
-**Starting location** and **Ends at trigger volume** (empty: the level's
-own end). **Open level** opens the mission's
+The inspector heads with **Open level** and **Remove**, so a narrow
+pane's skull chips never push them out of sight, then sets the mission's
+difficulty, co-op seats, skulls, **Starting location** and **Ends at
+trigger volume** (empty: the level's own end). For a mission Studio has
+no level for, a note says so and **Open level** is off with the same
+reason. **Open level** opens the mission's
 level; once it is open the button is **Start level with defaults**, which
 asks for the editor's own game on it (`App::campaign_play`). Neither sends
 the mission's settings, and the tooltip says so
@@ -236,23 +251,26 @@ under it counts the game types, their presets, those in playlists and
 those that don't build, and what is shown out of what the filter holds
 (**0 of 3 in your packages**), or **n of all shown** while a search
 narrows **All**. The head and the list share one column, at most 1600
-points wide (`COLUMN_W`, `controls::page_column`), so the commands end
-where the data does. Under **All** the rows are grouped by where they
+points wide (`COLUMN_W`; the head a `controls::page_column`, the list a
+`theme::fixed_pane` of the same width), so the commands end where the
+data does. Under **All** the rows are grouped by where they
 come from, the author's first: **In your packages**, **Built in**,
 **Examples**, each a section head with its count; a filter shows its
 rows alone. The columns:
 
 | Column | Shows |
 |---|---|
-| Name | the game type's title, cut to its column with the whole as its tooltip; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
-| From | the package's id, or **Built in** or **Example**, in one width for every group so the columns line up |
-| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`); a dash for neither |
+| Name | the game type's title, cut in the middle to its column (names that share a start keep the ends that tell them apart) with the whole as its tooltip; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
+| From | the package's id; under **All**, empty for a built-in or example row, as its group's heading says it, and **Built in** or **Example** under a filter; one width for every group so the columns line up |
+| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`), on two lines when one is too narrow for it, the second cut; a dash for neither |
 | In playlists | only while the open playlist file names a preset of one of them: the entries that do, the first and how many more; a dash for none |
 | (unnamed) | the row's commands, in a column of their own so they never cover text |
 
 The search keeps rows with every word in the title, source or a preset's
 name. A click selects a row (`GameSetup::content_selected`); a double
-click opens its game type page on Rules. The selected row keeps its
+click, or Enter while no field takes the keys, opens its game type page
+on Rules. The list scrolls in its own pane under the head and the stat
+line, which stay in sight. The selected row keeps its
 commands shown and the row under the mouse shows them too: **Open**, **Playtest** (a map
 mode's own test, else Launch on the open level, greyed with its reason
 while it cannot run: `App::game_content_refusal`) and **⋯**, a menu of
@@ -322,11 +340,16 @@ is written back into that text (`Preset` → `rules::preset::render` →
 |---|---|
 | Head | the page head: the game type's name and kind, the lenses, **Save**; the status line under it |
 | List | a section head **Presets** with the count, then a row each in source order, its name and how many values it sets faint at its right (its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
-| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in one line (`presets::preset_summary`: **First to 50 · 8 minutes · Overshields · Motion sensor off**); **Name** (Enter renames, at most 280 points) and **About** (at most 560); with no disc a blue notice, **Built-in settings**, with **Open disc or map…**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in one line (`presets::preset_summary`: **First to 50 · Time limit: 8 minutes · Shields: Overshields · Motion sensor off**, each value named by what it is, so a **None** says what is none); **Name** (Enter renames, at most 280 points) and **About** (at most 560; a line wider than its field is whole on hover); with no disc a blue notice, **Built-in settings**, with **Open disc or map…**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
 
 **Changed** shows only the values the preset sets, every section holding
-one open; a preset that sets nothing says so there with **Show all
-values**. **Start from…** is a menu: **The game type's own values** (New
+one open, and counts what it shows (`game_presets::shown_values`): a
+value set by a line no source names is in neither count, and Changed
+says how many such lines there are and that Rules shows them.
+
+A preset that sets nothing shown says so there with **Show all values**. A
+number's meaning follows the text as it is typed (600 reads **10
+minutes** before Enter). **Start from…** is a menu: **The game type's own values** (New
 preset), **A copy of** each preset (`Duplicate` of it), and **A .h2variant
 file…** (Import).
 
@@ -337,8 +360,11 @@ label bright. The values stand on one column, at most 280 points
 (`Columns`), and after it, in a column of their own, a value the preset
 changes has **↺**, which puts back the game type's own value (the one the
 script makes with no preset, `App::preset_defaults`) and so takes the
-line out of the preset, and that value faint (**Default 25**). A value
+line out of the preset, and that value faint (**Game type: 25**). A value
 the preset leaves has a dim label: it is the game type's own.
+
+A faint dotted leader runs from a short control (a switch, a number) to
+**↺**, so the two read as one row.
 
 The form is a `variants::VariantEditor` over the record the preset makes
 (`variants::game_type::record_for_preset`, opened with
@@ -388,7 +414,10 @@ A source that does not build shows its first error before anything else
 the end of the file**, with **Go to line 6**, which puts the Rules lens's
 cursor on the error (`RulesEditor::jump`) and shows that lens; under it
 the script's lines up to the error's, numbered, in the code font, a caret
-under its column. The lens changes nothing until it builds. A file with
+under its column. All of it stands in one column at most 760 points wide
+(`ERROR_W`), so **Go to line** sits beside the message; a line longer
+than the well scrolls sideways in it (`theme::code_pane`), opened with
+the caret in sight. The lens changes nothing until it builds. A file with
 no presets leaves the list quiet (**None yet**) and asks once, in the
 form's place: **No presets yet** with **New preset** and **Start from…**.
 

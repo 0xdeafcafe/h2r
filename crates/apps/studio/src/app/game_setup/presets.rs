@@ -197,8 +197,9 @@ pub fn number_meaning(id: SettingId, carrier: u8, value: i32) -> Option<String> 
 }
 
 /// One line of what preset `p` changes, in plain words and the file's
-/// order: "First to 50 · 8 minutes · Overshields · Motion sensor off".
-/// The script's options and values with no row are counted at the end.
+/// order: "First to 50 · Time limit: 8 minutes · Shields: Overshields ·
+/// Motion sensor off", each value named by what it is. The script's
+/// options and values with no row are counted at the end.
 pub fn preset_summary(p: &Preset) -> String {
     use rules::settings::Kind;
     let mut parts: Vec<String> = Vec::new();
@@ -211,12 +212,13 @@ pub fn preset_summary(p: &Preset) -> String {
             ("score_limit", _) if s.value == 0 => "No score limit".into(),
             ("score_limit", _) => format!("First to {}", s.value),
             ("time_limit", _) if s.value == 0 => "No time limit".into(),
-            ("time_limit", _) => words,
+            ("time_limit", _) => format!("Time limit: {words}"),
             ("lives", _) if s.value == 0 => "Unlimited lives".into(),
             ("lives", _) => format!("{} {}", s.value, if s.value == 1 { "life" } else { "lives" }),
             (_, Kind::Bool) => format!("{label} {}", if s.value != 0 { "on" } else { "off" }),
-            (_, Kind::Choice { .. }) if words != s.value.to_string() => words,
-            _ => format!("{label} {words}"),
+            // A choice says what it is a choice of: "Shields: Overshields",
+            // never a bare "None".
+            _ => format!("{label}: {words}"),
         });
     }
     let more = p.raw.len() + p.options.len();

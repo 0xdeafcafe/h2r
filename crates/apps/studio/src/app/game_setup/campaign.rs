@@ -19,6 +19,13 @@ use super::steps::Steps;
 /// The folder of a package campaigns are saved in.
 pub const DIR: &str = "campaigns";
 
+/// Whether `map` is one of `missions` already: a level is in a campaign
+/// once, by its map name whatever game it is from. Add refuses it and
+/// Add mission's picker does not offer it.
+pub fn mission_taken(missions: &[LevelInfo], map: &str) -> bool {
+    missions.iter().any(|m| m.map == map)
+}
+
 /// Where campaign `key` saves in a package.
 pub fn source_of(key: &str) -> String {
     format!("{DIR}/{key}/{MANIFEST_FILE}")
@@ -180,7 +187,7 @@ impl CampaignEditor {
                 if next.missions.len() >= MAX_LEVELS {
                     return Err(format!("a campaign has {MAX_LEVELS} missions at most"));
                 }
-                if next.missions.iter().any(|m| m.map == map) {
+                if mission_taken(&next.missions, &map) {
                     return Err(format!("{map} is a mission already: a level is in a campaign once"));
                 }
                 let mut level = LevelInfo::new(map, name);

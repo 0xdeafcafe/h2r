@@ -528,8 +528,15 @@ type's folder is removed at a refresh (`Store::keep_live`).
   area. The Change Rules lists resolve its type from the script prefix.
   At activation `inject::apply_block` applies the selection before
   the options reach guests.
-- **From Live.** The variant list's load starts a refresh on a thread of
-  its own (`game_variants::refresh_live`):
+- **From Live.** A player's Live sign-in starts a refresh on a thread of
+  its own (`game_variants::on_sign_in`, run by `Hle::on_sign_in`:
+  [live-client-hle.md](../../live/live-hle/live-client-hle.md#sign-in-hooks)),
+  and so does each load of the variant list (`game_variants::refresh_live`).
+  Halo 2 signs in from the main menu and signs out before it loads the
+  menu again, so the sign-in's refresh is the one that finds the player;
+  the list's next load shows what it fetched. The same sign-in fetches
+  the player's Live map variants (`map_variants_live::refresh_live`). The
+  refresh:
 
   | Step | Read (as the first signed-in account) | Store |
   |---|---|---|
