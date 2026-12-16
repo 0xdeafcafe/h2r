@@ -1234,14 +1234,30 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
-        let steps = crate::script::parse(
-            "click ###toolbar-transform-1; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
-        )
-        .unwrap();
-        crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
+        crate::probe::want(vec!["##Grid step".into(), "##Angle step".into()]);
         h.frames(&mut app, 4).unwrap();
-        for step in &steps {
-            h.step(&mut app, step).unwrap();
+        let click = |id: &str| Step::Click(id.into(), Button::Left);
+        h.step(&mut app, &click("###toolbar-transform-1")).unwrap();
+        h.step(&mut app, &click("###toolbar-more")).unwrap();
+        // More gains rows as the viewport narrows. The probe also lists
+        // clipped rows, so scroll the menu before aiming at Snap.
+        let snap = "Snap###Snap";
+        let row = h.scene.items.iter().find(|i| i.label == snap).expect("Snap in More");
+        let menu = h.scene.windows.iter().find(|w| w.name == row.window).unwrap();
+        let [left, top, right, bottom] = menu.inner;
+        if row.rect[3] > bottom {
+            assert!(menu.scrolls(1), "Snap must be reachable in More");
+            let centre = format!("{},{}", (left + right) * 0.5, (top + bottom) * 0.5);
+            h.step(&mut app, &Step::Move(centre)).unwrap();
+            h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
+        }
+        let (row, _) = h.scene.find(snap).unwrap();
+        assert!(row[1] >= top && row[3] <= bottom, "Snap {row:?} outside {top}..{bottom}");
+        h.step(&mut app, &click(snap)).unwrap();
+        let popover = |label: &str| &h.scene.items.iter().find(|i| i.label == label).unwrap().window;
+        assert_eq!(popover("##Grid step"), popover("##Angle step"));
+        for id in ["##Grid step", "Combo>1", "##Angle step", "Combo>45°"] {
+            h.step(&mut app, &click(id)).unwrap();
         }
         assert_eq!(h.studio.viewport.op, crate::viewport::GizmoOp::Rotate);
         let snap = h.studio.viewport.snap;
