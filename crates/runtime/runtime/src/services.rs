@@ -5,9 +5,10 @@ use crate::{
     handler::OriginalHandler,
     tsc::{GuestClock, Tsc},
 };
+use parking_lot::{Mutex as GuestMutex, MutexGuard as GuestGuard};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use timeline::host_clock::Instant;
 
@@ -120,22 +121,20 @@ fn tag_name(names: &[String], tag: u32) -> String {
 
 impl LockContention {
     #[inline]
-    pub(crate) fn lock<'a>(&self, memory: &'a Mutex<Guest>) -> MutexGuard<'a, Guest> {
-        let g = match memory.try_lock() {
-            Ok(g) => g,
-            Err(TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(TryLockError::WouldBlock) => return self.contended(memory),
+    pub(crate) fn lock<'a>(&self, memory: &'a GuestMutex<Guest>) -> GuestGuard<'a, Guest> {
+        let Some(g) = memory.try_lock() else {
+            return self.contended(memory);
         };
         self.holder.store(thread_tag(), Ordering::Relaxed);
         g
     }
     #[cold]
     #[inline(never)]
-    fn contended<'a>(&self, memory: &'a Mutex<Guest>) -> MutexGuard<'a, Guest> {
+    fn contended<'a>(&self, memory: &'a GuestMutex<Guest>) -> GuestGuard<'a, Guest> {
         let _t = timeline::span(timeline::Cat::Lock, timeline::Track::Host, "memory lock wait");
         let holder = self.holder.load(Ordering::Relaxed);
         let start = Instant::now();
-        let g = memory.lock().unwrap_or_else(|e| e.into_inner());
+        let g = memory.lock();
         let waited = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
         let me = thread_tag();
         self.holder.store(me, Ordering::Relaxed);

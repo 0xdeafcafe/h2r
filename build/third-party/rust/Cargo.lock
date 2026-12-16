@@ -7191,6 +7191,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-uniform-type-identifiers 0.3.2",
  "object_store",
+ "parking_lot 0.12.5",
  "paste",
  "percent-encoding",
  "png 0.18.1",

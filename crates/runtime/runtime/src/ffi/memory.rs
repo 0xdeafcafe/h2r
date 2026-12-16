@@ -35,7 +35,7 @@ use std::cell::{Cell, UnsafeCell};
 use std::ops::{Deref, DerefMut};
 use std::ptr::NonNull;
 use std::sync::{
-    Arc, Condvar, Mutex, MutexGuard,
+    Arc, Condvar, Mutex,
     atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering},
 };
 
@@ -98,7 +98,7 @@ unsafe impl Send for MemoryShared {}
 unsafe impl Sync for MemoryShared {}
 
 pub(crate) struct Memory {
-    guest: Mutex<Guest>,
+    guest: parking_lot::Mutex<Guest>,
     contention: crate::services::LockContention,
     shared: Box<MemoryShared>,
     ready: AtomicBool,
@@ -144,7 +144,7 @@ impl Memory {
             flat: AtomicBool::new(false),
             waiters: AtomicUsize::new(0),
             words: Default::default(),
-            guest: Mutex::new(guest),
+            guest: parking_lot::Mutex::new(guest),
             contention: Default::default(),
             shared: Box::new(MemoryShared {
                 gate: AtomicU32::new(0),
@@ -408,7 +408,7 @@ impl Memory {
             if self.waiters.load(Ordering::Acquire) != 0 {
                 // The guard asking for a park owns this mutex. Let it finish
                 // before another runner tries to enter even if state is IDLE.
-                drop(self.guest.lock().unwrap_or_else(|e| e.into_inner()));
+                drop(self.guest.lock());
                 continue;
             }
             match self.state.compare_exchange(IDLE, running, Ordering::AcqRel, Ordering::Acquire) {
@@ -440,7 +440,7 @@ impl Memory {
 /// A compound guest-memory borrow. Like MutexGuard, it cannot cross threads.
 /// Its additional gate synchronizes inline generated-C loads and stores.
 pub struct MemoryGuard<'a> {
-    guard: MutexGuard<'a, Guest>,
+    guard: parking_lot::MutexGuard<'a, Guest>,
     shared: Option<&'a MemoryShared>,
     memory: &'a Memory,
     /// The state word to put back as the guard drops, or [`NO_RESTORE`].

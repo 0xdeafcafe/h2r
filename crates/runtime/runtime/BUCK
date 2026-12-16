@@ -46,6 +46,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -79,6 +80,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -113,6 +115,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -148,6 +151,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -183,6 +187,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -218,6 +223,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -253,6 +259,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -288,6 +295,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",
@@ -323,6 +331,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:iced-x86",
         "//build/third-party/rust:libc",
+        "//build/third-party/rust:parking_lot",
         "//build/third-party/rust:rustc-hash",
         "//build/third-party/rust:thiserror",
         "//crates/formats/map:map",

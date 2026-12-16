@@ -29,6 +29,8 @@ hostfault = { path = "../../recompiler/hostfault" }
 # The fast-memory layout every tier's generated code reads, asserted
 # equal to this target's structures (ffi::fast_layout). No IR.
 lowering = { workspace = true, default-features = false }
+# The guest-memory lock: no boxed pthread mutex, no poisoning (ffi/memory.rs).
+parking_lot = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_System_Memory", "Win32_System_SystemInformation"] }

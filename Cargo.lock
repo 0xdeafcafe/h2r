@@ -9259,6 +9259,7 @@ dependencies = [
  "logging",
  "lowering",
  "map",
+ "parking_lot 0.12.5",
  "runtime-test-probe",
  "rustc-hash 2.1.3",
  "thiserror 2.0.21",
