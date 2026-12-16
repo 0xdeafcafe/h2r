@@ -133,9 +133,10 @@ through `record_for` and reads it back.
   `h2 variants port` and `h2 variants migrate` import a record as a preset
   of its game type's `.rules` file; a preset's extras are its file's settings
   and its own. The IR must match its hash. `Bundle::integrity` accepts the declared engine or the script index, where the record names its script explicitly.
-- **Live.** `bundle_for_script` (`crates/live/live-server/src/game_variants.rs`)
-  builds its record with `record_for` in place of the bare stock record,
-  and takes the description from `about` when the request gives none.
+- **Live.** A preset's file is `variants::game_type::from_preset`'s and a
+  game type's own variant (`POST /v1/game-types/h2variant` with no
+  preset) is `portable::from_script`'s, both from the script's record and
+  its `about` (`crates/live/live-server/src/rule_scripts.rs`).
   The script view of `/v1/game-types` gains `scoring` (`script`, or `carrier` for a script with a `uses` line), `about`, `settings`
   (name, label, value text) and `quick`, for the web's script and
   variant pages. Both homes serve the same fields; the parity suite
