@@ -2376,6 +2376,7 @@ mod tests {
         // The bar opens on the list's first element, its two elements
         // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
+        crate::probe::want(vec!["##block-move-to".into()]);
         // The full list still offers Add while folded, with the refusal
         // on hover. Clicking it must leave the count and fold alone.
         h.step(&mut app, &Step::Hover("###block-add".into())).unwrap();
@@ -2414,6 +2415,7 @@ mod tests {
         for word in ["Show bytes", "Compare with element 0", "##block-move-to", "Copy list"] {
             assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in More");
         }
+        crate::probe::want(Vec::new());
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -2443,7 +2445,9 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         let click = |label: &str| Step::Click(label.into(), Button::Left);
+        crate::probe::want(vec!["##table-filter".into(), "##cell0-8".into()]);
         h.step(&mut app, &click("Parts@8,8")).unwrap();
+        crate::probe::want(Vec::new());
         h.scene.find("##table-filter").unwrap();
         h.scene.find("##cell0-8").unwrap();
         let items = &h.scene.items;

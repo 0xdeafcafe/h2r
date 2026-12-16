@@ -124,6 +124,7 @@ fn disc_tag_data_lists() -> Result<()> {
     let out = std::env::var_os("RUSH_KEEP").map(std::path::PathBuf::from)
         .unwrap_or_else(super::frame_shots::out_dir).join("tagdata-3");
     std::fs::create_dir_all(&out)?;
+    crate::probe::want(vec!["##table-filter".into(), "##cell0-0".into()]);
     let mut pending = vec![Shot::Behavior, Shot::SecondTab, Shot::Empty, Shot::Leaves, Shot::Full];
     let mut failures = Vec::new();
     for map in ["burial_mounds", "03a_oldmombasa", "01b_spacestation", "lockout", "05a_deltaapproach"] {
@@ -164,6 +165,7 @@ fn disc_tag_data_lists() -> Result<()> {
             break;
         }
     }
+    crate::probe::want(Vec::new());
     for shot in pending {
         failures.push(format!("missing retail list for {shot:?}"));
     }
