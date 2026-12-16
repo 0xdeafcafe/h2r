@@ -79,6 +79,7 @@ impl Studio {
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window(STRIP), r, flags).build(|| {
+            let _face = theme::panel_face(ui, false);
             let _popups = theme::popup_padding(ui);
             let side = theme::control_h().min(r.size[0]);
             ui.set_cursor_pos([((r.size[0] - side) * 0.5).max(0.0), theme::STRIP_INSET_Y]);
@@ -101,6 +102,7 @@ impl Studio {
         let window = window.focused(app.frame.library.focus);
         window.build(|| {
             app.frame.library.inside = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
+            let _face = theme::panel_face(ui, app.frame.library.overlay);
             use super::super::interact::{self, Panel};
             interact::panel(ui, Panel::Library);
             let io = ui.io();

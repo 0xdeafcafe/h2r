@@ -474,6 +474,7 @@ pub fn fields(
     let hits_in_form = filtering && panes.outline.is_none();
     let mut scroll = app.tag_views.live.scroll;
     if let Some(o) = panes.outline {
+        theme::panel_rect([ox + o.x, oy], [o.w, height], false);
         pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
             if !outline::results(ui, app, st, id, actions) {
                 outline::draw(ui, app, st, id, actions);
@@ -514,6 +515,7 @@ pub fn fields(
     if let Some(a) = panes.aside {
         // The head stays put over the aside's scroll, its fold on the
         // panel's top edge.
+        theme::panel_rect([ox + a.x, oy], [a.w, height], false);
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
         pane(ui, "##tag-aside", [ox + a.x, oy + head], [a.w, (height - head).max(1.0)], restore, &mut scroll.aside, || {
             fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
@@ -522,6 +524,7 @@ pub fn fields(
         drawn.aside = Some(rect(a));
     }
     if let Some(r) = panes.rail {
+        theme::panel_rect([ox + r.x, oy], [r.w, height], false);
         aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
         drawn.rail = Some(rect(r));
     }

@@ -45,7 +45,7 @@ fn inner_edge([x, y]: [f32; 2], size: [f32; 2], side: Side) {
         Side::Left => x + size[0] - 0.5,
         Side::Right => x + 0.5,
     };
-    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::LINE).build();
+    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::depth().line()).build();
 }
 
 /// A column `size` at the cursor: the sidebar surface, its body [`EDGE`]
@@ -69,6 +69,7 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, EDGE]));
         crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
+            let _face = theme::panel_face(ui, false);
             body();
             let overflows = ui.scroll_max_y() > 1.0;
             more = ui.scroll_max_y() - ui.scroll_y() > 1.0;
@@ -105,7 +106,7 @@ const CUE_H: f32 = 28.0;
 /// cue covers no control.
 fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::SIDEBAR).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::depth().pane(theme::SIDEBAR, false)).filled(true).build();
     dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
     if more {
         let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];
@@ -126,6 +127,7 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 6.0]));
         crate::theme::scroll_region(ui, id, [RAIL - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
+                let _face = theme::panel_face(ui, false);
                 let left = ((RAIL - 1.0 - theme::control_h()) * 0.5).round();
                 for (i, item) in items.iter().enumerate() {
                     ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
@@ -175,6 +177,10 @@ pub fn corner_at(ui: &Ui, id: &str, host: [f32; 4], anchor: Anchor, offset: [f32
             let p = theme::paint();
             let [w, h] = size;
             if w > 0.0 && h > 0.0 {
+                if theme::depth().enabled() {
+                    theme::panel_rect([x, y], [w, h], true);
+                    return;
+                }
                 let r = theme::CONTROL_R + 2.0;
                 p.add_rect([x, y], [x + w, y + h], theme::faded(theme::OVERLAY, 0.94)).filled(true).rounding(r).build();
                 p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::LINE_STRONG).rounding(r).build();

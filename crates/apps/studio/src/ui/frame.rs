@@ -55,7 +55,7 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
-const PANE_GAP: f32 = 1.0;
+const PANE_GAP: f32 = theme::PANE_GAP;
 /// The pitch of a head row, points.
 const HEAD_ROW: f32 = theme::STRIP_H;
 /// The divider's hit width, centred on the gap.
@@ -128,6 +128,15 @@ pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
 pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window<'ui> {
     next(r);
     pane(w, extra)
+}
+
+/// Lists and inspectors flanking a work area. Keep the centre on the
+/// canvas and give keyboard focus to the same window as before.
+pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
+    window.build(|| {
+        let _face = theme::panel_face(ui, false);
+        body();
+    });
 }
 
 /// The parts' rectangles this frame.
@@ -588,7 +597,7 @@ impl Studio {
             .add_rect(
                 [origin[0], origin[1] + top],
                 [origin[0] + extent[0], origin[1] + extent[1]],
-                theme::RULE,
+                theme::depth().line(),
             )
             .filled(true)
             .build();
@@ -860,7 +869,7 @@ impl Studio {
             // The head ends in a hairline at its bottom edge.
             let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
             ui.get_window_draw_list()
-                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::RULE)
+                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::depth().line())
                 .build();
         });
         drop(pad);
@@ -887,7 +896,7 @@ impl Studio {
         let mut click = None;
         window.build(|| {
             let [x, y] = r.pos;
-            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
+            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::depth().line()).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
             // The bar places its parts with set_cursor_screen_pos; an
@@ -1334,7 +1343,7 @@ impl Studio {
 
     fn scenario_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
-        window.build(|| self.scenario_panel(ui, app, gpu, actions));
+        side_panel(ui, window, || self.scenario_panel(ui, app, gpu, actions));
     }
 
     /// A tag's Changes lens (`tags::changes`): the account of what
@@ -1502,7 +1511,7 @@ impl Studio {
         let (list, source) = script_panes(r);
         let dialogs = self.dialogs;
         let window = pinned(ui.window(&self.keys.scripts), list, WindowFlags::empty());
-        window.build(|| {
+        side_panel(ui, window, || {
             super::interact::panel(ui, super::interact::Panel::Scripts);
             app.sync_scripts();
             super::scripts::list(ui, app, &mut self.scripts, &self.fonts, dialogs, actions);
@@ -1606,7 +1615,7 @@ impl Studio {
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
-                window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+                side_panel(ui, window, || super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
             }
             Drawer::Review => {
                 next(r);

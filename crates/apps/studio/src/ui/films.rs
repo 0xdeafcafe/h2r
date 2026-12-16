@@ -141,6 +141,10 @@ fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], pad: f32, scroll: bool,
 
 /// The inspector's panel: its fill and the hairline at its left.
 fn inspector_frame(ui: &Ui, at: [f32; 2], size: [f32; 2]) {
+    if theme::depth().enabled() {
+        theme::panel_rect(at, size, false);
+        return;
+    }
     let dl = ui.get_window_draw_list();
     dl.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::CANVAS).rounding(8.0).filled(true).build();
     dl.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::RULE).rounding(8.0).build();

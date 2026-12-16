@@ -1382,9 +1382,9 @@ pub fn apply(style: &mut Style) {
     // ImGui's own frames, popups and bordered child windows draw theirs
     // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
-    style.set_child_rounding(CHILD_R);
+    style.set_child_rounding(if depth().enabled() { 0.0 } else { CHILD_R });
     style.set_frame_rounding(CONTROL_R);
-    style.set_popup_rounding(POPUP_R);
+    style.set_popup_rounding(popup_radius());
     style.set_scrollbar_rounding(SCROLLBAR_R);
     style.set_grab_rounding(GRAB_R);
     style.set_tab_rounding(CONTROL_R);
@@ -1432,7 +1432,7 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::TextDisabled, FAINT),
         (C::WindowBg, CANVAS),
         (C::ChildBg, clear),
-        (C::PopupBg, POPUP),
+        (C::PopupBg, depth().pane(POPUP, true)),
         (C::Border, RULE_STRONG),
         (C::BorderShadow, clear),
         (C::FrameBg, INPUT),
@@ -2008,7 +2008,10 @@ fn inset_pane_with(
         .size(size)
         .flags(flags)
         .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-        .build(ui, body);
+        .build(ui, || {
+            let _face = panel_face(ui, false);
+            body();
+        });
 }
 
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of
@@ -2025,7 +2028,10 @@ pub fn bounded_list(
 ) {
     let ceiling = ui.main_viewport().work_size()[1] * 0.5;
     let height = (row_height * rows.min(cap_rows).max(1) as f32).min(ceiling.max(row_height));
-    ui.child_window(id).size([width, height]).build(ui, body);
+    ui.child_window(id).size([width, height]).build(ui, || {
+        let _face = panel_face(ui, false);
+        body();
+    });
 }
 
 /// The current window's draw list, drawn on through raw calls. The
@@ -2033,6 +2039,63 @@ pub fn bounded_list(
 /// may hold the window's wrapper while it draws a control, and the crate
 /// panics on a second wrapper of one list.
 pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
+
+/// Square one-point strips land on whole pixels at 1x. The dark return
+/// stays inside the panel, leaving the splitter and its hit box alone.
+fn panel_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2]) {
+    let (light, dark) = match depth() {
+        Depth::Default => return,
+        Depth::Tonal => (depth().line(), depth().line()),
+        Depth::Framed => (LINE_STRONG, CHROME),
+    };
+    dl.add_rect([x, y], [r, y + PANE_GAP], light).filled(true).build();
+    dl.add_rect([x, y + PANE_GAP], [x + PANE_GAP, b], light).filled(true).build();
+    dl.add_rect([x, b - PANE_GAP], [r, b], dark).filled(true).build();
+    dl.add_rect([r - PANE_GAP, y], [r, b], dark).filled(true).build();
+}
+
+/// A panel drawn directly into a page, such as a pinned preview.
+pub(crate) fn panel_rect(at: [f32; 2], size: [f32; 2], front: bool) {
+    if depth().enabled() {
+        let dl = paint();
+        let end = [at[0] + size[0], at[1] + size[1]];
+        dl.add_rect(at, end, depth().pane(SIDEBAR, front)).filled(true).build();
+        panel_edge(&dl, at, end);
+    }
+}
+
+/// First thing inside a pane. Use its own draw list so a popup or an
+/// overlapping window covers the frame as well as the contents.
+pub(crate) fn panel_face(ui: &Ui, front: bool) -> Option<SurfaceGuard> {
+    use dear_imgui_rs::sys;
+    if !depth().enabled() {
+        return None;
+    }
+    let front = front || ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
+    let [x, y] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    let dl = paint();
+    // SAFETY: the current window lives through this Begin/End pair. Its
+    // outer clip respects the parent, its inner bounds spare scrollbars.
+    unsafe {
+        let window = sys::igGetCurrentWindow();
+        let clip = (*window).OuterRectClipped;
+        let end = (*window).InnerRect.Max;
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.add_rect([x, y], [end.x, end.y], depth().pane(SIDEBAR, front)).filled(true).build();
+        panel_edge(&dl, [x, y], [x + w, y + h]);
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
+    Some(surface(ui, Surface::Overlay))
+}
+
+pub(crate) fn chrome_rule(ui: &Ui) {
+    if depth().enabled() {
+        let [x, y] = ui.window_pos();
+        let [w, h] = ui.window_size();
+        paint().add_rect([x, y + h - PANE_GAP], [x + w, y + h], depth().line()).filled(true).build();
+    }
+}
 
 /// The current window's [`Paint`]. Take it after any popup or child the
 /// helper begins, or before (a combo), so it is the window drawn in.
@@ -5134,7 +5197,7 @@ pub(crate) fn dialog_surface<'ui>(
     let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
     let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
-    let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
+    let _radius = ui.push_style_var(StyleVar::WindowRounding(popup_radius()));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
     let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - PANE_TITLE_SIZE) * 0.5]));
@@ -5161,17 +5224,21 @@ pub(crate) fn dialog_surface<'ui>(
     })
 }
 
+fn popup_radius() -> f32 {
+    if depth().enabled() { 0.0 } else { POPUP_R }
+}
+
 /// The popup look pushed while it lives: the overlay fill, the overlay
 /// border ([`CONTROL_BORDER_HOVER`]), rounding `POPUP_R` and the popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
 /// around their rows).
 pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
-    push_colour(StyleColor::PopupBg, POPUP);
+    push_colour(StyleColor::PopupBg, depth().pane(POPUP, true));
     push_colour(StyleColor::Border, CONTROL_BORDER_HOVER);
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     // SAFETY: on the UI thread's context; popped by `PopupStyle`'s drop.
     unsafe {
-        dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, POPUP_R);
+        dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, popup_radius());
     }
     PopupStyle(ui)
 }
@@ -5269,6 +5336,11 @@ pub fn float_shadows() {
             let rounding = (*w).WindowRounding;
             let dl = Paint((*w).DrawList);
             sys::ImDrawList_PushClipRectFullScreen(dl.0);
+            if depth().enabled() {
+                panel_edge(&dl, a, b);
+                sys::ImDrawList_PopClipRect(dl.0);
+                continue;
+            }
             for ring in 1..=SHADOW_RINGS {
                 let r = ring as f32;
                 let alpha = SHADOW_ALPHA * (1.0 - (r - 1.0) / SHADOW_RINGS as f32);

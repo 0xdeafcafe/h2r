@@ -233,6 +233,7 @@ impl Studio {
         let Some(tab) = tool.tool() else { return };
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-head"), head, flags).build(|| {
+            let _face = theme::panel_face(ui, true);
             ui.set_cursor_pos([ui.cursor_pos()[0], ((RAIL_HEAD - ui.text_line_height()) * 0.5).round()]);
             theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
@@ -258,6 +259,7 @@ impl Studio {
         let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
                 let mut out = None;
                 for (n, panel) in tools.iter().enumerate() {
@@ -294,6 +296,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-rail-more"), r, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 if hidden.is_empty() {
                     return None;
                 }

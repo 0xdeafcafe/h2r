@@ -403,6 +403,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Some(StripClose::Link(link)) => app.close_link_page(link),
             None => {}
         }
+        theme::chrome_rule(ui);
     });
     rect.size[1]
 }
