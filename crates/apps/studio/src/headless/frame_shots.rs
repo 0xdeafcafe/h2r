@@ -895,6 +895,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
         h.frames(&mut app, 2).unwrap();
     }
     h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
+    h.scene.find("In maps 1###tag-links-maps").expect("the link names its relationship to the map");
     h.scene.find("##tag-path-copy").expect("the path row has a copy button");
     assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
     drop(turn);
