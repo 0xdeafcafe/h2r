@@ -1744,7 +1744,15 @@ mod page_tests {
         h.capture(&mut app, 4).unwrap();
         let agrees = |app: &App, body: &str| {
             let view = app.frame_view();
-            assert_eq!((view["body"].as_str(), view["agrees"].as_bool()), (Some(body), Some(true)), "{view}");
+            assert_eq!(view["body"], body, "{view}");
+            assert_eq!(view["drawn"], body, "{view}");
+            assert_eq!(view["agrees"], true, "{view}");
+            let strip = view["strip"].as_array().unwrap();
+            assert_eq!(strip[0]["key"], "home");
+            assert_eq!(strip[0]["pinned"], true);
+            let mut lit = strip.iter().filter(|tab| tab["front"] == true);
+            assert_eq!(lit.next().expect("a tab is in front")["key"], view["front"]);
+            assert!(lit.next().is_none(), "only one tab is in front: {view}");
         };
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
@@ -1781,8 +1789,8 @@ mod page_tests {
             let go = crate::app::commands::catalogue::action(&app, home).expect("Home runs");
             app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
-            assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
-            agrees(&app, "first_start");
+            assert_eq!(app.front_page(), Page::Link(LinkPage::Home));
+            agrees(&app, "page:home");
         }
         assert_eq!(app.frame_view()["mismatches"]["count"], 0);
     }
