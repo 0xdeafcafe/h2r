@@ -369,12 +369,13 @@ fn the_bytes_lens_lays_out_at_each_width() {
 /// folded, the form grows to 800 at most, the rail stays at the right
 /// edge and its top lines up with the form. Its unfold
 /// brings the panel back at its width. One PNG of the folded page in `<temp>/studio-frame-shots/`
-/// (`tag-page-folded-1280x800.png`).
+/// (`tag-page-folded-1440x900.png`).
 #[test]
 fn folding_the_side_panel_frees_its_width_for_the_body() {
     use crate::ui::tags::layout::RAIL;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let size = [1280.0, 800.0];
+    // Leave a medium page beside the library. At 1280 the aside is a drawer.
+    let size = [1440.0, 900.0];
     let Some(mut h) = super::gate::renderer(size, 1.0) else {
         return;
     };
@@ -384,7 +385,9 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app);
     let open = app.tag_views.live.drawn;
-    let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel at 1280"));
+    let bar = open.path_bar.expect("the path bar");
+    assert_eq!(Class::of(bar[2] - bar[0]), Class::Medium, "the page beside the library");
+    let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel on a medium page"));
     assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
     let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
     assert!((fold[1] - aside[1]).abs() < 0.5, "the fold stands on the panel's top edge: {fold:?} {aside:?}");
@@ -405,6 +408,7 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
     // Folding gives the form only the room it can use, up to 800.
     assert_eq!(wide[0], form[0]);
+    assert!(wide[2] > form[2], "folding widens the form: {form:?} {wide:?}");
     assert!((wide[2] - wide[0] - (rail[0] - GRIP - wide[0]).min(800.0)).abs() < 1.0, "{form:?} {wide:?}");
     for id in ["##tag-aside-unfold", "##tag-rail-preview", "##tag-rail-links", "##tag-rail-history"] {
         let (r, _) = h.scene.find(id).unwrap_or_else(|_| panic!("{id} on the rail"));
@@ -415,6 +419,7 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     assert!(!app.frame.aside_folded);
     let back = app.tag_views.live.drawn;
     assert_eq!(back.aside.map(|a| a[2] - a[0]), Some(aside[2] - aside[0]), "the panel comes back at its width");
+    assert_eq!(back.form, Some(form), "unfolding restores the form");
     assert!(back.rail.is_none());
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);

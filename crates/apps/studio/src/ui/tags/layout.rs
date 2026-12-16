@@ -39,12 +39,12 @@ pub const SECOND_MIN: f32 = 320.0;
 /// The page's width class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// Under 960 (a 900 window): the form alone, a **Jump to** menu in
-    /// the path bar and the aside's parts in a drawer.
+    /// Under 960: the form alone, **Jump to** for a navigable outline
+    /// and the aside's parts in a drawer.
     Narrow,
-    /// 960 to 1700 (a 1280 window): outline, form and aside.
+    /// 960 to below 1700: outline, form and aside.
     Medium,
-    /// 1700 and up (a 1920 window): and the second pane.
+    /// 1700 and up: and the second pane.
     Wide,
 }
 
@@ -162,7 +162,7 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
 mod tests {
     use super::*;
 
-    /// The pages of the 900, 1280 and 1920 windows, less the 40 pt rail.
+    /// Representative page widths after the frame has taken its space.
     const PAGES: [f32; 3] = [860.0, 1240.0, 1880.0];
 
     fn side_by_side(p: &Panes) -> Vec<Span> {
