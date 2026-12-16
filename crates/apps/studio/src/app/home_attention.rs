@@ -134,6 +134,19 @@ impl App {
         rows
     }
 
+    /// Two copies of a disc can have the same kind and install state.
+    /// Include the relative path only when the game alone is ambiguous.
+    fn repair_source_name(&self, source: &cmd_import::Source) -> String {
+        let name = short(source.kind);
+        if let Some(found) = self.content()
+            && found.scan.sources.iter().any(|s| s.kind == source.kind && s.path != source.path)
+        {
+            let path = source.path.strip_prefix(&found.folder).unwrap_or(&source.path);
+            return one_line(&format!("{name} ({})", path.display()));
+        }
+        name.to_owned()
+    }
+
     fn source_issues(&mut self) -> Vec<Row> {
         let mut rows = Vec::new();
         if let Some(error) = self.content().and_then(|f| f.folder_error) {
@@ -158,7 +171,7 @@ impl App {
             for (id, issues) in by_source {
                 let failed = issues.iter().filter(|(rank, _)| *rank == 0).count();
                 let name = id.as_deref().and_then(|id| self.content_source(id).ok())
-                    .map_or_else(|| game.label(), |s| short(s.kind));
+                    .map_or_else(|| game.label().to_owned(), |s| self.repair_source_name(&s));
                 let why = match failed {
                     0 if issues.len() == 1 => "1 map has conversion errors".into(),
                     0 => format!("{} maps have conversion errors", issues.len()),
@@ -181,7 +194,6 @@ impl App {
             if reported.contains(&id) || matches!(state, "installing" | "unsupported") || opens(s.kind).is_err() {
                 continue;
             }
-            let name = short(s.kind);
             let failed = self.content_last_install().is_some_and(|(source, outcome)| source == &id && outcome.is_err());
             let (why, action) = if failed {
                 ("installation failed", Repair::Retry(id))
@@ -192,6 +204,7 @@ impl App {
             } else {
                 continue;
             };
+            let name = self.repair_source_name(s);
             rows.push(Row { message: format!("{name}: {why}"), action });
         }
         rows
@@ -286,6 +299,27 @@ mod tests {
         let rows = app.home_attention();
         assert!(matches!(rows.as_slice(), [Row { action: Repair::Update(source), .. }] if source == &id));
         assert!(app.content_progress().is_none(), "reading Home started an install");
+    }
+
+    #[test]
+    fn updates_name_the_disc_when_two_copies_need_repair() {
+        let (_root, mut app) = scratch();
+        let folder = app.data_root().join("disc");
+        let sources = ["halo3.iso", "other/halo3.iso"].map(|file| cmd_import::Source {
+            kind: Kind::Halo3Xbox,
+            path: folder.join(file),
+            maps: vec!["010_jungle".into()],
+            bytes: 42,
+            mtime: 1,
+        });
+        let scan = Scan { sources: sources.to_vec(), unknown: vec![] };
+        let stale = Found::for_test(folder, scan, vec![]).with_state(Kind::Halo3Xbox, Install::Stale);
+        app.set_content_for_shot(stale);
+        let rows = app.home_attention();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert!(rows[0].message.contains("(halo3.iso)"));
+        assert!(rows[1].message.contains("other") && rows[1].message.contains("halo3.iso"));
+        assert!(matches!((&rows[0].action, &rows[1].action), (Repair::Update(a), Repair::Update(b)) if a != b));
     }
 
     #[test]

@@ -220,7 +220,13 @@ fn needs_attention(ui: &Ui, app: &mut App, dialogs: bool) {
     welcome::heading(ui, "Needs attention", None);
     for (i, row) in rows.into_iter().enumerate() {
         let picker = matches!(row.action, Repair::ChooseFolder);
-        let off = (picker && !dialogs).then_some(games_page::NO_WINDOW);
+        let off = match &row.action {
+            Repair::ChooseFolder if !dialogs => Some(games_page::NO_WINDOW),
+            Repair::Retry(_) | Repair::Update(_) if app.content_progress().is_some() => {
+                Some("Wait for the current installation to finish")
+            }
+            _ => None,
+        };
         if controls::repair_band(
             ui,
             &row.message,

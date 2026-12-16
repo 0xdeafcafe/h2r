@@ -83,6 +83,10 @@ conversion and expected losses do not count as errors.
 | A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
 | A rules script has errors | The editor's analysis of the current text | **Open script** goes to the first error |
 
+If several discs have the same kind, the row includes the path within
+the disc folder. **Retry** and **Update** wait until the current install
+finishes.
+
 Home keeps its usual tab mark. The rows disappear as the checks clear.
 Job history stays in Jobs. Agents can read the same list with
 [`get_started.read`](agent-api/agent-api.md#get_startedread-and-get_startedcontinue).
