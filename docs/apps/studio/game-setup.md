@@ -41,31 +41,32 @@ and the agent API's methods make the same edits through the same
 functions.
 
 ```
-Game content (the whole bench; head and list in one column, 1120 at most)
+Game content (the whole bench; head and list in one column, 1600 at most)
 +-------------------------------------------------------------------------------+
-| ⚔ Game content  Game types  [All 32|Built in 27|Examples 2|Packages 3] [⌕] ↻ |
-| 32 game types · 27 presets · 1 doesn't build                                  |
-| Name                                 Presets                                  |
+| ⚔ Game content  Game types  [All 30|Built in 25|Examples 2|Packages 3] [⌕] ↻ |
+| 30 game types · 13 presets · 1 doesn't build                                  |
+| Name                  From           Presets or description                   |
 | In your packages 3 ────────────────────────────────────────────────────────── |
 | Broken rush [Doesn't build] rules-x  —                                        |
-| Team Rush  rules-x                   Rush, Long rush, Practice          ▢ ▶ ⋯ |
-| Built in 28 ───────────────────────────────────────────────────────────────── |
-| Slayer                               SWAT, Duel, Tower of Power +4            |
+|▌Team Rush             rules-x        Rush, Long rush, Practice          ▢ ▶ ⋯ |
+| Built in 25 ───────────────────────────────────────────────────────────────── |
+| Bumper Cars           Built in       No weapons at all, only Warthogs and G…  |
+| Slayer                Built in       SWAT, Duel, Tower of Power +4            |
 +-------------------------------------------------------------------------------+
 
 Game type page: Slayer, Presets lens
 +-------------------------------------------------------------------------------+
 | ⚔ Slayer  Built-in game type                  [Rules|Presets]  [Save a copy]  |
 | Unsaved changes · Saves a copy to rules/slayer.rules in Local scratch         |
-| Presets 8 ──────────── │ SWAT  Sets 11 values  [▶ Playtest] [Export…] [⋯]     |
-| ▌SWAT        11 values │ Name          [SWAT              ]                  |
-|  Duel         5 values │ About         [No shields, no motion sensor…     ]  |
-| [+ New preset][Import…]│ ⓘ Built-in settings: open a disc for the game's own |
-|                        │ ⌄ Match options 5                                    |
-|                        │▌Score to win  [50]  ↺                                |
-|                        │ Time limit (seconds) [480]                           |
-|                        │ ⌄ Weapon options 8                                   |
-|                        │▌Starting weapon [Magnum …]  ↺                        |
+| Presets 8 ─────────── │ SWAT [All 32|Changed 11] [▶ Playtest] [Export…] [⋯]   |
+| ▌SWAT       11 values │ No shields · Battle rifle · Magnum · Motion sensor off |
+|  Duel        5 values │ Name          [SWAT              ]                    |
+| [+ New preset]        │ About         [No shields, no motion sensor…     ]    |
+| [Start from…]         │ ⓘ Built-in settings          [Open disc or map…]      |
+|                       │ ⌄ Match options 5                                      |
+|                       │▌Score to win  [50]                      ↺ Default 25   |
+|                       │ Time limit (seconds) [480]  8 minutes                  |
+|                       │ Lives per round      [0]    Unlimited                  |
 +-------------------------------------------------------------------------------+
 
 Firefight editor (Map home)          Siege editor (Map home)
@@ -88,16 +89,19 @@ The page shows a card for each skull, in the engine's order. The fifteen
 retail skulls come from `game_core::skulls::ABOUT`. Our six follow from
 index 15 (`content::skull_set::KEYS`).
 
-A card paints the skull in its
-tier's colour, gold or silver, its tier (**Gold**, **Silver**, **Ours**)
-faint at its foot and **On** in the accent at the foot's right while it
-is on; a card that is off says nothing more. The cards share the pane's
-width (at least 150 points each, no empty strip after the last column),
-and a name takes two lines before it is cut.
+Over the cards a stat line counts the skulls on (**None on**, **3 on**)
+and the skulls there are. The cards come under **Halo 2 skulls** and
+**Custom skulls**. A card has its on box at its top left, its tier
+(**Gold**, **Silver**, **Custom**) faint at its top right, the skull in
+its tier's colour, bright while it is on, and its name at its foot. The
+cards share the pane's width (at least 124 points each, 92 high, no empty
+strip after the last column), and a name takes two lines before it is
+cut.
 
-Single-click selects a card, which keeps an accent outline whether it is
-on or off: it is the one the inspector changes. Double-click turns it on
-or off.
+The on box turns the skull on or off; a click anywhere else on the card
+selects it, apart from whether it is on (`ui::game_setup::skull_card`).
+The selected card keeps an accent outline whether it is on or off: it is
+the one the inspector changes. Double-click also turns it on or off.
 
 The inspector shows the selected skull:
 its switch, what it does, its tier, whether a multiplayer game may name it
@@ -166,9 +170,14 @@ kept (**Return to add a mission**, else **Keep editing**), beside
 
 A campaign lists its missions in play order. Each mission is a level of
 Halo 1, 2 or 3 that `levels.list` finds (`App::campaign_levels`). **Add
-mission…** opens a picker: a search over the level's name, map and game,
-then the levels grouped by game, each with its map faint; a level already
-in the campaign is off with why (`ui::game_setup::add_mission_dialog`).
+mission…** opens a picker (`ui::game_setup::add_mission_dialog`): a
+search over the level's name, map and game, then the levels to add
+grouped by game (**Halo 1 to add**), each with its map faint, then **In
+the campaign**, the missions already in it, off, each marked **not
+found** when Studio has no level for it. With no level to add the
+picker says so in place of the search (**No levels found**, or **Every
+level found is in the campaign**) and offers **Open disc or map…** and
+**Imports**, the page where Halo 1 and Halo 3 maps are brought in.
 Drag a row to reorder.
 
 With no mission the centre is the page's one prompt: pick a level under
@@ -224,8 +233,9 @@ The page head (`ui::game_content::head`) carries the filter, **All**,
 **Built in**, **Examples** and **Packages** with their counts
 (`SetupAction::ContentOrigin`), the search and **Refresh**; the stat line
 under it counts the game types, their presets, those in playlists and
-those that don't build, and "n of all shown" while a filter or search
-narrows them. The head and the list share one column, at most 1120
+those that don't build, and what is shown out of what the filter holds
+(**0 of 3 in your packages**), or **n of all shown** while a search
+narrows **All**. The head and the list share one column, at most 1600
 points wide (`COLUMN_W`, `controls::page_column`), so the commands end
 where the data does. Under **All** the rows are grouped by where they
 come from, the author's first: **In your packages**, **Built in**,
@@ -234,19 +244,23 @@ rows alone. The columns:
 
 | Column | Shows |
 |---|---|
-| Name | the game type's title, cut to its column with the whole as its tooltip; **Doesn't build** in red after it, the first error with its line as the mark's tooltip; a package's id faint after it |
-| Presets | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; a dash for none |
+| Name | the game type's title, cut to its column with the whole as its tooltip; **Doesn't build** in red after it, the first error with its line as the mark's tooltip |
+| From | the package's id, or **Built in** or **Example**, in one width for every group so the columns line up |
+| Presets or description | as many of the presets' names as fit, then how many more (`SWAT, Duel, Tower of Power +4`), all of them as its tooltip; with no presets the script's `about` line, dim (`Row::about`); a dash for neither |
 | In playlists | only while the open playlist file names a preset of one of them: the entries that do, the first and how many more; a dash for none |
+| (unnamed) | the row's commands, in a column of their own so they never cover text |
 
 The search keeps rows with every word in the title, source or a preset's
-name. A click on a row opens its game type page on Rules. The row under
-the mouse shows its commands at its end: **Open**, **Playtest** (a map
+name. A click selects a row (`GameSetup::content_selected`); a double
+click opens its game type page on Rules. The selected row keeps its
+commands shown and the row under the mouse shows them too: **Open**, **Playtest** (a map
 mode's own test, else Launch on the open level, greyed with its reason
 while it cannot run: `App::game_content_refusal`) and **⋯**, a menu of
 **Map setup** (Firefight and Siege) and **Reveal file** (a package's
 file). Opening another game type over a changed script asks first (the
 row's tooltip says so: `App::game_content_replaces`). No result is the
-page's one state with **Clear search**; **Packages** with none says how to
+page's one state with **Clear search**; no result under a filter while
+other rows match says so with **Search all**, which clears the filter; **Packages** with none says how to
 make one (open a built-in game type and save a copy, or start one in
 Rules) with **Show all**.
 
@@ -307,15 +321,23 @@ is written back into that text (`Preset` → `rules::preset::render` →
 | Area | Holds |
 |---|---|
 | Head | the page head: the game type's name and kind, the lenses, **Save**; the status line under it |
-| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it sets faint at its right (its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Import…** (a `.h2variant`) under them. A hairline parts it from the form |
-| Form | the preset's name, **Sets n values**, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); **Name** (Enter renames, at most 280 points) and **About** (at most 560); with no disc a blue notice, **Built-in settings**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+| List | a section head **Presets** with the count, then a row each in source order, its name and how many values it sets faint at its right (its about as its tooltip), the shown one selected; **New preset** (a free name, nothing set; off at 32 presets) and **Start from…** under them. A hairline parts it from the form |
+| Form | the preset's name, **All** and **Changed** with their counts, **Playtest**, **Export…** and **⋯** (**Duplicate**, **Delete...**, which asks Cancel or Delete); under them what the preset changes in one line (`presets::preset_summary`: **First to 50 · 8 minutes · Overshields · Motion sensor off**); **Name** (Enter renames, at most 280 points) and **About** (at most 560); with no disc a blue notice, **Built-in settings**, with **Open disc or map…**; the record's settings in the variant's sections (`Schema::pages_for`), each a fold that opens when it holds a value the preset sets; then **Script options** |
+
+**Changed** shows only the values the preset sets, every section holding
+one open; a preset that sets nothing says so there with **Show all
+values**. **Start from…** is a menu: **The game type's own values** (New
+preset), **A copy of** each preset (`Duplicate` of it), and **A .h2variant
+file…** (Import).
 
 Every row of the form stands on one label column, as wide as its widest
 label needs and at most 45 % of the form (`controls::section_column`). A
-value the preset sets has a 2 pt accent bar left of its label, its label
-bright, and **↺** after its control, which puts back the game type's own
-value (the one the script makes with no preset, `App::preset_defaults`;
-its tooltip names it) and so takes the line out of the preset. A value
+value the preset sets has a 3 pt accent bar left of its label and its
+label bright. The values stand on one column, at most 280 points
+(`Columns`), and after it, in a column of their own, a value the preset
+changes has **↺**, which puts back the game type's own value (the one the
+script makes with no preset, `App::preset_defaults`) and so takes the
+line out of the preset, and that value faint (**Default 25**). A value
 the preset leaves has a dim label: it is the game type's own.
 
 The form is a `variants::VariantEditor` over the record the preset makes
@@ -331,7 +353,8 @@ Each setting gets the control its values call for (`game_presets::control_of`):
 | two values, off and on | switch | the disc's choices; else `rules::settings::TABLE`'s `Bool`, or bounds `0..=1` |
 | named values (shields, vehicle sets, respawn modifier) | menu of the names, at most 280 points | the disc's choices; else the table's `Choice` names, a value it does not name shown as `N (unnamed)` |
 | more than 10 named values (the weapons) | a field that opens a picker: a search, **General** (Map Default, None, Random) then the rest **A to Z**, the value held marked; Escape closes it with nothing picked (`game_presets::pick_dialog`) | as above |
-| a real number | number field, 96 points, the unit in its label (**Time limit (seconds)**) | the rest |
+| rounds | menu: **1 round**, **2 rounds**, **4 rounds**, **6 rounds**, **First to 2**, **First to 3**, **First to 4** (`presets::ROUNDS`, from the round resolution: [notes/2026-11-27-next-round.md](../../formats/rules/notes/2026-11-27-next-round.md)) | the disc's choices; else this |
+| a real number | number field, 96 points, the unit in its label (**Time limit (seconds)**), and faint beside it what the value means (`presets::number_meaning`): **No limit** for a score or time limit of 0, **Unlimited** lives at 0, **Off** for another setting whose 0 is none (a hill that never moves), a time of a minute or more in words (**8 minutes**) | the rest |
 
 A number field keeps what is typed, one draft per setting
 (`PresetsPage::drafts`), and commits it on Enter, Tab or a click
@@ -360,10 +383,14 @@ this file from a `.h2variant`: the values that differ from the defaults,
 under its name or a free one (`game_type::import`); a variant of another
 game type is refused.
 
-A source that does not build shows its first error and **Show in Rules**,
-and the lens changes nothing until it builds. A file with no presets
-leaves the list quiet and asks once, in the form's place: **No presets
-yet** with **New preset**.
+A source that does not build shows its first error before anything else
+(`game_presets::script_error`): a red band, **Line 6: expected `}`, found
+the end of the file**, with **Go to line 6**, which puts the Rules lens's
+cursor on the error (`RulesEditor::jump`) and shows that lens; under it
+the script's lines up to the error's, numbered, in the code font, a caret
+under its column. The lens changes nothing until it builds. A file with
+no presets leaves the list quiet (**None yet**) and asks once, in the
+form's place: **No presets yet** with **New preset** and **Start from…**.
 
 ### Game types & modes
 
