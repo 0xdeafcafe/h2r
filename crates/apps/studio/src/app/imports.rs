@@ -69,6 +69,8 @@ pub struct Imports {
     pub picked: Option<String>,
     /// The search and switch the list last opened its groups for.
     pub filter_seen: String,
+    /// The map the running conversion is on, for the list.
+    pub running_map: Option<String>,
     /// The last refusal, under the list.
     pub note: Option<String>,
     /// Read the selected section only on request, never on the draw path.
