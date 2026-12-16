@@ -433,7 +433,7 @@ source on the right (`app::content_library`, `app::content_sources`).
 | Part | Shows |
 |---|---|
 | Head | the title, the disc folder path as its subtitle, the search, **Change...** (a folder picker; its tooltip has the full path) and **Rescan** |
-| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), each with its state mark, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
+| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), with folder or disc names beside repeated names and a state mark on each row, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
 | Default pick | Keep the last pick while it is listed. Otherwise choose the first failed source, then the first out of date, then the first new, then the first row. A folder with no sources or unread files shows its own state |
 | Detail | a source: its name, size and map count, its chip (**Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed**, **Not supported**), **Install**, **Update**, **Retry** or **Cancel**, the install's progress and last error (**Show log** opens the Jobs drawer), **Reveal in Finder**, then its map cards (150 x 30 wells, a picture, the map's name and its Campaign or Multiplayer mode). A package list: its cards, or an empty state (**New scenario** for Mine, what lands there for Downloaded). Unread files: each file and why it was not read |
 | Halo 3 | cards read **Install Halo 3 first** while the source is not installed |

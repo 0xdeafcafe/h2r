@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use h1_store::key::Game;
 
 use super::assets::AssetId;
-use super::content_library::short;
 use super::content_sources::{opens, source_id};
 use super::game_setup::game_type::Lens;
 use super::shell::LinkPage;
@@ -140,19 +139,6 @@ impl App {
         rows
     }
 
-    /// Two copies of a disc can have the same kind and install state.
-    /// Include the relative path only when the game alone is ambiguous.
-    fn repair_source_name(&self, source: &cmd_import::Source) -> String {
-        let name = short(source.kind);
-        if let Some(found) = self.content()
-            && found.scan.sources.iter().any(|s| s.kind == source.kind && s.path != source.path)
-        {
-            let path = source.path.strip_prefix(&found.folder).unwrap_or(&source.path);
-            return one_line(&format!("{name} ({})", path.display()));
-        }
-        name.to_owned()
-    }
-
     fn source_issues(&mut self) -> Vec<Row> {
         let mut rows = Vec::new();
         if let Some(error) = self.content().and_then(|f| f.folder_error) {
@@ -177,7 +163,7 @@ impl App {
             for (id, issues) in by_source {
                 let failed = issues.iter().filter(|(rank, _)| *rank == 0).count();
                 let name = id.as_deref().and_then(|id| self.content_source(id).ok())
-                    .map_or_else(|| game.label().to_owned(), |s| self.repair_source_name(&s));
+                    .map_or_else(|| game.label().to_owned(), |s| self.source_display_name(&s));
                 let why = match failed {
                     0 if issues.len() == 1 => "1 map has conversion errors".into(),
                     0 => format!("{} maps have conversion errors", issues.len()),
@@ -210,7 +196,7 @@ impl App {
             } else {
                 continue;
             };
-            let name = self.repair_source_name(s);
+            let name = self.source_display_name(s);
             rows.push(Row { message: format!("{name}: {why}"), action });
         }
         rows

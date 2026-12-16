@@ -385,6 +385,33 @@ fn the_games_tab_in_each_state() {
 }
 
 #[test]
+fn matching_source_names_show_the_folder_and_open_its_own_maps() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-folders");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut a = App::new();
+        a.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let sources = vec![
+            source(Kind::Halo1Ce, "h1pc", &["dangercanyon"], 42),
+            source(Kind::Halo1Ce, "custom", &["timberland"], 42),
+        ];
+        let ids = sources.iter().map(source_id).collect::<Vec<_>>();
+        let scan = Scan { sources, unknown: vec![] };
+        a.set_content_for_shot(Found::for_test(FOLDER.into(), scan, vec![]));
+        launch(&mut h, &mut a);
+        for (i, (folder, map)) in [("h1pc", "dangercanyon"), ("custom", "timberland")].into_iter().enumerate() {
+            let row = format!("Custom Edition ({folder})###games-row-source-{}", ids[i]);
+            h.step(&mut a, &click(&row)).unwrap();
+            h.scene.find(&format!("{map}###content-{i}-{map}")).unwrap();
+        }
+        shot(&mut h, &mut a, &mut found, "custom-edition-folders");
+    }
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+#[test]
 fn retry_after_a_failed_check_rescans_without_installing() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("games-recheck");

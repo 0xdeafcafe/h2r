@@ -180,6 +180,7 @@ impl GamesUi {
 /// One source of the scan, with its state and its maps as cards.
 struct Src {
     s: Source,
+    name: String,
     id: String,
     mark: Mark,
     /// The installer's last error, while it stands.
@@ -239,7 +240,7 @@ impl Model {
                         item.off = Some("Install Halo 3 first");
                     }
                 }
-                sources.push(Src { s: s.clone(), id, mark, fail, items });
+                sources.push(Src { s: s.clone(), name: app.source_display_name(s), id, mark, fail, items });
             }
             unknown = found.scan.unknown.clone();
         }
@@ -311,7 +312,7 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
     let mut out = Vec::new();
     for game in [Game::Halo2, Game::Halo1, Game::Halo3] {
         for src in model.sources.iter().filter(|s| s.s.kind.game() == game) {
-            let name = library::short(src.s.kind).to_owned();
+            let name = src.name.clone();
             let file = src.s.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let state = match src.mark {
                 Mark::Failed if src.check_failed() => "Probe failed",
@@ -322,7 +323,7 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
                 pick: Pick::Source(src.id.clone()),
                 group: game.label(),
                 glyph: if src.s.path.is_file() { icon::DISC } else { icon::FOLDER },
-                tip: format!("{name} \u{b7} {file} \u{b7} {state}"),
+                tip: format!("{} \u{b7} {file} \u{b7} {state}", library::short(src.s.kind)),
                 name,
                 mark: src.mark,
                 count: src.items.len(),
@@ -539,6 +540,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
         let meta = n.to_string();
         let dim = !filter.is_empty() && e.hits == 0;
         let mut row = drawer::Row::new(&id, &e.name)
+            .title_fit(theme::fit_key)
             .glyph(e.glyph, theme::DIM)
             .meta(&meta, theme::FAINT)
             .selected(e.pick == *cur)
