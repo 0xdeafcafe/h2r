@@ -269,20 +269,68 @@ pub fn entries(
     offered: &HashMap<u32, Vec<i32>>,
     room: usize,
 ) -> (Vec<NewEntry>, Vec<String>) {
+    let (out, l, lines) = listing(store, offered, room, &[]);
+    *listed() = l;
+    (out, lines)
+}
+
+/// The store's variants the listing does not hold yet, as entries to
+/// append to the content list after the load filed the rest
+/// (docs/formats/variants/community-gametypes.md, "After sign-in"): at
+/// most `room`, their ids and description numbers after the listed
+/// ones'. Nothing is listed until [`commit_more`] takes them.
+pub fn more_entries(
+    store: &Store,
+    offered: &HashMap<u32, Vec<i32>>,
+    room: usize,
+) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
+    let now = listed().clone();
+    listing(store, offered, room, &now)
+}
+
+/// Lists [`more_entries`]' variants after the listed ones, once their
+/// entries are written for the loader.
+pub fn commit_more(more: Vec<Listed>) {
+    listed().extend(more);
+}
+
+/// Whether `l` lists the store variant `name` with record `v`: the same
+/// engine and block, and its name (with a " 2" when two share one).
+fn is_listed(l: &[Listed], name: &str, v: &GameVariant) -> bool {
+    let shown = display_name(name);
+    let stem = shown.trim_end_matches(ICON).trim_end();
+    l.iter().any(|x| {
+        x.engine == v.game_type().engine()
+            && x.block == *v.ext_block()
+            && (x.display == shown || x.display.strip_prefix(stem).is_some_and(|rest| rest.starts_with(' ')))
+    })
+}
+
+/// [`entries`] and [`more_entries`]: the store's variants that `before`
+/// does not list, numbered after it.
+fn listing(
+    store: &Store,
+    offered: &HashMap<u32, Vec<i32>>,
+    room: usize,
+    before: &[Listed],
+) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
     let mut out = Vec::new();
     let mut l: Vec<Listed> = Vec::new();
     let mut lines = Vec::new();
     for e in store.entries() {
         let name = &e.bundle.name;
-        if out.len() >= room.min(MAX_LISTED) {
+        let Ok(v) = GameVariant::from_bytes(&e.record) else {
+            continue;
+        };
+        if is_listed(before, name, &v) {
+            continue;
+        }
+        if out.len() >= room.min(MAX_LISTED.saturating_sub(before.len())) {
             lines.push(format!(
                 "game variants: {name} left out: the list is full (101 built-ins)"
             ));
             continue;
         }
-        let Ok(v) = GameVariant::from_bytes(&e.record) else {
-            continue;
-        };
         let ty = v.game_type();
         let Some(list_type) = crate::community_variants::goof_type(ty) else {
             lines.push(format!(
@@ -300,13 +348,13 @@ pub fn entries(
         };
         let mut display = display_name(name);
         let mut n = 2;
-        while l.iter().any(|x| {
+        while before.iter().chain(&l).any(|x| {
             x.display == display && GameType::from_engine(x.engine).menu_template() == ty.menu_template()
         }) {
             display = suffixed_name(name, &format!(" {n}"));
             n += 1;
         }
-        let i = out.len();
+        let i = before.len() + out.len();
         out.push(NewEntry {
             name_id: name_id(i),
             list_type,
@@ -321,8 +369,7 @@ pub fn entries(
             block: *v.ext_block(),
         });
     }
-    *listed() = l;
-    (out, lines)
+    (out, l, lines)
 }
 
 /// The retail loader builds the goof entry using a retail template. Put the
