@@ -8,7 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use forge::files::variants;
@@ -20,18 +20,25 @@ pub const LIST_WAIT: Duration = Duration::from_secs(5);
 /// How long one document may take.
 pub const DOCUMENT_WAIT: Duration = Duration::from_secs(5);
 
-static LIVE: OnceLock<Arc<live_hle::Hle>> = OnceLock::new();
+static LIVE: Mutex<Option<Arc<live_hle::Hle>>> = Mutex::new(None);
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 
 /// Gives the fetch its Live client and the data root (`<data>`, whose
 /// `map-variants/<map>/live/` holds the fetched files). With no data root
-/// there is nothing to fetch into.
+/// there is nothing to fetch into. An install with a data root (the
+/// boot's) binds its Live client over any before it; one without (a
+/// registry made only for its plan, `crate::game_variants::Bound`) only
+/// when none is bound.
 pub fn install(data_root: &std::path::Path, live: Option<&Arc<live_hle::Hle>>) {
-    if let Some(h) = live {
-        let _ = LIVE.set(Arc::clone(h));
+    let on_disk = !data_root.as_os_str().is_empty();
+    {
+        let mut bound = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        if on_disk || bound.is_none() {
+            *bound = live.cloned();
+        }
     }
-    if !data_root.as_os_str().is_empty() {
+    if on_disk {
         let _ = DATA.set(data_root.to_owned());
     }
 }
@@ -39,9 +46,19 @@ pub fn install(data_root: &std::path::Path, live: Option<&Arc<live_hle::Hle>>) {
 /// Asks Live for the signed-in player's map variants and keeps the ones
 /// `live/` lacks, on a thread of its own; one at a time.
 pub fn refresh_live() {
+    let Some(hle) = LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        return;
+    };
+    refresh_from_live(hle);
+}
+
+/// [`refresh_live`] from `hle` (the client a player signed in on,
+/// `crate::game_variants::on_sign_in`).
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), allow(unused_variables))]
+pub fn refresh_from_live(hle: Arc<live_hle::Hle>) {
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     {
-        let (Some(hle), Some(data)) = (LIVE.get().cloned(), DATA.get().cloned()) else {
+        let Some(data) = DATA.get().cloned() else {
             return;
         };
         if REFRESHING.swap(true, Ordering::SeqCst) {
