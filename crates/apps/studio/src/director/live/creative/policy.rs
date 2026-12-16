@@ -290,6 +290,34 @@ fn passage_response(d: &Design, history: &[Design], signals: [f32; 6]) -> f32 {
         + 0.12 * travel * sky
 }
 
+// The stores aisle and its bypass lower at opposite ends. Prefer an
+// earlier stretch of cover on foot and a longer view on arrival by road.
+// The opening has no stores. Its enclosed launch gives way to a longer
+// view, while a terrace, beach or alpine start favours earlier cover.
+fn stores_response(d: &Design, slot: u32, history: &[Design], signals: [f32; 6]) -> f32 {
+    let (Some(shape), Some(last)) = (d.shape, history.last()) else {
+        return 0.;
+    };
+    let Some(previous) = last.shape else {
+        return 0.;
+    };
+    let timing = f32::from(shape[2]) / 127.5 - 1.;
+    let [_, drive, explore, _, _, back] = signals;
+    let travel = 2. * drive - 1.;
+    let contrast = if slot == 1 {
+        let enclosed = last.scale == Scale::Compact && last.exit == Exit::Tunnel;
+        // Defer to measured travel once it is decisive.
+        let direction = if enclosed { 1. } else { -1. };
+        0.06 * direction * timing * (1. - travel.abs())
+    } else {
+        // A detour or return pays off with a differently placed opening.
+        // Distance stays continuous across the mid-aisle threshold.
+        let change = f32::from(shape[2].abs_diff(previous[2])) / 255.;
+        (0.10 + 0.08 * explore.max(back)) * change
+    };
+    contrast + 0.12 * travel * timing
+}
+
 static FIT: OnceLock<fit::Policy> = OnceLock::new();
 
 // At spawn travel is neutral and no objective has been visited. Reuse
@@ -367,7 +395,9 @@ fn select(
         };
         let preference = match strategy {
             Strategy::Responsive => {
-                affinity(&plan, signals) + passage_response(&plan.design, history, signals)
+                affinity(&plan, signals)
+                    + passage_response(&plan.design, history, signals)
+                    + stores_response(&plan.design, slot, history, signals)
             }
             #[cfg(test)]
             Strategy::Light => 0.3 * affinity(&plan, signals),
@@ -396,6 +426,7 @@ fn select(
         "ranking":format!("{strategy:?}"), "affinity":distance.map(|_| preference),
         "previous_task":last_task,
         "passage_response":if strategy == Strategy::Responsive { passage_response(&plan.design, history, signals) } else { 0. },
+        "stores_response":if strategy == Strategy::Responsive { stores_response(&plan.design, slot, history, signals) } else { 0. },
         "scale_bonus":if strategy == Strategy::Responsive { contrast(&plan.design, history) } else { 0. },
         "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,

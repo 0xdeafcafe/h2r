@@ -54,6 +54,15 @@ pub(super) struct Section {
 }
 
 impl Section {
+    /// The parts the layer-15 pass draws: each index and its shader's tag
+    /// name (the datum when it has none).
+    pub(super) fn drawn(&self) -> Vec<(u8, String)> {
+        self.parts
+            .iter()
+            .map(|&(part, shader, _)| (part, self.names.iter().find(|(id, _)| *id == shader).map_or_else(|| format!("{shader:#010x}"), |(_, n)| n.clone())))
+            .collect()
+    }
+
     /// Whether the part with shader `shader` is one of `hidden`'s
     /// (`sky_bodies::names_part`). Nothing else is left out: the dome, its
     /// stars and the painted clouds draw as under the original sky.

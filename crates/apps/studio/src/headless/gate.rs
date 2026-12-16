@@ -432,7 +432,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
 const NARROW_SIZES: [[f32; 2]; 2] = [[900.0, 640.0], [1280.0, 800.0]];
 
 /// A game setup page in the state the narrow check draws it in.
-fn game_setup_page(app: &mut App, page: &str) {
+pub(super) fn game_setup_page(app: &mut App, page: &str) {
     use crate::app::game_setup::SetupAction;
     use crate::app::game_setup::campaign::CampaignEdit;
     use crate::app::game_setup::skulls::SkullsEdit;

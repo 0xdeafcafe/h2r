@@ -261,11 +261,11 @@ static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
 /// (`instance_draw::request`, `image_of`). With the group come what
 /// `built_light` lights its models by, in their order, and every patch's
 /// grid by id (drawn or not: each shades the others).
-pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>) {
+pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot::instances::Instance]) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>, u8) {
     patches::consumers().set_drawn(true);
     let (mesh_rev, _state_rev, all) = patches::latest();
     if all.is_empty() {
-        return (None, Vec::new(), HashMap::new());
+        return (None, Vec::new(), HashMap::new(), 0);
     }
     let grids = all.iter().map(|p| (p.id.clone(), Arc::clone(&p.grid))).collect();
     let loads = instance_draw::loads();
@@ -282,13 +282,15 @@ pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
     let (mut group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    if group.set.bodies.is_empty() {
+        return (None, Vec::new(), grids, 0);
+    }
+    let mut inlets = 0;
     if agent::hot::region::is_incursion(running) {
         group.formation.spans = Arc::clone(&meshes.ground);
+        inlets = crate::native_water_authored::inlets::active(instances, &all);
     }
-    if group.set.bodies.is_empty() {
-        return (None, Vec::new(), grids);
-    }
-    (Some(group), items, grids)
+    (Some(group), items, grids, inlets)
 }
 
 #[cfg(test)]

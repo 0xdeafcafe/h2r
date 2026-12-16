@@ -365,6 +365,13 @@ pub struct Play {
     presence: presence::Presence,
     objects: objects::State,
     reload_copy: Option<edits::ReloadCopy>,
+    /// A reload Studio asked for and not yet seen in the World: what the
+    /// edit changed that needs it, and when it was asked
+    /// (`edits::reload_what`; the World's card, `play::recovery`).
+    reload_why: Option<(String, Instant)>,
+    /// The request the game has not answered yet, read once a frame from
+    /// the link (`Link::unanswered`).
+    unanswered: Option<(String, Duration)>,
     launch_baseline: Option<(Baseline, tag_sync::TagBaseline, raw_sync::RawBaseline)>,
     /// Blocks with entries added or removed since the baseline.
     pub reload: Vec<BlockKind>,
@@ -526,6 +533,8 @@ impl Play {
             presence: Default::default(),
             objects: objects::State::default(),
             reload_copy: None,
+            reload_why: None,
+            unanswered: None,
             launch_baseline: None,
             reload: Vec::new(),
             controller: false,
@@ -1813,6 +1822,8 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
+        // The next level's game is a first start, not the old one's reload.
+        self.reload_why = None;
     }
 
     /// A warm game's upkeep, once a frame: it goes when the map changes, the
@@ -2085,6 +2096,11 @@ impl Play {
         Self::update_shared_camera(app);
         self.update_objects(app, now);
         self.expire_move_feedback(app, now);
+        self.unanswered = self.link.as_ref().and_then(Link::unanswered);
+        // The reload is over once its level shows again.
+        if self.reload_why.is_some() && self.reload_copy.is_none() && self.picture_shown(app) {
+            self.reload_why = None;
+        }
         self.publish(app);
         self.update_presence(app, now);
     }
@@ -2379,12 +2395,7 @@ impl Play {
             },
             Conn::Lost(why) => recovery::LinkPhase::Lost(why.clone()),
         };
-        let shown = app
-            .pairing
-            .picture
-            .as_ref()
-            .and_then(|p| p.frame())
-            .is_some_and(|f| self.world_cut.shows(f.present));
+        let shown = self.picture_shown(app);
         recovery::Inputs {
             level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
             exited: app.pairing.exited.as_ref(),
@@ -2399,7 +2410,18 @@ impl Play {
             shown,
             stopped: app.pairing.run.is_stopped(app.session.map_name()),
             retrying: self.retrying.as_ref().map(|(why, at)| (why.as_str(), now.saturating_duration_since(*at))),
+            reloading: self.reload_why.as_ref().map(|(what, at)| (what.as_str(), now.saturating_duration_since(*at))),
+            unanswered: self.unanswered.as_ref().map(|(method, waited)| (method.as_str(), *waited)),
         }
+    }
+
+    /// Whether the World shows the game's newest frame of its level.
+    fn picture_shown(&self, app: &App) -> bool {
+        app.pairing
+            .picture
+            .as_ref()
+            .and_then(|p| p.frame())
+            .is_some_and(|f| self.world_cut.shows(f.present))
     }
 
     /// What `game.status` and `game.list` answer, read each frame.
@@ -2407,6 +2429,7 @@ impl Play {
         let inputs = self.recovery_inputs(app);
         let screen = recovery::state(&inputs);
         let phase = recovery::phase(&inputs, &screen);
+        app.pairing.busy = recovery::busy(&inputs);
         app.pairing.recovery = screen;
         app.pairing.phase = phase;
         if phase == recovery::Phase::Live {
@@ -2615,7 +2638,14 @@ impl Play {
                         app.pairing.possession.clear();
                     }
                     self.status_activation = activation;
+                    let was_waiting = self.world_cut.waiting();
                     self.world_cut.observe(&s.at, self.reload_copy.is_some());
+                    // The reloaded level is up: place the editor's eye in it
+                    // again (the load released the view), and the World cuts
+                    // to it once the placement answers (`world_cut::Cut::reload`).
+                    if was_waiting && self.world_cut.wants_eye() {
+                        app.pairing.view.forget();
+                    }
                     self.paused = s.at.paused;
                     self.controller = s.controller;
                     self.status = Some(s);
@@ -2713,6 +2743,7 @@ impl Play {
                         // connection from now on (`play::camera_link`).
                         if method == agent_proto_render::method::RENDER_VIEW && reply.get("reset").is_none() {
                             app.pairing.live_camera.placed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            self.world_cut.eye_placed();
                         }
                         return;
                     }

@@ -482,6 +482,28 @@ impl App {
         Ok(files)
     }
 
+    /// The files map `map` of the source's raw pointers select, as
+    /// [`Self::shown_raw_files`] has them for the shown map.
+    pub(crate) fn source_map_raw_files(&self, map: &str) -> Result<assets::ResourceFiles, String> {
+        let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+        Ok(source_raw_files(src, map))
+    }
+
+    /// Map `map` of the source opened for the game's loader (read on a
+    /// worker thread), as the Tags tool's browse opens the shown map.
+    pub(crate) fn source_native_map(&self, map: &str) -> Result<game_render::native_objects_glue::host::NativeMap, String> {
+        use game_render::native_objects_glue::host::MapReader;
+        let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+        let (path, region) = src.location(map).map_err(|e| format!("{e:#}"))?;
+        let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let reader: Box<dyn MapReader> = Box::new(std::io::BufReader::new(file));
+        match region {
+            None => ::map::Map::from_reader(reader),
+            Some((base, len)) => ::map::Map::from_region(reader, base, len),
+        }
+        .map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// Bitmap tag `id`'s image `image` at its base level, as RGBA.
     pub fn bitmap_picture(&self, id: TagId, image: usize) -> Result<Picture, String> {
         let mut map = self.open_shown_map()?;

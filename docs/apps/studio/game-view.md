@@ -610,6 +610,24 @@ reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas shows a spinner and the launch or connection
 status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
 
+A reload keeps the editor's view. The load releases the game's
+`render.view`, so the reloaded level's first frames are drawn from the
+game's own camera. When Studio places the view (the editor or free
+camera, `Play::places_view`), a reload's cut (`Cut::reload`) also waits
+for the eye:
+
+```text
+reload asked ─► level up (status) ─► render.view placed again ─► its answer ─► next status N ─► frame N+1
+                 view.forget()         (the editor camera)         Cut::eye_placed                ▲ the cut
+```
+
+A placement that never answers holds the picture `EYE_WAIT_FRAMES` (90)
+frames past the level's first at most. Playing as the Spartan, the
+level's first frame shows. The selection and the editor camera are
+Studio's, and a reload leaves both as they were. Tests:
+`studio::play::world_cut::tests::a_reload_is_first_seen_from_the_editor_camera`,
+`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`.
+
 ### Menu work at launch
 
 An editor boot into a level still has a main menu to go to (a round ends, or
@@ -744,7 +762,7 @@ otherwise                       ─> none (the picture, or the idle card)
 
 | State | The screen |
 |---|---|
-| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>` |
+| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>`. A reload Studio asked for (`Play::reload_why`) is titled `Reloading because you changed <what>…` (`Reloading the level…` with nothing pending), counts from the ask, and carries the not-answering line when the game holds a request ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
 | reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
 | waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
@@ -811,7 +829,7 @@ A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_res
 
 `game.status`' `recovery` is the same state:
 `{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
-with `starting {level, step, steps, elapsed_ms, slow, load}`, `retrying {why,
+with `starting {level, step, steps, elapsed_ms, slow, load, reload}` (`reload`: what a reload is for, `null` for a first start), `retrying {why,
 elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
 due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
 `failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
@@ -875,7 +893,8 @@ is recovered, its panic becomes the stream's error, and `Play::mirror_died`
 ends the link, so the World says `reconnecting` and the new link opens a
 new mirror.
 `game.status`' `world` gives `{phase, map, attempt, host, reason, stopped,
-run, first_failure}`.
+run, first_failure, busy}` (`busy`: `{method, elapsed_ms, why}` while the
+game holds a request, [A slow game is waited for](#a-slow-game-is-waited-for)).
 
 ### Runs and the first failure
 
@@ -1073,6 +1092,35 @@ link survives it (`play/link_watch.rs`):
 The link's `state` is `waiting` (`LinkState::Waiting`) and the World's
 `recovery` is `waiting {why, elapsed_ms, load}`. Tests:
 `studio::play::link_watch::tests`.
+
+**A game that stops answering says so.** The link's thread makes one
+request at a time, its status polls included, so a game that holds one
+(a level load, a structure activation for a collision commit, an edit
+waiting for a tick) leaves the World's picture still. The request in the
+socket and its start are `Link::unanswered`. Held for 2 s
+(`recovery::UNANSWERED`), the World says so (`recovery::busy`):
+
+| Where | What it shows |
+|---|---|
+| over the live picture | one line along its top, `The game hasn't answered for 4 s: <why>` (`ui::play::recovery::busy`) |
+| on the reload card | `The game hasn't answered for 4 s` under the steps, the title already saying why (`Busy::short`, `Screen::busy`) |
+| `game.status` | `world.busy {method, elapsed_ms, why}` |
+
+| The game is doing | `why` |
+|---|---|
+| a reload Studio asked for | `it is reloading the level because you changed <what>` |
+| a level load (its status said so) | `it is loading the level (<load line>)` |
+| `map.reload` | `it is reloading the level` |
+| `edit.collision.commit` | `it is rebuilding the level's collision for your edit (a structure activation)` |
+| `edit.batch`, `world.placement.edit` | `its game thread has not reached a tick to apply your edit (<method>)` |
+| `session.status` | `it does not answer its status: its game thread may be stalled` |
+| any other | `it is still working on <method>` |
+
+Tests: `studio::play::link::tests::a_request_the_game_holds_is_unanswered_until_it_answers`,
+`studio::play::recovery::tests::a_request_left_unanswered_says_the_game_is_busy_and_why`,
+`studio::ui::play::recovery::tests::the_reload_card_and_the_busy_line_fit_the_world`
+(1440 × 900 and 1100 × 760; with `H2_STUDIO_SHOT_DIR` set it writes each
+as a PNG through `Headless::shot`).
 
 ### Input
 

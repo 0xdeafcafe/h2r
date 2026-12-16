@@ -72,6 +72,27 @@ runs captures and rewards. Studio opens the earned gates.
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first.
 
+In native play, Studio sends an optional `guide_walk` from the destination
+checks in [place/check.rs](../../../crates/apps/studio/src/director/live/place/check.rs).
+Both walks start at the yard and must pass in both directions.
+
+| Task | Checked route used for guidance |
+|---|---|
+| Recover | `checks.intel_route` turns at the loading door and follows the start of `checks.stores_walk` between the bulkheads to the intel. |
+| Sweep on a compact site | `checks.dispatch_walk` takes the short ramp beside dispatch to the upper deck. |
+| Sweep on a wide site or Extract | No `guide_walk`. The usual objective markers apply. |
+
+The host checks the route against the objective and deck coordinates.
+The [objective HUD](../../../crates/extensions/game/src/agent_methods/incursion/objective.rs)
+points to the yard on the central approach. Within 1.5 world units of
+the walk it shows the next turn, advancing when the player gets within
+0.55 units or passes the turn. The road centreline also leads to the first turn.
+
+On the final leg or away from the walk on a
+flank or the original ramp, the marker points to the destination.
+Defender cleanup and delivery keep their own markers. The native squad
+still uses the original ramp and its bound walk.
+
 A living player
 on either fork activates the encounter 12 world units before the Marine
 on foot or 44 in a vehicle. Both distances are measured
@@ -168,6 +189,30 @@ a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
 pass a shingle beach. These are terrain and structure profiles using
 the existing materials. The beach has no simulated water.
 
+The [terrain profile](../../../crates/apps/studio/src/director/live/place/ground.rs)
+changes both the near shelf and the far ridge at a destination.
+Freight has staggered cliffs and a rock overhang on the low road when
+`shape[7]` is below 170. Landing has stepped terraces and two projecting
+wings above dispatch. Shore leaves the deck open across a winding channel
+under the pier, with a single headland on the opposite bank.
+
+The channel uses a rendered water surface at zero elevation. The pier
+and its published terrain select the bank. Water adds no swimming or
+vehicle physics. The banks and bed use ordinary terrain collision.
+
+The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs)
+keeps the radio and deck controls on an older structure. Tents, service
+yards and cranes belong to unshaped fixtures. The opening lookout keeps
+its radio when the Director chooses the facility or terrace.
+
+The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+searches both banks for dry ground off the routes. Groups of cedar and
+alder can occupy separate ledges, up to ten trees per place.
+It uses the starter's retained scenery and keeps acknowledged objects
+for the return trip. The trace records placement, unavailability
+and cleanup. An ambiguous spawn reply stops further planting until the
+next run and can leave an unidentified tree until map teardown.
+
 Studio checks
 the spawn, routes and join before publishing. The opening counts as
 history for the first destination. Later draws use published destinations.
@@ -178,8 +223,9 @@ The offline `opening` report includes the design, scores and rejected tries.
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage response. Distance and affinity are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage and stores responses. Distance and affinity are null without a previous shaped design. |
 | `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
+| `stores_response` | The portion of affinity that scores where the stores aisle ceiling drops. It contributes zero without shape values for both designs. |
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
@@ -200,6 +246,22 @@ projecting tunnel rib, it favours a wider approach. On a wide approach,
 exploring on foot increases the preference for a low tunnel at the exit.
 Driving favours headroom and longer openings, while revisiting favours
 daylight farther around the turn.
+
+In [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
+`shape[2]` moves the low ceiling along the main aisle. The bypass narrows
+overhead at the opposite end. The low stretch runs for 8 world units on
+compact sites and 5 on wide sites. `shape[7]` sets the underside between
+1.92 and 2.10 units above the yard.
+
+The [ranker](../../../crates/apps/studio/src/director/live/creative/policy.rs)
+favours earlier cover on foot and a longer opening view when driving.
+With a neutral travel signal, the first destination favours a longer
+view after a facility and earlier cover after an outdoor start.
+
+Later
+destinations favour moving the low stretch relative to the last site.
+Exploration on foot or a qualified return increases that preference.
+The score ranks whole proposals, so consecutive sites can still match.
 
 Studio fits a local 31 → 32 → 22 network once from synthetic design
 examples. Its inputs combine six player signals, eleven seeded values

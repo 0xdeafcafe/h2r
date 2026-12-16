@@ -96,6 +96,8 @@ struct Plan {
     reward_room: bool,
     #[serde(default)]
     intel: Option<Point>,
+    #[serde(default)]
+    guide_walk: Option<Vec<Point>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -181,6 +183,8 @@ impl Plan {
         }
         if let Some(intent) = self.native {
             intent.check(self)?;
+        } else if self.guide_walk.is_some() {
+            return Err(invalid("guide_walk requires native crews"));
         }
         if (self.native.is_none() && !(1..=4).contains(&self.squad_size)) || self.arrivals.len() > 4 {
             return Err(invalid(

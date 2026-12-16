@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
 mod exploration;
+mod scenery;
 
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
@@ -500,6 +501,7 @@ fn open_portal(
 }
 
 struct Run {
+    scenery: Option<scenery::Grove>,
     epoch: u64,
     pacing: Pacing,
     reward_room: bool,
@@ -536,6 +538,7 @@ impl Run {
             (place::canyon()?, None)
         };
         Ok(Self {
+            scenery: None,
             epoch,
             pacing: Pacing::Hold,
             reward_room: false,
@@ -1133,6 +1136,7 @@ impl Run {
             .as_u64()
             .ok_or("region receipt has no map tick")?;
         self.watch.event(opened, "destination_open");
+        self.plant(shared);
         // Traversal still checks the walking path and plays the full objective.
         // Only the historical opposing-bot pilot needs arrival positions.
         let arrivals = if self.traversal {
@@ -1158,8 +1162,14 @@ impl Run {
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1],"formation":layout});
+            let checks = &self.place.report["checks"];
             if plan.sequence == super::gate::Sequence::Relay {
                 request["intel"] = json!(self.place.stores_point());
+                request["guide_walk"] = checks["intel_route"].clone();
+            } else if plan.sequence == super::gate::Sequence::Single
+                && checks["dispatch_walk"].is_array()
+            {
+                request["guide_walk"] = checks["dispatch_walk"].clone();
             }
             if self.reward_room {
                 request["reward_room"] = json!(true);
@@ -1243,6 +1253,7 @@ pub(super) fn drive(
     shared: &Shared,
     config: &Config,
     tx: SyncSender<()>,
+    scenery_endpoint: Option<&agent_proto::Endpoint>,
 ) -> Result<(), String> {
     if config.neural_seed.is_some() && (!config.traversal || config.observe_only || config.scripted)
     {
@@ -1325,6 +1336,10 @@ pub(super) fn drive(
             return Ok(());
         }
         driver::start(link, epoch)?;
+        if let Some(endpoint) = scenery_endpoint {
+            run.scenery = scenery::Grove::connect(endpoint, shared);
+            run.plant(shared);
+        }
         if run.native {
             trace_pools(link, shared, 0, "opening");
         }
@@ -1332,7 +1347,11 @@ pub(super) fn drive(
     let result = run.play(link, shared, config, &tx, first.tick);
     // Retry an unconfirmed handover even if the new region has no encounter.
     let previous = run.live().then_some(run.index);
-    if let Err(error) = run.retire(link, shared, previous) {
+    let retired = run.retire(link, shared, previous);
+    if let (Some(grove), Some(endpoint)) = (run.scenery, scenery_endpoint) {
+        grove.clear(shared, epoch, endpoint);
+    }
+    if let Err(error) = retired {
         return Err(match result {
             Err(cause) if cause != error => format!("{cause}. Cleanup failed: {error}"),
             Err(cause) => cause,

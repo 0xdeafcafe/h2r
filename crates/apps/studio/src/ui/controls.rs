@@ -1191,7 +1191,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")) {
+        && !d.label.contains("###here-tabs-")
+        // So are the Imports page's: Halo 1 and Halo 3.
+        && !d.label.contains("###imports-game-")) {
         let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
         if n.is_empty() {
             continue;

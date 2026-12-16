@@ -42,6 +42,10 @@ POST /v1/game-types/h2variant {source, modules, preset}
 | `GET /v1/game-types/{hash}/presets/{name}/h2variant` | a read | the preset's `.h2variant` (`application/json`, an attachment named after the preset), of a published game type or a built-in |
 | `GET /v1/game-types?author=` | a read; a `read` bearer names the caller | `{items: [...]}`, the author's game types newest first, each with its `presets` and `visibility`; `author` is a gamertag or xuid |
 
+- From a terminal, `h2 rules publish FILE [--unlisted] [--server URL]
+  [--as GAMERTAG]` makes this publish as a local account, and `h2 rules
+  unpublish HASH` the delete
+  ([rules-engine-security.md](../../../formats/rules/rules-engine-security.md)).
 - A publish is `{source, modules?, visibility?}`: `modules` maps each file the source
   `use`s to its text, with the source at most 256 KiB in all (413 over
   it), and `visibility` is `public` (the default) or `unlisted`; an

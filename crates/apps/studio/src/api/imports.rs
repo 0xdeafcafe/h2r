@@ -50,7 +50,7 @@ impl Provider for ImportsApi {
                 m::IMPORTS_VIEW,
                 "The Imports page, a page of the strip (Content > Imports...): `open` brings it to the front (opening it in the strip the first time) or closes it, `game` picks its game, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log beside the list. Answers the page's state (`open`: it is the page in front)",
                 r#"{"open?":"boolean","game?":"halo1|halo3|evolved","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
-                r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null"}"#,
+                r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null","mode":"overview|map|log"}"#,
                 r#"{"open":true,"game":"halo3"}"#,
             ),
         ]
@@ -164,8 +164,9 @@ fn view(app: &mut App, p: &P) -> Reply {
         app.imports.log = None;
     }
     let game = h1_store::key::Game::all().get(app.imports.tab).map_or("halo1", |g| g.dir());
+    let mode = if app.imports.picked.is_none() { "overview" } else if app.imports.log.is_some() { "log" } else { "map" };
     Ok(json!({
         "open": app.imports_visible(), "game": game, "problems": app.imports.only_problems,
-        "query": app.imports.query, "map": app.imports.picked,
+        "query": app.imports.query, "map": app.imports.picked, "mode": mode,
     }))
 }

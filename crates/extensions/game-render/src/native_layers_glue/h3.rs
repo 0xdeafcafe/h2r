@@ -94,6 +94,7 @@ impl Stage for H3TransparentStage {
 /// lake mirrors before it (`native_render::frame_graph::lake`).
 pub(crate) struct H3WaterStage {
     pub ready: Arc<Ready>,
+    pub inlets: Option<u8>,
 }
 
 /// The water's animation clock: game time, the tick the frame noted
@@ -152,7 +153,9 @@ impl Stage for H3WaterStage {
         let drawn = if self.ready.uses_h3_water_pack {
             h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
         } else {
-            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|_| true)
+            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|b| {
+                self.inlets.is_none_or(|mask| crate::native_water_authored::inlets::visible(mask, b))
+            })
         };
         let Some((draws, commands)) = drawn else {
             return nothing();

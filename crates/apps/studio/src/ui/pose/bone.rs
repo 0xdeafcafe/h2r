@@ -32,7 +32,7 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gp
     match app.pose.panels.right {
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
-            controls::card(ui, "##pose-stage-card", controls::CardHead::new("Stage"), || stage_look(ui, app));
+            background_card(ui, app, st);
             lighting_card(ui, app, st, gpu);
         }
     }
@@ -213,19 +213,6 @@ fn whole_pose(ui: &Ui, app: &mut App) {
         Some(_) => mirror_pose(app),
         None => {}
     }
-}
-
-/// The stage's backdrop.
-pub(super) fn stage_look(ui: &Ui, app: &mut App) {
-    let column = controls::field_column(ui, &[("Backdrop", "")]);
-    controls::field_row(ui, "Backdrop", "", column, |_| {
-        let at = Backdrop::ALL.iter().position(|b| *b == app.pose.backdrop).unwrap_or(0);
-        let labels: Vec<&str> = Backdrop::ALL.iter().map(|b| b.label()).collect();
-        if let Some(i) = controls::segmented(ui, &labels, "pose-backdrop", at) {
-            app.pose.backdrop = Backdrop::ALL[i];
-        }
-        ui.set_item_tooltip("What the character stands against");
-    });
 }
 
 /// The selected bone: its parent, its turn as three dials, its move as

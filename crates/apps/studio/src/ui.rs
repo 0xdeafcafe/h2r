@@ -347,6 +347,12 @@ impl Studio {
         self.pose.game_picture(ctx)
     }
 
+    /// The Pose stage's Sky line: its sky loading or why it did not.
+    #[cfg(test)]
+    pub(crate) fn pose_sky_line(&self) -> Option<&str> {
+        self.pose.sky_line()
+    }
+
     /// The fonts the shell pushes.
     pub(crate) fn fonts(&self) -> Fonts {
         self.fonts
