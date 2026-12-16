@@ -17,7 +17,7 @@ POST /v1/game-types {source, modules, visibility}
   |                                        one game type, by IR hash
   |                                        (presets are not in the IR)
   +-- GET /v1/game-types/{hash}            source, modules, presets as variants
-  +-- GET /v1/game-types/{hash}/ir         the blob the game loads
+  +-- GET /v1/game-types/{hash}/h2variant  its own variant (from_script)
   +-- GET /v1/game-types/{hash}/presets/{name}/h2variant
   |                                        a preset's variant (from_preset)
   +-- DELETE /v1/game-types/{hash}         its author takes it down, presets too
@@ -38,7 +38,7 @@ POST /v1/game-types/h2variant {source, modules, preset}
 | `POST /v1/game-types` | an account's token, `lxm: content.write` | 201 `{ok, saved: true, script}` for a new hash; 200 `{saved: true, script}` when its author publishes it again with another file or visibility; 200 `{saved: false, script}` when nothing changed |
 | `GET /v1/game-types/{hash}` | a read | `{hash, name, version, author, gamertag, saved_at, position, presets, visibility, source, modules?, eligible, variants}`, unlisted ones too |
 | `DELETE /v1/game-types/{hash}` | `content.write`, its author or an admin | `{ok: true, hash}` |
-| `GET /v1/game-types/{hash}/ir` | a read | the IR blob (`application/octet-stream`, immutable), compiled again from the saved source and modules |
+| `GET /v1/game-types/{hash}/h2variant` | a read | the script's own variant as a `.h2variant` (`application/json`, an attachment named after the script), of a published game type or a built-in; the game fetches it for a game type with no presets |
 | `GET /v1/game-types/{hash}/presets/{name}/h2variant` | a read | the preset's `.h2variant` (`application/json`, an attachment named after the preset), of a published game type or a built-in |
 | `GET /v1/game-types?author=` | a read; a `read` bearer names the caller | `{items: [...]}`, the author's game types newest first, each with its `presets` and `visibility`; `author` is a gamertag or xuid |
 
@@ -226,7 +226,10 @@ POST /v1/game-types/h2variant {source, modules, preset}
   script with its source and modules, and the game type's author written
   in (none for a built-in). Its `name` in the path matches regardless of
   case; a game type with no such preset is 404. It is not cached, as its
-  author may publish other presets.
+  author may publish other presets. `GET /v1/game-types/{hash}/h2variant`
+  is the script's own variant made the same way
+  (`variants::portable::from_script`, default options, the author
+  written in).
 - `POST /v1/game-types/h2variant` takes `{source, modules?, preset?}`
   and makes the file a published game type would give, with no author:
   the preset named `preset` (any case; 400 when the file has none of
@@ -243,7 +246,8 @@ A game variant is a whole version-2 `.h2variant` file
 name, description, author, the 0x130-byte record and, when the record
 names a rules script, the script's IR and source. On Live every game
 variant is a preset of a published game type: Live keeps no variant of
-its own, and derives each preset's file when it is read ([Game
+its own, and derives each preset's file (and a game type's own variant)
+when it is read ([Game
 types](#game-types)).
 
 ```text
@@ -265,11 +269,11 @@ a game type (rules-<hash>)          its variants
 | a file without publishing | `POST /v1/game-types/h2variant` |
 
 - A player's page lists their game types and each one's presets under
-  Game Types ([web-app-pages.md](../../web/web-app-pages.md#game-variants)).
+  Game Types ([web-app-pages.md](../../web/web-app-pages.md#game-types)).
 - The game's custom-game list reads the signed-in account's game types
   (`GET /v1/game-types?author=<xuid>` with a `read` token, so its
-  unlisted ones too) and each preset's file (`live-hle`'s
-  `game_variants`; [rules-engine.md, "Live game variants in the
+  unlisted ones too) and each preset's file, or the own variant of a game
+  type with no presets (`live-hle`'s `game_variants`; [rules-engine.md, "Live game variants in the
   game"](../../../formats/rules/rules-engine.md#live-game-variants-in-the-game)).
 - A preset's name follows the variant name rules (1 to 31 characters,
   no `|`) and its `about` is at most 150 characters

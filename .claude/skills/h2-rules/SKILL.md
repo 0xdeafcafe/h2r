@@ -297,7 +297,7 @@ client address, refilled at 2 a second (429 past it).
 | `GET /v1/game-types/builtin` | read | `{items: [{name, engine, source, hash, example, key?}]}`: the engine ports, then the examples (`example: true`, `engine` their record's engine) |
 | `POST /v1/game-types/h2variant` `{source, modules?, preset?}` | none | `{id, file_name, bundle}`: a preset's `.h2variant` (or the script's own variant), unpublished |
 | `POST /v1/game-types` `{source, modules?, visibility?}` | token, `content.write` | publishes a game type whose check is `ok`, with its presets (its variants); `public` (default) or `unlisted`; 201 new, 200 when its author publishes it again with other presets or visibility, `saved: false` when nothing changed |
-| `GET /v1/game-types/{hash}`, `/{hash}/ir`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with each preset as a variant in words (`variants`) and `eligible`, the blob, a preset's `.h2variant`, an author's list (unlisted ones to the author's `read` token) |
+| `GET /v1/game-types/{hash}`, `/{hash}/h2variant`, `/{hash}/presets/{name}/h2variant`, `GET /v1/game-types?author=` | read | the source with each preset as a variant in words (`variants`) and `eligible`, the script's own `.h2variant`, a preset's `.h2variant`, an author's list (unlisted ones to the author's `read` token) |
 | `DELETE /v1/game-types/{hash}` | token, `content.write`; its author or an admin | takes the game type down, its presets' files with it |
 
 Live's run scenario is `{players: [{slot, team, lives, unit}], teams,

@@ -381,12 +381,16 @@ async fn flow(timers: Timers) {
         assert_eq!(r.json()["source"], rules::builtin::SLAYER);
         assert_eq!(r.json()["name"], "Slayer");
 
-        let r = h.get(&format!("/v1/game-types/{hash}/ir")).await;
-        assert_eq!(r.status, StatusCode::OK);
-        assert_eq!(
-            r.body,
-            rules::compile(rules::builtin::SLAYER).unwrap().encode()
-        );
+        // Its own variant: the script's record, named by it, its author in.
+        let r = h.get(&format!("/v1/game-types/{hash}/h2variant")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+        assert!(r.headers["content-disposition"].to_str().unwrap().contains("Slayer.h2variant"));
+        let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
+        let ir = rules::compile(rules::builtin::SLAYER).unwrap();
+        let mut want = variants::portable::from_script(&ir, Some(rules::builtin::SLAYER), &[]).unwrap();
+        want.author = Some(variants::portable::Author { xuid: me.xuid.to_string(), gamertag: "Scripter".into() });
+        assert_eq!(b, want);
+        assert_eq!(h.get(&format!("/v1/game-types/{hash}/ir")).await.status, StatusCode::NOT_FOUND);
 
         for author in ["Scripter".to_string(), me.xuid.to_string()] {
             let r = h.get(&format!("/v1/game-types?author={author}")).await;
@@ -642,10 +646,11 @@ async fn a_game_types_presets_are_variants_its_author_publishes_again() {
         assert_eq!(r.json()["presets"], json!(["Pro", "Quick"]));
         let r = h.get(&format!("/v1/game-types/{hash}/presets/Quick/h2variant")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.error());
-        let r = h.get(&format!("/v1/game-types/{split}/ir")).await;
+        let r = h.get(&format!("/v1/game-types/{split}/h2variant")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.error());
-        let read = |n: &str| (n == "waves.rules").then(|| waves.to_string());
-        assert_eq!(r.body, rules::lang::compile_files("x.rules", main, &read).unwrap().encode());
+        let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
+        assert_eq!(b.name, "Split");
+        assert_eq!(b.script.as_ref().unwrap().modules["waves.rules"], waves);
         let r = h.get(&format!("/v1/game-types/{split}/presets/Two/h2variant")).await;
         assert_eq!(r.status, StatusCode::OK, "{}", r.error());
         let b = variants::portable::read(std::str::from_utf8(&r.body).unwrap()).unwrap();
@@ -710,7 +715,7 @@ async fn visibility_and_delete(timers: Timers) {
     assert_eq!(r.json(), json!({"ok": true, "hash": hash}));
     assert_eq!(delete(&h, Some(&me), &hash).await.status, StatusCode::NOT_FOUND);
     for h in [&h, &start_with(store.clone(), live_server::Policy::default(), timers).await] {
-        for path in ["", "/ir", "/presets/Pro/h2variant"] {
+        for path in ["", "/h2variant", "/presets/Pro/h2variant"] {
             let r = h.get(&format!("/v1/game-types/{hash}{path}")).await;
             assert_eq!(r.status, StatusCode::NOT_FOUND, "{path}");
         }
