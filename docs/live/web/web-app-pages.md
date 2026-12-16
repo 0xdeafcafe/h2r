@@ -121,20 +121,24 @@ The mock serves
 invented pack metadata and member artwork.
 [Admin screenshot review](../live-server/admin/live-admin-moderation.md#screenshot-review)
 
-### Game variants
+### Game types
 
-A player's page lists the game variants they've published, the public
-ones, under **Game Types** (name, game type, "scripted: <script>" when
-it has one, date). Each links to its page (`statsPath("/variants/:id")`,
-`web/src/stats/Variant.tsx`): name, description, author, game type, the
-server's settings summary, the script with a link that opens it
-read-only in the workbench (`statsPath("/rules")?script=<hash>`), the
-`.h2variant` download and, for its author, Delete. The workbench's
-**Make a game variant** and **My Game Types** tab are in
+A player's page lists the game types they've published, the public
+ones, under **Game Types**: name, how many presets, date, and each
+preset's name as a link to its `.h2variant`. Each game type links to
+its page (`statsPath("/game-types/:hash")`, `web/src/stats/GameType.tsx`):
+name, author, date, visibility, where its variants may play
+(`eligible`: Custom games, Matchmaking playlists, Ranked playlists),
+the script (version, hash, base game type, who scores, Quick Options)
+with a link that opens it read-only in the workbench
+(`statsPath("/rules")?script=<hash>`), each preset with its about, its
+settings in words and its `.h2variant`, and, for its author, Delete.
+The workbench's presets and **My Game Types** tab are in
 [rules-engine.md, "Workbench"](../../formats/rules/rules-engine.md#workbench); the
-routes are [live-api.md, "Game variants"](../live-server/api/live-api-rules.md#game-variants),
-the pure half `web/src/lib/variants.ts`. The mock (`mock/variants.ts`)
-serves every route in memory and seeds two variants for Sneaky Pete.
+routes are [live-api-rules.md, "Game types"](../live-server/api/live-api-rules.md#game-types),
+the pure half `web/src/lib/gameTypes.ts`. The mock (`mock/gameTypes.ts`)
+serves every route in memory and seeds two game types for Sneaky Pete,
+one public with two presets and one unlisted.
 
 ### Game type scripts
 
@@ -142,21 +146,23 @@ The Game Types page (`statsPath("/rules")`, `web/src/stats/Rules.tsx`
 and `RulesTest.tsx`, the pure half `web/src/lib/rules.ts`) is the
 workbench for the rules engine's scripts; what the server does for it is
 in [rules-engine.md, "Workbench"](../../formats/rules/rules-engine.md#workbench).
-The page has one row of tabs, **Workbench**, **My Scripts** and **My
-Game Types**, and no side menu. While it is shown the stats column is
+The page has one row of tabs, **Workbench** and **My Game Types**, and
+no side menu. While it is shown the stats column is
 1240 px wide rather than 902 (`styles/rules.css`), and under 1100 px
 every part stacks.
 
 The Workbench tab, top to bottom:
 
-- **The bar.** Start from (a blank starter, a built-in or a saved
-  script), Save (a sign-in link when signed out), Make a game variant,
-  and the check's state: "Verifies", the script's name, its short hash
-  and "saved" when the server has it, or the number of problems. A
-  button that is off says why in its tooltip and in the line under the
-  bar ("Save and Make a game variant are off. Fix the 2 problems in the
-  script first."); the reasons are `saveBlocked`, `variantBlocked` and
-  `whyOff` in `rules.ts`.
+- **The bar.** Start from (a blank starter, a built-in or one of your
+  game types), Save with its visibility (Public or Unlisted; a sign-in
+  link when signed out), Add a preset, and the check's state:
+  "Verifies", the script's name, its short hash and "published" (a link
+  to its page; "edited since" when the editor no longer holds what was
+  published) when it is one of your game types, or the number of
+  problems. A button that is off says why in its tooltip and in the
+  line under the bar ("Save and Add a preset are off. Fix the 2 problems
+  in the script first."); the reasons are `saveBlocked`, `fileBlocked`
+  and `whyOff` in `rules.ts`.
 - **The script.** The Insert menus, the Monaco editor
   (`stats/RulesEditor.tsx`) and its shortcut line (quick fixes,
   rename, format, definition, references, outline). A read-only script
@@ -167,8 +173,26 @@ The Workbench tab, top to bottom:
   label the script declares: its map text, its kind in words ("a set of
   zones, numbered") and the requirement in Forge's words, or "The script
   declares no labels: any map will do." **Budget** has the
-  meters and each handler's worst case, and **Capabilities** the
-  lobby's words. The page checks as you type.
+  meters and each handler's worst case, **Settings** the `settings`
+  block each preset starts from, **Presets** the file's `preset` blocks
+  (below), and **Capabilities** the lobby's words. The page checks as
+  you type.
+- **Presets.** The panel lists "No preset" (the script's own variant)
+  and each `preset` block of the source (`presetBlocks` in
+  `lib/gameTypes.ts`), its name a link to its place in the editor, with
+  **Download** and **Remove** (off while the script is read-only).
+  Download is the published game type's link
+  (`/v1/game-types/{hash}/presets/{name}/h2variant`) while the editor
+  holds what was last opened or published, else
+  `POST /v1/game-types/h2variant` of the editor's source. **Add a
+  preset** opens a dialog: a name (1 to 31 characters, no `|`, none the
+  file holds in any case: `presetNameProblem`), an about (at most 150
+  characters) and an input for each option the check lists. It shows
+  the block it writes (`optionPreset`, `renderPreset`: the options set
+  off their defaults) and **Add to script** splices it in after the
+  last preset (`splicePreset`, as `rules::preset::splice` does); the
+  check then reads it. **Download .h2variant** makes the new preset's
+  file without adding it.
 - **Test.** No form: the server makes the matches up
   (`POST /v1/game-types/simulate`). One strip sets them up (`SimStrip`): the
   players, 2 to 16, as a slider with a stepper; team play; and the seed
@@ -220,11 +244,13 @@ check asks again after three seconds.
 A server whose rules routes
 answer 404 gets one notice, "This Live server doesn't have the script
 tools yet", with **Ask the server again**; the draft is still kept in
-the browser, the editor completes plain words, and Save, Make a game
-variant and the test are off.
+the browser, the editor completes plain words, and Save, Add a preset,
+the preset files and the test are off.
 
-Signed out, everything but Save, Publish and the two list tabs works.
-`?script=<hash>` opens a saved or built-in script read-only. The mock
+Signed out, everything but Save and My Game Types works.
+`?script=<hash>` opens a published or built-in game type read-only; one
+of your own opened from My Game Types or Start from is editable, and
+Save publishes it again (its presets and visibility). The mock
 (`mock/rules.ts`) answers every route from a few text checks, and makes
 its matches from seeded random kills to ten points or two minutes. It
 reads a script's `label` lines for the check's `labels` and `minimal`,

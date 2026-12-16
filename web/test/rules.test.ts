@@ -9,22 +9,17 @@
 
 import { describe, expect, test } from "bun:test";
 import {
-  CONTENT_WRITE, DRAFT_KEY, INDENT, MAX_SEED, SIM_MATCHES, SPAWNED_BASE, TOOLS_MISSING, UNIT_BASE, buildScenario, checkRules,
+  DRAFT_KEY, INDENT, MAX_SEED, SIM_MATCHES, SPAWNED_BASE, TOOLS_MISSING, UNIT_BASE, buildScenario, checkRules,
   defaultScenario, defaultSetup, describeEvent, draftOfWire, endLabel, explainFailure, faultLabel, formatCall, gutter, lineAt,
-  loadDraft, meter, moveEvent, neighbourSeed, newEvent, nextEventTick, nextSlot, objectName, ofMatches, offsetOf, parseBuiltins, parseCheck, quickRows, fetchScriptView,
+  loadDraft, meter, moveEvent, neighbourSeed, newEvent, nextEventTick, nextSlot, objectName, ofMatches, offsetOf, parseBuiltins, parseCheck, quickRows,
   parseSetup, parseSim, parseTickTime, parseTrace, problemCount, problemPlace, rerolled, runBlocked, runFailed, runRules,
-  saveBlocked, saveDraft, saveRules, scenarioProblems, shortTime, signed, simFailed, simRequest, simWarnings, simulateRules,
-  sortEvents, standings, tabKey, teamStandings, tickTime, timeline, toolsAfter, traceLines, variantBlocked, whyOff, winnerName,
+  saveBlocked, saveDraft, scenarioProblems, shortTime, signed, simFailed, simRequest, simWarnings, simulateRules,
+  sortEvents, standings, tabKey, teamStandings, tickTime, timeline, toolsAfter, traceLines, fileBlocked, whyOff, winnerName,
   wireEvent, withEvent, type CheckResult, type Gate, type ScenarioDraft, type SimResult, type Trace,
   mapGroups, mapInPlay, mapShort, newThing, parseScenario, thingChoices, thingName, thingsOfMinimal, withNeeds,
   type LabelLine, type MapThing, type RunFailed, type ScenarioObject,
 } from "../src/lib/rules";
 import { ApiError } from "../src/api/http";
-import type { LocalAccount } from "../src/state/account";
-import { parseJws } from "../src/state/verify";
-
-const RFC = { d: "nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", x: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", kid: "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k" };
-const me = (): LocalAccount => ({ xuid: "0009000000000042", gamertag: "afr", id: "acct:0009000000000042@localhost", server: "http://127.0.0.1:8074", server_id: "localhost", kid: RFC.kid, key: RFC.d, x: RFC.x });
 
 function recorder(reply: (url: string, init: RequestInit) => Response) {
   const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -366,31 +361,6 @@ describe("failures in words", () => {
   });
 });
 
-describe("a variant page's script view", () => {
-  const HASH = "ab".repeat(32);
-  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  const checked = { ok: true, errors: [], scoring: "carrier", quick: [{ kind: "setting", name: "score_limit", label: "Score to Win" }] };
-
-  test("a built-in is read from the built-in list and checked", async () => {
-    const urls: string[] = [];
-    const f = (async (url: string) => {
-      urls.push(url);
-      if (url.endsWith(`/game-types/${HASH}`)) return reply({ error: "not_found", message: "no such script" }, 404);
-      if (url.endsWith("/game-types/builtin")) return reply({ items: [{ name: "Duel", engine: 2, source: SRC, hash: HASH, example: false }] });
-      return reply(checked);
-    }) as unknown as typeof fetch;
-    const v = await fetchScriptView("/v1", HASH, f);
-    expect(v?.scoring).toBe("carrier");
-    expect(v?.quick.map((q) => q.name)).toEqual(["score_limit"]);
-    expect(urls.at(-1)).toBe("/v1/game-types/check");
-  });
-
-  test("a hash the server has no script for is null", async () => {
-    const f = (async (url: string) => (url.endsWith("/game-types/builtin") ? reply({ items: [] }) : reply({ error: "not_found", message: "x" }, 404))) as unknown as typeof fetch;
-    expect(await fetchScriptView("/v1", HASH, f)).toBeNull();
-  });
-});
-
 describe("why a button is off", () => {
   const ok: CheckResult = { ok: true, hash: "ab".repeat(32), name: "Test", version: 1, errors: [], warnings: [], report: null, options: [], carrier: null, scoring: null, about: "", settings: [], quick: [] };
   const bad: CheckResult = { ...ok, ok: false, hash: null, errors: [{ line: 1, col: 1, message: "x" }, { line: 2, col: 1, message: "y" }] };
@@ -398,7 +368,7 @@ describe("why a button is off", () => {
 
   test("nothing is off for a script that verifies", () => {
     expect(saveBlocked(gate())).toBeNull();
-    expect(variantBlocked(gate())).toBeNull();
+    expect(fileBlocked(gate())).toBeNull();
     expect(runBlocked(gate(), [])).toBeNull();
   });
 
@@ -408,19 +378,20 @@ describe("why a button is off", () => {
     expect(saveBlocked(gate({ check: null }))).toBe("The script is still being checked.");
     expect(saveBlocked(gate({ locked: true }))).toContain("read-only");
     expect(saveBlocked(gate({ tools: "missing", check: null, locked: true }))).toBe(TOOLS_MISSING);
-    expect(variantBlocked(gate({ tools: "down", check: null }))).toBe("The Live server isn't answering.");
-    // A read-only script can still be made into a variant and run.
-    expect(variantBlocked(gate({ locked: true }))).toBeNull();
-    expect(variantBlocked(gate({ check: { ...ok, hash: null } }))).toContain("no hash");
+    expect(fileBlocked(gate({ tools: "down", check: null }))).toBe("The Live server isn't answering.");
+    // A read-only script's presets still download and it still runs; it
+    // takes no new preset.
+    expect(fileBlocked(gate({ locked: true }))).toBeNull();
+    expect(fileBlocked(gate({ check: { ...ok, hash: null } }))).toContain("no hash");
     expect(runBlocked(gate(), ["two players share a slot"])).toBe("Fix the 1 problem in the scenario first.");
     expect(runBlocked(gate({ check: bad }), ["two players share a slot"])).toBe("Fix the 2 problems in the script first.");
     expect(problemCount(1)).toBe("1 problem");
   });
 
   test("buttons with one reason are named together", () => {
-    expect(whyOff([["Save", null], ["Make a game variant", null]])).toEqual([]);
-    expect(whyOff([["Save", "Fix it."], ["Make a game variant", "Fix it."]])).toEqual([{ what: "Save and Make a game variant are off.", reason: "Fix it." }]);
-    expect(whyOff([["Save", "It is read-only."], ["Make a game variant", null]])).toEqual([{ what: "Save is off.", reason: "It is read-only." }]);
+    expect(whyOff([["Save", null], ["Add a preset", null]])).toEqual([]);
+    expect(whyOff([["Save", "Fix it."], ["Add a preset", "Fix it."]])).toEqual([{ what: "Save and Add a preset are off.", reason: "Fix it." }]);
+    expect(whyOff([["Save", "It is read-only."], ["Add a preset", null]])).toEqual([{ what: "Save is off.", reason: "It is read-only." }]);
     expect(whyOff([["A", "x"], ["B", "x"], ["C", "x"]])[0]!.what).toBe("A, B and C are off.");
   });
 });
@@ -453,17 +424,12 @@ describe("drafts", () => {
 });
 
 describe("the calls", () => {
-  test("check posts the source; save signs a content.write token", async () => {
-    const { f, calls } = recorder((url) => json(url.endsWith("/check") ? { ok: true, hash: "ab".repeat(32), errors: [] } : { ok: true, saved: true, script: { hash: "ab".repeat(32), name: "Test", version: 1, source: SRC } }, 201));
+  test("check posts the source", async () => {
+    const { f, calls } = recorder(() => json({ ok: true, hash: "ab".repeat(32), errors: [] }));
     const c = await checkRules("http://x/v1", SRC, f);
     expect(c.ok).toBe(true);
     expect(calls[0]!.url).toBe("http://x/v1/game-types/check");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ source: SRC });
-    const r = await saveRules("http://x/v1", "localhost", me(), SRC, f);
-    expect(r.saved).toBe(true);
-    expect(r.script!.name).toBe("Test");
-    const auth = (calls[1]!.init.headers as Record<string, string>).authorization!;
-    expect((parseJws(auth.slice(7))!.payload as { lxm: string }).lxm).toBe(CONTENT_WRITE);
   });
 
   test("run posts the built scenario and passes its signal on", async () => {
@@ -494,6 +460,16 @@ describe("the mock's workbench", async () => {
     expect(handlersOf("on timer(next) {}\non kill(a, b) {}")).toEqual(["timer(next)", "kill"]);
   });
 
+  test("check's hash leaves the presets out, and it holds their names", () => {
+    const with1 = `${SRC}\npreset "Pro" {\n    kill_points = 2\n}\n`;
+    expect(mockCheck(with1).hash).toBe(mockCheck(SRC).hash);
+    const twice = `${with1}\npreset "pro" { kill_points = 3 }\n`;
+    const e = mockCheck(twice).errors;
+    expect(e[0]!.message).toContain('preset "pro"');
+    expect(e[0]!.line).toBe(twice.split("\n").findIndex((l) => l.startsWith('preset "pro"')) + 1);
+    expect(mockCheck(`${SRC}\npreset "" {}\n`).errors[0]!.message).toContain("give it a name");
+  });
+
   test("run scores kills; builtin lists Slayer", async () => {
     const m = new MockRules(new World());
     const r = await m.handle(new Request("http://m/v1/game-types/run", { method: "POST", body: JSON.stringify({ source: SRC, scenario: buildScenario(defaultScenario()) }) }), new URL("http://m/v1/game-types/run"));
@@ -509,7 +485,7 @@ describe("the mock's workbench", async () => {
 
   test("with the tools off every route is a server from before them", async () => {
     const m = new MockRules(new World(), false);
-    for (const [path, method] of [["/v1/game-types/check", "POST"], ["/v1/game-types/run", "POST"], ["/v1/game-types/simulate", "POST"], ["/v1/game-types/builtin", "GET"], ["/v1/game-types/ide", "POST"]] as const) {
+    for (const [path, method] of [["/v1/game-types/check", "POST"], ["/v1/game-types/run", "POST"], ["/v1/game-types/simulate", "POST"], ["/v1/game-types/builtin", "GET"], ["/v1/game-types/ide", "POST"], ["/v1/game-types", "POST"], ["/v1/game-types/h2variant", "POST"]] as const) {
       const r = await m.handle(new Request(`http://m${path}`, { method, body: method === "POST" ? JSON.stringify({ source: SRC }) : undefined }), new URL(`http://m${path}`));
       expect(r!.status).toBe(404);
       const body = r!.body as { error: string; message: string };

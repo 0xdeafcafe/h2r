@@ -234,8 +234,8 @@
 .s-rules-picks b { font: 13px/16px var(--font-ui); }
 .s-rules-picks small { font-size: 10px; color: #8d9aab; }
 
-/* Make a game variant (the workbench's dialog) and the variant page
-   (stats/Variant.tsx). */
+/* Add a preset (the workbench's dialog), the Presets panel and the game
+   type page (stats/GameType.tsx). */
 .s-rules-variant-dialog { width: min(480px, 94vw); }
 .s-rules-variant-form { display: grid; gap: 5px; }
 .s-rules-variant-form h4 { margin: 4px 0 0; font: bold 12px/16px var(--font-ui); color: #fff; }
@@ -247,12 +247,23 @@
 .s-rules-row textarea { resize: vertical; font-family: inherit; }
 .s-rules-hint { margin: 0 0 0 104px; font-size: 10px; }
 .s-rules-variant-foot { gap: 6px; align-items: center; }
+.s-rules-preset-text { margin: 0; padding: 4px 6px; max-height: 140px; overflow: auto; font: 11px/14px var(--font-mono, monospace); color: #cfe0f5; white-space: pre; background: #0b1320; border: 1px solid #2a3d59; }
+.s-rules-presets td { padding: 1px 0; vertical-align: middle; }
+.s-rules-presets .s-rules-end { white-space: nowrap; }
+.s-rules-presets .s-rules-end > * + * { margin-left: 4px; }
+.s-rules-presets a.s-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.s-rules-vis { font-size: 11px; }
+.s-rules-list td.s-rules-end > * + * { margin-left: 4px; }
 
 .s-variant { padding: 8px; }
 .s-variant-desc { margin: 0 0 8px; font-size: 12px; color: #e6e6e6; }
 .s-variant-bar { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .s-variant-bar a.s-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .s-variant .s-facts { margin-bottom: 8px; }
+.s-preset { margin-top: 10px; }
+.s-preset-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.s-preset-head h3 { margin: 0; font: bold 13px/18px var(--font-ui); color: #fff; }
+.s-preset-head a.s-btn { display: inline-flex; align-items: center; text-decoration: none; margin-left: auto; }
 
 @media (max-width: 1100px) {
   .s-rules-top, .s-rules-test { grid-template-columns: minmax(0, 1fr); }
