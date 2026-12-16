@@ -228,8 +228,9 @@ v Parts                 2 of 4                    + Add   ⋯
 | 2 to 8 | Underlined tabs that wrap as needed, with **Duplicate** and **Delete** for the shown element |
 | 9 and up | A filter and a scrolling table, initially eight rows tall. The shown element's fields follow when the table cannot edit them all |
 
-The head menu includes the shown element's commands, then the list's
-commands and field actions. Right-clicking the head opens the same menu.
+The head menu opens with **Open alone** and **Show bytes** for the shown
+element. List commands, element edits and field actions follow.
+Right-clicking the head opens the same menu.
 Right-click a tab or use a table row's `⋯` for that element alone.
 [The form](editor-tags.md#the-form) lists the commands.
 

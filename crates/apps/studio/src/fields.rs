@@ -1878,7 +1878,8 @@ impl Cx<'_, '_> {
         }
         if let Kind::Block(child) = &f.kind {
             let add = r.read_only.or_else(|| self.doc.block_refusal(self.tag, r.address, child, &BlockOp::Add));
-            return self.list_field_entries(at, layout, r, add);
+            self.list_clipboard(r, add);
+            return self.list_field_entries(at, layout, r);
         }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
@@ -2525,14 +2526,14 @@ impl Cx<'_, '_> {
             self.label(at, layout, r);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
             self.hover(at, layout, r);
-            self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+            self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
             self.scene_button(at, r, open.unwrap_or(0));
             self.tail(r);
             return;
         }
         let focused = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
         let opened = self.node(at, layout, r, format!("blk{pair:x}"), focused);
-        self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+        self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
         self.scene_button(at, r, open.unwrap_or(0));
         let Some(_node) = opened else {
             return;

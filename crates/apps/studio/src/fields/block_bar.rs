@@ -167,10 +167,16 @@ impl Cx<'_, '_> {
         }
         if let Some(_menu) = controls::begin_popup_below(ui, menu) {
             if n > 0 && self.form {
-                self.element_menu(r, &list, child, shown);
+                self.element_open(r, &list, child, shown);
                 ui.separator();
             }
-            self.list_menu(at, layout, r, &list, child, shown, b);
+            self.list_menu(r, &list, child, shown, b);
+            ui.separator();
+            if n > 0 && self.form {
+                self.element_edits(r, &list, child, shown);
+                ui.separator();
+            }
+            self.list_field_entries(at, layout, r);
         }
         theme::paint().add_line([x, bottom - 0.5], [right, bottom - 0.5], theme::RULE).build();
         ui.set_cursor_screen_pos([x, bottom]);
@@ -324,10 +330,10 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// One menu on the head. Its first part acts on the shown element,
-    /// its last part on the entire list or the count and address field.
-    fn list_menu(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, b: form::Buttons) {
+    /// Put whole-list commands near the top, even in a short popup.
+    fn list_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, b: form::Buttons) {
         let ui = self.ui;
+        self.list_clipboard(r, b.add);
         if theme::MenuEntry::new("Add at end").icon(icon::PLUS).why(b.add).show(ui) {
             self.bar_op(r, child, list.count, shown, BlockOp::Add);
         }
@@ -337,7 +343,6 @@ impl Cx<'_, '_> {
         if !self.form && list.count > 1 {
             self.move_entries(r, list, child, shown, &[shown]);
         }
-        self.list_field_entries(at, layout, r, b.add);
     }
 
     /// Keep both words at the right of the last tab when they fit.
@@ -424,18 +429,13 @@ impl Cx<'_, '_> {
     /// **Move to** in the line's More: the index (from 0, as the tabs are
     /// numbered) the element shown, or the picked chunk, moves to, as one
     /// undo step that renumbers the index fields into the list.
-    fn move_box(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+    fn move_box(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, chunk: &[u32]) {
         let ui = self.ui;
         let (tag, n) = (self.tag, list.count);
         if n < 2 {
             return;
         }
-        let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
-            .into_iter()
-            .filter(|&k| k < n)
-            .collect();
-        let many = picked.len() > 1 && picked.contains(&shown);
-        let chunk = if many { picked } else { vec![shown] };
+        let many = chunk.len() > 1;
         let moving = chunk.len() as u32;
         ui.separator();
         let what = if many { format!("Move {moving} picked to") } else { format!("Move element {shown} to") };
@@ -455,7 +455,7 @@ impl Cx<'_, '_> {
         ui.same_line();
         ui.text_disabled(format!("of 0\u{2013}{}", n - moving));
         let to = form::move_index(&draft, n, moving);
-        let order = to.as_ref().map(|&to| form::moved_order(n, &chunk, to));
+        let order = to.as_ref().map(|&to| form::moved_order(n, chunk, to));
         let why = fixed.or_else(|| match &order {
             Err(_) => Some("Type an index in the range shown"),
             Ok(order) if order.iter().copied().eq(0..n) => Some("Already there"),
@@ -467,7 +467,7 @@ impl Cx<'_, '_> {
             && why.is_none()
             && let Ok(to) = to
         {
-            self.move_chunk(r, list, child, &chunk, shown, to);
+            self.move_chunk(r, list, child, chunk, shown, to);
             draft.clear();
             ui.close_current_popup();
         }
@@ -682,6 +682,21 @@ impl Cx<'_, '_> {
     /// and Delete of the element or picked chunk, Paste before, after
     /// and over, moves, comparison and the element's bytes.
     pub(super) fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        self.element_open(r, list, child, i);
+        self.ui.separator();
+        self.element_edits(r, list, child, i);
+    }
+
+    fn element_open(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        if self.st.open_alone && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(self.ui) {
+            self.open_alone(format!("{}[{i}]", r.path));
+        }
+        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(self.ui) {
+            self.show_bytes(list, child, i);
+        }
+    }
+
+    fn element_edits(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
         let ui = self.ui;
         let tag = self.tag;
         let n = list.count;
@@ -708,11 +723,6 @@ impl Cx<'_, '_> {
             (if danger { entry.danger() } else { entry }).show(ui)
         };
 
-        // The popup scrolls when the list is low on the page. Keep the
-        // drill-down in view even with the World beside a stacked form.
-        if self.st.open_alone && item("Open alone", icon::MAXIMIZE, "", false, None) {
-            self.open_alone(element(i));
-        }
         if item("Insert before", icon::PLUS, "", false, b.insert) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i));
         }
@@ -796,10 +806,6 @@ impl Cx<'_, '_> {
                 }
             });
         }
-        ui.separator();
-        if item("Show bytes", icon::BINARY, "", false, None) {
-            self.show_bytes(list, child, i);
-        }
     }
 
     /// The menu names the opposite side of the comparison. The view
@@ -819,9 +825,8 @@ impl Cx<'_, '_> {
     }
 
     /// Clipboard and byte commands on a list field.
-    pub(super) fn list_field_entries(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, add: Option<&str>) {
+    pub(super) fn list_field_entries(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
-        self.list_clipboard(r, add);
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, r.field));
         }
@@ -835,7 +840,7 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn list_clipboard(&mut self, r: &Row, add: Option<&str>) {
+    pub(super) fn list_clipboard(&mut self, r: &Row, add: Option<&str>) {
         let tag = self.tag;
         if theme::MenuEntry::new("Copy list").icon(icon::COPY).show(self.ui) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
@@ -863,7 +868,7 @@ impl Cx<'_, '_> {
                 self.move_chunk(r, list, child, chunk, i, to);
             }
         }
-        self.move_box(r, list, child, i);
+        self.move_box(r, list, child, i, chunk);
     }
 
     /// Show element `i`'s bytes in the Bytes lens.
