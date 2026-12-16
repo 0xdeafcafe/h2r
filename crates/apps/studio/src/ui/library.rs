@@ -289,7 +289,7 @@ fn by_type(tags: &[Tag]) -> Vec<Tag> {
             let code = group_code(&t.group);
             let label = kinds::group_label(code);
             let folder = match kinds::group_word(code) {
-                Some(word) => format!("{word}  {label}"),
+                Some(word) => format!("{word}  {}", kinds::group_code_text(code)),
                 None => label,
             }
             .replace(['\\', '/'], " ");
