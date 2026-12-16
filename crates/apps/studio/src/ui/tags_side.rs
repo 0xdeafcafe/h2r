@@ -77,7 +77,7 @@ impl super::Studio {
                     poster: None,
                     glyph: theme::type_glyph::tag(code),
                     title: leaf,
-                    line: kind,
+                    line: &kind,
                     current: selected.as_deref() == Some(address.as_str()),
                 };
                 let clicked = theme::map_card(ui, &format!("{leaf}###tags-card-{address}"), &look);
