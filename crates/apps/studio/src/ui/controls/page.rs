@@ -375,7 +375,7 @@ pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, det
     let label = action.map(|(text, id)| format!("{text}###{id}"));
     match state.look() {
         Look::Centred => theme::empty_inline(ui, mark, title, detail, label.as_deref()),
-        Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, detail, label.as_deref()),
+        Look::Band(tone, soft) => band(ui, state.glyph(), (tone, soft), title, Band::Detail(detail), label.as_deref()),
     }
 }
 
@@ -385,7 +385,22 @@ pub fn view_state_marked(ui: &Ui, state: ViewState, mark: &str, title: &str, det
 /// of its one command (`Start safe###workspace-safe-start`). Whether the
 /// action was pressed.
 pub fn notice(ui: &Ui, glyph: &str, title: &str, detail: &str, action: Option<&str>) -> bool {
-    band(ui, glyph, (theme::INFO, theme::INFO_SOFT), title, detail, action)
+    band(ui, glyph, (theme::INFO, theme::INFO_SOFT), title, Band::Detail(detail), action)
+}
+
+/// A single status line with a repair button. Its cause names the action
+/// when several rows share a verb, for example two games needing an update.
+pub fn repair_band(ui: &Ui, message: &str, stale: bool, action: &str, id: &str, off: Option<&str>) -> bool {
+    let state = if stale { ViewState::Stale } else { ViewState::Failed };
+    let Look::Band(tone, soft) = state.look() else { unreachable!() };
+    let label = format!("{action}###{id}");
+    band(ui, state.glyph(), (tone, soft), message, Band::Repair { off }, Some(&label))
+}
+
+#[derive(Clone, Copy)]
+enum Band<'a> {
+    Detail(&'a str),
+    Repair { off: Option<&'a str> },
 }
 
 /// A band's inset on every side, and its rail's width.
@@ -394,7 +409,7 @@ const RAIL_W: f32 = 2.0;
 /// The text a band keeps beside its action before the action goes under it.
 const BAND_TEXT_MIN: f32 = 180.0;
 
-fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, detail: &str, action: Option<&str>) -> bool {
+fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, body: Band<'_>, action: Option<&str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let gap = theme::space().item_spacing;
@@ -408,7 +423,14 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, d
     let (beside, text_w) = band_layout(text_room, button_w, gap[0]);
     let title_lines = {
         let _bold = theme::push_bold(ui);
-        wrap_value(title, text_w, |s| ui.calc_text_size(s)[0])
+        match body {
+            Band::Detail(_) => wrap_value(title, text_w, |s| ui.calc_text_size(s)[0]),
+            Band::Repair { .. } => vec![theme::fit(ui, title, text_w)],
+        }
+    };
+    let detail = match body {
+        Band::Detail(text) => text,
+        Band::Repair { .. } => "",
     };
     let detail_lines = if detail.is_empty() { Vec::new() } else { wrap_value(detail, text_w, |s| ui.calc_text_size(s)[0]) };
     let text_h = (title_lines.len() + detail_lines.len()) as f32 * line + if detail_lines.is_empty() { 0.0 } else { 2.0 };
@@ -443,11 +465,21 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, d
             [bx, y + BAND_PAD + text_h + gap[1] + 4.0]
         };
         ui.set_cursor_screen_pos(at);
-        pressed = super::label_action(ui, label, None);
+        pressed = match body {
+            Band::Detail(_) => super::label_action(ui, label, None),
+            Band::Repair { off } => {
+                let hit = super::label_action(ui, label, off);
+                super::name_last_control(&format!("{} · {title}", super::visible(label)));
+                hit
+            }
+        };
     }
     // Claim the band's room, so the content follows under it.
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, h]);
+    if matches!(body, Band::Repair { .. }) && title_lines[0] != title && ui.is_item_hovered() {
+        ui.set_item_tooltip(super::tooltip(title.trim_end_matches('.')));
+    }
     pressed
 }
 
