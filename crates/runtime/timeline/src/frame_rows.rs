@@ -210,16 +210,22 @@ mod tests {
     fn a_loop_item_inside_another_is_not_counted_in_it() {
         let _one = lock(&ONE);
         drain();
+        let t0 = std::time::Instant::now();
         enter("outer");
         std::thread::sleep(std::time::Duration::from_millis(3));
         enter("inner");
         std::thread::sleep(std::time::Duration::from_millis(6));
         exit("inner");
         exit("outer");
+        let wall = t0.elapsed().as_nanos() as u64;
         let d = drain();
         let get = |n| d.named.iter().find(|(_, k, _)| *k == n).map(|(_, _, v)| *v).unwrap();
-        assert!(get("inner") >= 6_000_000);
-        assert!(get("outer") >= 3_000_000 && get("outer") < get("inner") + 3_000_000, "outer holds only its own time");
+        let (inner, outer) = (get("inner"), get("outer"));
+        assert!(inner >= 6_000_000);
+        // However long a loaded runner kept either sleep, the two items
+        // share the wall time: outer counting inner would put their sum
+        // past it by inner's whole 6 ms or more.
+        assert!(outer >= 3_000_000 && outer + inner <= wall, "outer holds only its own time: {outer} + {inner} ns of {wall}");
         exit("never-opened");
         assert!(drain().named.is_empty());
     }
