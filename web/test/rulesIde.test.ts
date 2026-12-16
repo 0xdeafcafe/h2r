@@ -329,7 +329,7 @@ describe("the language's words", () => {
 });
 
 describe("quick fixes and rename", () => {
-  const SRC = 'rules "T" 1\ncarrier slayer\nlabel barrier: objects\n\non tick {\n    for each barier b { delete(b) }\n}\n';
+  const SRC = 'rules "T" 1\ntype slayer\nlabel barrier: objects\n\non tick {\n    for each barier b { delete(b) }\n}\n';
   const at = (line: number, a: number, b: number) => ({ start: { line, character: a }, end: { line, character: b } });
 
   test("a code action applies its edits", () => {
@@ -382,7 +382,7 @@ describe("quick fixes and rename", () => {
 describe("the mock's IDE route", async () => {
   const { MockRules, mockIde, MOCK_LEGEND } = await import("../mock/rules");
   const { World } = await import("../mock/world");
-  const SRC = 'rules "T" 1\ncarrier slayer\nplayer var hits: int = 0\n\non kill(victim, killer) {\n    score(killer, 1)\n    killer.hits = 1\n}\n';
+  const SRC = 'rules "T" 1\ntype slayer\nplayer var hits: int = 0\n\non kill(victim, killer) {\n    score(killer, 1)\n    killer.hits = 1\n}\n';
 
   test("completes calls in a statement and handlers at the top level", () => {
     const body = parseCompletions(mockIde(SRC, "complete", 5, 4));
@@ -418,7 +418,7 @@ describe("the mock's IDE route", async () => {
 
   test("quick fixes and rename", async () => {
     const { mockRename } = await import("../mock/rules");
-    const src = 'rules "T" 1\ncarrier slayer\nlabel barrier: objects\nlabel core: object\n\non tick {\n    for each barier b { delete(b) }\n}\n';
+    const src = 'rules "T" 1\ntype slayer\nlabel barrier: objects\nlabel core: object\n\non tick {\n    for each barier b { delete(b) }\n}\n';
     const fixes = parseActions(mockIde(src, "actions", 6, 13));
     expect(fixes.map((a) => a.title)).toEqual(["Change to `barrier`"]);
     expect(applyEdits(src, fixes[0]!.edits)).toContain("for each barrier b");

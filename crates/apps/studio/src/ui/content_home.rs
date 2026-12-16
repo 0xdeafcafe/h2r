@@ -341,7 +341,7 @@ fn item_thumb(ui: &Ui, app: &App, item: &Item, a: [f32; 2], b: [f32; 2], picture
     let drawn = library::picture(app, &item.pic).and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("library-{}", item.id), &pic)?;
         let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], room);
-        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, 1.0]);
+        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, theme::IMAGE);
         Some(())
     });
     if drawn.is_none() {
@@ -376,7 +376,7 @@ fn thumb(ui: &Ui, app: &App, s: &Source, map: &str, a: [f32; 2], b: [f32; 2], pi
     let drawn = app.level_picture(&s.path, map).and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("maps-page-{}-{map}", s.path.display()), pic)?;
         let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], room);
-        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, 1.0]);
+        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, theme::IMAGE);
         Some(())
     });
     if drawn.is_none() {

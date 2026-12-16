@@ -431,7 +431,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("text", M::Content, "Library", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Content, "Library", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
     def("films", M::Content, "Library", i::FILM, "Captures", "Browse films and screenshots", R::Page("films")),
-    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants and films", R::Act(game_content)),
+    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types and their presets", R::Act(game_content)),
     def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "A game type's presets: open it, then Presets", R::Page("game-content")),
     def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
     def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which are on and what they do", R::Page("skulls")),

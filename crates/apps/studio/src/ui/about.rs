@@ -228,7 +228,7 @@ fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<
     drop(clip);
     drop(dl);
     if hovered {
-        ui.tooltip_text("After the Halo 2 Editing Kit's Error Report and its \".ASS Error!\": .ass was its export format");
+        ui.tooltip_text("After the Halo 2 Editing Kit's \".ASS Error!\" report: .ass was its export format");
     }
 }
 
@@ -282,12 +282,12 @@ pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     controls::dialog(ui, POPUP, &mut want, size, size, || {
         ABOUT_WANTED.with(|w| w.set(true));
-        ui.child_window("##about-mark").size([LEFT_W, COLUMN_H]).flags(still).build(ui, || mark_image(ui, MARK_PT));
+        crate::theme::scroll_region(ui, "##about-mark", [LEFT_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the mark's column", || mark_image(ui, MARK_PT));
         ui.same_line_with_spacing(0.0, GAP);
         // The words take a scrollbar rather than cut when they outgrow it.
-        ui.child_window("##about-words").size([MIDDLE_W, COLUMN_H]).build(ui, || words(ui, fonts));
+        crate::theme::scroll_region(ui, "##about-words", [MIDDLE_W, COLUMN_H], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::NONE, "the words' column, which scrolls", || words(ui, fonts));
         ui.same_line_with_spacing(0.0, GAP);
-        ui.child_window("##about-photo").size([FRAME_W, COLUMN_H]).flags(still).build(ui, || {
+        crate::theme::scroll_region(ui, "##about-photo", [FRAME_W, COLUMN_H], still, dear_imgui_rs::ChildFlags::NONE, "the photo's column", || {
             photo_card(ui, COLUMN_H, ABOUT_TEXTURE.with(Cell::get), about_photo());
         });
         footer_row(ui, content[0])

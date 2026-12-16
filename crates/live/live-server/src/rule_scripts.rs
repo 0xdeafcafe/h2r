@@ -18,12 +18,15 @@
 //! file, its `use` modules and its presets, held by a server-signed
 //! `RulesSaved` event on `rules-<hash>`. The presets are not in the IR,
 //! so the hash is the script's; its first publisher publishes it again
-//! with other presets (a newer event on the same stream), and anyone
-//! else's publish of the hash keeps theirs. Each preset is a variant the
-//! server derives on read (`variants::game_type::from_preset`). The
-//! projection below is rebuilt from the log on both homes; `GET
-//! /v1/game-types/{hash}/ir` compiles the source again, which gives the
-//! same bytes the hash names.
+//! with other presets or another visibility (a newer event on the same
+//! stream), and anyone else's publish of the hash keeps theirs. Its author
+//! or an admin deletes it with a `RulesDeleted` tombstone on the same
+//! stream. Each preset is a variant the server derives on read
+//! (`variants::game_type::from_preset`); a preset's visibility and delete
+//! are its game type's, as is its own variant (the script's, at
+//! `/v1/game-types/{hash}/h2variant`). The projection below is rebuilt
+//! from the log on both homes; a read compiles the source again, which
+//! gives the IR the hash names.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
@@ -37,8 +40,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use live_proto::rules::{
-    self as wire, KINDS, MAX_PER_AUTHOR, MAX_SOURCE, RULES_SAVED, Saved, Script, ScriptList,
-    ScriptSummary,
+    self as wire, Deleted, KINDS, MAX_PER_AUTHOR, MAX_SOURCE, PresetVariant, RULES_DELETED, RULES_SAVED,
+    Saved, Script, ScriptList, ScriptSummary, Visibility,
 };
 use live_proto::{Author, ErrorCode, Gamertag, Xuid, lxm};
 use rules::vm::Input;
@@ -47,7 +50,7 @@ use rules::workbench::{self, Limit, Problem, RunError, Scenario, Seat, Step};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::app::{ApiError, Live, conflict, invalid, not_found};
+use crate::app::{ApiError, Live, conflict, forbidden, invalid, not_found};
 use crate::dispatch::Subscriber;
 use crate::http::{ClientIp, bearer, body_bytes};
 use crate::store::{RecordedEvent, StoreError};
@@ -118,10 +121,22 @@ impl RulesState {
     }
 
     fn apply(&mut self, e: &RecordedEvent) {
-        if e.body.kind != RULES_SAVED {
+        if !KINDS.contains(&e.body.kind.as_str()) {
             return;
         }
         *self.versions.entry(e.body.stream.clone()).or_default() += 1;
+        if e.body.kind == RULES_DELETED {
+            let Ok(d) = serde_json::from_value::<Deleted>(e.body.data.clone()) else {
+                return;
+            };
+            // Gone from every route; anyone may publish the hash again.
+            if let Some(k) = self.by_hash.remove(&d.hash)
+                && let Some(hashes) = self.by_author.get_mut(&k.saved.author)
+            {
+                hashes.retain(|h| *h != d.hash);
+            }
+            return;
+        }
         let Ok(saved) = serde_json::from_value::<Saved>(e.body.data.clone()) else {
             return;
         };
@@ -330,6 +345,20 @@ struct PublishBody {
     source: String,
     #[serde(default)]
     modules: BTreeMap<String, String>,
+    #[serde(default)]
+    visibility: Visibility,
+}
+
+/// `POST /v1/game-types/h2variant`: a game type not published, and the
+/// preset whose file to make (none: the script's own variant).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileBody {
+    source: String,
+    #[serde(default)]
+    modules: BTreeMap<String, String>,
+    #[serde(default)]
+    preset: Option<String>,
 }
 
 /// A seat of `POST /v1/game-types/run`'s scenario.
@@ -972,6 +1001,19 @@ fn summary(live: &Live, k: &Kept) -> ScriptSummary {
         saved_at: k.saved_at.clone(),
         position: k.position,
         presets: k.presets.clone(),
+        visibility: k.saved.visibility,
+    }
+}
+
+/// A preset's variant in words: its record's settings (none when the
+/// record does not build, which a publish refuses) and its file's path.
+fn preset_variant(hash: &str, ir: &rules::Ir, p: &rules::preset::Preset) -> PresetVariant {
+    let record = variants::game_type::record_for_preset(ir, p).ok();
+    PresetVariant {
+        name: p.name.clone(),
+        description: p.about.clone().unwrap_or_else(|| ir.header.about.clone()),
+        settings: record.as_ref().map(crate::game_variants::settings).unwrap_or_default(),
+        bundle_url: wire::preset_path(hash, &p.name),
     }
 }
 
@@ -1013,12 +1055,14 @@ impl Live {
     /// `POST /v1/game-types`: an account publishes a game type that
     /// verifies and fits its budget, whose every preset makes a record the
     /// game keeps. Its first publisher publishes the hash again with other
-    /// presets or modules; anyone else's publish of it keeps the first.
+    /// presets, modules or visibility; anyone else's publish of it keeps the
+    /// first. A deleted hash is anyone's to publish again.
     pub async fn save_rules(
         &self,
         bearer: Option<&str>,
         source: &str,
         modules: &BTreeMap<String, String>,
+        visibility: Visibility,
     ) -> ApiResult<(Script, Publish)> {
         let author = self.authenticate(bearer, lxm::CONTENT_WRITE)?;
         let xuid = match &author {
@@ -1042,18 +1086,24 @@ impl Live {
         }
         let hash = ir.id().to_string();
         let _guard = self.rules_writes.lock().await;
-        let expect = {
+        let (expect, new) = {
             let s = self.rules.read();
             match s.by_hash.get(&hash) {
-                Some(k) if k.saved.author != xuid => None,
-                Some(k) if k.saved.source == source && k.saved.modules == *modules => None,
-                Some(_) => Some(s.next_version(&hash)),
+                Some(k) if k.saved.author != xuid => (None, false),
+                Some(k)
+                    if k.saved.source == source
+                        && k.saved.modules == *modules
+                        && k.saved.visibility == visibility =>
+                {
+                    (None, false)
+                }
+                Some(_) => (Some(s.next_version(&hash)), false),
                 None if s.count_by(xuid) >= MAX_PER_AUTHOR => {
                     return Err(conflict(format!(
-                        "an account publishes at most {MAX_PER_AUTHOR} game types"
+                        "an account keeps at most {MAX_PER_AUTHOR} game types"
                     )));
                 }
-                None => Some(0),
+                None => (Some(s.next_version(&hash)), true),
             }
         };
         let Some(expect) = expect else {
@@ -1067,6 +1117,7 @@ impl Live {
             author: xuid,
             source: source.to_string(),
             modules: modules.clone(),
+            visibility,
         };
         let stream = wire::stream(&hash);
         let event = self.server_event(
@@ -1077,32 +1128,117 @@ impl Live {
         match self.store.append(vec![event], &[(stream, expect)]).await {
             Ok(recorded) => self.wait_applied(recorded[0].position).await?,
             // Another server on the log published it first.
-            Err(StoreError::Conflict { .. }) if expect == 0 => {}
+            Err(StoreError::Conflict { .. }) if new => {}
             Err(StoreError::Conflict { .. }) => {
                 return Err(conflict("the game type changed; try again"));
             }
             Err(e) => return Err(e.into()),
         }
-        let made = if expect == 0 { Publish::New } else { Publish::Updated };
+        let made = if new { Publish::New } else { Publish::Updated };
         self.saved_rules(&hash)
             .map(|s| (s, made))
             .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "the game type is not yet readable"))
     }
 
-    /// `GET /v1/game-types/{hash}`.
+    /// `GET /v1/game-types/{hash}`: a published game type that is not
+    /// deleted, whatever its visibility, with where its variants may play
+    /// and each preset's variant in words.
     pub fn saved_rules(&self, hash: &str) -> Option<Script> {
-        let s = self.rules.read();
-        let k = s.by_hash.get(hash)?;
-        Some(Script {
-            summary: summary(self, k),
-            source: k.saved.source.clone(),
-            modules: k.saved.modules.clone(),
-        })
+        let (summary, source, modules) = {
+            let s = self.rules.read();
+            let k = s.by_hash.get(hash)?;
+            (summary(self, k), k.saved.source.clone(), k.saved.modules.clone())
+        };
+        let compiled = compile_game_type(&source, &modules);
+        let (eligible, variants) = match &compiled.ir {
+            Some(ir) => (
+                rules::policy::eligible(&ir.header.requires, ir.header.api_version)
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect(),
+                compiled.presets.iter().map(|p| preset_variant(hash, ir, p)).collect(),
+            ),
+            None => (Vec::new(), Vec::new()),
+        };
+        Some(Script { summary, source, modules, eligible, variants })
+    }
+
+    /// `DELETE /v1/game-types/{hash}`: its author, or an admin, takes a
+    /// game type down with a `RulesDeleted` tombstone. Its presets' files
+    /// go with it; a built-in of the same hash stays.
+    pub async fn delete_rules(&self, bearer: Option<&str>, hash: &str) -> ApiResult<()> {
+        let author = self.authenticate(bearer, lxm::CONTENT_WRITE)?;
+        let xuid = match &author {
+            Author::Account { xuid, .. } => *xuid,
+            _ => return Err(forbidden("only an account deletes a game type")),
+        };
+        self.rate_limit(&author, lxm::CONTENT_WRITE)?;
+        let _guard = self.rules_writes.lock().await;
+        let expect = {
+            let s = self.rules.read();
+            let k = s.by_hash.get(hash).ok_or_else(|| not_found("no such game type"))?;
+            if k.saved.author != xuid && crate::admin::require_admin(self, &author).is_err() {
+                return Err(forbidden("only its author deletes a game type"));
+            }
+            s.next_version(hash)
+        };
+        let stream = wire::stream(hash);
+        let data = Deleted { hash: hash.to_string(), by: xuid };
+        let event = self.server_event(
+            stream.clone(),
+            RULES_DELETED,
+            serde_json::to_value(data).expect("serializes"),
+        );
+        match self.store.append(vec![event], &[(stream, expect)]).await {
+            Ok(recorded) => self.wait_applied(recorded[0].position).await,
+            Err(StoreError::Conflict { .. }) => Err(conflict("the game type changed; try again")),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// `POST /v1/game-types/h2variant`: the `.h2variant` of a game type
+    /// that need not be published: its preset named `preset` (any case),
+    /// else the script's own variant, its source and modules attached.
+    /// The script must ship (`rules::ship_files`).
+    pub fn draft_file(
+        &self,
+        source: &str,
+        modules: BTreeMap<String, String>,
+        preset: Option<&str>,
+    ) -> ApiResult<variants::portable::Bundle> {
+        let total = source.len() + modules.values().map(String::len).sum::<usize>();
+        if total > MAX_SOURCE {
+            return Err(ApiError::new(
+                ErrorCode::TooLarge,
+                format!("a game type's source and modules are at most {MAX_SOURCE} bytes"),
+            ));
+        }
+        let read = |name: &str| modules.get(name).cloned();
+        let (ir, _) = rules::ship_files(ROOT, source, &read)
+            .map_err(|e| invalid(format!("the script does not verify: {e}")))?;
+        let b = match preset {
+            Some(name) => {
+                let presets = compile_game_type(source, &modules).presets;
+                let p = presets
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| invalid(format!("the game type has no preset {name:?}")))?;
+                variants::game_type::from_preset(&ir, Some(source), p)
+                    .map_err(|e| invalid(format!("preset {:?}: {e}", p.name)))?
+            }
+            None => variants::portable::from_script(&ir, Some(source), &[])
+                .map_err(|e| invalid(format!("the game type's own variant: {e}")))?,
+        };
+        if modules.is_empty() {
+            Ok(b)
+        } else {
+            b.with_modules(modules).map_err(|e| invalid(format!("the modules: {e}")))
+        }
     }
 
     /// The source, modules and author of a published game type, else of a
     /// built-in (no modules, no author), by hash.
-    fn game_type_source(&self, hash: &str) -> Option<(String, BTreeMap<String, String>, Option<Xuid>)> {
+    pub(crate) fn game_type_source(&self, hash: &str) -> Option<(String, BTreeMap<String, String>, Option<Xuid>)> {
         if let Some(s) = self.rules.read().by_hash.get(hash) {
             return Some((s.saved.source.clone(), s.saved.modules.clone(), Some(s.saved.author)));
         }
@@ -1112,11 +1248,13 @@ impl Live {
     }
 
     /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`: the variant of
-    /// a preset (`variants::game_type::from_preset`), its source and
-    /// modules attached and its game type's author written in, as its
-    /// file name and canonical text. `name` matches regardless of case, as
-    /// preset names are unique.
-    pub fn preset_file(&self, hash: &str, name: &str) -> ApiResult<(String, String)> {
+    /// a preset (`variants::game_type::from_preset`), and with no `name`
+    /// `GET /v1/game-types/{hash}/h2variant`: the game type's own variant
+    /// (`variants::portable::from_script`, named by the script, default
+    /// options); its source and modules attached and its game type's author
+    /// written in, as its file name and canonical text. `name` matches
+    /// regardless of case, as preset names are unique.
+    pub fn game_type_file(&self, hash: &str, name: Option<&str>) -> ApiResult<(String, String)> {
         let (source, modules, author) = self
             .game_type_source(hash)
             .ok_or_else(|| not_found("no such game type"))?;
@@ -1125,13 +1263,26 @@ impl Live {
             .ir
             .filter(|ir| ir.id().to_string() == hash)
             .ok_or_else(|| ApiError::new(ErrorCode::Unavailable, "this build compiles the game type to another blob"))?;
-        let p = compiled
-            .presets
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| not_found("the game type has no such preset"))?;
-        let refused = |e: variants::portable::PortableError| invalid(format!("preset {:?}: {e}", p.name));
-        let mut b = variants::game_type::from_preset(&ir, Some(&source), p).map_err(refused)?;
+        let (mut b, what) = match name {
+            Some(name) => {
+                let p = compiled
+                    .presets
+                    .iter()
+                    .find(|p| p.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| not_found("the game type has no such preset"))?;
+                let what = format!("preset {:?}", p.name);
+                let b = variants::game_type::from_preset(&ir, Some(&source), p)
+                    .map_err(|e| invalid(format!("{what}: {e}")))?;
+                (b, what)
+            }
+            None => {
+                let what = "the game type's own variant".to_string();
+                let b = variants::portable::from_script(&ir, Some(&source), &[])
+                    .map_err(|e| invalid(format!("{what}: {e}")))?;
+                (b, what)
+            }
+        };
+        let refused = |e: variants::portable::PortableError| invalid(format!("{what}: {e}"));
         if !modules.is_empty() {
             b = b.with_modules(modules).map_err(refused)?;
         }
@@ -1144,9 +1295,9 @@ impl Live {
         Ok((b.name.clone(), b.canonical()))
     }
 
-    /// `GET /v1/game-types?author=`: an author's scripts (gamertag or xuid),
-    /// newest first.
-    pub fn rules_by(&self, author: &str) -> ApiResult<ScriptList> {
+    /// `GET /v1/game-types?author=`: an author's game types (gamertag or
+    /// xuid), newest first; unlisted ones only when `caller` is the author.
+    pub fn rules_by(&self, author: &str, caller: Option<Xuid>) -> ApiResult<ScriptList> {
         let xuid = match Xuid::parse(author) {
             Ok(x) if author.len() == 16 => x,
             _ => {
@@ -1166,6 +1317,7 @@ impl Live {
             .flatten()
             .rev()
             .filter_map(|h| s.by_hash.get(h))
+            .filter(|k| caller == Some(xuid) || k.saved.visibility == Visibility::Public)
             .map(|k| summary(self, k))
             .collect();
         Ok(ScriptList { items })
@@ -1311,7 +1463,7 @@ async fn post_save(
 ) -> ApiResult<Response> {
     let bytes = body_bytes(body)?;
     let b: PublishBody = serde_json::from_slice(&bytes).map_err(|e| invalid(format!("body: {e}")))?;
-    let (script, made) = live.save_rules(bearer(&headers), &b.source, &b.modules).await?;
+    let (script, made) = live.save_rules(bearer(&headers), &b.source, &b.modules, b.visibility).await?;
     let status = if made == Publish::New { StatusCode::CREATED } else { StatusCode::OK };
     Ok(crate::http::json(
         status,
@@ -1329,12 +1481,12 @@ async fn get_list(
     headers: HeaderMap,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Response> {
-    live.authorize_read(bearer(&headers))?;
+    let caller = live.read_caller(bearer(&headers))?;
     let author = q
         .author
         .filter(|a| !a.trim().is_empty())
         .ok_or_else(|| invalid("?author= (a gamertag or xuid) is required"))?;
-    Ok(crate::http::json(StatusCode::OK, &live.rules_by(author.trim())?))
+    Ok(crate::http::json(StatusCode::OK, &live.rules_by(author.trim(), caller)?))
 }
 
 fn hash_param(hash: &str) -> ApiResult<&str> {
@@ -1357,36 +1509,34 @@ async fn get_script(
     Ok(crate::http::json(StatusCode::OK, &s))
 }
 
-/// The IR blob, compiled again from the saved source.
-async fn get_ir(
+async fn delete_script(
     State(live): Shared,
     headers: HeaderMap,
     Path(hash): Path<String>,
 ) -> ApiResult<Response> {
-    live.authorize_read(bearer(&headers))?;
-    let s = live
-        .saved_rules(hash_param(&hash)?)
-        .ok_or_else(|| not_found("no such game type"))?;
-    let read = |name: &str| s.modules.get(name).cloned();
-    let ir = rules::lang::compile_files(ROOT, &s.source, &read)
-        .map_err(|e| ApiError::new(ErrorCode::Unavailable, format!("the saved source: {e}")))?;
-    if ir.id().to_string() != hash {
-        return Err(ApiError::new(
-            ErrorCode::Unavailable,
-            "this build compiles the saved source to another blob",
-        ));
-    }
-    let mut resp = ir.encode().into_response();
-    let h = resp.headers_mut();
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/octet-stream"),
-    );
-    h.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
-    );
-    Ok(resp)
+    let hash = hash_param(&hash)?;
+    live.delete_rules(bearer(&headers), hash).await?;
+    Ok(crate::http::json(StatusCode::OK, &json!({"ok": true, "hash": hash})))
+}
+
+/// A file of a game type with no account: the workbench's download.
+async fn post_file(
+    State(live): Shared,
+    Extension(ClientIp(ip)): Extension<ClientIp>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Response> {
+    live.limit_workbench(&ip)?;
+    let bytes = body_bytes(body)?;
+    let b: FileBody = serde_json::from_slice(&bytes).map_err(|e| invalid(format!("body: {e}")))?;
+    let bundle = live.draft_file(&b.source, b.modules, b.preset.as_deref())?;
+    Ok(crate::http::json(
+        StatusCode::OK,
+        &json!({
+            "id": bundle.id(),
+            "file_name": variants::portable::file_name(&bundle.name),
+            "bundle": bundle,
+        }),
+    ))
 }
 
 /// A preset's `.h2variant`, derived from its game type on each read (its
@@ -1398,12 +1548,27 @@ async fn get_preset_file(
     Path((hash, name)): Path<(String, String)>,
 ) -> ApiResult<Response> {
     live.authorize_read(bearer(&headers))?;
-    let (file, text) = live.preset_file(hash_param(&hash)?, &name)?;
+    let (file, text) = live.game_type_file(hash_param(&hash)?, Some(&name))?;
+    Ok(file_response(&file, text))
+}
+
+/// A game type's own variant, derived on each read as a preset's is.
+async fn get_own_file(
+    State(live): Shared,
+    headers: HeaderMap,
+    Path(hash): Path<String>,
+) -> ApiResult<Response> {
+    live.authorize_read(bearer(&headers))?;
+    let (file, text) = live.game_type_file(hash_param(&hash)?, None)?;
+    Ok(file_response(&file, text))
+}
+
+fn file_response(file: &str, text: String) -> Response {
     let mut resp = text.into_response();
     let h = resp.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    h.insert(header::CONTENT_DISPOSITION, crate::game_variants::disposition(&file));
-    Ok(resp)
+    h.insert(header::CONTENT_DISPOSITION, crate::game_variants::disposition(file));
+    resp
 }
 
 /// The game type routes (the workbench's tools under them), with their
@@ -1417,8 +1582,9 @@ pub(crate) fn routes() -> Router<Arc<Live>> {
         .route("/v1/game-types/ide", post(post_ide))
         .route("/v1/game-types/ide/legend", get(get_ide_legend))
         .route("/v1/game-types/builtin", get(get_builtin))
-        .route("/v1/game-types/{hash}", get(get_script))
-        .route("/v1/game-types/{hash}/ir", get(get_ir))
+        .route("/v1/game-types/h2variant", post(post_file))
+        .route("/v1/game-types/{hash}", get(get_script).delete(delete_script))
+        .route("/v1/game-types/{hash}/h2variant", get(get_own_file))
         .route("/v1/game-types/{hash}/presets/{name}/h2variant", get(get_preset_file))
         .layer(DefaultBodyLimit::max(MAX_BODY))
 }

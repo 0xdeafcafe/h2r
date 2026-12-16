@@ -46,7 +46,26 @@ pub struct Cut {
     /// The game was started on the main menu: its menu is its level
     /// ([`on_main_menu`]). Kept over [`Cut::reset`]; set at each launch.
     menu: bool,
+    /// A reload of a level Studio draws from the editor camera
+    /// ([`Cut::reload`]): its first frames are drawn from the game's own
+    /// camera (the load released `render.view`), so the cut also waits
+    /// for the editor's eye to be placed again.
+    eye: Option<Eye>,
 }
+
+/// Where a reload's editor eye is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Eye {
+    /// The game answered a `render.view` placement after the level was up.
+    placed: bool,
+    /// The present count of the first status after that answer.
+    since: Option<u64>,
+}
+
+/// How many frames past the level's first a reload's cut waits for the
+/// editor eye before it shows the game's own view: a game that never
+/// answers the placement is never hidden for good.
+pub const EYE_WAIT_FRAMES: u64 = 90;
 
 impl Cut {
     /// Take in a polled status. `reloading` is a map reload Studio asked
@@ -55,7 +74,11 @@ impl Cut {
     pub fn observe(&mut self, at: &At, reloading: bool) {
         let other_map = at.map.is_some() && at.map != self.map;
         if reloading {
-            self.reset();
+            self.since = None;
+            self.map = None;
+            if let Some(eye) = &mut self.eye {
+                *eye = Eye::default();
+            }
             return;
         }
         if other_map && self.since.is_some() {
@@ -64,6 +87,12 @@ impl Cut {
         if self.since.is_none() && self.reached(at) {
             self.since = Some(at.present);
             self.map = at.map.clone();
+        }
+        if let Some(eye) = &mut self.eye
+            && eye.placed
+            && eye.since.is_none()
+        {
+            eye.since = Some(at.present);
         }
     }
 
@@ -78,16 +107,51 @@ impl Cut {
         in_level(at) || (self.menu && on_main_menu(at))
     }
 
-    /// A new game, or a reload asked for: wait for the level again.
+    /// A new game: wait for the level again.
     pub fn reset(&mut self) {
         self.since = None;
         self.map = None;
+        self.eye = None;
+    }
+
+    /// A reload asked for: wait for the level again and, with `eye`
+    /// (Studio places the game's view: the editor or free camera), for
+    /// the editor's eye in it, so the reloaded level is first seen from
+    /// where the camera was, never from the game's spawn
+    /// (docs/apps/studio/game-view.md, "No loading screens").
+    pub fn reload(&mut self, eye: bool) {
+        self.reset();
+        self.eye = eye.then(Eye::default);
+    }
+
+    /// Whether the cut waits for the editor's eye to be placed again: the
+    /// level is up after a [`Cut::reload`] and no placement has answered.
+    pub fn wants_eye(&self) -> bool {
+        self.since.is_some() && self.eye.is_some_and(|e| !e.placed)
+    }
+
+    /// The game answered a `render.view` placement. One that answers
+    /// before the reloaded level is up was the old level's.
+    pub fn eye_placed(&mut self) {
+        if self.since.is_some()
+            && let Some(eye) = &mut self.eye
+        {
+            eye.placed = true;
+        }
     }
 
     /// Whether the World shows a ring frame presented at `present`: one
-    /// drawn after the game was seen in its level.
+    /// drawn after the game was seen in its level and, after a reload,
+    /// after the editor's eye was placed in it.
     pub fn shows(&self, present: u64) -> bool {
-        self.since.is_some_and(|since| present > since)
+        let Some(since) = self.since.filter(|&since| present > since) else {
+            return false;
+        };
+        match self.eye {
+            None => true,
+            Some(Eye { since: Some(eye), .. }) => present > eye,
+            Some(_) => present > since + EYE_WAIT_FRAMES,
+        }
     }
 
     /// Whether the game is still on its way into the level.
@@ -202,6 +266,44 @@ mod tests {
         cut.observe(&at(Phase::Gameplay, Some("campaign"), 180), false);
         cut.reset();
         assert!(cut.waiting() && !cut.shows(500));
+    }
+
+    /// The owner's report: an edit reloads the level and the World jumps
+    /// to the game's spawn view before the editor camera comes back. A
+    /// reload of a level drawn from the editor camera shows no frame until
+    /// the camera's placement has answered in the reloaded level.
+    #[test]
+    fn a_reload_is_first_seen_from_the_editor_camera() {
+        let mut cut = Cut::default();
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 100), false);
+        assert!(cut.shows(101));
+        cut.reload(true);
+        // The old level's placement answer does not count.
+        cut.eye_placed();
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 110), true);
+        cut.observe(&at(Phase::Loading, Some("campaign"), 130), false);
+        assert!(cut.waiting() && !cut.wants_eye());
+        // The level is up: the camera may go, the frames are the spawn's.
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 160), false);
+        assert!(!cut.waiting() && cut.wants_eye());
+        assert!(!cut.shows(161), "drawn from the game's own camera");
+        cut.eye_placed();
+        assert!(!cut.wants_eye());
+        assert!(!cut.shows(165), "the status after the answer names the frame");
+        cut.observe(&at(Phase::Gameplay, Some("campaign"), 170), false);
+        assert!(!cut.shows(170) && cut.shows(171));
+        // A placement that never answers hides the level for a moment only.
+        let mut stuck = Cut::default();
+        stuck.reload(true);
+        stuck.observe(&at(Phase::Gameplay, Some("campaign"), 200), false);
+        assert!(!stuck.shows(200 + EYE_WAIT_FRAMES));
+        assert!(stuck.shows(201 + EYE_WAIT_FRAMES));
+        // Playing as the Spartan, Studio places no view: the level's first
+        // frame shows.
+        let mut player = Cut::default();
+        player.reload(false);
+        player.observe(&at(Phase::Gameplay, Some("campaign"), 300), false);
+        assert!(player.shows(301));
     }
 
     /// The owner's report: "Preparing the live view of coagulation…" over

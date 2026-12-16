@@ -939,6 +939,23 @@ pub fn tooltip(text: &str) -> String {
     format!("{}{ELLIPSIS}", cut.trim_end())
 }
 
+/// The item's tooltip as data, one value a line (a path, then what it
+/// holds), not prose. The one tooltip that breaks lines:
+/// `tooltips_are_one_plain_line` checks prose tooltips and leaves this
+/// one alone by its name. Empty lines are left out.
+pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.set_item_tooltip(data_lines(lines));
+}
+
+/// [`tooltip_data`] shown now, for a hover the caller tested itself.
+pub fn tooltip_data_now<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.tooltip_text(data_lines(lines));
+}
+
+fn data_lines<S: AsRef<str>>(lines: &[S]) -> String {
+    lines.iter().map(AsRef::as_ref).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
 /// The width of a [`menu`] labelled `text`, with the spacing after it.
 pub fn menu_width(ui: &Ui, text: &str) -> f32 {
     theme::menu_button_width(ui, text, false) + ui.clone_style().item_spacing()[0]
@@ -1191,7 +1208,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")) {
+        && !d.label.contains("###here-tabs-")
+        // So are the Imports page's: Halo 1 and Halo 3.
+        && !d.label.contains("###imports-game-")) {
         let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
         if n.is_empty() {
             continue;

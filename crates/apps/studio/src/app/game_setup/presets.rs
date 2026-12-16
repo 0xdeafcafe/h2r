@@ -75,6 +75,8 @@ pub struct Parsed {
     pub presets: Vec<Preset>,
     /// Why the text gives no presets: its first error, with its line.
     pub problem: Option<String>,
+    /// That error alone, and its line and column (from 1) when it has one.
+    pub error: Option<(String, Option<(u32, u32)>)>,
 }
 
 /// The lens's state. The form's editor is made when the lens is first used,
@@ -98,6 +100,9 @@ pub struct PresetsPage {
     parsed: Option<(String, Parsed)>,
     /// The text and preset the form's record was made from.
     built: Option<(String, String)>,
+    /// The text the game type's own values were read from, and the record
+    /// they make: what a setting the preset leaves alone holds.
+    defaults: Option<(String, Option<variants::GameVariant>)>,
     /// Why the selected preset has no form: its record is refused.
     pub refused: Option<String>,
     /// The lens's history: the script's text before each change it made.
@@ -150,11 +155,75 @@ pub fn values_text(n: usize) -> String {
 /// The text's presets and its IR, or why it has none.
 pub fn parse(text: &str) -> Parsed {
     let c = rules::lang::diagnose(text);
-    let problem = (c.ir.is_none()).then(|| match c.errors().next() {
-        Some(d) => format!("line {}: {}", d.pos.line, d.message),
+    let error = c.ir.is_none().then(|| match c.errors().next() {
+        Some(d) => (d.message.clone(), Some((d.pos.line, d.pos.col))),
+        None => ("The script does not build".to_owned(), None),
+    });
+    let problem = error.as_ref().map(|(message, at)| match at {
+        Some((line, _)) => format!("line {line}: {message}"),
         None => "the script does not build".to_owned(),
     });
-    Parsed { ir: c.ir, presets: c.presets, problem }
+    Parsed { ir: c.ir, presets: c.presets, problem, error }
+}
+
+/// The values the rounds setting (0) holds, by name: the round resolution
+/// ends the game after 1, 2, 4 or 6 rounds, or when a player or team has
+/// won 2, 3 or 4 (docs/formats/rules/notes/2026-11-27-next-round.md, "The
+/// round resolution").
+pub const ROUNDS: [(i32, &str); 7] =
+    [(0, "1 round"), (1, "2 rounds"), (2, "4 rounds"), (3, "6 rounds"), (4, "First to 2"), (5, "First to 3"), (6, "First to 4")];
+
+/// What a number setting's value means, said beside its field: "No limit"
+/// for a score or time limit of 0, "Off" for another setting whose 0 is
+/// none (a hill that never moves), "Unlimited" lives at 0 (the round start
+/// gives a player -1 lives for 0: docs/formats/rules/notes/
+/// 2026-11-23-round-start-and-player-quit.md), a time of a minute or more
+/// in words. `None` where the number says it all.
+pub fn number_meaning(id: SettingId, carrier: u8, value: i32) -> Option<String> {
+    let index = rules::settings::TABLE.iter().position(|r| r.setting(carrier) == Some(id.0))?;
+    let row = &rules::settings::TABLE[index];
+    if value == 0 {
+        if row.name == "lives" {
+            return Some("Unlimited".into());
+        }
+        if row.zero_is_none {
+            return Some(if row.name.ends_with("_limit") { "No limit" } else { "Off" }.into());
+        }
+    }
+    match row.kind {
+        rules::settings::Kind::Seconds { .. } if value >= 60 => Some(rules::settings::value_label(index as u16, value)),
+        _ => None,
+    }
+}
+
+/// One line of what preset `p` changes, in plain words and the file's
+/// order: "First to 50 · 8 minutes · Overshields · Motion sensor off".
+/// The script's options and values with no row are counted at the end.
+pub fn preset_summary(p: &Preset) -> String {
+    use rules::settings::Kind;
+    let mut parts: Vec<String> = Vec::new();
+    for s in &p.settings {
+        let Some(row) = rules::settings::row_at(s.index) else { continue };
+        let label = row.label.to_lowercase();
+        let label = label[..1].to_uppercase() + &label[1..];
+        let words = rules::settings::value_label(s.index, s.value);
+        parts.push(match (row.name, row.kind) {
+            ("score_limit", _) if s.value == 0 => "No score limit".into(),
+            ("score_limit", _) => format!("First to {}", s.value),
+            ("time_limit", _) if s.value == 0 => "No time limit".into(),
+            ("time_limit", _) => words,
+            ("lives", _) if s.value == 0 => "Unlimited lives".into(),
+            ("lives", _) => format!("{} {}", s.value, if s.value == 1 { "life" } else { "lives" }),
+            (_, Kind::Bool) => format!("{label} {}", if s.value != 0 { "on" } else { "off" }),
+            (_, Kind::Choice { .. }) if words != s.value.to_string() => words,
+            _ => format!("{label} {words}"),
+        });
+    }
+    let more = p.raw.len() + p.options.len();
+    if more > 0 {
+        parts.push(if more == 1 { "1 more".into() } else { format!("{more} more") });
+    }
+    parts.join(" \u{b7} ")
 }
 
 impl App {
@@ -191,6 +260,18 @@ impl App {
             page.built = None;
         }
         self.game_setup.presets.editor.as_mut().expect("just made")
+    }
+
+    /// The game type's own values: the record its script makes with no
+    /// preset, read again when the text changes. A setting a preset does
+    /// not set holds its value here; setting it back takes the line out.
+    pub fn preset_defaults(&mut self) -> Option<&variants::GameVariant> {
+        let text = self.rules.text.clone();
+        if self.game_setup.presets.defaults.as_ref().is_none_or(|(t, _)| *t != text) {
+            let made = self.presets_parsed().ir.as_ref().and_then(|ir| portable::record_for(ir, &[]).ok());
+            self.game_setup.presets.defaults = Some((text, made));
+        }
+        self.game_setup.presets.defaults.as_ref().and_then(|(_, v)| v.as_ref())
     }
 
     /// The selected preset as the text holds it now.
@@ -603,10 +684,12 @@ impl App {
         let ir = self.presets_parsed().ir.clone();
         let refused = self.game_setup.presets.refused.clone();
         let drafts = self.game_setup.presets.drafts.clone();
+        let defaults = self.preset_defaults().cloned();
         let e = self.presets_editor();
         let Some(v) = e.current() else {
             return json!({"name": p.name, "about": p.about, "values": p.len(), "refused": refused, "pages": [], "options": []});
         };
+        let set = preset_setting_ids(&p, v.game_type().engine() as u8);
         let pages: Vec<Value> = e
             .schema()
             .pages_for(v.game_type())
@@ -624,6 +707,8 @@ impl App {
                             "title": def.title,
                             "value": value,
                             "text": e.value_text(*id, value),
+                            "set": set.contains(&id.0),
+                            "default": defaults.as_ref().and_then(|d| d.get(*id)),
                             "typed": drafts.get(id),
                             "choices": choices,
                         }))
@@ -638,7 +723,10 @@ impl App {
                 variants::panel::script_view(ir, v)
                     .options
                     .iter()
-                    .map(|o| json!({"index": o.index, "name": o.name, "label": o.label, "value": o.value, "text": o.text(o.value), "default": o.default}))
+                    .map(|o| {
+                        let set = p.options.iter().any(|(n, _)| *n == o.name);
+                        json!({"index": o.index, "name": o.name, "label": o.label, "value": o.value, "text": o.text(o.value), "default": o.default, "set": set})
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -739,8 +827,23 @@ mod tests {
         assert!(app.game_type_open("Slayer (built in)", None, Lens::Presets, false).unwrap());
         let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
         app.rules.set_text(text);
+        // Slayer has presets of its own: open the one added.
+        app.game_setup.presets.selected = Some("Pro".into());
         app.presets_sync();
         app
+    }
+
+    /// Slayer's own presets' names, in the file's order: they come before
+    /// any a test adds.
+    fn slayers_own() -> Vec<String> {
+        let own: Vec<String> = rules::lang::diagnose(rules::builtin::SLAYER).presets.into_iter().map(|p| p.name).collect();
+        assert!(!own.is_empty() && !own.iter().any(|n| n == "Pro"), "{own:?}");
+        own
+    }
+
+    /// Slayer's own presets' names, then `more`.
+    fn slayers_and(more: &[&str]) -> Vec<String> {
+        slayers_own().into_iter().chain(more.iter().map(|s| s.to_string())).collect()
     }
 
     /// The record setting the `score_limit` row stores on the open preset's
@@ -809,14 +912,15 @@ mod tests {
         app.preset_apply(PresetEdit::Rename("Quick".into())).unwrap();
         app.preset_apply(PresetEdit::Duplicate).unwrap();
         let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
-        assert_eq!(names, ["Pro", "Quick", "Quick 2"]);
+        assert_eq!(names, slayers_and(&["Pro", "Quick", "Quick 2"]));
         let why = app.preset_apply(PresetEdit::Rename("pro".into())).unwrap_err();
         assert!(why.contains("taken"), "{why}");
         app.preset_apply(PresetEdit::About("Quick, twice.".into())).unwrap();
         assert!(app.rules.text.contains("about \"Quick, twice.\""));
         app.preset_apply(PresetEdit::Delete).unwrap();
         assert_eq!(app.game_setup.presets.selected.as_deref(), Some("Quick"), "the one before shows");
-        assert_eq!(app.presets_listed().len(), 2);
+        let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
+        assert_eq!(names, slayers_and(&["Pro", "Quick"]));
         assert!(rules::lang::diagnose(&app.rules.text).ir.is_some(), "the file still builds");
     }
 
@@ -831,7 +935,8 @@ mod tests {
         let bundle = portable::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!((bundle.name.as_str(), bundle.description.as_str()), ("Pro", "Fifty kills."));
         app.preset_apply(PresetEdit::Delete).unwrap();
-        assert!(app.presets_listed().is_empty());
+        let names: Vec<String> = app.presets_listed().into_iter().map(|l| l.name).collect();
+        assert_eq!(names, slayers_own(), "Pro is gone; Slayer's own stay");
         let said = app.preset_apply(PresetEdit::Import(file)).unwrap();
         assert_eq!(said, "imported Pro");
         let p = app.preset_selected().expect("Pro is back");

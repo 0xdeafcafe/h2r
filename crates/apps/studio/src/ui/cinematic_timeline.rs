@@ -559,7 +559,8 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     // sideways, so the headers never slide out under the pane's edge
     // (its content is the lane narrower than it, and a sideways wheel
     // that scrolled it anyway is undone).
-    ui.child_window("##tl-tracks").size([avail[0].max(HEAD + 120.0 + lane), body_h]).flags(flags).build(ui, || {
+    let size = [avail[0].max(HEAD + 120.0 + lane), body_h];
+    theme::placed_pane(ui, "##tl-tracks", ui.cursor_screen_pos(), size, flags, dear_imgui_rs::ChildFlags::NONE, || {
         if ui.scroll_x() != 0.0 {
             ui.set_scroll_x(0.0);
         }
@@ -725,7 +726,7 @@ fn ruler(
         actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Hover to skim, click or drag to scrub (the game follows). Shift-drag sets the work area; M adds a marker; right-click for more");
+        ui.set_item_tooltip("Drag to scrub; Shift-drag sets the work area; M adds a marker; right-click for more");
     }
     if ui.is_item_clicked_with_button(MouseButton::Right) {
         STATE.with(|s| s.borrow_mut().menu_at = Some(under()));
@@ -794,13 +795,13 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
             for (p, q) in hatch([x, top], [x + 22.0, top + h], 4.0) {
                 dl.add_line(p, q, theme::faded(INK, 0.6)).build();
             }
-            dl.add_text([x + 27.0, at[1] + (rh - ui.text_line_height()) * 0.5], theme::DIM, "\u{2248}");
+            dl.add_text([x + 27.0, at[1] + (rh - ui.text_line_height()) * 0.5], theme::DIM, "~");
         }
         ui.set_cursor_screen_pos([x, at[1]]);
         ui.invisible_button("##tl-legend-open", [40.0, rh]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(
-                "Hatched: approximate timing. An untimed wait or a branch comes before it, so its tick is a lower bound",
+                "Hatched: approximate; an untimed wait or a branch comes first: its tick is a lower bound",
             );
         }
         x += 46.0;
@@ -814,7 +815,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
         ui.set_cursor_screen_pos([x, at[1]]);
         ui.invisible_button("##tl-legend-curves", [26.0, rh]);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Teal underline: a recording whose channels edit as curves (the arrow in its header opens them)");
+            ui.set_item_tooltip("Teal underline: a recording whose channels edit as curves (its header's arrow opens them)");
         }
     }
 }
@@ -1048,7 +1049,7 @@ pub(super) fn actors(ui: &Ui, app: &App, tracks: &[Track], filter: &str, actions
     for t in cast {
         let (kind, possessable) = t.actor.unwrap_or(("object", false));
         let live = tool.possessed.as_ref().is_some_and(|p| p.actor.eq_ignore_ascii_case(&t.name));
-        let note = if live { "\u{25cf} live" } else { badge(kind).0 };
+        let note = if live { "\u{2022} live" } else { badge(kind).0 };
         let picked = tool.picked.as_ref() == Some(&Target::Actor(t.name.clone()));
         let hint = if possessable { format!("{kind}: pick to possess and record") } else { kind.to_owned() };
         if super::cinematics::line(ui, &format!("##doc-actor-{}", t.name), &t.name, note, picked, false, 0.0, &hint) {

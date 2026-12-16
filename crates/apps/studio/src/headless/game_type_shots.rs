@@ -1,11 +1,13 @@
 //! Game content and the game type page (its head on each lens, the
-//! Presets lens's form and a menu of it open; docs/apps/studio/game-setup.md),
+//! Presets lens's form and its long-choice picker open, Firefight's Map
+//! setup), Skulls and Campaigns (fresh and in use, Add mission's picker
+//! open; docs/apps/studio/game-setup.md),
 //! drawn headless over the repo's built-in scripts and a temporary data
 //! root whose package holds game types of its own: one with presets, one
 //! under a long name, one that does not build. One PNG each in
 //! `<temp>/studio-game-type-shots/`, at
-//! 1440 x 900 and 900 x 700, each checked with the gate's geometry, text
-//! and control checks scoped to the page's window.
+//! 1440 x 900, 1100 x 760 and 900 x 700, each checked with the gate's
+//! geometry, text and control checks scoped to the page's window.
 use serde_json::json;
 use studio_proto::method as m;
 
@@ -17,7 +19,7 @@ use crate::app::game_setup::game_type::Lens;
 use crate::app::game_setup::presets::PresetEdit;
 use crate::app::{Action, App};
 
-const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [900.0, 700.0]];
+const SIZES: [[f32; 2]; 3] = [[1440.0, 900.0], [1100.0, 760.0], [900.0, 700.0]];
 
 /// Where the shots are written.
 fn out_dir() -> std::path::PathBuf {
@@ -88,6 +90,18 @@ fn item_at(h: &Headless, what: &str) -> Option<[f32; 4]> {
     h.scene.items.iter().find(|i| i.label.contains(what)).map(|i| i.rect)
 }
 
+/// Click the item whose label holds `what`, and let the click land.
+fn click(h: &mut Headless, app: &mut App, what: &str) {
+    h.frames(app, 2).unwrap();
+    let r = item_at(h, what).unwrap_or_else(|| panic!("{what} is drawn"));
+    let at = [(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5];
+    h.mouse(at, true);
+    h.frames(app, 1).unwrap();
+    h.mouse(at, false);
+    h.frames(app, 2).unwrap();
+    h.mouse([-1.0e4, -1.0e4], false);
+}
+
 #[test]
 fn game_content_and_the_presets_lens_draw_on_real_data() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -97,10 +111,13 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
-        // Game content: the built-ins, the examples and the package's, a
-        // row under the mouse showing its commands.
+        // Game content: the built-ins, the examples and the package's,
+        // Team Rush selected and another row under the mouse, each showing
+        // its commands.
         let mut app = with_package(&t.0.join(format!("data-{}", size[0])));
         app.open_page("game-content").unwrap();
+        let rush = app.game_content_rows().into_iter().find(|r| r.title == "Team Rush").expect("Team Rush is listed").id;
+        app.game_setup.content_selected = Some(rush);
         h.frames(&mut app, 3).unwrap();
         let row = item_at(&h, "content-row-").expect("a row is drawn");
         written.push(shot(&mut h, &mut app, "content", "game-content", Some([row[0] + 40.0, (row[1] + row[3]) * 0.5])));
@@ -110,6 +127,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         written.push(shot(&mut h, &mut app, "content-packages", "game-content", None));
         app.game_setup.content_query = "no such game type".into();
         written.push(shot(&mut h, &mut app, "content-no-match", "game-content", None));
+        // A search that finds built-in rows only, under Packages: Search all.
+        app.game_setup.content_query = "slayer".into();
+        written.push(shot(&mut h, &mut app, "content-no-match-filter", "game-content", None));
+        app.game_setup.content_query.clear();
         // A data root with no package: Packages has none.
         let mut bare = App::new();
         bare.set_data_root(t.0.join(format!("bare-{}", size[0])));
@@ -122,6 +143,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         app.game_content_open(&id, crate::app::game_setup::game_content::RowAction::Open, Some(Lens::Presets), true).unwrap();
         app.preset_apply(PresetEdit::Select("Long rush".into())).unwrap();
         written.push(shot(&mut h, &mut app, "presets", "rules-script", None));
+        // Changed: only the five values Long rush sets.
+        click(&mut h, &mut app, "preset-show-1");
+        written.push(shot(&mut h, &mut app, "presets-changed", "rules-script", None));
+        click(&mut h, &mut app, "preset-show-0");
         // The starting weapon's menu, open: the names the script writes.
         // The form scrolls down to it first.
         h.frames(&mut app, 2).unwrap();
@@ -138,8 +163,10 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         h.mouse(at, false);
         h.frames(&mut app, 2).unwrap();
         written.push(shot(&mut h, &mut app, "presets-menu", "rules-script", None));
-        h.mouse([-1.0e4, -1.0e4], true);
-        h.frames(&mut app, 1).unwrap();
+        // Escape closes the picker with nothing picked.
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(!h.scene.windows.iter().any(|w| w.name.contains("preset-pick")), "Escape closes the picker");
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(30.0)).unwrap();
         h.mouse([-1.0e4, -1.0e4], false);
@@ -165,6 +192,34 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
         app.rules.set_text(text);
         written.push(shot(&mut h, &mut app, "presets-slayer", "rules-script", None));
+        // Firefight's Map setup, the lens only a map mode is offered, with
+        // no level open.
+        app.game_content_open("firefight", crate::app::game_setup::game_content::RowAction::MapSetup, None, true).unwrap();
+        written.push(shot(&mut h, &mut app, "map-setup-firefight", "rules-script", None));
+
+        // Skulls and Campaigns: each fresh, then in use.
+        for page in ["skulls", "campaigns"] {
+            let mut fresh = App::new();
+            fresh.set_data_root(t.0.join(format!("{page}-fresh-{}", size[0])));
+            fresh.open_page(page).unwrap();
+            written.push(shot(&mut h, &mut fresh, &format!("{page}-fresh"), "game-setup", None));
+            let mut used = App::new();
+            used.set_data_root(t.0.join(format!("{page}-used-{}", size[0])));
+            super::gate::game_setup_page(&mut used, page);
+            written.push(shot(&mut h, &mut used, page, "game-setup", None));
+            // Add mission's picker, open over the page.
+            if page == "campaigns" {
+                h.frames(&mut used, 2).unwrap();
+                let add = item_at(&h, "campaign-add").expect("Add mission is drawn");
+                let at = [(add[0] + add[2]) * 0.5, (add[1] + add[3]) * 0.5];
+                h.mouse(at, true);
+                h.frames(&mut used, 1).unwrap();
+                h.mouse(at, false);
+                h.frames(&mut used, 2).unwrap();
+                written.push(shot(&mut h, &mut used, "campaigns-add", "game-setup", None));
+                h.mouse([-1.0e4, -1.0e4], false);
+            }
+        }
     }
     for path in &written {
         eprintln!("shot: {}", path.display());

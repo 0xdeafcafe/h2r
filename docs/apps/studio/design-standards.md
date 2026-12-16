@@ -354,7 +354,7 @@ A page with a stage between side panels docks them (`ui/controls/dock.rs`).
 
 | Part | Rule |
 |---|---|
-| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While more of it is below its foot, a fade to the sidebar and a down chevron sit over its last 28 pt. They are drawn on the foreground, so they take no input and add nothing to the column's height, and are not drawn when a popup is open |
+| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While its body is taller than the column, the foot keeps a 28 pt gutter of its own under the body (a hairline across its top), with a down chevron while more is below, so the cue covers no control. The gutter stays while the body overflows, so the body's height holds from frame to frame |
 | Rail | `dock::rail`: the column folded to 28 pt, its parts as `icon_tool`s one under another, the one shown selected |
 | Corner bar | `dock::corner`: controls pinned 8 pt in from a corner of the stage on the overlay surface with a 1 pt `LINE_STRONG` edge, growing away from the corner as they change; its rectangle comes back so the stage keeps clicks on it off the picture |
 

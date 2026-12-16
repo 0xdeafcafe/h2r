@@ -289,6 +289,8 @@ pub(super) fn slayer_with_pro(app: &mut App) {
     assert!(app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap());
     let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
     app.rules.set_text(text);
+    // Slayer has presets of its own: open the one added.
+    app.game_setup.presets.selected = Some("Pro".into());
     app.presets_sync();
 }
 
@@ -390,6 +392,45 @@ fn game_content_never_drops_a_changed_script() {
     assert!(!app.rules.text.ends_with("// mine\n"));
 }
 
+/// The form says which values the preset sets and the game type's own
+/// value of each; null puts that back, which takes the line out of the
+/// preset. The page offers Map setup to Firefight and Siege alone.
+#[test]
+fn a_preset_value_says_it_is_set_and_null_puts_back_the_game_types_own() {
+    let t = Temp::new("presets-api-default");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    let setting = |form: &serde_json::Value, title: &str| -> serde_json::Value {
+        form["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["settings"].as_array().unwrap().iter())
+            .find(|s| s["title"].as_str().is_some_and(|t| t.to_lowercase().starts_with(&title.to_lowercase())))
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} is on the form: {}", form["pages"]))
+    };
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_OPEN, json!({"name": "Pro"}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].clone(), score["set"].clone()), (json!(50), json!(true)), "{score}");
+    let own = score["default"].as_i64().expect("the game type has its own score to win");
+    let time = setting(&form, "Time limit");
+    assert_eq!(time["set"], false, "{time}");
+    assert_eq!(time["value"], time["default"], "a value the preset leaves is the game type's own: {time}");
+
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"settings": {"score_limit": null}}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].as_i64(), score["set"].clone()), (Some(own), json!(false)), "{score}");
+    let pro = &app.rules.text[app.rules.text.find("preset \"Pro\"").expect("Pro is in the file")..];
+    assert!(!pro.contains("score_limit"), "the line is out of the preset: {pro}");
+    assert_eq!(form["values"], 0, "{form}");
+
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    let offered: Vec<&str> = status["lenses"].as_array().unwrap().iter().filter(|l| l["offered"] == true).filter_map(|l| l["lens"].as_str()).collect();
+    assert_eq!(offered, ["rules", "presets"], "Slayer has no map setup: {status}");
+}
+
 /// A preset through the API: made, set by a setting's name and a choice's
 /// label, renamed, exported, imported back and deleted; each change is the
 /// script's text, and a refused change leaves it as it was.
@@ -400,8 +441,16 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_LIST, json!({}))), code::REFUSED, "no game type open");
     slayer_with_pro(&mut app);
+    // Slayer's own presets come first, in the file's order, then Pro.
+    let own: Vec<String> = rules::lang::diagnose(rules::builtin::SLAYER).presets.into_iter().map(|p| p.name).collect();
+    assert!(!own.is_empty() && !own.iter().any(|n| n == "Pro"), "{own:?}");
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        v["presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str().map(str::to_owned)).collect()
+    };
+    let with = |more: &[&str]| -> Vec<String> { own.iter().cloned().chain(more.iter().map(|s| s.to_string())).collect() };
     let list = call(&mut api, &mut app, m::GAME_TYPE_PRESET_LIST, json!({}));
-    assert_eq!(list["presets"], json!([{"name": "Pro", "values": 1, "about": "Fifty kills."}]), "{list}");
+    assert_eq!(names_of(&list), with(&["Pro"]), "{list}");
+    assert_eq!(list["presets"].as_array().unwrap().last(), Some(&json!({"name": "Pro", "values": 1, "about": "Fifty kills."})), "{list}");
     assert_eq!(list["selected"], "Pro");
 
     let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"name": "Pro", "settings": {"score_limit": 30}}));
@@ -424,8 +473,7 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let made = call(&mut api, &mut app, m::GAME_TYPE_PRESET_NEW, json!({"name": "Quick"}));
     assert_eq!(made["selected"], "Quick");
     let renamed = call(&mut api, &mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quick", "to": "Quicker"}));
-    let names: Vec<&str> = renamed["presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
-    assert_eq!(names, ["Pro", "Quicker"]);
+    assert_eq!(names_of(&renamed), with(&["Pro", "Quicker"]));
     assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quicker", "to": "pro"}))), code::REFUSED);
 
     let file = t.path("out/Pro.h2variant");
@@ -433,7 +481,7 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let bundle = variants::portable::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(bundle.name, "Pro");
     let deleted = call(&mut api, &mut app, m::GAME_TYPE_PRESET_DELETE, json!({"name": "Pro"}));
-    assert_eq!(deleted["presets"].as_array().unwrap().len(), 1);
+    assert_eq!(names_of(&deleted), with(&["Quicker"]));
     let imported = call(&mut api, &mut app, m::GAME_TYPE_PRESET_IMPORT, json!({"path": file.display().to_string()}));
     assert_eq!(imported["said"], "imported Pro", "{imported}");
     assert!(app.rules.text.contains("score_limit = 30"), "the values came back: {}", app.rules.text);

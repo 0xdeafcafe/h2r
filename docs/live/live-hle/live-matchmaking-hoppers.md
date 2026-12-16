@@ -114,13 +114,15 @@ variant (`0x00212f40`, 28 of them), then clear settings 12..14
 (`0x00193010`). `variant.rs` ports the stock record and the clean-up
 limits (`0x0019d650`) a variant is held to.
 
-Our default entries write the same records as scripts. Each of the ten
-built-in matchmaking variants is a `uses` script of its type
-(`rules::builtin::MATCHMAKING`): the settings block holds the changes and
-the three settings the defaults writer clears (`setting_twelve`,
-`setting_thirteen`, `join_in_progress`). `defaults::variants` builds the
-record of each with `variants::portable::record_for`, so every default
-entry is mode 2 and names its script by hash. Live and the game both find
+Our default entries write the same records as scripts. Each built-in
+matchmaking variant (`rules::builtin::MATCHMAKING`) is a preset of
+Slayer (Rumble Slayer, Team Slayer, Team Snipers, Team Heavies, in
+`content/core/rules/slayer.rules`) or a `uses` script of its type: the
+preset or the settings block holds the changes and the three settings
+the defaults writer clears (`setting_twelve`, `setting_thirteen`,
+`join_in_progress`). `defaults::variants` builds the record of each with
+`variants::game_type::entry`, so every default entry is mode 2 and names
+its script by hash (a preset's is Slayer's). Live and the game both find
 the script by that prefix among their compiled-in scripts.
 
 A hopper takes

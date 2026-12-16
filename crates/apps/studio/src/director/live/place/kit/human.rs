@@ -1,5 +1,5 @@
-//! Expedition shelters. The first lookout and the later dispatch decks
-//! use the same pitched fly, open back and portable radio bench.
+//! A portable radio marks the expedition on the lookout and dispatch decks.
+//! The unshaped reference sites also carry the complete field camp.
 
 use super::{BED, CONCRETE, DECK, Kind, Kit, Layout, Part, STEEL, TRIM, site, slab, wall};
 
@@ -29,17 +29,21 @@ fn raised(
     Ok(())
 }
 
-// Both ends of the dry tent open onto the marked aisle. Offload through
-// the open back, leaving the two yard sightlines free across the front.
-fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Result<(), String> {
-    fittings::tent(kit, x, y, s, kind);
+fn radio_bench(kit: &mut Kit, x: f32, y: f32, s: f32) -> Result<(), String> {
     fittings::station(kit, x, y, s)?;
     // A small task lamp fixed to the open radio case.
     kit.add(
         "watch_light",
         LAMP,
         vec![slab([x + 2.05, y + s * 2.83], [0.61, 0.5], 1.54, 0.06)],
-    )?;
+    )
+}
+
+// Both ends of the dry tent open onto the marked aisle. Offload through
+// the open back, leaving the two yard sightlines free across the front.
+fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Result<(), String> {
+    fittings::tent(kit, x, y, s, kind);
+    radio_bench(kit, x, y, s)?;
     let Some(kind) = kind else {
         return kit.add(
             "radio",
@@ -151,7 +155,11 @@ impl Layout {
                     slab([98., 31.], [2.5, 1.6], 0.79, 0.76),
                 ],
             )?;
-            watch_room(upper, 90., 34., 1., None)
+            if self.design.shape.is_some() {
+                radio_bench(upper, 90., 34., 1.)
+            } else {
+                watch_room(upper, 90., 34., 1., None)
+            }
         })
     }
 
@@ -169,12 +177,14 @@ impl Layout {
                     width: 6.,
                 },
                 // One continuous strip backs the native walk and the turn.
-                // Only the occupied tent projects out above the stores.
+                // The observation balcony projects out above the stores.
                 slab([116., y + s * 1.5], [24., 9.], h, 0.22),
                 slab([116., y - s * 5.], [13., 4.], h, 0.22),
             ],
         )?;
-        fittings::trestles(kit, y, s, h)?;
+        let shortcut = self.design.scale == super::super::Scale::Compact;
+        let camp = self.design.shape.is_none();
+        fittings::trestles(kit, y, s, h, shortcut, camp)?;
         self.stores(kit, y, s, h - 0.22)?;
         kit.add(
             "stores_floor",
@@ -205,8 +215,65 @@ impl Layout {
         }
         // Leave the rear landing beside the return flight accessible.
         rails.push(slab([114.75, y + s * 5.64], [21., 0.6], h + 0.46, 0.46));
+        let first = kit.items.len();
         kit.add("rails", TRIM, rails)?;
+        if shortcut {
+            // Ick 84e4e5573090, UNSC architecture. The dispatch stair
+            // meets the west end of the deck, outside the AI strip.
+            // Keep the landing and incline in one solid so a capsule
+            // straddling the crest cannot catch a vertical lip.
+            kit.transverse(
+                "access",
+                PLATE,
+                [104.22, 106.08],
+                s,
+                &[[3., -0.5], [20., -0.5], [20., h], [19.35, h], [3., 0.]],
+            );
+            // Leave the toe clear for the diagonal turn from the yard.
+            let toe = h / (19.35 - 3.);
+            for x in [104.22, 105.94] {
+                kit.transverse(
+                    "edge",
+                    TRIM,
+                    [x, x + 0.14],
+                    s,
+                    &[[4., toe], [19.35, h], [19.35, h + 0.32], [4., toe + 0.32]],
+                );
+            }
+            fittings::pack(kit, "rails", first);
+        }
         self.back_ramp(kit)?;
+        if camp {
+            self.shelters(kit, y, s, h)?;
+        } else {
+            raised(kit, h, |upper| {
+                radio_bench(upper, 116., y, s)?;
+                yard::control_port(upper, y, s)
+            })?;
+        }
+        // Low cover along the approach stays clear of the vehicle lane.
+        kit.add(
+            "apron",
+            STEEL,
+            vec![
+                wall([73., y + s * 5.], [79., y + s * 5.], 1.1, 1.4),
+                wall([92., y - s * 6.], [96., y - s * 7.], 0.56, 1.2),
+                wall([130., y - s * 5.], [133., y - s * 3.], 0.77, 1.5),
+                wall([113., -s * 7.], [118., -s * 7.], 0.52, 1.3),
+            ],
+        )?;
+        if camp {
+            self.service_yard(kit)?;
+        }
+        match self.design.kind {
+            Kind::Freight if camp => self.freight(kit),
+            Kind::Shore => self.pier(kit, camp),
+            Kind::Landing if camp => self.landing(kit),
+            _ => Ok(()),
+        }
+    }
+
+    fn shelters(&self, kit: &mut Kit, y: f32, s: f32, h: f32) -> Result<(), String> {
         // Stagger the short, dry stops to leave the last approach to
         // the strip open and the pier's long view over the inlet clear.
         let first = kit.items.len();
@@ -221,30 +288,14 @@ impl Layout {
         fittings::pack(kit, "shelters", first);
         raised(kit, h, |upper| {
             watch_room(upper, 116., y, s, Some(self.design.kind))
-        })?;
-        // Recessed bays give cover at the approach to the ramp, but
-        // neither they nor the cargo islands enter the vehicle line.
-        kit.add(
-            "apron",
-            STEEL,
-            vec![
-                wall([73., y + s * 5.], [79., y + s * 5.], 1.1, 1.4),
-                wall([92., y - s * 6.], [96., y - s * 7.], 0.56, 1.2),
-                wall([130., y - s * 5.], [133., y - s * 3.], 0.77, 1.5),
-                wall([113., -s * 7.], [118., -s * 7.], 0.52, 1.3),
-            ],
-        )?;
-        self.service_yard(kit)?;
-        match self.design.kind {
-            Kind::Freight => self.freight(kit),
-            Kind::Shore => self.pier(kit),
-            Kind::Landing => self.landing(kit),
-        }
+        })
     }
 
     // The front aisle runs between the stair and the loading doors. Slip
     // through the west hatch to bypass it, then rejoin by the east door.
     fn stores(&self, kit: &mut Kit, y: f32, s: f32, ceiling: f32) -> Result<(), String> {
+        use crate::director::live::place::Scale;
+
         let at = |u, v| [u, y + s * v];
         let panel = |a, b| wall(a, b, ceiling, 0.28);
         let mut partitions = vec![
@@ -270,7 +321,35 @@ impl Layout {
             panel(at(108.8, 5.4), at(127., 5.4)),
             panel(at(127., 5.4), at(127., 1.35)),
         ];
-        let lintels = [113., 125.].map(|u| slab(at(u, 1.35), [2.4, 0.55], ceiling, ceiling - 2.05));
+        // Ick brief 84e4e5573090, unsc-architecture and unsc-lighting.
+        // Keep the full 2.42 wu between the aisle walls for the packed
+        // walk. Lower a short stretch between the two loading bays, leaving
+        // the rest open to the deck. The timing output moves this
+        // stretch along the aisle. The vault output controls its height.
+        let [_, _, timing, _, _, _, _, vault] = self.design.shape.unwrap_or([128; 8]);
+        let compact = self.design.scale == Scale::Compact;
+        let run = if compact { 8. } else { 5. };
+        let centre = 111.4 + 9.5 * f32::from(timing) / 255.;
+        let underside = 1.92 + 0.18 * f32::from(vault) / 255.;
+        let aisle = slab(at(centre, 0.), [run, 2.42], ceiling, ceiling - underside);
+
+        // Put the low turn on the other branch away from the low aisle.
+        // Fit between bulkheads, clear of the lamp and cache at the east
+        // end. The hatch lintels finish flush with the aisle and extend
+        // only into the rear passage.
+        let [(a, _), (b, _)] = self.design.kind.bulkheads();
+        let (west, east) = if timing < 128 {
+            (a + 0.14, b - 0.14)
+        } else {
+            (108.94, a - 0.14)
+        };
+        let bypass = slab(
+            at((west + east) * 0.5, (1.71 + 5.26) * 0.5),
+            [east - west, 5.26 - 1.71],
+            ceiling,
+            ceiling - underside,
+        );
+        let lintels = [113., 125.].map(|u| slab(at(u, 1.46), [2., 0.5], ceiling, ceiling - 2.05));
         fittings::assembly(
             kit,
             "stores",
@@ -278,6 +357,7 @@ impl Layout {
                 (CONCRETE, shell),
                 (STEEL, partitions),
                 (TRIM, lintels.into()),
+                (METAL, vec![aisle, bypass]),
             ],
         )
     }
@@ -378,8 +458,7 @@ impl Layout {
         )
     }
 
-    // The weighing tent straddles the pier. Stow the scales off the carry line.
-    fn pier(&self, kit: &mut Kit) -> Result<(), String> {
+    fn pier(&self, kit: &mut Kit, camp: bool) -> Result<(), String> {
         let s = self.side();
         kit.add(
             "pier",
@@ -398,6 +477,30 @@ impl Layout {
             }
             lower.add("piles", METAL, piles)
         })?;
+        if camp {
+            self.weighing_tent(kit, s)?;
+        }
+        let mut rails = Vec::new();
+        if camp {
+            rails.push(slab([119., -s * 23.], [1.3, 3.], 0.5, 0.46));
+            rails.push(slab([124.5, -s * 23.], [2., 1.6], 0.92, 0.88));
+        }
+        for x in [117.66, 126.34] {
+            rails.push(slab([x, -s * 23.], [0.58, 3.], 0.52, 0.48));
+        }
+        for x in [116.45, 127.55] {
+            for u in [32., 43.] {
+                rails.push(slab([x, -s * u], [0.6, 7.], 0.55, 0.51));
+            }
+        }
+        kit.add("bitts", TRIM, rails)?;
+        if !camp {
+            return Ok(());
+        }
+        self.moorings(kit, s)
+    }
+
+    fn weighing_tent(&self, kit: &mut Kit, s: f32) -> Result<(), String> {
         let first = kit.items.len();
         let q = -s * 23.;
         fittings::fly(
@@ -419,19 +522,10 @@ impl Layout {
             )?;
         }
         fittings::pack(kit, "weigh", first);
-        let mut rails = vec![
-            slab([119., -s * 23.], [1.3, 3.], 0.5, 0.46),
-            slab([124.5, -s * 23.], [2., 1.6], 0.92, 0.88),
-        ];
-        for x in [117.66, 126.34] {
-            rails.push(slab([x, -s * 23.], [0.58, 3.], 0.52, 0.48));
-        }
-        for x in [116.45, 127.55] {
-            for u in [32., 43.] {
-                rails.push(slab([x, -s * u], [0.6, 7.], 0.55, 0.51));
-            }
-        }
-        kit.add("bitts", TRIM, rails)?;
+        Ok(())
+    }
+
+    fn moorings(&self, kit: &mut Kit, s: f32) -> Result<(), String> {
         kit.add(
             "dock_lamps",
             LAMP,
@@ -560,6 +654,161 @@ mod tests {
             }
         }
         assert_eq!(panels, 2);
+    }
+
+    #[test]
+    fn stores_change_headroom_without_losing_the_walk_or_the_cache_bay() {
+        use pathfind::incursion::{blocks_walk, obscures_posts};
+
+        for side in [Side::North, Side::South] {
+            for scale in [Scale::Compact, Scale::Wide] {
+                for kind in [Kind::Freight, Kind::Landing, Kind::Shore] {
+                    for timing in [0, 127, 128, 255] {
+                        let mut shape = [128; 8];
+                        shape[2] = timing;
+                        shape[7] = 255 - timing;
+                        let layout = Layout::destination(
+                            1,
+                            Design {
+                                kind,
+                                side,
+                                scale,
+                                shape: Some(shape),
+                                ..Default::default()
+                            },
+                        );
+                        let mut kit = Kit {
+                            prefix: "test".into(),
+                            origin: [0., 0., BED],
+                            items: vec![],
+                        };
+                        let s = layout.side();
+                        let y = s * layout.depth();
+                        layout.stores(&mut kit, y, s, DECK - BED - 0.22).unwrap();
+                        assert_eq!(kit.items.len(), 1);
+                        let hulls = &kit.items[0].hulls;
+                        let low = |u: f32, v: f32| {
+                            hulls.iter().any(|h| {
+                                h.planes.iter().all(|&[a, b, c, d]| {
+                                    a * u + b * (y + s * v) + c * (BED + 2.2) <= d
+                                })
+                            })
+                        };
+                        let [(a, _), (b, _)] = kind.bulkheads();
+                        assert_eq!(low(113., 2.4), timing >= 128);
+                        assert_eq!(low((a + b) * 0.5, 4.2), timing < 128);
+                        assert!(!low(122., 3.5));
+                        if timing == 0 || timing == 255 {
+                            let u = if timing == 0 { 111.4 } else { 120.9 };
+                            assert!(low(u, 0.));
+                            assert_eq!(low(u + 3., 0.), scale == Scale::Compact);
+                            assert!(!low(u + 4.5, 0.));
+                        }
+                        let west = [107.4, y, BED + 0.03];
+                        let east = [128., y, BED + 0.03];
+                        for h in hulls {
+                            assert!(!blocks_walk(&h.planes, west, east));
+                            assert!(!obscures_posts(&h.planes, [west, east]));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shaped_sites_keep_the_walk_and_portable_radio_without_the_field_camp() {
+        let empty = || Kit {
+            prefix: "pilot".into(),
+            origin: [0., 0., BED],
+            items: vec![],
+        };
+        let check = |kit: &Kit| {
+            assert!(kit.items.iter().any(|i| i.id == "pilot.console:0"));
+            for item in &kit.items {
+                for face in item.hulls.iter().flat_map(|h| &h.faces) {
+                    assert!(!matches!(face.material.as_str(), CANVAS | MESH));
+                }
+            }
+        };
+        let shape = Some([128; 8]);
+        let mut ledge = empty();
+        Layout::start(Design {
+            shape,
+            exit: super::super::Exit::Tunnel,
+            ..Default::default()
+        })
+        .lookout(&mut ledge)
+        .unwrap();
+        check(&ledge);
+        assert!(ledge.items.iter().any(|i| i.id == "pilot.lookout:0"));
+        assert!(ledge.items.iter().all(|i| {
+            i.id.starts_with("pilot.lookout:")
+                || matches!(i.id.as_str(), "pilot.console:0" | "pilot.watch_light:0")
+        }));
+
+        for kind in [Kind::Freight, Kind::Landing, Kind::Shore] {
+            for side in [Side::North, Side::South] {
+                for scale in [Scale::Compact, Scale::Wide] {
+                    let design = Design {
+                        kind,
+                        side,
+                        scale,
+                        ..Default::default()
+                    };
+                    let mut reference = empty();
+                    Layout::destination(1, design)
+                        .facility(&mut reference)
+                        .unwrap();
+                    let mut kit = empty();
+                    Layout::destination(1, Design { shape, ..design })
+                        .facility(&mut kit)
+                        .unwrap();
+                    check(&kit);
+                    // Same neutral timing and vault. Every surviving solid
+                    // must still stand in its original position.
+                    let mut names = vec![
+                        "walk",
+                        "staging",
+                        "stores",
+                        "stores_floor",
+                        "stores_lamps",
+                        "rails",
+                        "return",
+                        "return_rails",
+                        "console",
+                        "watch_light",
+                        "control_port",
+                        "apron",
+                    ];
+                    if kind == Kind::Shore {
+                        names.extend(["pier", "piles", "bitts"]);
+                    }
+                    for item in &kit.items {
+                        let (name, _) = item.id["pilot.".len()..].split_once(':').unwrap();
+                        assert!(names.contains(&name), "unexpected camp fixture {}", item.id);
+                    }
+                    for name in names {
+                        let prefix = format!("pilot.{name}:");
+                        let hulls = |k: &Kit| {
+                            k.items
+                                .iter()
+                                .filter(|i| i.id.starts_with(&prefix))
+                                .flat_map(|i| i.hulls.iter().cloned())
+                                .collect::<Vec<_>>()
+                        };
+                        let actual = hulls(&kit);
+                        let original = hulls(&reference);
+                        assert!(!actual.is_empty(), "missing {name}");
+                        if matches!(name, "staging" | "bitts") {
+                            assert!(actual.iter().all(|h| original.contains(h)));
+                        } else {
+                            assert_eq!(actual, original, "{name}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

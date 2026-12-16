@@ -85,6 +85,19 @@ fn inert_finish([metal, masonry, panel, _light]: [f32; 4], draw: f32) -> &'stati
 struct Section(Vec<Hull>);
 
 impl Kit {
+    pub(super) fn transverse(
+        &mut self,
+        name: &str,
+        mat: &str,
+        x: [f32; 2],
+        side: f32,
+        yz: &[[f32; 2]],
+    ) {
+        let mut section = Section::default();
+        section.cut(mat, x, side, yz);
+        section.place(self, name, [0.; 3], 0.);
+    }
+
     // Reuse the same extrusion for a longitudinal section. Rotate both
     // faces and normals a quarter turn before translating into the slot.
     pub(super) fn longitudinal(&mut self, name: &str, mat: &str, y: [f32; 2], xz: &[[f32; 2]]) {
@@ -1047,5 +1060,104 @@ mod tests {
                 assert!(solid(0., s * 0.3));
             }
         }
+    }
+}
+
+// Ick 9cb601589447, valley-landmarks and Forerunner architecture.
+// The camp is equipment left on an older structure. Keep those objects
+// distinct from the walls, even when their material slots coincide.
+impl Layout {
+    pub(super) fn sanctuary(&self, kit: &mut Kit, first: usize, shape: [u8; 8]) {
+        for instance in &mut kit.items[first..] {
+            let Some((_, suffix)) = instance.id.rsplit_once('.') else {
+                continue;
+            };
+            let name = suffix.split(':').next().unwrap();
+            if !matches!(
+                name,
+                "walk"
+                    | "staging"
+                    | "stores"
+                    | "stores_floor"
+                    | "rails"
+                    | "return"
+                    | "return_rails"
+                    | "lookout"
+                    | "cache"
+                    | "apron"
+                    | "shutter"
+                    | "pier"
+                    | "piles"
+            ) {
+                continue;
+            }
+            for hull in &mut instance.hulls {
+                for face in &mut hull.faces {
+                    let material = match face.material.as_str() {
+                        "starter/human_floor" => FLOOR,
+                        "starter/human_concrete" => MASS,
+                        "starter/human_wall" => PANEL,
+                        "starter/human_trim" | "starter/human_metal" => SLOT,
+                        _ => continue,
+                    };
+                    face.material = material.into();
+                }
+            }
+        }
+        // Keep the seaward deck open to the sky. In the cleft a single
+        // narrow rib shelters the radio. On the plateau two folded wings
+        // turn the upper walk into a gallery with a slit of daylight.
+        if self.index == 0 || self.design.kind == Kind::Shore {
+            return;
+        }
+        let s = self.side();
+        let d = self.depth();
+        let mut section = Section::default();
+        let slip = f32::from(shape[0]) / 255.;
+        let reach = f32::from(shape[6]) / 255.;
+        let mut wing = |a: f32, b: f32, tip: f32, h: f32| {
+            // The outer edge of the rear walk is at d + 9.6. Root the
+            // bearing beyond it and leave both approaches unobstructed.
+            section.cut(
+                MASS,
+                [a, b],
+                s,
+                &[
+                    [d + 10., -3.],
+                    [d + 17., -3.],
+                    [d + 17., 1.],
+                    [d + 13., h],
+                    [d + 10., h],
+                ],
+            );
+            section.cut(
+                PANEL,
+                [a, b],
+                s,
+                &[
+                    [d + tip, h + 0.65],
+                    [d + tip + 1.1, h],
+                    [d + 13., h],
+                    [d + 12., h + 1.6],
+                    [d + tip + 2.2, h + 1.6],
+                ],
+            );
+            section.cut(
+                SLOT,
+                [a + 0.35, b - 0.35],
+                s,
+                &[[d + 4., h], [d + 10., h - 2.2], [d + 10., h]],
+            );
+        };
+        match self.design.kind {
+            Kind::Landing => {
+                let split = 111. + 8. * slip;
+                wing(104., split, -3. - 4. * reach, 7.2);
+                wing(split + 1.65, 128., -1. - 3. * (1. - reach), 8.6);
+            }
+            Kind::Freight => wing(111. + 2. * slip, 120., -0.3 - reach, 7.8),
+            Kind::Shore => unreachable!(),
+        }
+        section.place(kit, "gallery_roof", [0.; 3], 0.);
     }
 }

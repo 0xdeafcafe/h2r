@@ -674,6 +674,7 @@ fn import_model(data: &Path, file: &Path, package: &str, tag: &str) -> Result<Va
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     let item = make_item(ItemKind::Model, model.clone(), Some(tag.clone()));
     if manifest

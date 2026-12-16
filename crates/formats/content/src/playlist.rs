@@ -4,7 +4,8 @@
 //!
 //! A fragment is TOML: named lists of maps, then `[[playlist]]` tables with
 //! their `[[playlist.entry]]` rows. A map is its level-list name or its
-//! number; a variant is the key of a matchmaking script of the same set.
+//! number; a variant is the key of a matchmaking script of the same set
+//! (`oddball`) or a preset of one of its game types (`slayer/Team Slayer`).
 //! The fragment holds no bytes of a hopper file: the server turns it into
 //! descriptors and entries (`live_proto::hopper`).
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,7 +97,8 @@ pub enum Rules {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
-    /// The key of a matchmaking script.
+    /// The key of a matchmaking script, or a preset reference
+    /// (`<game type>/<preset name>`).
     pub variant: String,
     pub maps: EntryMaps,
     pub weight: u32,

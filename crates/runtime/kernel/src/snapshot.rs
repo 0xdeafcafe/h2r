@@ -33,7 +33,7 @@ pub const MACHINE: Tag = Tag::new("machine");
 /// 4: a file open for writing past `vfs::MAX_CARRIED_BYTES` carries a
 /// reference (length, write generation, fingerprint) instead.
 /// 5: the VFS carries its slot views (`vfs::SavedView`).
-const KCORE_VERSION: u32 = 5;
+pub const KCORE_VERSION: u32 = 5;
 const MACHINE_VERSION: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]

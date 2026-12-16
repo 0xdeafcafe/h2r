@@ -107,6 +107,8 @@ use cmd_live::live_query;
 #[cfg(feature = "desktop")]
 use cmd_live::live_recovery;
 #[cfg(feature = "desktop")]
+use cmd_live::live_rules;
+#[cfg(feature = "desktop")]
 use cmd_dev::lockstep_cmd;
 #[cfg(feature = "desktop")]
 use cmd_live::mappack_cmd;
@@ -354,6 +356,10 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "live" {
         return live_cmd::run(args.collect());
+    }
+    // The other `rules` commands run in h2-tools (tools::forwards).
+    if cmd == "rules" {
+        return live_rules::run(args.collect());
     }
     if cmd == "lockstep" {
         std::process::exit(lockstep_cmd::run(args.collect())?);

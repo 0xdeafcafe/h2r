@@ -491,7 +491,7 @@ pub fn frame() {
     frame_with_preload(None, None);
 }
 
-pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) {
+pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) -> u8 {
     instances::consumers().set_drawn(true);
     let (rev, all) = instances::latest();
     let to_sun = native_render::glamour::sun();
@@ -535,7 +535,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     let balance = built_light::Balance::for_map(running.as_deref());
     let to_light = built_light::to_light(balance);
     let sky = balance.light(built_light::sky());
-    let (patches, patch_items, grids) = crate::terrain_draw::frame(to_light, running.as_deref());
+    let (patches, patch_items, grids, mut inlets) = crate::terrain_draw::frame(to_light, running.as_deref(), &all);
     let mut items: Vec<Item> = out
         .iter()
         .filter(|(light, _)| *light == "quick")
@@ -594,7 +594,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             }
         }
     }
-    formation::frame(
+    let forming = formation::frame(
         running.as_deref(),
         grids.keys().map(String::as_str),
         all.iter().map(|i| i.id.as_str()),
@@ -608,6 +608,10 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         }
     }
     bodies::publish_instances(out);
+    if let Some(slot @ 1..=4) = forming {
+        inlets &= !(3 << (2 * (slot - 1)));
+    }
+    inlets
 }
 
 /// The sky the last reports were made under.

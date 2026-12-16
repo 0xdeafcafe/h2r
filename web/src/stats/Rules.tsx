@@ -8,11 +8,13 @@
 // runs when it changes. A signed-in account saves the script. The pure half is ../lib/rules.ts (the editor's,
 // ../lib/rulesIde.ts); the editor is RulesEditor (Monaco, loaded on first
 // use); the test's parts are RulesTest; the draft lives in
-// localStorage. "Make a game variant" turns a checked script into a game
-// variant (../lib/variants.ts): a file to download, or published to Live
-// when signed in. The tabs beside the workbench list your saved scripts
-// and your game variants. `?script=<hash>` opens a saved or built-in
-// script read-only (the variant page links here).
+// localStorage. A game type is the one file: "Add a preset" writes a named
+// `preset` block into it (../lib/gameTypes.ts, as `rules::preset::render`
+// and `splice` do), which the check then reads; the Presets panel lists
+// the file's presets, each with its `.h2variant`; Save publishes the game
+// type, presets and all, public or unlisted. The tab beside the workbench
+// lists your game types. `?script=<hash>` opens a published or built-in
+// game type read-only (the game type page links here).
 
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
 import { A, useSearchParams } from "@solidjs/router";
@@ -26,27 +28,27 @@ import { shortHash } from "../admin/content";
 import { issueToken } from "../admin/token";
 import { usDate } from "./fmt";
 import {
-  buildScenario, carrierOf, checkRules, explainFailure, fetchBuiltins, fetchScript, fetchScripts, loadDraft, meter, meterText,
-  problemCount, problemPlace, runBlocked, runFailed, runRules, saveBlocked, saveDraft, saveRules, scenarioProblems, simFailed,
-  simulateRules, toolsAfter, variantBlocked, whyOff, SIM_MATCHES,
+  buildScenario, checkRules, explainFailure, fetchBuiltins, fileBlocked, loadDraft, meter, meterText,
+  problemCount, problemPlace, runBlocked, runFailed, runRules, saveBlocked, saveDraft, scenarioProblems, simFailed,
+  simulateRules, toolsAfter, whyOff, SIM_MATCHES,
   type CheckResult, quickRows, type Gate, type Problem, type ScenarioDraft, type ScriptOption, type SimMatch, type SimResult, type SimSetup,
   type Tools, type Trouble,
 } from "../lib/rules";
 import {
-  VARIANT_DESCRIPTION_MAX, VARIANT_NAME_MAX, coerceOption, coerceOptions, defaultOptions, deleteVariant, descriptionProblem,
-  downloadBundle, fetchVariants, makeBundle, nameProblem, notFound, publishFromScript, publishVariant, variantHref,
-  type OptionValue, type OptionValues, type ScriptRef, type Variant, type Visibility,
-} from "../lib/variants";
+  MAX_PRESETS, PRESET_ABOUT_MAX, PRESET_NAME_MAX, aboutProblem, coerceOption, defaultOptions, deleteGameType, downloadBundle,
+  fetchGameType, fetchGameTypes, gameTypeHref, makePresetFile, notFound, optionPreset, presetBlocks, presetFileUrl, presetNameProblem,
+  publishGameType, renderPreset, splicePreset, variantFileName,
+  type GameTypeSummary, type OptionValue, type OptionValues, type PresetBlock, type Visibility,
+} from "../lib/gameTypes";
 import { fetchMenuCompletions, insertMenus, mapLabelItems, type InsertItem, type InsertMenu, type InsertMenuId } from "../lib/rulesIde";
 import RulesEditor, { type RulesEditorApi } from "./RulesEditor";
 import { BatchView, MapNeeds, MatchBar, ResultsView, ScenarioEditor, SimStrip, TroubleNote, type Ran } from "./RulesTest";
 import "../styles/rules.css";
 
 const CRUMB: [string, string] = ["Game Types", statsPath("/rules")];
-type Tab = "edit" | "mine" | "types";
+type Tab = "edit" | "types";
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "edit", label: "Workbench" },
-  { id: "mine", label: "My Scripts" },
   { id: "types", label: "My Game Types" },
 ];
 /** A script shown read-only until "Use as start": a built-in, or a saved
@@ -57,7 +59,7 @@ interface Notice { text: string; bad: boolean }
 
 /** What a new draft starts as. */
 export const STARTER = `rules "My Game Type" 1
-carrier slayer
+type slayer
 
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
 
@@ -192,11 +194,11 @@ function BudgetPanel(props: { check: CheckResult | null; tools: Tools }) {
   );
 }
 
-/** What a variant of the script starts from: who scores, the `settings`
+/** What each preset of the script starts from: who scores, the `settings`
  *  block in words, and the Quick Options marks. */
 function SettingsPanel(props: { check: CheckResult | null; tools: Tools }) {
   return (
-    <Panel title="Settings" sub="what a new variant of this script starts from">
+    <Panel title="Settings" sub="what each preset starts from">
       <Show when={props.check?.ok ? props.check : null} fallback={<Waiting tools={props.tools}>{props.check ? "A script with problems has none to show." : "Shows once the script is checked."}</Waiting>}>
         {(c) => (
           <>
@@ -204,7 +206,7 @@ function SettingsPanel(props: { check: CheckResult | null; tools: Tools }) {
             <Show when={c().scoring}>
               {(s) => <p class="s-pad s-rules-muted">{s() === "carrier" ? `${c().carrier?.label ?? "The base game type"} scores the game; the script holds settings.` : "The script scores the game."}</p>}
             </Show>
-            <Show when={c().settings.length} fallback={<p class="s-pad s-rules-muted">The script has no settings block: a variant starts from the base game type's stock settings.</p>}>
+            <Show when={c().settings.length} fallback={<p class="s-pad s-rules-muted">The script has no settings block: a preset starts from the base game type's stock settings.</p>}>
               <table class="s-rules-handlers" aria-label="The script's settings">
                 <tbody>
                   <For each={c().settings}>{(s) => <tr><td>{s.label}</td><td>{s.value}</td></tr>}</For>
@@ -215,7 +217,7 @@ function SettingsPanel(props: { check: CheckResult | null; tools: Tools }) {
               <h4 class="s-pad">Quick Options</h4>
               <table class="s-rules-handlers" aria-label="The script's Quick Options">
                 <tbody>
-                  <For each={quickRows(c())}>{(q) => <tr><td>{q.label}</td><td>{q.value ?? "chosen per variant"}</td></tr>}</For>
+                  <For each={quickRows(c())}>{(q) => <tr><td>{q.label}</td><td>{q.value ?? "chosen per preset"}</td></tr>}</For>
                 </tbody>
               </table>
             </Show>
@@ -258,7 +260,66 @@ function CapabilityPanel(props: { check: CheckResult | null; tools: Tools }) {
   );
 }
 
-/** One declared option's input in the variant dialog. */
+/** The file's presets, each a variant: its place in the editor, its
+ *  `.h2variant` (the published game type's link while the editor holds
+ *  what was published, else made of the source), and Remove; the script's
+ *  own variant first. */
+function PresetsPanel(props: {
+  blocks: PresetBlock[] | null; tools: Tools; locked: boolean; busy: string | null;
+  fileWhy: string | null; addWhy: string | null;
+  link: (name: string) => string | null;
+  onJump: (b: PresetBlock) => void; onDownload: (name: string | null) => void; onRemove: (b: PresetBlock) => void; onAdd: () => void;
+}) {
+  const count = () => props.blocks?.length ?? 0;
+  const Download = (p: { name: string | null }) => {
+    const href = () => (p.name === null ? null : props.link(p.name));
+    return (
+      <Show when={href()} fallback={
+        <button class="s-btn" disabled={!!props.fileWhy || props.busy !== null} title={props.fileWhy ?? "Make this variant's .h2variant from the editor's script"} onClick={() => props.onDownload(p.name)}>
+          {props.busy === (p.name ?? "") ? "Making..." : "Download"}
+        </button>
+      }>
+        {(h) => <a class="s-btn" href={h()} download={variantFileName(p.name ?? "")} title="The published game type's file of this preset">Download</a>}
+      </Show>
+    );
+  };
+  return (
+    <Panel title="Presets" sub="named variants the file holds; Save publishes them" right={props.blocks ? `${count()} of ${MAX_PRESETS}` : ""}>
+      <Show when={props.tools !== "missing"} fallback={<Waiting tools={props.tools}>Shows once the script is checked.</Waiting>}>
+        <Show when={props.blocks} fallback={<p class="s-pad s-rules-muted">The presets show once the script's braces and strings are closed.</p>}>
+          {(blocks) => (
+            <div class="s-pad">
+              <table class="s-rules-handlers s-rules-presets" aria-label="The script's presets">
+                <tbody>
+                  <tr>
+                    <td><span class="s-rules-muted">No preset</span> <small class="s-rules-muted">the script's own settings</small></td>
+                    <td class="s-rules-end"><Download name={null} /></td>
+                  </tr>
+                  <For each={blocks()}>
+                    {(b) => (
+                      <tr>
+                        <td><button class="s-rules-errlink" onClick={() => props.onJump(b)} title="Go to this preset in the script">{b.name}</button></td>
+                        <td class="s-rules-end">
+                          <Download name={b.name} />
+                          <button class="s-btn" disabled={props.locked} title={props.locked ? "The script is read-only. Choose Use as start first." : "Take this preset's block out of the script"} onClick={() => props.onRemove(b)}>Remove</button>
+                        </td>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Show>
+        <p class="s-pad">
+          <button class="s-btn" disabled={!!props.addWhy} title={props.addWhy ?? "Name it, set the script's options, and write it into the script"} onClick={() => props.onAdd()}>Add a preset</button>
+        </p>
+      </Show>
+    </Panel>
+  );
+}
+
+/** One declared option's input in the preset dialog. */
 function OptionInput(props: { option: ScriptOption; value: OptionValue | undefined; onChange: (v: OptionValue) => void }) {
   const o = () => props.option;
   return (
@@ -280,7 +341,7 @@ function OptionInput(props: { option: ScriptOption; value: OptionValue | undefin
 
 export default function RulesPage() {
   const [sp, setSp] = useSearchParams();
-  const tab = (): Tab => (sp.tab === "mine" || sp.tab === "types" ? sp.tab : "edit");
+  const tab = (): Tab => (sp.tab === "types" ? "types" : "edit");
   const first = loadDraft(storage(), STARTER);
   const [source, setSource] = createSignal(first.source);
   /** The match edited by hand, and whether it is the one in use. */
@@ -310,10 +371,11 @@ export default function RulesPage() {
   const [saving, setSaving] = createSignal(false);
   /** The script shown read-only until "Use as start". */
   const [locked, setLocked] = createSignal<Lock | null>(null);
-  /** Hashes this page has seen saved on the server (opened or saved here),
-   *  beside the built-ins and your own: a variant names those by hash. */
-  const [onServer, setOnServer] = createSignal<ReadonlySet<string>>(new Set());
-  const markOnServer = (hash: string | null | undefined) => { if (hash) setOnServer((s) => new Set([...s, hash])); };
+  /** The game type as this page last opened or published it: while the
+   *  editor holds that text, a preset's file is the server's link. */
+  const [published, setPublished] = createSignal<{ hash: string; source: string } | null>(null);
+  /** What Save publishes it as. */
+  const [visibility, setVisibility] = createSignal<Visibility>("public");
   const [menuId, setMenuId] = createSignal<InsertMenuId | null>(null);
   let editor: RulesEditorApi | undefined;
   let picker: HTMLDialogElement | undefined;
@@ -413,63 +475,74 @@ export default function RulesPage() {
   }
 
   const [builtins] = createResource(() => live.server().api, (api) => fetchBuiltins(api).catch(() => []));
+  // Your game types, unlisted ones too: the list is read with your token.
   const [mine, { refetch: refetchMine }] = createResource(
-    () => { const me = identity.me(); return me ? [live.server().api, me.gamertag] as const : null; },
-    ([api, tag]) => fetchScripts(api, tag).catch(() => []),
+    () => { const me = identity.me(), wk = live.wellKnown(); return me ? [live.server().api, me, wk?.id ?? null] as const : null; },
+    async ([api, me, aud]) => fetchGameTypes(api, me.xuid, aud ? await issueToken(me, aud, "read") : null),
   );
+  /** Your game types; none while they don't load (the tab says why). */
+  const myList = (): GameTypeSummary[] => (mine.error ? [] : mine() ?? []);
 
-  async function openSaved(hash: string) {
-    try {
-      const s = await fetchScript(live.server().api, hash);
-      if (s && replace(s.source)) markOnServer(s.hash);
-    } catch (e) {
-      sayFailed("Couldn't open the script.", e);
-    }
-  }
-
-  /** A script by hash, read-only: a saved one, else a built-in. */
-  async function openLinked(hash: string) {
+  /** A game type by hash: one of yours to edit, else read-only, else a
+   *  built-in (read-only). */
+  async function open(hash: string, linked: boolean) {
     const api = live.server().api;
     try {
-      const s = await fetchScript(api, hash).catch((e: unknown) => { if (notFound(e)) return null; throw e; });
-      if (s) {
-        if (replace(s.source, { name: s.name, kind: "saved" })) markOnServer(s.hash);
+      const g = await fetchGameType(api, hash).catch((e: unknown) => { if (linked && notFound(e)) return null; throw e; });
+      if (g) {
+        const yours = g.author === identity.me()?.xuid;
+        if (replace(g.source, linked || !yours ? { name: g.name, kind: "saved" } : null)) {
+          setPublished({ hash: g.hash, source: g.source });
+          if (yours) setVisibility(g.visibility);
+        }
         return;
       }
       const b = (await fetchBuiltins(api)).find((x) => x.hash === hash);
       if (b) replace(b.source, { name: b.name, kind: "built-in" });
-      else setNotice({ text: `No script on this server has the hash ${shortHash(hash)}. The link may be to another server's script.`, bad: true });
+      else setNotice({ text: `No game type on this server has the hash ${shortHash(hash)}. The link may be to another server's.`, bad: true });
     } catch (e) {
-      sayFailed("Couldn't open the linked script.", e);
+      sayFailed(linked ? "Couldn't open the linked game type." : "Couldn't open the game type.", e);
     }
   }
+  const openSaved = (hash: string) => void open(hash, false);
   createEffect(on([() => sp.script, () => live.server().api], ([hash]) => {
     if (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash)) return;
     setSp({ script: undefined }, { replace: true });
-    void openLinked(hash);
+    void open(hash, true);
   }));
 
-  /** Whether the checked script is on the server, so a variant can name it
-   *  by hash rather than send its source. */
-  const savedHash = (): string | null => {
+  /** The checked script's game type of yours on the server, when it is one. */
+  const yours = (): GameTypeSummary | null => {
     const h = check()?.ok ? check()?.hash ?? null : null;
-    if (!h) return null;
-    const known = onServer().has(h) || (builtins() ?? []).some((b) => b.hash === h) || (mine() ?? []).some((s) => s.hash === h);
-    return known ? h : null;
+    return h ? myList().find((s) => s.hash === h) ?? null : null;
+  };
+  /** Whether the editor holds what the server has, so a preset's file is the
+   *  published one's. */
+  const asPublished = (): string | null => {
+    const p = published(), h = check()?.ok ? check()?.hash : null;
+    return p && h && p.hash === h && p.source === source() ? p.hash : null;
   };
 
   // ---------- why a button is off ----------
 
   const gate = (): Gate => ({ tools: tools(), check: check(), locked: !!locked() });
   const saveWhy = () => saveBlocked(gate());
-  const variantWhy = () => variantBlocked(gate());
+  const blocks = createMemo(() => presetBlocks(source()));
+  const presetWhy = (): string | null => {
+    const why = saveBlocked(gate());
+    if (why) return why;
+    const b = blocks();
+    if (!b) return "The script's presets can't be read.";
+    return b.length >= MAX_PRESETS ? `A game type holds at most ${MAX_PRESETS} presets.` : null;
+  };
+  const fileWhy = () => fileBlocked(gate());
   const issues = createMemo(() => scenarioProblems(scenario()));
   const runWhy = () => runBlocked(gate(), issues());
   /** The reasons under the toolbar. A server without the tools says so in
    *  the notice above them instead. */
   const off = () => {
     if (tools() === "missing") return [];
-    const buttons: Array<[string, string | null]> = [["Make a game variant", variantWhy()]];
+    const buttons: Array<[string, string | null]> = [["Add a preset", presetWhy()]];
     if (identity.me()) buttons.unshift(["Save", saveWhy()]);
     return whyOff(buttons);
   };
@@ -584,104 +657,123 @@ export default function RulesPage() {
   async function save() {
     const me = identity.me(), wk = live.wellKnown();
     if (!me || !wk || saveWhy()) return;
+    const text = source();
     setSaving(true);
     setNotice(null);
     try {
-      const r = await saveRules(live.server().api, wk.id, me, source());
-      markOnServer(r.script?.hash);
-      say(r.saved ? `Saved as ${shortHash(r.script?.hash ?? "")}. It is under My Scripts.` : `This exact script is already saved as ${shortHash(r.script?.hash ?? "")}${r.script?.gamertag ? ` by ${r.script.gamertag}` : ""}.`);
+      const r = await publishGameType(live.server().api, wk.id, me, { source: text, visibility: visibility() });
+      const s = r.script;
+      const short = shortHash(s?.hash ?? "");
+      const presets = s?.presets.length ? ` with ${s.presets.length === 1 ? "1 preset" : `${s.presets.length} presets`}` : "";
+      if (s && (r.saved || s.author === me.xuid)) setPublished({ hash: s.hash, source: text });
+      say(r.created ? `Published as ${short}${presets}. It is under My Game Types.`
+        : r.saved ? `Published ${short} again${presets}, ${s?.visibility === "unlisted" ? "unlisted" : "public"}.`
+        : s && s.author !== me.xuid ? `This script is published already as ${short}${s.gamertag ? ` by ${s.gamertag}` : ""}: only its author publishes it again.`
+        : `Nothing to publish: ${short} is on Live as the editor has it.`);
       void refetchMine();
     } catch (e) {
-      sayFailed("Couldn't save.", e, true);
+      sayFailed("Couldn't publish.", e, true);
     } finally {
       setSaving(false);
     }
   }
 
-  // ---------- game variants ----------
+  // ---------- presets ----------
 
-  const [vName, setVName] = createSignal("");
-  const [vDesc, setVDesc] = createSignal("");
-  const [vVis, setVVis] = createSignal<Visibility>("public");
-  const [vOpts, setVOpts] = createSignal<OptionValues>({});
-  const [vBusy, setVBusy] = createSignal(false);
-  const [vMsg, setVMsg] = createSignal<string | null>(null);
-  const [vMade, setVMade] = createSignal<Variant | null>(null);
+  const [pName, setPName] = createSignal("");
+  const [pAbout, setPAbout] = createSignal("");
+  const [pOpts, setPOpts] = createSignal<OptionValues>({});
+  /** The preset whose file is being made ("" the script's own), or null. */
+  const [fileBusy, setFileBusy] = createSignal<string | null>(null);
+  const [pMsg, setPMsg] = createSignal<string | null>(null);
   // A check that lists no options (none declared, or a server before the
-  // check listed them) shows no inputs and sends `options: {}`: the server
-  // fills the defaults.
+  // check listed them) shows no inputs: the preset sets none.
   const declared = (): ScriptOption[] => check()?.options ?? [];
-  const carrier = () => check()?.carrier ?? carrierOf(source());
-  const nameErr = () => nameProblem(vName());
-  const descErr = () => descriptionProblem(vDesc());
-  const variantOk = () => !variantWhy() && !nameErr() && !descErr();
+  const nameErr = () => presetNameProblem(pName(), (blocks() ?? []).map((b) => b.name));
+  const aboutErr = () => aboutProblem(pAbout());
+  const presetOk = () => !presetWhy() && !nameErr() && !aboutErr();
+  /** The new preset's block, as the dialog has it. */
+  const presetText = () => renderPreset(optionPreset(pName(), pAbout(), declared(), pOpts()));
 
   function openMaker() {
     const c = check();
-    if (!c?.ok || variantWhy()) return;
-    setVName((c.name ?? "").trim().slice(0, VARIANT_NAME_MAX).trim());
-    setVDesc("");
-    setVOpts(defaultOptions(c.options));
-    setVMsg(null);
-    setVMade(null);
+    if (!c?.ok || presetWhy()) return;
+    const taken = (blocks() ?? []).map((b) => b.name.toLowerCase());
+    let n = 1;
+    while (taken.includes(`preset ${n}`)) n++;
+    setPName(`Preset ${n}`);
+    setPAbout("");
+    setPOpts(defaultOptions(c.options));
+    setPMsg(null);
     maker?.showModal();
   }
 
-  /** The script as a variant names it: its hash when the server has it,
-   *  else its source. */
-  const scriptRef = (): ScriptRef => {
-    const h = savedHash();
-    return h ? { script_hash: h } : { source: source() };
-  };
-  const variantRequest = () => ({ name: vName(), description: vDesc(), options: coerceOptions(declared(), vOpts()) });
+  /** Writes the dialog's preset into the script, after the last preset. */
+  function addPreset() {
+    if (!presetOk()) return;
+    const next = splicePreset(source(), pName(), presetText());
+    if (next === null) { setPMsg("The script can't be read for its presets, so it was left alone."); return; }
+    setSource(next);
+    maker?.close();
+    say(`Added the preset "${pName()}" to the script.${identity.me() ? " Save publishes it." : ""}`);
+    const at = presetBlocks(next)?.find((b) => b.name === pName());
+    if (at) jumpToOffset(at.start);
+  }
 
-  async function downloadVariant() {
-    if (!variantOk()) return;
-    setVBusy(true);
-    setVMsg(null);
+  function removePreset(b: PresetBlock) {
+    if (locked() || !confirm(`Take the preset "${b.name}" out of the script?`)) return;
+    const next = splicePreset(source(), b.name, null);
+    if (next === null) { setNotice({ text: "The script can't be read for its presets, so it was left alone.", bad: true }); return; }
+    setSource(next);
+    say(`Took the preset "${b.name}" out of the script.`);
+  }
+
+  /** The editor's place of an offset into the source. */
+  function jumpToOffset(at: number) {
+    const before = source().slice(0, at);
+    const line = before.split("\n").length;
+    jumpTo({ line, col: at - before.lastIndexOf("\n"), message: "" });
+  }
+
+  /** A preset's file while the editor holds the published game type. */
+  const presetLink = (name: string): string | null => {
+    const h = asPublished();
+    return h ? presetFileUrl(live.server().api, h, name) : null;
+  };
+
+  /** Makes a preset's file (null: the script's own variant) of `text`, the
+   *  editor's script unless given, and downloads it. */
+  async function downloadPreset(name: string | null, text = source(), report: (m: string) => void = (m) => setNotice({ text: m, bad: true })) {
+    if (fileWhy()) return;
+    setFileBusy(name ?? "");
     try {
-      const r = await makeBundle(live.server().api, scriptRef(), variantRequest());
+      const r = await makePresetFile(live.server().api, { source: text, ...(name !== null ? { preset: name } : {}) });
       downloadBundle(r.bundle, r.file_name);
     } catch (e) {
-      setVMsg(`Couldn't make the file. ${explainFailure(e, false).text}`);
+      report(`Couldn't make the file. ${explainFailure(e, false).text}`);
     } finally {
-      setVBusy(false);
+      setFileBusy(null);
     }
   }
 
-  // Your variants, unlisted ones too: the list is read with your token.
-  const [myTypes, { refetch: refetchTypes }] = createResource(
-    () => { const me = identity.me(), wk = live.wellKnown(); return me && wk ? [live.server().api, me, wk.id] as const : null; },
-    async ([api, me, aud]) => fetchVariants(api, me.xuid, await issueToken(me, aud, "read")),
-  );
-
-  async function publish() {
-    const me = identity.me(), wk = live.wellKnown();
-    if (!me || !wk || !variantOk()) return;
-    setVBusy(true);
-    setVMsg(null);
-    try {
-      const api = live.server().api, ref = scriptRef(), req = variantRequest();
-      const v = "script_hash" in ref
-        ? await publishFromScript(api, wk.id, me, { script_hash: ref.script_hash, ...req, visibility: vVis() })
-        : await publishVariant(api, wk.id, me, (await makeBundle(api, ref, req)).bundle, vVis());
-      setVMade(v);
-      void refetchTypes();
-    } catch (e) {
-      setVMsg(`Couldn't publish it. ${explainFailure(e, false).text}`);
-    } finally {
-      setVBusy(false);
-    }
+  /** The dialog's preset as a file, without writing it into the script. */
+  function downloadNew() {
+    if (!presetOk()) return;
+    const text = splicePreset(source(), pName(), presetText());
+    if (text === null) { setPMsg("The script can't be read for its presets."); return; }
+    setPMsg(null);
+    void downloadPreset(pName(), text, setPMsg);
   }
 
   const [deleting, setDeleting] = createSignal<string | null>(null);
-  async function removeType(v: Variant) {
+  async function removeType(g: GameTypeSummary) {
     const me = identity.me(), wk = live.wellKnown();
-    if (!me || !wk || !confirm(`Delete the game variant "${v.name}"? Its link stops working.`)) return;
-    setDeleting(v.id);
+    if (!me || !wk || !confirm(`Delete the game type "${g.name}"${g.presets.length ? ` and its ${g.presets.length === 1 ? "preset" : `${g.presets.length} presets`}` : ""}? Its links stop working.`)) return;
+    setDeleting(g.hash);
     try {
-      await deleteVariant(live.server().api, wk.id, me, v.id);
-      void refetchTypes();
+      await deleteGameType(live.server().api, wk.id, me, g.hash);
+      if (published()?.hash === g.hash) setPublished(null);
+      void refetchMine();
     } catch (e) {
       sayFailed("Couldn't delete it.", e);
     } finally {
@@ -709,18 +801,22 @@ export default function RulesPage() {
 
           <div class="s-rules-bench" hidden={tab() !== "edit"}>
             <div class="s-toolbar s-rules-bar">
-              <button class="s-btn" onClick={() => picker?.showModal()} title="A blank game type, a built-in or one of your saved scripts">Start from...</button>
+              <button class="s-btn" onClick={() => picker?.showModal()} title="A blank game type, a built-in or one of your game types">Start from...</button>
               <Show when={identity.me()} fallback={<A href="/dash/signup">Sign in to save</A>}>
-                <button class="s-btn" onClick={() => void save()} disabled={saving() || !!saveWhy()} title={saveWhy() ?? "Save this script to Live"} aria-describedby={saveWhy() ? "s-rules-why" : undefined}>{saving() ? "Saving..." : "Save"}</button>
+                <button class="s-btn" onClick={() => void save()} disabled={saving() || !!saveWhy()} title={saveWhy() ?? "Publish this game type and its presets to Live"} aria-describedby={saveWhy() ? "s-rules-why" : undefined}>{saving() ? "Saving..." : "Save"}</button>
+                <select class="s-rules-vis" aria-label="Visibility" title="Who sees it: everyone on your player page, or only people with its link" value={visibility()} onChange={(e) => setVisibility(e.currentTarget.value === "unlisted" ? "unlisted" : "public")}>
+                  <option value="public">Public</option>
+                  <option value="unlisted">Unlisted</option>
+                </select>
               </Show>
-              <button class="s-btn" onClick={() => openMaker()} disabled={!!variantWhy()} title={variantWhy() ?? "Name it, set its options, then download or publish it"} aria-describedby={variantWhy() ? "s-rules-why" : undefined}>Make a game variant</button>
+              <button class="s-btn" onClick={() => openMaker()} disabled={!!presetWhy()} title={presetWhy() ?? "Name it, set the script's options, and write it into the script"} aria-describedby={presetWhy() ? "s-rules-why" : undefined}>Add a preset</button>
               <span class="s-rules-status" role="status">
                 <Show when={tools() !== "missing"} fallback={<span class="s-rules-warn">Not checked</span>}>
                   <Show when={check()} fallback={checking() ? "Checking..." : checkTrouble() ? <span class="s-rules-warn">Not checked</span> : ""}>
                     {(c) => (
                       <Show when={c().ok} fallback={<span class="s-rules-bad">{c().errors.length ? problemCount(c().errors.length) : "Doesn't verify"}</span>}>
                         <span class="s-rules-good">Verifies</span> · <b>{c().name}</b> · <code title={`The script's hash: ${c().hash ?? ""}`}>{shortHash(c().hash ?? "")}</code>
-                        <Show when={savedHash()}> · saved</Show>
+                        <Show when={yours()}>{(g) => <> · <A href={gameTypeHref(g().hash)}>published</A>{asPublished() ? "" : ", edited since"}</>}</Show>
                       </Show>
                     )}
                   </Show>
@@ -736,7 +832,7 @@ export default function RulesPage() {
               {(t) => (
                 <div class="s-rules-missing" role="status">
                   <b>This Live server doesn't have the script tools yet.</b>
-                  <p>Nothing is wrong with your script. You can keep writing and your draft stays in this browser, but checking, testing, saving and making game variants need a newer server. The editor suggests plain words until then.</p>
+                  <p>Nothing is wrong with your script. You can keep writing and your draft stays in this browser, but checking, testing, saving and making preset files need a newer server. The editor suggests plain words until then.</p>
                   <button class="s-btn" onClick={recheck} disabled={checking()} title={t().text}>{checking() ? "Asking..." : "Ask the server again"}</button>
                 </div>
               )}
@@ -774,6 +870,10 @@ export default function RulesPage() {
                 <MapNeedsPanel check={check()} tools={tools()} />
                 <BudgetPanel check={check()} tools={tools()} />
                 <SettingsPanel check={check()} tools={tools()} />
+                <PresetsPanel
+                  blocks={blocks()} tools={tools()} locked={!!locked()} busy={fileBusy()} fileWhy={fileWhy()} addWhy={presetWhy()} link={presetLink}
+                  onJump={(b) => jumpToOffset(b.start)} onDownload={(name) => void downloadPreset(name)} onRemove={removePreset} onAdd={openMaker}
+                />
                 <CapabilityPanel check={check()} tools={tools()} />
               </aside>
             </div>
@@ -836,48 +936,30 @@ export default function RulesPage() {
             </div>
           </div>
 
-          <Show when={tab() === "mine"}>
-            <Show when={identity.me()} fallback={<p class="s-pad">Sign in to save scripts and see yours here. <A href="/dash/signup">Sign up</A></p>}>
-              <Show when={!mine.loading} fallback={<p class="s-pad s-rules-muted">Loading...</p>}>
-                <Show when={(mine() ?? []).length} fallback={<p class="s-pad s-rules-muted">No saved scripts yet. Save one from the Workbench tab.</p>}>
-                  <table class="s-grid s-rules-list">
-                    <thead><tr><th>Name</th><th>Version</th><th>Hash</th><th>Saved</th><th /></tr></thead>
-                    <tbody>
-                      <For each={mine() ?? []}>
-                        {(s) => (
-                          <tr>
-                            <td>{s.name}</td>
-                            <td>{s.version}</td>
-                            <td><code title={s.hash}>{shortHash(s.hash)}</code></td>
-                            <td>{s.saved_at.slice(0, 10)}</td>
-                            <td class="s-rules-end"><button class="s-btn" onClick={() => void openSaved(s.hash)}>Open</button></td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
-                </Show>
-              </Show>
-            </Show>
-          </Show>
-
           <Show when={tab() === "types"}>
-            <Show when={identity.me()} fallback={<p class="s-pad">Sign in to publish game variants and see yours here. <A href="/dash/signup">Sign up</A></p>}>
-              <Show when={!myTypes.loading} fallback={<p class="s-pad s-rules-muted">Loading...</p>}>
-                <Show when={!myTypes.error} fallback={<p class="s-pad s-rules-bad">Couldn't load your game variants. {explainFailure(myTypes.error, false).text}</p>}>
-                  <Show when={(myTypes() ?? []).length} fallback={<p class="s-pad s-rules-muted">No game variants yet. On the Workbench tab, write a script with no problems, then choose Make a game variant.</p>}>
+            <Show when={identity.me()} fallback={<p class="s-pad">Sign in to publish game types and see yours here. <A href="/dash/signup">Sign up</A></p>}>
+              <Show when={!mine.loading} fallback={<p class="s-pad s-rules-muted">Loading...</p>}>
+                <Show when={!mine.error} fallback={<p class="s-pad s-rules-bad">Couldn't load your game types. {explainFailure(mine.error, false).text}</p>}>
+                  <Show when={(mine() ?? []).length} fallback={<p class="s-pad s-rules-muted">No game types yet. On the Workbench tab, write a script with no problems, add its presets, then choose Save.</p>}>
                     <table class="s-grid s-rules-list">
-                      <thead><tr><th>Name</th><th>Game type</th><th>Script</th><th>Visibility</th><th>Created</th><th /></tr></thead>
+                      <thead><tr><th>Name</th><th>Presets</th><th>Visibility</th><th>Hash</th><th>Published</th><th /></tr></thead>
                       <tbody>
-                        <For each={myTypes() ?? []}>
-                          {(v) => (
+                        <For each={mine() ?? []}>
+                          {(g) => (
                             <tr>
-                              <td><A href={variantHref(v.id)}>{v.name}</A></td>
-                              <td>{v.game_type}</td>
-                              <td>{v.script_name ?? <span class="s-rules-muted">none</span>}</td>
-                              <td>{v.visibility === "unlisted" ? "Unlisted" : "Public"}</td>
-                              <td>{usDate(v.created)}</td>
-                              <td class="s-rules-end"><button class="s-btn" onClick={() => void removeType(v)} disabled={deleting() === v.id}>{deleting() === v.id ? "Deleting..." : "Delete"}</button></td>
+                              <td><A href={gameTypeHref(g.hash)}>{g.name}</A> <small class="s-rules-muted">v{g.version}</small></td>
+                              <td>
+                                <Show when={g.presets.length} fallback={<span class="s-rules-muted">none</span>}>
+                                  <For each={g.presets}>{(p, i) => <>{i() > 0 ? ", " : ""}<a href={presetFileUrl(live.server().api, g.hash, p)} download={variantFileName(p)} title={`Download the preset ${p}'s .h2variant`}>{p}</a></>}</For>
+                                </Show>
+                              </td>
+                              <td>{g.visibility === "unlisted" ? "Unlisted" : "Public"}</td>
+                              <td><code title={g.hash}>{shortHash(g.hash)}</code></td>
+                              <td>{usDate(g.saved_at)}</td>
+                              <td class="s-rules-end">
+                                <button class="s-btn" onClick={() => openSaved(g.hash)}>Open</button>
+                                <button class="s-btn" onClick={() => void removeType(g)} disabled={deleting() === g.hash}>{deleting() === g.hash ? "Deleting..." : "Delete"}</button>
+                              </td>
                             </tr>
                           )}
                         </For>
@@ -892,44 +974,33 @@ export default function RulesPage() {
       </div>
 
       <dialog ref={maker} class="s-rules-dialog s-rules-variant-dialog" aria-labelledby="s-rules-variant-title" onClick={(e) => { if (e.target === e.currentTarget) maker?.close(); }}>
-        <h3 id="s-rules-variant-title">Make a game variant</h3>
-        <form class="s-rules-dialog-body s-rules-variant-form" onSubmit={(e) => e.preventDefault()}>
+        <h3 id="s-rules-variant-title">Add a preset</h3>
+        <form class="s-rules-dialog-body s-rules-variant-form" onSubmit={(e) => { e.preventDefault(); addPreset(); }}>
           <p class="s-rules-note">
-            Script: <b>{check()?.name ?? "untitled"}</b> · Base game type: <b>{carrier()?.label ?? "unknown"}</b>
+            Game type: <b>{check()?.name ?? "untitled"}</b> · Base game type: <b>{check()?.carrier?.label ?? "unknown"}</b>
           </p>
           <label class="s-rules-row">
             <span>Name</span>
-            <input type="text" maxLength={VARIANT_NAME_MAX} value={vName()} onInput={(e) => setVName(e.currentTarget.value)} aria-invalid={!!nameErr()} />
+            <input type="text" maxLength={PRESET_NAME_MAX} value={pName()} onInput={(e) => setPName(e.currentTarget.value)} aria-invalid={!!nameErr()} />
           </label>
           <Show when={nameErr()}>{(m) => <p class="s-rules-bad s-rules-hint">{m()}</p>}</Show>
           <label class="s-rules-row">
-            <span>Description</span>
-            <textarea rows={3} maxLength={VARIANT_DESCRIPTION_MAX} placeholder={check()?.about ? `Left empty, the script's: ${check()?.about}` : undefined} value={vDesc()} onInput={(e) => setVDesc(e.currentTarget.value)} aria-invalid={!!descErr()} />
+            <span>About</span>
+            <textarea rows={3} maxLength={PRESET_ABOUT_MAX} placeholder={check()?.about ? `Left empty, the script's: ${check()?.about}` : "What a player reads in the lobby"} value={pAbout()} onInput={(e) => setPAbout(e.currentTarget.value)} aria-invalid={!!aboutErr()} />
           </label>
-          <Show when={descErr()}>{(m) => <p class="s-rules-bad s-rules-hint">{m()}</p>}</Show>
-          <Show when={identity.me()}>
-            <label class="s-rules-row">
-              <span>Visibility</span>
-              <select value={vVis()} onChange={(e) => setVVis(e.currentTarget.value === "unlisted" ? "unlisted" : "public")}>
-                <option value="public">Public: on your player page</option>
-                <option value="unlisted">Unlisted: only by its link</option>
-              </select>
-            </label>
-          </Show>
-          <Show when={declared().length} fallback={<p class="s-rules-muted s-rules-hint">The script declares no options.</p>}>
+          <Show when={aboutErr()}>{(m) => <p class="s-rules-bad s-rules-hint">{m()}</p>}</Show>
+          <Show when={declared().length} fallback={<p class="s-rules-muted s-rules-hint">The script declares no options: the preset is its settings under a name. Add settings lines to its block in the editor.</p>}>
             <h4>Options</h4>
-            <For each={declared()}>{(o) => <OptionInput option={o} value={vOpts()[o.name]} onChange={(v) => setVOpts((m) => ({ ...m, [o.name]: coerceOption(o, v) }))} />}</For>
+            <For each={declared()}>{(o) => <OptionInput option={o} value={pOpts()[o.name]} onChange={(v) => setPOpts((m) => ({ ...m, [o.name]: coerceOption(o, v) }))} />}</For>
           </Show>
-          <Show when={variantWhy()}>{(m) => <p class="s-rules-warn s-rules-hint">Download and Publish are off. {m()}</p>}</Show>
-          <Show when={identity.me() && !live.wellKnown()}><p class="s-rules-muted s-rules-hint">Publish is off until this server's details have loaded.</p></Show>
-          <Show when={vMsg()}>{(m) => <p class="s-rules-bad s-rules-hint">{m()}</p>}</Show>
-          <Show when={vMade()}>{(v) => <p class="s-rules-good s-rules-hint">Published: <A href={variantHref(v().id)}>{v().name}</A></p>}</Show>
+          <h4>In the script</h4>
+          <pre class="s-rules-preset-text" aria-label="The preset's block">{presetText()}</pre>
+          <Show when={presetWhy()}>{(m) => <p class="s-rules-warn s-rules-hint">Add is off. {m()}</p>}</Show>
+          <Show when={pMsg()}>{(m) => <p class="s-rules-bad s-rules-hint">{m()}</p>}</Show>
         </form>
         <footer class="s-rules-variant-foot">
-          <button class="s-btn" onClick={() => void downloadVariant()} disabled={vBusy() || !variantOk()}>Download .h2variant</button>
-          <Show when={identity.me()} fallback={<A href="/dash/signup">Sign in to publish</A>}>
-            <button class="s-btn" onClick={() => void publish()} disabled={vBusy() || !variantOk() || !live.wellKnown()}>Publish</button>
-          </Show>
+          <button class="s-btn" onClick={() => downloadNew()} disabled={fileBusy() !== null || !presetOk() || !!fileWhy()} title="This preset's .h2variant, without adding it">{fileBusy() === pName() ? "Making..." : "Download .h2variant"}</button>
+          <button class="s-btn" onClick={() => addPreset()} disabled={!presetOk()}>Add to script</button>
           <button class="s-btn" onClick={() => maker?.close()}>Close</button>
         </footer>
       </dialog>
@@ -943,7 +1014,7 @@ export default function RulesPage() {
               {(b) => <li><button onClick={() => replace(b.source, { name: b.name, kind: "built-in" })}><b>{b.name}</b><small>{b.example ? "example" : "built-in"} · engine {b.engine} · opens read-only</small></button></li>}
             </For>
             <Show when={identity.me()}>
-              <For each={mine() ?? []}>
+              <For each={myList()}>
                 {(s) => <li><button onClick={() => void openSaved(s.hash)}><b>{s.name}</b><small>yours · {shortHash(s.hash)}</small></button></li>}
               </For>
             </Show>

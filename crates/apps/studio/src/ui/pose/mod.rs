@@ -30,28 +30,35 @@ use super::controls::dock::{self, Side};
 use super::controls::{self, Anchor, Dial, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
-use crate::app::pose::{self, Angle, Backdrop, LeftTab, Light, RightTab, Space, Tool, View};
+use crate::app::pose::{self, Angle, LeftTab, RightTab, Space, Tool, View};
 use crate::app::pose_catalog;
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
+mod background;
 mod bone;
 mod head;
 pub(crate) mod keys;
 mod left;
+mod lighting;
 mod picker;
 mod stage;
 
 use bone::*;
 use head::*;
 use left::*;
+use background::*;
+use lighting::*;
 use picker::*;
 use stage::*;
 
 const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
+const SKIES: &str = "Skies###pose-skies";
 /// How far the pointer moves before a press on the stage is a drag.
 const SLACK: f32 = 3.0;
+/// How far an Alt-drag on the stage turns the key light, degrees a point.
+const KEY_TURN: f32 = 0.5;
 /// How fast the camera closes on where it is sent, per second.
 const EASE: f32 = 14.0;
 /// The stage never goes narrower.
@@ -115,8 +122,10 @@ struct Drawn {
     key: PictureKey,
     view: View,
     size: [u32; 2],
-    backdrop: Backdrop,
-    light: Light,
+    background: crate::app::pose_background::Background,
+    /// The sky drawn around the character (`GameStage::sky_id`), 0 for none.
+    sky: usize,
+    light: crate::app::stage_light::Rig,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
 }
@@ -138,6 +147,10 @@ pub struct PoseUi {
     shown: Option<View>,
     skeleton: Skeleton,
     preset_name: String,
+    /// The Lighting card's Save as field, while it is open.
+    light_name: Option<String>,
+    /// The Lighting card's preset tiles, painted (`lighting::SphereTile`).
+    light_tiles: Vec<SphereTile>,
     /// A dial or bar being dragged: one undo step for the whole drag.
     dial: Option<(Gesture, usize)>,
     gizmo: Option<Gesture>,
@@ -171,11 +184,19 @@ pub struct PoseUi {
     /// Which renderer drew the picture and what of it is not as in the
     /// game: the renderer's chip.
     notice: Notice,
+    /// The finished frames drawn in a row for the picture shown
+    /// (`stage::SETTLE`): it is kept once there are enough.
+    settled: u8,
+    /// The Sky background's line on its card: its sky loading, or why it
+    /// did not load.
+    sky_line: Option<String>,
 }
 
-/// The stage's own texture the game's frame is copied into, its alpha
-/// set to 1, registered with the UI renderer.
+/// The stage's own texture the backdrop pass draws the game's frame into
+/// (`app::pose_backdrop_gpu`), opaque, registered with the UI renderer.
 struct GameTarget {
+    /// Read back by the tests (`PoseUi::game_picture`).
+    #[cfg_attr(not(test), allow(dead_code))]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     id: ExternalTextureId,
@@ -192,8 +213,12 @@ impl Default for PoseUi {
             picture: None,
             drawn: None,
             shown: None,
+            settled: 0,
+            sky_line: None,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
+            light_name: None,
+            light_tiles: Vec::new(),
             dial: None,
             gizmo: None,
             drag: None,
@@ -221,8 +246,15 @@ impl PoseUi {
         if let Some(target) = self.game_target.take() {
             let _ = gpu.renderer.unregister_external_texture(target.id);
         }
+        drop_spheres(gpu, &mut self.light_tiles);
         self.drawn = None;
         self.picture = None;
+    }
+
+    /// The Sky line on the Background card, if any.
+    #[cfg(test)]
+    pub(crate) fn sky_line(&self) -> Option<&str> {
+        self.sky_line.as_deref()
     }
 
     /// The stage's own copy of the game's picture, what the page shows,
@@ -246,6 +278,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
     }
     characters_dialog(ui, app);
     sounds_dialog(ui, app);
+    skies_dialog(ui, app);
     // The head after the first pick and the dialogs, so it names the
     // character the rest of the page shows this frame.
     head(ui, app);
@@ -296,7 +329,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
             }
         }
     } else {
-        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, &c));
+        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, gpu, &c));
     }
     // A drawer over the stage's left edge on a narrow page.
     if r.left_rail

@@ -223,9 +223,9 @@ Moved to [Web app: the pages](web-app-pages.md#custom-maps).
 
 Moved to [Web app: the pages](web-app-pages.md#mods).
 
-### Game variants
+### Game types
 
-Moved to [Web app: the pages](web-app-pages.md#game-variants).
+Moved to [Web app: the pages](web-app-pages.md#game-types).
 
 ### Game type scripts
 

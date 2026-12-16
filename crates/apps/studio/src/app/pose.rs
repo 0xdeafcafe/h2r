@@ -308,95 +308,6 @@ impl View {
     }
 }
 
-/// What the stage is drawn over.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Backdrop {
-    #[default]
-    Dark,
-    Mid,
-    Light,
-}
-
-impl Backdrop {
-    pub const ALL: [Backdrop; 3] = [Backdrop::Dark, Backdrop::Mid, Backdrop::Light];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Backdrop::Dark => "dark",
-            Backdrop::Mid => "mid",
-            Backdrop::Light => "light",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Backdrop::Dark => "Dark",
-            Backdrop::Mid => "Mid",
-            Backdrop::Light => "Light",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|b| b.name() == name)
-    }
-
-    /// Its clear, sRGB-encoded, from the theme's surfaces.
-    pub fn colour(self) -> [f64; 3] {
-        let c = match self {
-            Backdrop::Dark => crate::theme::STAGE,
-            Backdrop::Mid => crate::theme::CANVAS,
-            Backdrop::Light => crate::theme::FAINT,
-        };
-        [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]
-    }
-}
-
-/// Where the key light comes from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Light {
-    /// Over the camera's shoulder, turning with it.
-    #[default]
-    Camera,
-    /// From above.
-    Top,
-    /// From behind the character, against the camera: a rim.
-    Rim,
-}
-
-impl Light {
-    pub const ALL: [Light; 3] = [Light::Camera, Light::Top, Light::Rim];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Light::Camera => "camera",
-            Light::Top => "top",
-            Light::Rim => "rim",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Light::Camera => "Key",
-            Light::Top => "Top",
-            Light::Rim => "Rim",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.name() == name)
-    }
-
-    /// The direction toward the light for `camera`.
-    pub fn key(self, camera: &Camera) -> [f32; 3] {
-        use scenario_edit::geometry::{add, normalize, scale};
-        let [f, r, up] = camera.basis();
-        match self {
-            Light::Camera => normalize(add(scale(f, -1.0), add(scale(r, -0.6), scale(up, 0.55)))),
-            Light::Top => normalize([0.15, 0.1, 1.0]),
-            Light::Rim => normalize(add(scale(f, 0.9), scale(up, 0.45))),
-        }
-    }
-}
 
 /// The mouth: its weight, and the sound it was read from when it was.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -440,8 +351,16 @@ pub struct PoseStudio {
     pub selected: Option<usize>,
     pub mouth: Mouth,
     pub view: View,
-    pub backdrop: Backdrop,
-    pub light: Light,
+    /// What the character stands against (`app::pose_background`).
+    pub background: super::pose_background::Background,
+    /// The map whose sky the Sky background draws; `None` the character's
+    /// own map ([`App::pose_sky_map`]).
+    pub sky: Option<String>,
+    /// The Sky background's map picker (its rows unused: the source's maps).
+    pub skies: Picker<String>,
+    /// The stage's light: its rig and the preset or saved rig it came
+    /// from (`app::stage_light`).
+    pub light: super::stage_light::StageLight,
     pub characters: Picker<CharacterRow>,
     /// Every map's characters, for the picker with no map open
     /// (`app::pose_catalog`).
@@ -809,6 +728,56 @@ impl App {
         Ok(self.pose.character.as_ref().expect("just set"))
     }
 
+    /// The map whose sky the Sky background draws: the one picked
+    /// (`PoseStudio::sky`), else the character's own, else the shown map.
+    pub fn pose_sky_map(&self) -> Option<String> {
+        self.pose
+            .sky
+            .clone()
+            .or_else(|| self.pose.character.as_ref().and_then(|c| c.map.clone()))
+            .or_else(|| self.shown_map_name().map(str::to_owned))
+    }
+
+    /// The source's maps the Sky background offers, each with its title:
+    /// the name the level lists give it (the map's card, as the Open level
+    /// picker shows it), else a menu or shared map's own
+    /// (`map_cards::shared_map_name`), else its file name.
+    pub fn pose_sky_maps(&self) -> Vec<(String, String)> {
+        self.halo2_map_entries()
+            .into_iter()
+            .map(|e| {
+                let title = match super::map_cards::shared_map_name(e.stem) {
+                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own,
+                    _ => e.label,
+                };
+                (e.stem.to_owned(), title.to_owned())
+            })
+            .collect()
+    }
+
+    /// The title of map `stem` as [`Self::pose_sky_maps`] gives it.
+    pub fn pose_sky_title(&self, stem: &str) -> String {
+        self.pose_sky_maps().into_iter().find(|(s, _)| s.eq_ignore_ascii_case(stem)).map_or_else(|| stem.to_owned(), |(_, t)| t)
+    }
+
+    /// Picks `map`'s sky for the Sky background (`None`: the character's
+    /// own map's). A map the source has not is refused.
+    pub fn pose_sky_pick(&mut self, map: Option<&str>) -> Result<(), String> {
+        let Some(map) = map else {
+            self.pose.sky = None;
+            return Ok(());
+        };
+        let found = self.maps().iter().find(|m| m.eq_ignore_ascii_case(map)).cloned();
+        let found = found.ok_or_else(|| {
+            let maps = self.pose_sky_maps();
+            let groups = super::pose_background::sky_groups(&maps, "");
+            let names: Vec<&str> = groups.iter().flat_map(|g| g.1.iter().map(|(stem, _)| *stem)).collect();
+            format!("{map:?} is no map of the source (one of {})", names.join(", "))
+        })?;
+        self.pose.sky = Some(found);
+        Ok(())
+    }
+
     /// The character on the page, or why there is none.
     pub fn pose_character(&self) -> Result<&Character, AnimError> {
         self.pose
@@ -1152,22 +1121,34 @@ impl App {
 }
 
 /// `model` drawn by the stage's renderer (the native preview's resident
-/// portrait, `preview::Portrait`) at `camera` over `backdrop`, lit by
-/// `light`, as RGBA bytes: what `pose.render` writes and the page shows.
+/// portrait, `preview::Portrait`) at `camera` over `background`'s clear
+/// (no sweep and no shadow: the preview has no backdrop pass), lit by
+/// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes when
+/// the game's renderer cannot draw. Transparent is drawn over black and
+/// over white, the difference its alpha (`pose_background::matte`).
 pub fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     model: &PoseModel,
     camera: &Camera,
-    backdrop: Backdrop,
-    light: Light,
+    background: &super::pose_background::Background,
+    light: super::stage_light::Rig,
     size: [u32; 2],
 ) -> Result<(Vec<u8>, u32, u32), String> {
     let mut stage = preview::Portrait::new(device, queue, &model.piece, size);
-    stage.render(device, queue, &model.nodes, model.sphere, camera, light.key(camera), backdrop.colour());
-    let texture = stage.texture();
-    let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
-    Ok((rgba, texture.width(), texture.height()))
+    let key = light.main_toward(camera);
+    let mut over = |clear: [f64; 3]| {
+        stage.render(device, queue, &model.nodes, model.sphere, camera, key, clear);
+        let texture = stage.texture();
+        let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
+        Ok::<_, String>((rgba, texture.width(), texture.height()))
+    };
+    if background.kind == super::pose_background::Kind::Transparent {
+        let (black, w, h) = over([0.0; 3])?;
+        let (white, ..) = over([1.0; 3])?;
+        return Ok((super::pose_background::matte(&black, &white), w, h));
+    }
+    over(background.clear_f64())
 }
 
 // ---------------------------------------------------------------------

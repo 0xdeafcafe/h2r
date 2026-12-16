@@ -104,10 +104,7 @@ fn panels(ui: &Ui, column: f32) {
 /// holds, with the pane inset.
 fn kit_pane(ui: &Ui, id: &str, width: f32, body: impl FnOnce()) {
     let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
-    ui.child_window(id)
-        .size([width, 0.0])
-        .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-        .build(ui, body);
+    crate::theme::scroll_region(ui, id, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING, "a specimen's pane", body);
 }
 
 /// The widths every data-view specimen is drawn at.
@@ -355,7 +352,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
                 .build();
         }),
         ("Tint", Mark::Edited, Size::M, Some("×2.50"), |ui, w| {
-            let _ = ui.color_button_config("##swatch", [0.2, 0.4, 1.0, 1.0]).size([36.0, 0.0]).build();
+            let _ = ui.color_button_config("##swatch", theme::SAMPLE_TINT).size([36.0, 0.0]).build();
             ui.same_line_with_spacing(0.0, 4.0);
             theme::field_button(ui, "hex", "#3366ff", theme::Trail::None, (w - 40.0).max(1.0));
         }),

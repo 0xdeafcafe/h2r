@@ -25,15 +25,19 @@ const POINT: f32 = 3.0;
 const BONE_FRAME: f32 = 0.12;
 /// The stage under which the view buttons fold into one menu.
 const VIEWS_FOLD: f32 = 600.0;
+/// The finished frames (none of their pipelines compiling) the game's
+/// picture is drawn for in a row before the page keeps it: a frame that
+/// reports no pipeline compiling can still lack a part whose pipeline
+/// published at its end, so the page draws on until a frame has had one
+/// before it, as `pose.render` reads the frame after its warm-up.
+const SETTLE: u8 = 3;
 
 /// The stage region `size` at the cursor: the well, the picture filling it.
 pub(super) fn stage_region(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, size: [f32; 2]) {
     let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0, 0.0]));
-    ui.child_window("##pose-stage")
-        .size(size)
-        .flags(dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || stage(ui, app, gpu, st, c));
+    let still = dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+    crate::theme::scroll_region(ui, "##pose-stage", size, still, dear_imgui_rs::ChildFlags::NONE, "the stage's canvas", || stage(ui, app, gpu, st, c));
 }
 
 /// The stage's camera and points this frame.
@@ -109,7 +113,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
     let shown = *shown;
     let camera = shown.camera(model, size);
 
-    let drawn = Drawn { key, view: shown, size, backdrop: app.pose.backdrop, light: app.pose.light, game: true };
+    let drawn = Drawn { key, view: shown, size, background: app.pose.background, sky: 0, light: app.pose.light.rig, game: true };
     let image = match game_picture(app, gpu, st, c, model, &camera, drawn) {
         Some(id) => id,
         None => {
@@ -133,8 +137,8 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
             }
             let stage = st.stage.as_mut().expect("made above");
             if st.drawn != Some(drawn) {
-                let key_light = app.pose.light.key(&camera);
-                stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.backdrop.colour());
+                let key_light = app.pose.light.rig.main_toward(&camera);
+                stage.portrait.render(gpu.device, gpu.queue, &model.nodes, model.sphere, &camera, key_light, app.pose.background.clear_f64());
                 st.drawn = Some(drawn);
             }
             stage.id
@@ -176,7 +180,7 @@ pub(super) fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, 
 fn game_picture(
     app: &App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn,
 ) -> Option<ExternalTextureId> {
-    use crate::app::pose_stage::Route;
+    use crate::app::pose_stage::{Route, SkyRoute};
     let Some(ctx) = gpu.ctx else {
         st.notice = Notice::Preview("this window has no GPU context for the game's renderer".to_owned());
         return None;
@@ -193,15 +197,35 @@ fn game_picture(
             return None;
         }
     };
-    if st.drawn == Some(drawn) && !st.game.warming {
+    // The Sky background's sky, loaded off the UI thread; the character
+    // stands over the clear until it is in, the card saying so.
+    st.sky_line = None;
+    if drawn.background.kind == crate::app::pose_background::Kind::Sky {
+        match app.pose_sky_map() {
+            None => st.sky_line = Some("Pick a map whose sky to show".to_owned()),
+            Some(map) => match st.game.sky_route(app, &map, ctx, false) {
+                SkyRoute::Ready => {}
+                SkyRoute::Loading => {
+                    st.sky_line = Some(format!("Loading {}'s sky\u{2026}", app.pose_sky_title(&map)));
+                    crate::perf::keep_drawing("pose-sky-load");
+                }
+                SkyRoute::Failed(why) => st.sky_line = Some(format!("{}'s sky did not load: {why}", app.pose_sky_title(&map))),
+            },
+        }
+    }
+    let drawn = Drawn { sky: st.game.sky_id(), ..drawn };
+    if st.drawn == Some(drawn) && !st.game.warming && st.settled >= SETTLE {
         return st.game_target.as_ref().map(|t| t.id);
+    }
+    if st.drawn != Some(drawn) {
+        st.settled = 0;
     }
     // A frame the game's renderer refused for this picture is not tried
     // again until the picture changes.
     if matches!(st.notice, Notice::Preview(_)) && st.drawn == Some(Drawn { game: false, ..drawn }) {
         return None;
     }
-    let drew = match st.game.draw(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size) {
+    let drew = match st.game.draw(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size) {
         Ok(drew) => drew,
         Err(why) => {
             st.notice = Notice::Preview(why);
@@ -209,7 +233,13 @@ fn game_picture(
         }
     };
     if drew.warming {
+        st.settled = 0;
         crate::perf::keep_drawing("pose-game");
+    } else if drew.any {
+        st.settled = st.settled.saturating_add(1);
+        if st.settled < SETTLE {
+            crate::perf::keep_drawing("pose-game-settle");
+        }
     }
     if !drew.any {
         // Its pipelines are compiling: the preview stands in meanwhile.
@@ -219,7 +249,7 @@ fn game_picture(
     // The first finished picture of a load and a size is read back: one
     // that holds none of the character is not the game's quality.
     if !drew.warming
-        && let Err(why) = st.game.check(ctx, &layer, model, camera, app.pose.backdrop, app.pose.light, drawn.size)
+        && let Err(why) = st.game.check(ctx, &layer, model, camera, drawn.background, app.pose.light.rig, drawn.size)
     {
         st.notice = Notice::Preview(why);
         return None;
@@ -252,14 +282,16 @@ fn game_picture(
         st.game_target = Some(GameTarget { texture, view, id, size });
     }
     let target = st.game_target.as_ref().expect("made above");
-    let (colour, (w, h)) = st.game.colour()?;
+    // The backdrop pass: the frame with the background behind it (the
+    // sweep and its contact shadow, a colour, or the checker), opaque: the
+    // game leaves its own data in the colour's alpha (Chief's pixels under
+    // 1, some 0), so the picture is its RGB, not blended over the panel.
+    let scene = crate::app::pose_stage::backdrop_scene(camera, size, model, &drawn.light);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    let extent = wgpu::Extent3d { width: w.min(size[0]), height: h.min(size[1]), depth_or_array_layers: 1 };
-    encoder.copy_texture_to_texture(colour.as_image_copy(), target.texture.as_image_copy(), extent);
-    // The game leaves its own data in the colour's alpha (Chief's pixels
-    // under 1, some 0): the picture is its RGB, shown opaque, not blended
-    // over the panel.
-    native_render::masked_clear::encode(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0]);
+    if let Err(why) = st.game.encode_over(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, size, &drawn.background, &scene) {
+        st.notice = Notice::Preview(why);
+        return None;
+    }
     gpu.queue.submit([encoder.finish()]);
     st.notice = Notice::Game(drew.gaps);
     st.drawn = Some(drawn);
@@ -669,17 +701,17 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 next(ui);
                 let n = gaps.len();
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), &format!("{n} {} not as in game", if n == 1 { "part" } else { "parts" }));
-                ui.set_item_tooltip(gaps.join("\n"));
+                crate::ui::controls::tooltip_data(ui, &gaps);
             }
             Notice::Loading => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview quality while the game's renderer loads");
-                ui.set_item_tooltip("The game's renderer is loading the character and compiling its shaders; the preview stands in until it draws");
+                ui.set_item_tooltip("The game's renderer is loading the character and its shaders; the preview stands in");
             }
             Notice::Preview(why) => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Shown in preview quality");
-                ui.set_item_tooltip(format!("Shown in preview quality: {why}."));
+                ui.set_item_tooltip(format!("Shown in preview quality: {why}"));
                 ui.same_line();
                 if theme::button(ui, "Try again##pose-renderer-retry", ButtonKind::Secondary) {
                     st.game.retry();
@@ -781,10 +813,10 @@ fn key_map(ui: &Ui, host: [f32; 4]) -> bool {
 }
 
 /// The stage's mouse: the wheel zooms toward the pointer, a left drag on
-/// nothing orbits (with Space or Shift it pans), a right or middle drag
-/// pans; a click picks the bone under the pointer (Alt cycles through the
-/// bones under it) or, on nothing, deselects; a double-click frames the
-/// bone or the character.
+/// nothing orbits (with Space or Shift it pans, with Alt it turns the key
+/// light), a right or middle drag pans; a click picks the bone under the
+/// pointer (Alt cycles through the bones under it) or, on nothing,
+/// deselects; a double-click frames the bone or the character.
 fn mouse(ui: &Ui, app: &mut App, st: &mut PoseUi, seen: &Seen, points: &[Option<[f32; 2]>], on_picture: bool, bounds: Option<([f32; 3], [f32; 3])>) {
     let io = ui.io();
     let pointer = io.mouse_pos();
@@ -836,7 +868,13 @@ fn mouse(ui: &Ui, app: &mut App, st: &mut PoseUi, seen: &Seen, points: &[Option<
         if moved || dragged {
             st.press = Some((from, true));
             if dx != 0.0 || dy != 0.0 {
-                if io.key_shift() || ui.is_key_down(Key::Space) {
+                if io.key_alt() {
+                    // Alt-drag turns the key light: across is round, up and
+                    // down is its height.
+                    let key = &mut app.pose.light.rig.key;
+                    key.yaw = (key.yaw + dx * KEY_TURN).rem_euclid(360.0);
+                    key.pitch = (key.pitch - dy * KEY_TURN).clamp(-90.0, 90.0);
+                } else if io.key_shift() || ui.is_key_down(Key::Space) {
                     app.pose.view.pan_by(&seen.camera, dx, dy, seen.size[1]);
                 } else {
                     app.pose.view.orbit(dx, dy);
@@ -876,6 +914,9 @@ fn stage_keys(ui: &Ui, app: &mut App, st: &mut PoseUi, face: &FacePose, bounds: 
     }
     if stage_key(ui, Key::H) {
         app.pose.bones_hidden = !app.pose.bones_hidden;
+    }
+    if stage_key(ui, Key::L) {
+        app.pose.light.step(shift);
     }
     if stage_key(ui, Key::F) {
         match (shift, app.pose.selected.and_then(|b| bone_at(face, b))) {

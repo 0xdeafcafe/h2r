@@ -1,11 +1,11 @@
 //! The right column: the **Bone** tab (the selected bone, its limb and the
-//! whole pose) and the **Look** tab (the stage's backdrop and light), a
-//! card each (`controls::card`).
+//! whole pose) and the **Look** tab (the stage's backdrop, and its light
+//! in `lighting.rs`), a card each (`controls::card`).
 
 use super::*;
 
 /// The column: the tabs and the fold, then the tab shown.
-pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
+pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>, c: &pose::Character) {
     let names: Vec<&str> = RightTab::ALL.iter().map(|t| t.label()).collect();
     let at = RightTab::ALL.iter().position(|t| *t == app.pose.panels.right).unwrap_or(0);
     let fold_w = theme::control_h();
@@ -14,10 +14,8 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Ch
     let tabs_h = theme::control_h() + 4.0;
     // The tabs in a box of their own, so the fold stands beside them.
     let spacing = ui.clone_style().item_spacing()[1];
-    ui.child_window("##pose-right-tabs")
-        .size([tabs_w, tabs_h + spacing])
-        .flags(dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || {
+    let still = dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+    crate::theme::scroll_region(ui, "##pose-right-tabs", [tabs_w, tabs_h + spacing], still, dear_imgui_rs::ChildFlags::NONE, "the tabs, beside the fold", || {
             if let Some(i) = controls::section_tabs(ui, "pose-right-tabs", &names, at) {
                 app.pose.panels.right = RightTab::ALL[i];
             }
@@ -32,7 +30,8 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Ch
     match app.pose.panels.right {
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
-            controls::card(ui, "##pose-stage-card", controls::CardHead::new("Stage"), || stage_look(ui, app));
+            background_card(ui, app, st);
+            lighting_card(ui, app, st, gpu);
         }
     }
 }
@@ -212,27 +211,6 @@ fn whole_pose(ui: &Ui, app: &mut App) {
         Some(_) => mirror_pose(app),
         None => {}
     }
-}
-
-/// The stage's backdrop and key light.
-pub(super) fn stage_look(ui: &Ui, app: &mut App) {
-    let column = controls::field_column(ui, &[("Backdrop", ""), ("Light", "")]);
-    controls::field_row(ui, "Backdrop", "", column, |_| {
-        let at = Backdrop::ALL.iter().position(|b| *b == app.pose.backdrop).unwrap_or(0);
-        let labels: Vec<&str> = Backdrop::ALL.iter().map(|b| b.label()).collect();
-        if let Some(i) = controls::segmented(ui, &labels, "pose-backdrop", at) {
-            app.pose.backdrop = Backdrop::ALL[i];
-        }
-        ui.set_item_tooltip("What the character stands against");
-    });
-    controls::field_row(ui, "Light", "", column, |_| {
-        let at = Light::ALL.iter().position(|l| *l == app.pose.light).unwrap_or(0);
-        let labels: Vec<&str> = Light::ALL.iter().map(|l| l.label()).collect();
-        if let Some(i) = controls::segmented(ui, &labels, "pose-light", at) {
-            app.pose.light = Light::ALL[i];
-        }
-        ui.set_item_tooltip("Where the key light comes from: over the camera, above, or behind for a rim");
-    });
 }
 
 /// The selected bone: its parent, its turn as three dials, its move as

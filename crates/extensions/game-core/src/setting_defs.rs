@@ -1784,14 +1784,15 @@ mod tests {
         let t = steam_tuning(&s);
         assert_eq!(t.left_pad(), LeftPadMode::Dpad);
         assert_eq!(t.sensitivity(), 5);
-        assert!(t.speaker());
+        // Off by default: the speakers already play the routed sounds.
+        assert!(!t.speaker());
         s.set(STEAM_LEFT_PAD.key, Value::Int(LEFT_PAD_STICK))
             .unwrap();
         s.set(STEAM_SENSITIVITY.key, Value::Int(9)).unwrap();
-        s.set(STEAM_SPEAKER.key, Value::Bool(false)).unwrap();
+        s.set(STEAM_SPEAKER.key, Value::Bool(true)).unwrap();
         assert_eq!(t.left_pad(), LeftPadMode::Stick);
         assert_eq!(t.sensitivity(), 9);
-        assert!(!t.speaker());
+        assert!(t.speaker());
         // A value the setting does not offer resets it to the default.
         let out = s.set(STEAM_SENSITIVITY.key, Value::Int(11)).unwrap();
         assert!(

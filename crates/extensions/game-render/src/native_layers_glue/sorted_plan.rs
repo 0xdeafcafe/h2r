@@ -95,7 +95,10 @@ impl TransparentsPlan {
         // The BSP's Halo 3 water first: over the opaque world, under all
         // the list sorts (docs/engine/native-render/water.md, "Drawing").
         if let Some(r) = objects.h3_ready.as_ref().filter(|r| r.h3_water.is_some()) {
-            ops.push(FrameOp::Stage { slot, stage: Box::new(H3WaterStage { ready: Arc::clone(r) }) });
+            let inlets = r.inlets.as_ref().map(|bank| bank.snapshot());
+            if inlets != Some(0) || !r.inlets.as_ref().is_some_and(|bank| bank.only_inlets) {
+                ops.push(FrameOp::Stage { slot, stage: Box::new(H3WaterStage { ready: Arc::clone(r), inlets }) });
+            }
         }
         for piece in pieces(sorted_runs(&order, &world, entries)) {
             let runs = match piece {

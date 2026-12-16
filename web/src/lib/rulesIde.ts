@@ -924,9 +924,9 @@ export function insertMenus(
 /** Where the menus ask the completion route: a blank top-level line, a
  *  blank statement inside a handler, and the name of a new `label` line. */
 export const MENU_PROBES: ReadonlyArray<{ which: "top" | "body" | "label"; source: string; line: number; character: number }> = [
-  { which: "top", source: "rules \"Menu\" 1\ncarrier slayer\n\n", line: 2, character: 0 },
-  { which: "body", source: "rules \"Menu\" 1\ncarrier slayer\n\non tick {\n    \n}\n", line: 4, character: 4 },
-  { which: "label", source: "rules \"Menu\" 1\ncarrier slayer\n\nlabel \n", line: 3, character: 6 },
+  { which: "top", source: "rules \"Menu\" 1\ntype slayer\n\n", line: 2, character: 0 },
+  { which: "body", source: "rules \"Menu\" 1\ntype slayer\n\non tick {\n    \n}\n", line: 4, character: 4 },
+  { which: "label", source: "rules \"Menu\" 1\ntype slayer\n\nlabel \n", line: 3, character: 6 },
 ];
 
 export interface MenuCompletions { top: IdeCompletion[] | null; body: IdeCompletion[] | null; label: IdeCompletion[] | null }

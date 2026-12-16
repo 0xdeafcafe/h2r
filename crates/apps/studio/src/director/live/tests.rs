@@ -1059,7 +1059,7 @@ fn trial_source(
         stops: vec![],
     };
     let (tx, _rx) = mpsc::sync_channel(1);
-    let outcome = play::drive(&mut game, &shared, &config, tx);
+    let outcome = play::drive(&mut game, &shared, &config, tx, None);
     let text = fs::read_to_string(dir.path().join("incursion.jsonl")).unwrap();
     let rows = text
         .lines()

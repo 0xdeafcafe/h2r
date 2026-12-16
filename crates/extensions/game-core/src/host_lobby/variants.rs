@@ -76,12 +76,12 @@ impl Variants {
         }
         if name
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'_' | b'-'))
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'_' | b'-' | b'/'))
         {
             if let Ok(ty) = sim_bench::config::GameType::parse(name) {
                 return Ok(Variant::Stock(ty));
             }
-            if let Some(v) = defaults::builtin_variant(&key.replace([' ', '-'], "_")) {
+            if let Some(v) = defaults::builtin_named(name) {
                 return Ok(Variant::Named(Box::new(v)));
             }
         }

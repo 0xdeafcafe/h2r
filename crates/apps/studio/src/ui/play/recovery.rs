@@ -75,6 +75,9 @@ pub(super) struct Screen<'a> {
     pub reload_off: Option<&'a str>,
     /// Studio's own game process runs (Reload and Stop have one to end).
     pub own_game: bool,
+    /// The game has left a request unanswered: for how long, the title
+    /// already saying why (`play::recovery::Busy::short`).
+    pub busy: Option<&'a str>,
 }
 
 /// One action as the screen offers it: what it does, its words and its id.
@@ -302,7 +305,7 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
         ui.push_style_var(StyleVar::WindowPadding(pad)),
     );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-    ui.child_window(CARD_ID).size([width, 0.0]).child_flags(flags).build(ui, || {
+    crate::theme::scroll_region(ui, CARD_ID, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), flags, "the recovery card", || {
         act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
         // The height the card asks for, measured this frame as AUTO_RESIZE_Y
         // will size it next frame: its rows and the inset below them. The
@@ -398,7 +401,12 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
     }
     match s.recovery {
         Recovery::None => {}
-        Recovery::Starting(st) => starting(ui, st, compact),
+        Recovery::Starting(st) => {
+            starting(ui, st, compact);
+            if let Some(line) = s.busy {
+                why(ui, line, compact, width);
+            }
+        }
         Recovery::Retrying { why: last, elapsed, slow } => {
             // Stalled: no game process runs, so this is no start under way.
             if *slow {
@@ -465,7 +473,7 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
 }
 
 fn starting(ui: &Ui, s: &Starting, compact: bool) {
-    title(ui, theme::TEXT, &format!("Starting the live view of {}", s.level));
+    title(ui, theme::TEXT, &starting_title(s));
     let load = |step: Step| match (step, s.load.as_deref()) {
         (Step::Load, Some(load)) => format!("{} \u{b7} {load}", step.label()),
         _ => step.label().to_owned(),
@@ -498,6 +506,36 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
     }
 }
 
+
+/// A first start names its level; a reload names what the edit changed
+/// that the game takes only at a load.
+pub(super) fn starting_title(s: &Starting) -> String {
+    match s.reload.as_deref() {
+        Some("") => "Reloading the level\u{2026}".to_owned(),
+        Some(what) => format!("Reloading because you changed {what}\u{2026}"),
+        None => format!("Starting the live view of {}", s.level),
+    }
+}
+
+/// The game has stopped answering while its picture shows: one line along
+/// the top of the World, over the picture, saying for how long and why
+/// (`play::recovery::busy`), so a still frame is never silent.
+pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
+    let pad = [10.0, 6.0];
+    let text = theme::fit(ui, line, (w - 2.0 * pad[0] - 16.0).max(1.0));
+    let [tw, th] = ui.calc_text_size(&text);
+    let size = [tw + 2.0 * pad[0], th + 2.0 * pad[1]];
+    let at = [(x + (w - size[0]).max(0.0) * 0.5).round(), (y + 8.0).round()];
+    let draw = ui.get_window_draw_list();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::faded(theme::BG, 0.88))
+        .filled(true)
+        .rounding(6.0)
+        .build();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(6.0).build();
+    let text_at = [at[0] + pad[0], at[1] + pad[1]];
+    draw.add_text(text_at, theme::TEXT, &text);
+    controls::record_overlay(&text, text_at, [tw, th]);
+}
 /// What **More** holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum More {
@@ -894,7 +932,7 @@ mod tests {
         assert_eq!(primary(&Recovery::Stopped, Phase::Stopped).map(|o| o.label), Some("Start live view"));
         let due = Recovery::Restarting { why: "x".into(), restarts: 1, max: 1, backoff: Default::default(), due_in: Default::default() };
         assert_eq!(primary(&due, Phase::RetryDue).map(|o| o.label), Some("Restart now"));
-        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None });
+        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None, reload: None });
         assert_eq!(primary(&start, Phase::Starting), None);
         assert!(alternatives(Phase::Exited, true).is_empty());
     }
@@ -960,7 +998,7 @@ mod tests {
         let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
         let run = Record::default();
         let rect = [20.0, 30.0, 640.0, 480.0];
-        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false };
+        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false, busy: None };
         assert_eq!(click(&mut h, &on, rect, "Try again###render-retry"), Some(Act::Retry), "Try again is drawn enabled");
         assert!(h.scene.find("Stop###world-stop").is_ok(), "Stop is drawn");
         let refused = Screen { retry_off: Some("busy"), ..on };
@@ -976,7 +1014,7 @@ mod tests {
         let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
         let run = Record::default();
         let failed = Recovery::Failed { why: crate::play::launch::NO_H2.into() };
-        let s = Screen { recovery: &failed, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false };
+        let s = Screen { recovery: &failed, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false, busy: None };
         let rect = [20.0, 30.0, 640.0, 480.0];
         assert_eq!(click(&mut h, &s, rect, "Locate h2\u{2026}###world-locate-h2"), Some(Act::LocateH2));
         assert!(h.scene.find("Restart game###render-retry").is_err(), "no second, competing action");
@@ -1000,7 +1038,7 @@ mod tests {
         run.fail("The game was stopped by signal 11", &["boot".into(), "boom".into()], None);
         run.begin(crate::play::run::Run { id: 3, attempt: 1, ..run.current.clone().unwrap() });
         let recovery = Recovery::Failed { why: "h2 not found".into() };
-        let s = Screen { recovery: &recovery, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false };
+        let s = Screen { recovery: &recovery, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: false, busy: None };
         let text = details_text(&s);
         assert!(text.starts_with("Exited \u{b7} ascension \u{b7} attempt 2 \u{b7} mac\nh2 not found\nrun 3 on mac pid 9, h2, map ascension, attempt 2"), "{text}");
         assert!(text.contains("the game's log: /tmp/play-2.log"));
@@ -1033,7 +1071,7 @@ mod tests {
         let shown = Recovery::LoadFailed { why };
         let run = record();
         for (w, ht) in [(240.0_f32, 160.0_f32), (380.0, 480.0), (1440.0, 900.0)] {
-            let s = Screen { recovery: &shown, phase: Phase::LoadFailed, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true };
+            let s = Screen { recovery: &shown, phase: Phase::LoadFailed, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true, busy: None };
             let rect = [20.0, 30.0, w, ht];
             for _ in 0..2 {
                 h.draw(|ui| {
@@ -1138,7 +1176,7 @@ mod tests {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else { return };
         let (crashed, run) = old_h2();
-        let s = Screen { recovery: &crashed, phase: Phase::Exited, run: &run, map: Some("b20_the_occupation"), retry_off: None, reload_off: None, own_game: false };
+        let s = Screen { recovery: &crashed, phase: Phase::Exited, run: &run, map: Some("b20_the_occupation"), retry_off: None, reload_off: None, own_game: false, busy: None };
         let rect = [20.0, 30.0, 1000.0, 700.0];
         for _ in 0..3 {
             frame(&mut h, &s, rect);
@@ -1157,6 +1195,75 @@ mod tests {
         for id in ["world-locate-h2", "world-recovery-more"] {
             let ([bx0, by0, bx1, by1], _) = h.scene.find(id).unwrap_or_else(|e| panic!("no {id}: {e:?}"));
             assert!(bx0 >= x0 && bx1 <= x1 && by0 >= y0 && by1 <= y1, "{id} inside the card");
+        }
+    }
+
+    #[test]
+    fn a_reload_is_titled_by_what_it_is_for() {
+        let mut s = Starting { level: "ascension".into(), step: Step::Load, elapsed: Default::default(), slow: None, load: None, reload: None };
+        assert_eq!(starting_title(&s), "Starting the live view of ascension");
+        s.reload = Some("sound scenery placements".into());
+        assert_eq!(starting_title(&s), "Reloading because you changed sound scenery placements\u{2026}");
+        s.reload = Some(String::new());
+        assert_eq!(starting_title(&s), "Reloading the level\u{2026}");
+    }
+
+    /// The reload card and the not-answering line at the two sizes the
+    /// owner checks, 1440 x 900 and 1100 x 760: each line inside the World.
+    /// With `H2_STUDIO_SHOT_DIR` set each size is written as a PNG.
+    #[test]
+    fn the_reload_card_and_the_busy_line_fit_the_world() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use dear_imgui_rs::Condition;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let run = record();
+        let reload = Recovery::Starting(Starting {
+            level: "ascension".into(),
+            step: Step::Load,
+            elapsed: std::time::Duration::from_secs(4),
+            slow: None,
+            load: Some("loading 45%".into()),
+            reload: Some("sound scenery placements".into()),
+        });
+        let busy = rec::Busy {
+            method: "map.reload".into(),
+            elapsed: std::time::Duration::from_secs(4),
+            why: "it is reloading the level because you changed sound scenery placements".into(),
+        };
+        let line = busy.line();
+        let short = busy.short();
+        for size in [[1440.0_f32, 900.0_f32], [1100.0, 760.0]] {
+            let Ok(mut h) = Headless::new(size, 1.0) else { return };
+            // The World pane of a default layout: the window less its panels.
+            let rect = [size[0] * 0.2, 60.0, size[0] * 0.6, size[1] - 120.0];
+            let s = Screen { recovery: &reload, phase: Phase::WaitingForMap, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true, busy: Some(&short) };
+            for _ in 0..2 {
+                h.draw(|ui| {
+                    ui.window("World###world-reload-test")
+                        .size(size, Condition::Always)
+                        .position([0.0, 0.0], Condition::Always)
+                        .build(|| {
+                            let _ = super::draw(ui, rect, &s);
+                        });
+                })
+                .unwrap();
+            }
+            let ([bx0, by0, bx1, by1], _) = h.scene.find("Stop###world-stop").unwrap_or_else(|e| panic!("{size:?}: no Stop: {e:?}"));
+            assert!(bx0 >= rect[0] && bx1 <= rect[0] + rect[2] && by0 >= rect[1] && by1 <= rect[1] + rect[3], "{size:?}: Stop inside the World");
+            h.shot().unwrap();
+            for _ in 0..2 {
+                h.draw(|ui| {
+                    ui.window("World###world-busy-test")
+                        .size(size, Condition::Always)
+                        .position([0.0, 0.0], Condition::Always)
+                        .build(|| super::busy(ui, rect, &line));
+                })
+                .unwrap();
+            }
+            let drawn = h.overlay.iter().find(|o| o.text.starts_with("The game hasn't answered")).expect("the busy line");
+            let [x0, y0, x1, _] = drawn.rect;
+            assert!(x0 >= rect[0] && x1 <= rect[0] + rect[2] && y0 >= rect[1], "{size:?}: inside the World");
+            h.shot().unwrap();
         }
     }
 }

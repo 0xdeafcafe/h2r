@@ -152,6 +152,50 @@ impl Layout {
         22. + (shape - 22.) * interior
     }
 
+    // Ick plan brief 9cb601589447, forerunner-terrain, valley-landmarks,
+    // forerunner-architecture (articles only). Move the shelf as well as
+    // the crest. A low notch above a full-height shelf still reads as a wall.
+    // v is positive on the dispatch side. Keep the pier, forks and ports.
+    pub(super) fn vista(&self, u: f32, v: f32) -> Option<(f32, f32)> {
+        let shape = self.design.shape?;
+        if self.index == 0 || v.abs() <= 52. {
+            return None;
+        }
+        let weight = window(u, 16., 45., self.len - 108., self.len - 84.)
+            * ease((v.abs() - 52.) / 12.);
+        if weight == 0. {
+            return None;
+        }
+        let unit = |i: usize| f32::from(shape[i]) / 255.;
+        let cut = 53. + 81. * unit(5);
+        let along = if v > 0. { u } else { 188. - u };
+        let axis = along - cut + (unit(1) - 0.5) * (v.abs() - 64.);
+        let far = ease((v.abs() - 66.) / 23.);
+        let relief = unit(4);
+        let target = match self.design.kind {
+            // Stagger the slots so the return reveals the opposite buttress.
+            Kind::Freight => {
+                let cleft = window(axis, -30., -6., 4., 17. + 18. * unit(0));
+                29. + 12. * relief + far * (35. + 17. * relief)
+                    - cleft * (11. + 24. * far)
+            }
+            // A low spit across the pier, one steep headland above dispatch.
+            Kind::Shore if v < 0. => 8. + 2. * far + 4. * ease((axis - 15.) / 36.),
+            Kind::Shore => {
+                let cape = window(axis, -46., -8., 7., 27. + 27. * unit(0));
+                21. + far * 9. + cape * (15. + far * (17. + 26. * relief))
+            }
+            // The broad terrace falls away from the runway. Keep the far
+            // step at opposite ends on approach and return.
+            Kind::Landing => {
+                let step = ease((axis + 8.) / (14. + 26. * unit(0)));
+                let shelf = if v > 0. { 23. } else { 13. };
+                shelf + 6. * far + step * (5. + far * (11. + 13. * relief))
+            }
+        };
+        Some((weight, target))
+    }
+
     // Height, paving, exposed stone, gravel and earth-coloured beds.
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         let [x, a, za] = self.line(u, false);
@@ -450,13 +494,40 @@ impl Layout {
             let rise = self.skyline(u, y, crag) * (1. + 0.32 * peak + 0.19 * stone);
             z += (bench + rise - z).max(0.) * ridge;
         }
+        if let Some((weight, target)) = self.vista(u, y * self.side()) {
+            let fracture = 0.10 * peak + 0.07 * stone + 0.05 * crag;
+            z = mix(z, target * (1. + fracture), weight);
+        }
+        // The channel bends beneath the pier. Both ends taper into the
+        // bank, inside the native water sheet at z=0. Keep a gravel rim
+        // above the edge of the sheet even where the old inlet ran deep.
+        let mut shingle = f32::NEG_INFINITY;
+        let across = -y * self.side();
+        if self.index != 0 && self.design.kind == Kind::Shore
+            && let Some(shape) = self.design.shape
+            && (63. ..=171.).contains(&u) && (11. ..=67.).contains(&across)
+        {
+            let t = (u - 68.) / 98.;
+            let phase = f32::from(shape[3]) / 255. * std::f32::consts::PI;
+            let bend = (t * std::f32::consts::TAU + phase).sin();
+            let axis = 37. + 6. * bend + 1.4 * crag;
+            let width = 4. + 4. * f32::from(shape[6]) / 255.
+                + window(u, 92., 114., 128., 151.) * 4.;
+            let bank = (across - axis).abs() - width;
+            let inside = window(u, 69., 83., 149., 165.) * window(across, 16., 21., 55., 61.);
+            let fringe = window(u, 63., 68., 166., 171.) * window(across, 11., 15., 62., 67.);
+            z = mix(z, z.max(0.65), fringe);
+            let bed = -1.35 + 0.24 * stone + 0.12 * grit;
+            shingle = inside * (1. - ease((bank + 2.) / 10.));
+            z = mix(z, bed, shingle);
+        }
         // Keep scree on level ledges where a slope test alone grows grass.
         let raised = ease((z - lane - 0.65) / 2.);
         let exposed = edge.max(throat * shoulder).max(raised).max(splitter);
         // Put the colour change on the shelf, away from steep faces.
         // Height bands there turn into long teeth on the half-unit grid.
         let ochre = 1. - ease((outward + 2. * peak - 67.) / 4.);
-        let gravel = gravel.max(exposed - 0.25);
+        let gravel = gravel.max(exposed - 0.25).max(shingle);
         let surface = [z, road, exposed, gravel, ochre];
         if let (Some(opening), Some(shape)) = (self.opening(), self.design.shape) {
             return opening::surface(opening, shape, [u, y], [a, b], [stone, crag, peak], surface);
@@ -569,6 +640,59 @@ mod tests {
         assert!(alpine.ground_height(35., -96.) > beach.ground_height(35., -96.) + 10.);
         let high = start(Exit::Tunnel, Scale::Compact, [255; 8]);
         assert!(high.ground_height(0., 22.) > facility.ground_height(0., 22.) + 5.);
+    }
+
+    #[test]
+    fn channel_passes_under_the_pier_with_dry_sheet_edges() {
+        for side in [Side::North, Side::South] {
+            for byte in [0, 128, 255] {
+                let shore = Layout::destination(1, Design {
+                    kind: Kind::Shore, side, shape: Some([byte; 8]), ..Design::default()
+                });
+                let height = |u, v| shore.ground_height(u, -shore.side() * v);
+                for u in 136..=332 {
+                    let u = u as f32 * 0.5;
+                    assert!(height(u, 15.) > 0. && height(u, 62.) > 0.);
+                }
+                for v in 30..=124 {
+                    let v = v as f32 * 0.5;
+                    assert!(height(68., v) > 0. && height(166., v) > 0.);
+                }
+                assert!((22..48).any(|v| height(122., v as f32) < -0.5));
+            }
+        }
+    }
+
+    #[test]
+    fn shaped_vistas_change_the_shelf_and_keep_the_drive_and_ports() {
+        for side in [Side::North, Side::South] {
+            let place = |kind, cut| {
+                let mut shape = [128; 8];
+                shape[5] = cut;
+                Layout::destination(1, Design { kind, side, shape: Some(shape), ..Design::default() })
+            };
+            let freight = place(Kind::Freight, 128);
+            let shore = place(Kind::Shore, 128);
+            let landing = place(Kind::Landing, 128);
+            let across = -96. * shore.side();
+            let low = shore.ground_height(94., across);
+            let shelf = landing.ground_height(94., across);
+            assert!(shelf > low + 8.);
+            assert!(freight.ground_height(94., across) > shelf + 12.);
+            assert!(shore.ground_height(94., -across) > low + 30.);
+            let offset = place(Kind::Freight, 0);
+            assert!(offset.ground_height(94., across) > freight.ground_height(94., across) + 25.);
+            for u in [0., 16., 45., 94., 148., 172., WIDTH] {
+                for v in [-52., -34., 0., 34., 52.] {
+                    assert!(freight.vista(u, v).is_none());
+                }
+            }
+            for u in [0., 16., WIDTH - 84., WIDTH] {
+                for v in [-96., -64., 64., 96.] {
+                    assert!(freight.vista(u, v).is_none());
+                }
+            }
+        }
     }
 
     #[test]

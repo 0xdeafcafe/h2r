@@ -119,6 +119,8 @@ pub struct Row {
     pub source: String,
     /// Its presets, by name, in the file's order.
     pub presets: Vec<String>,
+    /// What the script says it is (`about "..."`); empty when it says nothing.
+    pub about: String,
     /// Its `on` handlers.
     pub handlers: usize,
     /// Whether it builds.
@@ -181,6 +183,7 @@ impl Row {
             "origin": self.origin.word(),
             "source": self.source,
             "presets": self.presets,
+            "about": self.about,
             "handlers": self.handlers,
             "ok": self.ok,
             "checks": self.checks,
@@ -201,9 +204,9 @@ pub fn mode_row(mode: MapMode) -> String {
         .map_or_else(|| mode.word().to_owned(), |e| e.mode.id())
 }
 
-/// What a file's text gives a row: its presets, its handlers, whether it
-/// builds and why not.
-fn read(src: &str) -> (Vec<String>, usize, bool, String) {
+/// What a file's text gives a row: its presets, its about, its handlers,
+/// whether it builds and why not.
+fn read(src: &str) -> (Vec<String>, String, usize, bool, String) {
     let c = rules::lang::diagnose(src);
     let presets = c.presets.iter().map(|p| p.name.clone()).collect();
     let handlers = src.lines().filter(|l| l.trim_start().starts_with("on ")).count();
@@ -212,7 +215,8 @@ fn read(src: &str) -> (Vec<String>, usize, bool, String) {
         (None, Some(d)) => (false, format!("line {}: {}", d.pos.line, d.message)),
         (None, None) => (false, "Does not build".to_owned()),
     };
-    (presets, handlers, ok, checks)
+    let about = c.ir.as_ref().map(|ir| ir.header.about.clone()).unwrap_or_default();
+    (presets, about, handlers, ok, checks)
 }
 
 
@@ -244,11 +248,24 @@ impl App {
             entries.iter().filter(|(_, name)| presets.iter().any(|p| p.eq_ignore_ascii_case(name))).map(|(at, _)| at.clone()).collect()
         };
         let mut rows = Vec::new();
-        for e in Mode::catalogue().into_iter().filter(|e| e.mode != Mode::Default) {
-            // A game type is a file: an engine game with no script is none.
-            let Some((label, src)) = e.mode.starter().and_then(|s| rules_edit::find_starter(&s)) else { continue };
+        // A game type is a file: an engine game with no script is none.
+        let starters: Vec<_> = Mode::catalogue()
+            .into_iter()
+            .filter(|e| e.mode != Mode::Default)
+            .filter_map(|e| e.mode.starter().and_then(|s| rules_edit::find_starter(&s)).map(|(label, src)| (e, label, src)))
+            .collect();
+        let titles: Vec<String> = starters.iter().map(|(e, _, _)| e.label.clone()).collect();
+        for (e, label, src) in starters {
+            // A built-in preset listed as a game of its own (Duel is one of
+            // Slayer's) is not a file: its file's row lists it.
+            if let Some(name) = rules_edit::declared_name(src)
+                && name != e.label
+                && titles.contains(&name)
+            {
+                continue;
+            }
             let map_mode = MapMode::of(&e.label.to_ascii_lowercase());
-            let (presets, handlers, ok, checks) = read(src);
+            let (presets, about, handlers, ok, checks) = read(src);
             let origin = if label.ends_with("(example)") { Origin::Example } else { Origin::BuiltIn };
             let mut actions = vec![RowAction::Open, RowAction::Playtest];
             if map_mode.is_some() {
@@ -266,6 +283,7 @@ impl App {
                 source: if origin == Origin::Example { "Example".into() } else { "Built in".into() },
                 used_by: used(&presets),
                 presets,
+                about,
                 handlers,
                 ok,
                 checks,
@@ -295,9 +313,9 @@ impl App {
                 let path = Some(dir.join(source));
                 let file = source.rsplit('/').next().unwrap_or(source);
                 let text = path.as_deref().and_then(|p| std::fs::read_to_string(p).ok());
-                let (presets, handlers, ok, checks) = match &text {
+                let (presets, about, handlers, ok, checks) = match &text {
                     Some(text) => read(text),
-                    None => (Vec::new(), 0, false, "The source file does not read".to_owned()),
+                    None => (Vec::new(), String::new(), 0, false, "The source file does not read".to_owned()),
                 };
                 // The name the file declares, else its file's.
                 let title = text.as_deref().and_then(crate::app::rules_edit::declared_name).unwrap_or_else(|| file.strip_suffix(".rules").unwrap_or(file).to_owned());
@@ -309,6 +327,7 @@ impl App {
                     source: format!("Package {id}"),
                     used_by: used(&presets),
                     presets,
+                    about,
                     handlers,
                     ok,
                     checks,
@@ -451,5 +470,9 @@ mod tests {
         assert!(ff.matches("fire"), "{ff:?}");
         assert!(!ff.matches("fire nothing-like-it"));
         assert_eq!(ff.used_text(), "\u{2014}", "no playlist file is open");
+        // Duel is one of Slayer's presets, not a file of its own.
+        let slayer = rows.iter().find(|r| r.title == "Slayer").expect("Slayer is listed");
+        assert!(slayer.presets.iter().any(|p| p == "Duel"), "{slayer:?}");
+        assert!(!rows.iter().any(|r| r.title == "Duel"), "Duel is Slayer's preset, listed under it");
     }
 }

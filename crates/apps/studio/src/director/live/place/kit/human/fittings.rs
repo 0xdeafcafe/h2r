@@ -240,7 +240,14 @@ pub(super) fn tent(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) {
 }
 
 // Brace the projecting balcony. The stores walls support the main deck.
-pub(super) fn trestles(kit: &mut Kit, y: f32, s: f32, h: f32) -> Result<(), String> {
+pub(super) fn trestles(
+    kit: &mut Kit,
+    y: f32,
+    s: f32,
+    h: f32,
+    shortcut: bool,
+    camp: bool,
+) -> Result<(), String> {
     let first = kit.items.len();
     let mut pads = vec![];
     let q = y - s * 6.48;
@@ -258,9 +265,24 @@ pub(super) fn trestles(kit: &mut Kit, y: f32, s: f32, h: f32) -> Result<(), Stri
         0.28,
     );
     kit.add("pads", CONCRETE, pads)?;
+    if camp {
+        flap(kit, y - s * 4., h);
+    }
+    let start = if shortcut { 106.08 } else { 104.18 };
+    for (a, b) in [(start, 109.52), (122.48, 127.51)] {
+        let v = y - s * 2.91;
+        for u in [a, (a + b) * 0.5, b] {
+            strip(kit, TRIM, v, 0.063, [[u - 0.032, h], [u + 0.032, h]], 0.45);
+        }
+        strip(kit, METAL, v, 0.065, [[a, h + 0.43], [b, h + 0.43]], 0.055);
+    }
+    pack(kit, "staging", first);
+    Ok(())
+}
+
+fn flap(kit: &mut Kit, v: f32, h: f32) {
     // A short slit in a hanging sheet, with its bottom corners tied
     // back. The adjoining loading bay takes the full height of the deck.
-    let v = y - s * 4.;
     for cut in [
         &[
             [109.86, 0.03],
@@ -288,15 +310,6 @@ pub(super) fn trestles(kit: &mut Kit, y: f32, s: f32, h: f32) -> Result<(), Stri
         h - 2.17,
     );
     strip(kit, METAL, v, 0.18, [[110.41, 1.91], [112.39, 1.91]], 0.11);
-    for (a, b) in [(104.18, 109.52), (122.48, 127.51)] {
-        let v = y - s * 2.91;
-        for u in [a, (a + b) * 0.5, b] {
-            strip(kit, TRIM, v, 0.063, [[u - 0.032, h], [u + 0.032, h]], 0.45);
-        }
-        strip(kit, METAL, v, 0.065, [[a, h + 0.43], [b, h + 0.43]], 0.055);
-    }
-    pack(kit, "staging", first);
-    Ok(())
 }
 
 // The radio set and its open transit case sit at the back of the tent.

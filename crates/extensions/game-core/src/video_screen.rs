@@ -790,7 +790,7 @@ mod tests {
         }
         assert_eq!(
             drawn(&m, List::Controls, 8),
-            s("Steam Pad Speaker", "0x2000181")
+            s("Steam Pad Speaker", "0x3000182")
         );
         assert_eq!(drawn(&m, List::Controls, 9), s("Trackpad Aim", "5"));
         assert_eq!(drawn(&m, List::Controls, 10), s("Left Trackpad", "D-Pad"));
@@ -1245,7 +1245,7 @@ mod tests {
         assert!(t["graphics"].get("lighting").is_none());
         assert_eq!(t["pad_speaker"]["enabled"].as_bool(), Some(true));
         assert_eq!(t["voice"]["mute_button"].as_bool(), Some(false));
-        assert_eq!(t["steam_pad"]["speaker"].as_bool(), Some(false));
+        assert_eq!(t["steam_pad"]["speaker"].as_bool(), Some(true));
         assert_eq!(t["steam_pad"]["sensitivity"].as_integer(), Some(6));
         assert_eq!(t["steam_pad"]["left_pad"].as_str(), Some("stick"));
         let next = Store::load(ALL, Some(&path), &|_| None, &[]).0;

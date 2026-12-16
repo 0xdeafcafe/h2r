@@ -383,11 +383,17 @@ fn until_game(h: &mut Headless, app: &mut App, what: &str) -> Vec<String> {
     panic!("{what}: the game's renderer did not draw the stage in three minutes ({:?})", app.pose.shown);
 }
 
-/// `pose.render` of the page's pose to `pose/<name>.png` by `renderer`:
-/// its answer.
+/// `pose.render` of the page's pose to `pose/<name>.png` by `renderer`
+/// over the stage's flat colour (what [`tone`] measures against): its
+/// answer.
 fn render(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str) -> serde_json::Value {
+    render_over(app, api, name, renderer, "colour")
+}
+
+/// [`render`] over `background` (a `pose.render` background kind).
+fn render_over(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str, background: &str) -> serde_json::Value {
     let path = super::frame_shots::out_dir().join("pose").join(format!("{name}.png"));
-    let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "renderer": renderer});
+    let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "renderer": renderer, "background": background});
     let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
     eprintln!("pose.render {name}: {got}");
     got
@@ -461,6 +467,9 @@ fn disc_pose_stage_by_the_game_renderer() {
     until(&mut h, app, "the first open's pick", |a| a.pose.character.is_some());
     assert!(app.pose.character.as_ref().unwrap().name.contains("masterchief"));
     app.pose_reset(None).unwrap();
+    // The page over the flat colour pose.render draws over here, so the
+    // two tones compare against one backdrop.
+    app.pose.background.kind = crate::app::pose_background::Kind::Colour;
     let gaps = until_game(&mut h, app, "Master Chief");
     // The pictures first, so a failing run still leaves them.
     shot(&mut h, app, "pose-chief-game");
@@ -675,3 +684,6 @@ fn thumb_row_states_shot() {
         }
     });
 }
+
+mod background;
+mod lights;

@@ -50,7 +50,6 @@ import { Reports } from "./reports";
 import { Bans } from "./bans";
 import { Mutes } from "./mutes";
 import { MockRules } from "./rules";
-import { MockVariants } from "./variants";
 import { CloudSaves } from "./cloudsaves";
 import { hasAllSkulls, parseSkullsParam } from "../src/lib/skulls";
 import { StatsFold, archive } from "./stats";
@@ -88,14 +87,14 @@ const MOCK_PLAYLISTS: Array<[string, string, Array<[number, string, number, bool
 // Built-in variants and templates as the server lists them (invented
 // numbers; the real ones are live-proto's defaults).
 const MOCK_VARIANTS = [
-  { key: "rumble_slayer", name: "Rumble Slayer", engine: 2, team: false },
-  { key: "team_slayer", name: "Team Slayer", engine: 2, team: true },
+  { key: "slayer/Rumble Slayer", name: "Rumble Slayer", engine: 2, team: false },
+  { key: "slayer/Team Slayer", name: "Team Slayer", engine: 2, team: true },
   { key: "oddball", name: "Oddball", engine: 3, team: false },
   { key: "classic_ctf", name: "Classic CTF", engine: 1, team: true },
 ];
 const MOCK_TEMPLATES = [
-  { id: 1, type: 2, title: "Rumble Pit", description: "Every player for themselves.", min_players: 4, max_players: 8, ranges: [4, 8, 0], dwords: Array(18).fill(0), entry: { id: 1, variant: "rumble_slayer" } },
-  { id: 2, type: 4, title: "Team Slayer", description: "Four against four.", min_players: 6, max_players: 8, ranges: [2, 3, 4], dwords: Array(18).fill(0), entry: { id: 3, variant: "team_slayer" } },
+  { id: 1, type: 2, title: "Rumble Pit", description: "Every player for themselves.", min_players: 4, max_players: 8, ranges: [4, 8, 0], dwords: Array(18).fill(0), entry: { id: 1, variant: "slayer/Rumble Slayer" } },
+  { id: 2, type: 4, title: "Team Slayer", description: "Four against four.", min_players: 6, max_players: 8, ranges: [2, 3, 4], dwords: Array(18).fill(0), entry: { id: 3, variant: "slayer/Team Slayer" } },
 ];
 const MOCK_MAPS = [1, 2, 3, 4, 5, 6].map((id) => ({ id, name: `Map ${id}` }));
 const unusedHopper = (index: number) => ({
@@ -169,10 +168,8 @@ const reports = new Reports(world, admin);
 const bans = new Bans(world, admin, reports);
 // Mute lists (mock/mutes.ts).
 const mutes = new Mutes(world, admin);
-// The rules workbench and saved scripts (mock/rules.ts).
+// The rules workbench and the published game types (mock/rules.ts, mock/gameTypes.ts).
 const rulesBench = new MockRules(world, process.env.H2_MOCK_RULES !== "0");
-// Game variants (mock/variants.ts), built from the workbench's scripts.
-const variants = new MockVariants(world, rulesBench);
 // Cloud saves (mock/cloudsaves.ts).
 const cloudSaves = new CloudSaves(world);
 if (admin.everyoneAdmin) console.log("[mock] H2_MOCK_ADMIN: accounts signed up in the browser are admins");
@@ -285,9 +282,7 @@ async function handle(req: Request, server: Bun.Server<WsData>): Promise<Respons
   const mut = mutes.handle(req, u);
   if (mut) return json(mut.body, mut.status);
   const rul = await rulesBench.handle(req, u);
-  if (rul) return json(rul.body, rul.status);
-  const vrt = await variants.handle(req, u);
-  if (vrt) return json(vrt.body, vrt.status, vrt.headers);
+  if (rul) return json(rul.body, rul.status, rul.headers);
   const cs = cloudSaves.handle(req, u);
   if (cs) return cs instanceof Response ? cs : json(cs.body, cs.status);
   const con = await content.handle(req, u, (bytes) => new Response(bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png", "cache-control": "max-age=3600", ...CORS } }));

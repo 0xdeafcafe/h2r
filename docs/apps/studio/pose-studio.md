@@ -2,14 +2,18 @@
 
 Status: Partly built. No brow sliders, no thumbnails in the picker and no
 save of a pose as an animation; the game's renderer lights the character
-with a lighting record made from the page's light choice, not a level's
-light.
+with a lighting record made from the page's light rig, not a level's
+light, and there is no Level preset yet.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/apps/studio/src/app/pose_ik.rs` (IK, Look),
 `crates/apps/studio/src/ui/pose/mod.rs` (`draw`), `crates/apps/studio/src/api/pose/mod.rs` (`pose.*`).
-`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage).
+`crates/apps/studio/src/app/pose_stage.rs` (the game's renderer on the stage),
+`crates/apps/studio/src/app/stage_light.rs` (the light rig and its presets),
+`crates/apps/studio/src/app/pose_background.rs` and `crates/apps/studio/src/app/pose_backdrop_gpu.rs` (the background and its pass).
 Tests: `crates/apps/studio/src/app/pose_tests.rs`, `crates/apps/studio/src/api/tests/pose_tests.rs`,
-`crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters).
+`crates/apps/studio/src/headless/pose_page.rs` (the page on the disc's characters),
+`crates/apps/studio/src/headless/pose_page/lights.rs` (the presets on Chief),
+`crates/apps/studio/src/headless/pose_page/background.rs` (the backgrounds and skies behind Chief).
 Switch: none.
 
 The Pose page puts one character on a stage: pick a biped, vehicle or any
@@ -47,7 +51,7 @@ and `pose.undo` all take the graph's newest step (`Doc::Tag(graph)`,
 | A bone set is a key at frame 0; a dial or gizmo drag merges into one undo step | `App::pose_set`, `anim_edit::Gesture` (`begin_gesture`) |
 | With the page in front and a character on it, Cmd+Z, Shift+Cmd+Z and Edit > Undo and Redo take the graph document's steps, the pose's among them, and nothing behind the page; a pose step is named for the menu (**Undo Rotate l_forearm**, **Undo Reset pose**, **Undo Mirror pose**, **Undo Apply pose "salute"**), a step of another of the graph's documents reads **Undo in** the graph | `EditOwner::Doc(Doc::Tag(graph))`, `App::pose_title`, `App::pose_step_title`, `AnimDoc::name_step`, `App::doc_next_serial` |
 | Unkeyed bones are the model's rest; the mouth's overlay goes over the pose; worlds compose parent first | `Loaded::pose`, `App::anim_doc_pose_mouth` |
-| The stage draws the posed model through the game's renderer, else a resident preview renderer, its chip saying which; the picture is cached on (document, revision, mouth weight, view, size, backdrop, light, renderer) | `pose_stage::GameStage`, `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
+| The stage draws the posed model through the game's renderer, else a resident preview renderer, its chip saying which; the picture is cached on (document, revision, mouth weight, view, size, background, light, renderer) | `pose_stage::GameStage`, `pose::draw`, `scenario_edit::native_view::preview::Portrait` |
 
 Pose documents stay out of the Animation window's drafts and unsaved list
 (`Anim::posing`).
@@ -71,7 +75,7 @@ Pose documents stay out of the Animation window's drafts and unsaved list
 | Head | | the [page head](design-standards.md#page-head): **Pose**, the character and the map it came from as the subtitle, and no commands (**Change…** is the Character card's, **Reset pose** and **Mirror pose** the Whole pose card's); a failure or a result (a save, a reset) is the stat line under it. Picking a character says nothing there: the head and the card name it |
 | Left column | 300 (240 under 1300) | a [docked column](design-standards.md#docked-columns-and-stage-corners): the **Character** card (kind, map, bones, **Change…**), pinned; then the tabs **Bones** (a **Skeleton** card with the Animation window's tree, `ui::anim::skeleton::Skeleton`, and a foldable **Face** card, for a biped with a talk overlay or a jaw bone only) and **Poses** (a **Saved poses** card: a name, **Save**, a row per pose that applies it) |
 | Stage | the rest, at least 420 | the posed character on the well, its bones, the tool's handle; pinned in its corners: the tool, axes and bones (top left), the views (top right; one **View** menu under 600), the renderer's chip (bottom left), the key map (bottom right) |
-| Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Stage** card: backdrop and light). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
+| Right column | 320 (260 under 1300), or a 28 rail | the tabs **Bone** (a card for the selected bone: **Parent**, **Yaw**, **Pitch**, **Roll** dials, **X**, **Y**, **Z** bars, **Mirror to**, **Reset** in its head; a **Limb** card for an arm or leg: its bones, **Hold in place**, and **Drag** with the hand or foot's name, the Move tool on it; a **Whole pose** card: **Reset pose**, **Mirror pose**; with nothing selected, those of **Head**, **Left hand** and **Right hand** the skeleton has; while the Look tool is picked, a **Look at** card first: the bones it turns) and **Look** (a **Background** card, [Background](#background); a **Lighting** card, [Lighting](#lighting)). Folds to its rail (the chevron, Cmd+Alt+0); under 1000 it is the rail |
 | Under 760 | | the left column is a rail too; its icons open each tab as a 300 wide drawer over the stage, and the stage's left corner bars stand right of it |
 
 The regions' widths are `ui::pose::Regions::of`; the page remembers its
@@ -84,7 +88,7 @@ the key map read.
 
 | Input | Does |
 |---|---|
-| Left drag on nothing | orbit; with Space or Shift, pan |
+| Left drag on nothing | orbit; with Space or Shift, pan; with Alt, turn the key light |
 | Right or middle drag | pan |
 | Wheel, pinch | zoom toward the pointer (`View::zoom_toward`) |
 | Click | select the bone under the pointer (its point or the line to its parent, within 9 pt); on nothing, deselect |
@@ -102,6 +106,7 @@ the key map read.
 | `M`, Shift+`M` | mirror the bone to its opposite, the pose |
 | Cmd + arrows | nudge the bone 1° (10° with Shift) |
 | Cmd+`S` | the Poses tab, its name field ready |
+| `L`, Shift+`L` | the next light preset, the one before |
 | Cmd+Alt+`0` | fold or show the right column |
 | `?` | the key map: over the half of the stage the selected bone is not in, above that corner's bar; its close button, Esc or `?` close it. A gizmo it covers is not drawn |
 
@@ -170,14 +175,14 @@ the page's pose (`HostPlacement::nodes`).
 
 Each goes through the game's planners (`HostObjects::stage_sorted`). The
 frame is drawn by `native_render::Renderer` through the graph and its post
-chain, then copied into a texture of the stage's own.
+chain; the backdrop pass then draws it with the background behind into a texture of the stage's own ([Background](#background)).
 
 ```text
  GameStage::route ── Loading ──────────► preview + "Preview quality while the game's renderer loads"
        │          ── Preview(why) ─────► preview + "Shown in preview quality" [Try again]
        ▼ Game
- CharacterLayer (HostPlacement { nodes: the pose }) ─► LevelFrame { scene, look: noon over the backdrop }
-       ─► Renderer (graph, post) ─► HostedFrame colour ─► the stage's texture | read back (pose.render)
+ CharacterLayer (HostPlacement { nodes: the pose }) ─► LevelFrame { scene, look: noon over the background's clear }
+       ─► Renderer (graph, post) ─► HostedFrame colour + depth ─► backdrop pass ─► the stage's texture | read back (pose.render)
 ```
 
 The renderer's chip (bottom left) says what drew the picture, and
@@ -190,7 +195,7 @@ The renderer's chip (bottom left) says what drew the picture, and
 | **Preview quality while the game's renderer loads** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown in preview quality**, the reason in its tooltip, **Try again** | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 
-The first finished picture of each load and size is read back (`GameStage::check`, and every `pose.render`). One that holds no pixel but the backdrop is not the game's quality: the probe (`GameStage::explain`) draws the frame again with the object tap armed on the character (`native_render::object_tap`), then once at rest, and the reason names the first step that failed, with the counts of each:
+The first finished picture of each load and size is read back (`GameStage::check`, and every `pose.render`). One that holds no pixel but the clear is not the game's quality: the probe (`GameStage::explain`) draws the frame again with the object tap armed on the character (`native_render::object_tap`), then once at rest, and the reason names the first step that failed, with the counts of each:
 
 ```text
  plan issued no draw ─► stage never encoded ─► every draw dropped (the tap's reason)
@@ -205,13 +210,13 @@ A frame drawn again that holds the character is no failure: the first
 finished frame was a frame early.
 
 The game keeps its own data in the colour's alpha: Chief's pixels hold
-under 1, some 0. The picture is the RGB, opaque. The page sets the alpha
-of its copy to 1 (`masked_clear::encode`) so the panel does not show
-through, and `GameStage::read` (`pose.render`, the checks) writes 255.
+under 1, some 0. The picture is the RGB, opaque. The backdrop pass writes alpha 1
+so the panel does not show through, and `GameStage::read` (the checks)
+writes 255.
 A viewer that flattens an RGBA picture onto white shows it washed out.
 
 The fallback is the native preview (`Portrait`, the Lit debug mode): base
-maps, one key light from the light choice, no game shaders. There a part
+maps, one key light (the rig's strongest lamp), no game shaders. There a part
 whose game shader is an illuminated bump and environment map draws as its
 base map alone. The frame of 04b_floodlab's
 `door_tron_lg_containment_shield` (part 0.0, `tex_bump_env_illum_combined`)
@@ -219,11 +224,9 @@ then reads as a black slab behind the door (`model.parts` lists each
 part's shader and template). `pose.render {renderer: "preview"}` draws the
 preview alone, for a side-by-side.
 
-The game's route gives the character a lighting record
-(`pose_stage::stage_light`), made from the page's light choice as the 3D
-sky's far models make theirs from the sun. The key is at half range (0.5
-draws the base map whole), with a fill a fifth as strong from the other
-side and a low ambient, under the noon sun of Dynamic lighting.
+The game's route gives the character a lighting record made from the
+page's light rig (`stage_light::Rig::object_light`,
+[Lighting](#lighting)), under the noon sun of Dynamic lighting.
 
 The record carries the character's change colours, which a record-less
 object cannot: its definition's, from the initial permutation of each
@@ -240,12 +243,201 @@ constants (`HostEmblem`, read with its tables). A name the definition
 exports, or another level of the evaluator answers, is not given, and its
 draw is a named gap.
 
+## Background
+
+The Look tab's **Background** card sets what the character stands
+against (`app::pose_background`, `ui::pose::background`). Each kind keeps
+its settings while another is shown.
+
+| Kind | The stage | `pose.render` |
+|---|---|---|
+| **Studio** (default) | a floor curving up into a backdrop, no horizon, and the character's contact shadow on the floor | the same, opaque |
+| **Colour** | one colour: a swatch and five chips (Stage dark, Mid grey, White, Chroma green, Chroma blue) | the same, opaque |
+| **Sky** | a map's own sky: the model of the first sky its scenario names, drawn around the character by the game's sky stage | the same, opaque |
+| **Transparent** | a checker | alpha 0 where nothing of the character is; a translucent part (the visor) keeps its share |
+
+| Control | Does |
+|---|---|
+| Kind switch | Studio, Colour, Sky, Transparent (a menu when the column is too narrow for the tabs) |
+| **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
+| **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
+| **Backdrop** | the backdrop's swatch, where the floor curves up behind |
+| **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
+| **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each by its title (the name the level lists give it, as the Open level picker shows it) over its file name; the search matches either. A line under it says the sky is loading, or why it did not load |
+| **Turn** (Sky) | the sky's turn about the character, -180 to 180 degrees, the camera staying put; **Auto** (dimmed while in use) gives it back to the sky: the way that sees most of it |
+| **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
+
+The game's frame clears to the kind's colour (`Background::clear`: the
+Colour's colour, the sweep's backdrop, the Stage chip under a sky and under the checker).
+The backdrop pass (`app::pose_backdrop_gpu`) then reads the frame's
+colour and depth and writes the stage's texture:
+
+```text
+ frame colour ─┐
+ frame depth ──┼─► depth not clear ─► the frame's colour
+ background ───┘   depth clear ─────► background + (frame colour − clear)
+                                       alpha 1
+```
+
+Where the depth is clear, the frame's colour less its clear is added to
+the background, so what the frame drew over nothing (a glow, an edge's
+antialiasing) stays over it.
+
+The sweep is drawn per pixel from the frame's camera ray: floor where the
+ray points down, backdrop a little above the eye's level, a smooth turn
+between. The contact shadow is drawn where the ray meets the floor plane
+at the character's lowest point, in two parts: a soft patch
+(`pose_backdrop_gpu::contact_shadow`) and a dark contact under each sole
+(`pose_backdrop_gpu::soles`).
+
+| | Soft patch | Sole contact |
+|---|---|---|
+| Size | the character's footprint across, longer along the key's travel | a circle, its radius 0.09 of the character's height |
+| Place | pushed away from the key by half the character's height times the key's slope, at most its height | under each of the two lowest spots of posed nodes within 0.06 of the height over the lowest, spots 0.12 of the height apart |
+| Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor | **Shadow** times 1.5, at most 0.9, fading to 0.3 of that as the foot is held up in the band; none for a foot lifted out of it |
+
+It is a contact shadow, not the character's silhouette.
+
+### Sky
+
+The Sky kind loads the map's scenario's first sky with the game's loader
+and no game (`HostSky`, the World viewport's sky layer,
+`viewport::level::SkyLayer`), off the UI thread (`GameStage::sky_route`).
+It is drawn in a frame of its own by the game's sky stage
+(`AfterLights`), placed about the camera by its tag's rows, from the
+character's eye with the same lens (`pose_stage::sky_view`):
+
+| The sky's view | |
+|---|---|
+| Way | the camera's, turned by **Turn**; left to the sky, the way a level view sees most of its model (`HostSky::best_yaw`: its drawn corners from 15 degrees below the horizon to 45 above, over a view's 80 degrees) brought in front of the three-quarter view |
+| Pitch | level, tilted up so the horizon stands a third up the frame, whatever the orbit's pitch |
+| Planes | far past the sky: the model's box at its scale (`HostSky::reach`), else 100,000 units; near a ten-thousandth of it |
+
+A retail sky's model is built round its level: it has no surface where
+the level's ground and walls stand in the game (Lockout's has almost
+none toward -y; Coagulation's dome stops about 6 degrees below the horizon).
+The view is held level for that, and the backdrop pass
+(`pose_backdrop_gpu.rs`, `sky_at`) fills what the model leaves:
+
+| Where | Fill |
+|---|---|
+| below the horizon band's rim: nothing drawn, or darker than a quarter of the band | a hazy ground: the band's own colour, fading toward the frame's foot to 35% of it |
+| any other hole | the nearest drawn sky, eight ways out up to a quarter of the frame, turning into the sky's horizon colour away from it |
+
+The band is the bright drawn rows within a seventh of the frame's height
+of the view's horizon, in the column and its neighbours; its rim is the
+lowest of them still half as bright. Read only there, a sun or moon
+higher up never colours the ground.
+
+The horizon colour is the tag's
+first fog colour, else its fallback lighting colour
+(`HostSky::horizon`), either counted missing when black or near it (no
+channel over 0.05), else a pale haze. The stage's clear never shows.
+While the sky loads the character stands over the clear.
+
+```text
+ sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load
+       ─► SkyLayer ─► LevelFrame { scene: [sky], sky_view } ─► the sky's frame
+ character's frame ─► backdrop pass (kind 3) ─► the sky's frame where its depth is clear
+```
+
+The backdrop pass reads the sky's frame texel for texel as the
+background, filled where the sky drew nothing; no floor and no contact
+shadow. `covered` and the page's
+check count the character on its own frame, which holds no sky. A sky the stage cannot draw is a gap (`sky: ...`),
+and `pose.render` notes a sky that did not load.
+
+The skies are each map's own. Presets of ick's 3D sky come later.
+
+
+`pose.render` checks its picture on the frame as drawn, against the clear
+(`covered`), before the backdrop pass. A Transparent picture is two more
+frames of the same pose, cleared black and white
+(`pose_background::matte`): a pixel's alpha is one less how far it moved
+between them, against how far the clear itself moved. The preview
+(`Portrait`) has no backdrop pass: over its clear, no sweep and no
+shadow, and the same two frames for Transparent.
+
+## Lighting
+
+The Look tab's **Lighting** card sets the stage's light rig
+(`app::stage_light`, `ui::pose::lighting`). The game's object shaders
+read it as a lighting record, the one an object takes from its level.
+
+| Part | Values |
+|---|---|
+| Key | direction (yaw, pitch), colour, strength 0 to 4 |
+| Fill | direction, colour, strength 0 to 2 |
+| Rim | direction, colour, strength 0 to 4 |
+| Ambient | sky colour (from above), ground colour (from below), strength 0 to 2 |
+| Follow camera | on: the directions are the camera's, so an orbit keeps the look; off: the stage's, as a camera in front of the character sees it |
+| Exposure | -3 to +3 stops: the record's colours times 2^EV |
+
+A direction is the way to the lamp, as the direction ball shows it from
+above: yaw 0 from the right, 90 from behind the character, 180 from the
+left, 270 from the camera, pitch up from the horizon.
+
+```
+ Rig { key, fill, rim, ambient, follow camera, exposure }
+       |  each lamp's direction in the camera's frame or the stage's
+       v
+ candidates: key, fill, rim, the ambient's sky over its ground
+       |  the two strongest -> primary, secondary; the rest -> ambient / 4
+       v
+ record { ambient, primary + direction, secondary + direction }
+       x 2^exposure; the record clamps each colour to 0..1
+```
+
+The record holds an ambient and two lights, so a rig is fitted to it
+(`Rig::object_light`):
+
+| Record | From the rig |
+|---|---|
+| ambient | the ambient's strength x 0.5 x the mean of sky and ground |
+| primary, secondary | the two strongest of the key, the fill, the rim and the ambient's sky over its ground (a light from above, or from below when the ground is the brighter), each strength x 0.25 x its colour |
+| the rest | join the ambient at a quarter, a lamp's mean over a sphere |
+
+A lamp of strength 2 facing a surface gives the record's 0.5, which draws
+the base map whole, as the 3D sky's far models are lit. An ambient of 1
+does the same everywhere, so Flat is the reference with no shading. The
+stage's frame has no exposure stage of its own, so the exposure scales
+the record.
+
+| Preset | Look |
+|---|---|
+| **Studio** (default) | warm key 45° left and above 1.6, cool fill opposite 0.5, rim behind 1.2, neutral ambient 0.6; follows the camera |
+| **Soft front** | broad key over the camera 1.4, fill 0.9, ambient 0.8 |
+| **Rim** | no key; lights behind left (the fill, 2.0) and right (the rim, 2.4); ambient 0.15 |
+| **Top down** | key straight above 2.0; ambient 0.3 |
+| **Noon** | high white sun 2.2, sky-blue ambient 0.8 over a warm ground; fixed to the stage |
+| **Dusk** | low orange sun 1.8, violet sky 0.5; fixed to the stage |
+| **Night** | pale blue moon from the front 1.4, cold rim 1.6, dark blue ambient 0.45; fixed to the stage |
+| **Covenant** | magenta-violet key, deep blue fill, cyan rim |
+| **Forerunner** | cool white key from above, teal fill, hard white rim 2.6 |
+| **Flat** | ambient 1.0 alone |
+
+| Control | Does |
+|---|---|
+| Preset tiles | a sphere lit by each preset's record (`stage_light::lit`), painted at the framebuffer's scale with an anti-aliased edge (`lighting::sphere_pixels`), then the saved rigs; the chosen one is framed. `L` and Shift+`L` step the fixed ones |
+| Name under the tiles | the preset or saved rig, `Studio (changed)` once edited |
+| **Key**, **Direction** | a swatch (its colour picker) and a strength bar; under it the direction ball (96); Alt+drag on the stage turns it too |
+| **Fill**, **Rim** | a swatch and a strength bar each; their direction balls (64) under **Fill and rim directions** |
+| **Ambient** | sky and ground swatches and a strength bar |
+| **Follow camera** | the switch |
+| **Exposure** | a bar, -3 to +3 EV |
+| **Save as...**, **Reset** (the head) | keep the rig under a name in `<data root>/studio/pose-lights.json` (`stage_light::LIGHTS_FILE`; a fixed preset's name is refused); back to the preset or saved rig it came from |
+
+The light is not on the undo stack. The key casts no shadow of the
+character's shape; the Studio background's contact shadow falls away
+from it ([Background](#background)).
+
 ## Agent API
 
 `pose.open`, `pose.characters`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
-`pose.mouth`, `pose.lipsync`, `pose.render`
+`pose.mouth`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
+`pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They
 call the functions the page's controls call and share its state.
 

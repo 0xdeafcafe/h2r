@@ -43,6 +43,15 @@ pub struct HostSky {
     constants: SkyConstants,
     /// What of the sky does not draw here, each named.
     gaps: Vec<String>,
+    /// The farthest the model's positions lie from its origin, in model
+    /// units: its compression box's farthest corner (`mode +0x14`'s
+    /// position bounds), `None` when the model keeps no box.
+    extent: Option<f32>,
+    /// The drawn parts' corners in model space, each with its section
+    /// ([`HostSky::survey`]).
+    points: Vec<(u16, [f32; 3])>,
+    /// The sky's horizon colour ([`sky_horizon`]).
+    horizon: Option<[f32; 3]>,
 }
 
 impl HostSky {
@@ -67,8 +76,15 @@ impl HostSky {
             translation: f32::from_bits(word(&o, sky, 0x18)?),
             angle: f32::from_bits(word(&o, sky, 0x80)?),
         };
+        let horizon = sky_horizon(&o, sky);
         let one_matrix = word(&o, mode, 4)? & 0x4 != 0;
         let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)).map_err(|e| e.to_string())?;
+        let extent = geo.compression.as_ref().map(|c| {
+            let b = c.position_bounds;
+            let far = |lo: f32, hi: f32| lo.abs().max(hi.abs());
+            (far(b[0], b[1]).powi(2) + far(b[2], b[3]).powi(2) + far(b[4], b[5]).powi(2)).sqrt()
+        });
+        let extent = extent.filter(|e| e.is_finite() && *e > 0.0);
         let inverse_binds = inverse_binds(&geo);
         let pose = TagPose {
             matrix: Matrix::IDENTITY,
@@ -85,6 +101,24 @@ impl HostSky {
         let sections = sky::load(&mut o, mode, None, device, queue, &mut lit, &mut h3, None)?;
         queue.submit([]);
         let nodes = sections.iter().filter_map(|s| Some((s.index, geo.sections.get(usize::from(s.index))?.wire.rigid_node))).collect();
+        // The drawn parts' corners in model space, for the survey.
+        let mut points = Vec::new();
+        for s in &sections {
+            let Some(loaded) = geo.sections.get(usize::from(s.index)) else { continue };
+            let mut seen = HashSet::new();
+            for (part, _) in s.drawn() {
+                let Some(p) = loaded.geometry.parts.get(usize::from(part)) else { continue };
+                for t in loaded.geometry.part_triangles(p) {
+                    for i in t {
+                        if seen.insert(i)
+                            && let Some(&at) = loaded.vertices.positions.get(usize::from(i))
+                        {
+                            points.push((s.index, at));
+                        }
+                    }
+                }
+            }
+        }
         let mut gaps = Vec::new();
         if sections.iter().any(|s| !s.h3.is_empty()) {
             gaps.push("sky model: its Halo 3 parts (the family's sky stage) are not drawn with no game".to_owned());
@@ -92,7 +126,131 @@ impl HostSky {
         let mut models = Models::default();
         models.lit = Arc::new(Mutex::new(lit));
         let models = Arc::new(models);
-        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps })
+        Ok(Self { models, mode, sections, nodes, pose, placement, constants, gaps, extent, points, horizon })
+    }
+
+    /// What the sky is drawn from: its tag's placement, its model's
+    /// extent and the shaders of the parts its layer-15 pass draws, by
+    /// section.
+    pub fn facts(&self) -> SkyFacts {
+        SkyFacts {
+            model: self.mode.0,
+            scale: self.placement.scale,
+            camera_share: self.placement.translation,
+            angle: self.placement.angle,
+            extent: self.extent,
+            offset: self.constants.offset,
+            horizon: self.horizon,
+            parts: self
+                .sections
+                .iter()
+                .map(|s| (s.index, s.drawn()))
+                .collect(),
+        }
+    }
+
+    /// Where the drawn parts' corners stand for an eye at `eye` looking
+    /// along `forward` (`up` the view's up, `fov_y` radians, `aspect`
+    /// width over height), each corner put through the rows the stage
+    /// gives its section (a palette section's first matrix): their box in
+    /// the world, how many lie in the view's frustum, and how many by
+    /// way around the eye (8 of 45 degrees, the first ahead, turning
+    /// left) and height (below -10 degrees, to 20, above). It says
+    /// whether the model has geometry where a view draws none.
+    pub fn survey(&self, eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32, aspect: f32) -> SkySurvey {
+        let c = self.constants;
+        let (world, unposed) = self.world_points(eye);
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        let right = cross(forward, up);
+        let world_up = c.up;
+        let flat = |v: [f32; 3]| {
+            let h = dot(v, world_up);
+            [v[0] - world_up[0] * h, v[1] - world_up[1] * h, v[2] - world_up[2] * h]
+        };
+        let (ahead, side) = (flat(forward), cross(world_up, flat(forward)));
+        let (ty, tx) = ((fov_y * 0.5).tan(), (fov_y * 0.5).tan() * aspect);
+        let mut out = SkySurvey { points: world.len(), unposed, min: [f32::MAX; 3], max: [f32::MIN; 3], in_view: 0, around: [[0; 3]; 8] };
+        for w in world {
+            for k in 0..3 {
+                out.min[k] = out.min[k].min(w[k]);
+                out.max[k] = out.max[k].max(w[k]);
+            }
+            let d = [w[0] - eye[0], w[1] - eye[1], w[2] - eye[2]];
+            let z = dot(d, forward);
+            if z > 0.0 && dot(d, right).abs() <= z * tx && dot(d, up).abs() <= z * ty {
+                out.in_view += 1;
+            }
+            let len = dot(d, d).sqrt().max(1e-6);
+            let height = (dot(d, world_up) / len).clamp(-1.0, 1.0).asin().to_degrees();
+            let band = if height < -10.0 { 0 } else if height <= 20.0 { 1 } else { 2 };
+            let turn = dot(d, side).atan2(dot(d, ahead)).to_degrees();
+            let way = (((turn + 22.5).rem_euclid(360.0)) / 45.0) as usize % 8;
+            out.around[way][band] += 1;
+        }
+        out
+    }
+
+    /// The drawn parts' corners in the world for an eye at `eye`, each put
+    /// through the rows the stage gives its section (a palette section's
+    /// first matrix), and how many have no rows.
+    fn world_points(&self, eye: [f32; 3]) -> (Vec<[f32; 3]>, usize) {
+        let p = self.placement;
+        let c = self.constants;
+        let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, eye), ..self.pose.clone() };
+        let mut rows: HashMap<u16, Option<Vec<[f32; 4]>>> = HashMap::new();
+        for s in &self.sections {
+            let node = self.nodes.get(&s.index).copied().unwrap_or(-1);
+            rows.insert(s.index, pose.rows(node, &s.node_map).ok().filter(|r| r.len() >= 3));
+        }
+        let mut world = Vec::with_capacity(self.points.len());
+        let mut unposed = 0;
+        for (section, at) in &self.points {
+            match rows.get(section) {
+                Some(Some(r)) => world.push(std::array::from_fn(|i| r[i][0] * at[0] + r[i][1] * at[1] + r[i][2] * at[2] + r[i][3])),
+                _ => unposed += 1,
+            }
+        }
+        (world, unposed)
+    }
+
+    /// The way about up (radians from +x toward +y) a level view from `eye`
+    /// sees most of the sky: the drawn corners between 15 degrees below the
+    /// horizon and 45 above, counted in 10-degree ways and summed over a
+    /// view's width (80 degrees). `None` with no corner there.
+    pub fn best_yaw(&self, eye: [f32; 3]) -> Option<f32> {
+        let up = self.constants.up;
+        let mut ways = [0usize; 36];
+        for w in self.world_points(eye).0 {
+            let d = [w[0] - eye[0], w[1] - eye[1], w[2] - eye[2]];
+            let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-6);
+            let height = ((d[0] * up[0] + d[1] * up[1] + d[2] * up[2]) / len).clamp(-1.0, 1.0).asin().to_degrees();
+            if (-15.0..=45.0).contains(&height) {
+                let yaw = d[1].atan2(d[0]).to_degrees().rem_euclid(360.0);
+                ways[(yaw / 10.0) as usize % 36] += 1;
+            }
+        }
+        let score = |b: usize| (0..9).map(|k| ways[(b + 36 + k - 4) % 36]).sum::<usize>();
+        let best = (0..36).max_by_key(|&b| (score(b), std::cmp::Reverse(b)))?;
+        (score(best) > 0).then(|| ((best as f32 + 0.5) * 10.0).to_radians())
+    }
+
+    /// The colour the sky's tag gives its horizon ([`sky_horizon`]): the
+    /// Pose stage fills with it where the sky has no surface.
+    pub fn horizon(&self) -> Option<[f32; 3]> {
+        self.horizon
+    }
+
+    /// The farthest the sky's geometry can lie from a camera at `camera`
+    /// (world units): the model's extent at its scale, with its node
+    /// offset, plus how far the camera stands from the sky's origin
+    /// (`camera` less the share of it the sky follows, `0x0003ebd0`). A
+    /// view of the sky alone that reaches past it cuts no part at its far
+    /// plane. `None` when the model keeps no box to measure.
+    pub fn reach(&self, camera: [f32; 3]) -> Option<f32> {
+        let offset = self.constants.offset.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let apart = camera.iter().map(|c| (c * (1.0 - self.placement.translation)).powi(2)).sum::<f32>().sqrt();
+        self.extent.map(|e| (e + offset) * self.placement.scale.abs() + apart)
     }
 
     /// The sky's render model.
@@ -127,6 +285,43 @@ impl HostSky {
             sky::Planned::Held => HostStage::Warming,
         })
     }
+}
+
+/// What a [`HostSky`] is drawn from ([`HostSky::facts`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkyFacts {
+    /// The render model's datum.
+    pub model: u32,
+    /// The tag's model scale (`+0x14`), camera share (`+0x18`) and turn
+    /// about up (`+0x80`, radians).
+    pub scale: f32,
+    pub camera_share: f32,
+    pub angle: f32,
+    /// The model's extent in model units (`HostSky::reach`).
+    pub extent: Option<f32>,
+    /// The executable's per-node offset.
+    pub offset: [f32; 3],
+    /// The horizon colour its tag gives (`HostSky::horizon`).
+    pub horizon: Option<[f32; 3]>,
+    /// Each drawn section's index and its parts: index and shader name.
+    pub parts: Vec<(u16, Vec<(u8, String)>)>,
+}
+
+/// Where a sky's drawn corners stand for a view ([`HostSky::survey`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SkySurvey {
+    /// The corners put through their section's rows, and those whose
+    /// section's rows did not make.
+    pub points: usize,
+    pub unposed: usize,
+    /// Their box in the world.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// How many lie in the view's frustum.
+    pub in_view: usize,
+    /// How many by way around the eye (8 of 45 degrees, the first ahead,
+    /// turning left) and by height (below -10 degrees, to 20, above).
+    pub around: [[usize; 3]; 8],
 }
 
 /// What [`HostSky::stage`] gives a frame.
@@ -224,6 +419,21 @@ impl RestModel {
         let point = placement.times(&Matrix { position: centre, ..Matrix::IDENTITY }).position;
         (point, radius * placement.scale.abs())
     }
+}
+
+/// The colour the sky's tag gives its horizon: its first fog element's
+/// colour (`sky +0x48`, the block the view's fog blends, `0x00131030`),
+/// else its fallback object-lighting colour (`+0x34`), when either is
+/// not black or near it (a channel over 0.05). `None` when neither reads.
+fn sky_horizon(o: &Opened, sky: TagId) -> Option<[f32; 3]> {
+    let colour = |address: u32| -> Option<[f32; 3]> {
+        let bytes = o.ctx.meta.slice(address, 12).ok()?;
+        let c: [f32; 3] = std::array::from_fn(|i| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().expect("four bytes")));
+        c.iter().all(|v| v.is_finite()).then(|| c.map(|v| v.clamp(0.0, 1.0))).filter(|c| c.iter().any(|v| *v > 0.05))
+    };
+    let root = o.map.tags().iter().find(|t| t.id == sky).and_then(|t| t.location)?;
+    let fog = (tag_word(o, sky, 0x48).ok()? > 0).then(|| tag_word(o, sky, 0x4c).ok()).flatten().and_then(colour);
+    fog.or_else(|| colour(root.address + 0x34))
 }
 
 /// The word at `offset` of `tag`'s root in the map's metadata.

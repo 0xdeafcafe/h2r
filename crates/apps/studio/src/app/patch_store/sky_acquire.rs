@@ -484,6 +484,7 @@ mod tests {
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         };
         let kept = sky_items(&[item("p-0001"), item("p-0002")], &sky);
         assert_eq!(kept, vec![item("p-0001")], "another patch's take is not the sky's");

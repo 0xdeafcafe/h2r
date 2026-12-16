@@ -383,12 +383,12 @@ pub(super) fn frame<'a>(
     instance_ids: impl Iterator<Item = &'a str>,
     pieces: &[Piece],
     groups: &mut [InstanceGroup],
-) {
+) -> Option<u8> {
     static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if !agent::hot::region::is_incursion(map) {
         *state = State::default();
-        return;
+        return None;
     }
     state.step(
         render_bridge::native_map_work::generation(),
@@ -398,6 +398,7 @@ pub(super) fn frame<'a>(
         groups,
         Instant::now(),
     );
+    state.paint.as_ref().map(|p| p.slot)
 }
 
 #[cfg(test)]

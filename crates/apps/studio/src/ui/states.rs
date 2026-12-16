@@ -83,6 +83,12 @@ fn record(kind: Kind, text: &str) {
     });
 }
 
+/// Run `fix` as a state's button would: for a command drawn outside a
+/// state (a dialog's Open disc or map).
+pub(crate) fn press_fix(fix: Fix) {
+    press(fix);
+}
+
 fn press(fix: Fix) {
     FRAME.with(|f| f.borrow_mut().pressed.push(fix));
 }

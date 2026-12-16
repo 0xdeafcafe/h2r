@@ -386,3 +386,78 @@ fn passage_ranking_responds_to_the_previous_exit_and_mode_of_travel() {
     );
     assert_eq!(passage_response(&throat, &[], explore), 0.);
 }
+
+#[test]
+fn stores_response_tracks_the_opening_travel_and_last_built_aisle() {
+    let aisle = |timing| {
+        let mut shape = [128; 8];
+        shape[2] = timing;
+        Design {
+            shape: Some(shape),
+            scale: Scale::Compact,
+            exit: Exit::Tunnel,
+            ..Design::default()
+        }
+    };
+    let early = aisle(32);
+    let late = aisle(224);
+    let open = Design {
+        scale: Scale::Wide,
+        ..early
+    };
+    let first = |d, start, travel| stores_response(&d, 1, &[start], travel);
+    assert!(first(early, open, NEUTRAL) > first(late, open, NEUTRAL));
+    assert!(first(early, early, NEUTRAL) < first(late, early, NEUTRAL));
+    for opening in [early, open] {
+        let drive = [0.5, 1., 0., 0., 0., 0.];
+        let walk = [0.5, 0., 0., 0., 0., 0.];
+        assert!(first(early, opening, walk) > first(late, opening, walk));
+        assert!(first(early, opening, drive) < first(late, opening, drive));
+    }
+    let next = |signals| stores_response(&late, 3, &[late, early], signals);
+    assert!(next(NEUTRAL) > stores_response(&early, 3, &[late, early], NEUTRAL));
+    assert!(next([0.5, 0.5, 1., 0., 0., 0.]) > next(NEUTRAL));
+    assert!(next([0.5, 0.5, 0., 0., 0., 1.]) > next(NEUTRAL));
+    assert_eq!(stores_response(&early, 1, &[], NEUTRAL), 0.);
+    assert_eq!(first(early, Design::default(), NEUTRAL), 0.);
+}
+
+#[test]
+fn responsive_stores_use_the_winning_neural_draw_at_every_destination() {
+    let mut timings = BTreeSet::new();
+    for seed in 0..32 {
+        let mut history = vec![opening(seed, 0).0];
+        let mut task = None;
+        for slot in 1..=MAX_INDEX {
+            let signals = match slot {
+                1 => NEUTRAL,
+                2 => [0.5, 1., 0., 0., 0., 0.],
+                _ => [0.5, 0., 1., 0., 0., 1.],
+            };
+            let (plan, report) = propose_with_menu(
+                seed,
+                slot,
+                signals,
+                &history,
+                0,
+                MenuOptions::default(),
+                task,
+            );
+            let scores: Output = serde_json::from_value(report["head_scores"].clone()).unwrap();
+            assert_eq!(plan.design.shape, Some(shape(&scores)));
+            let response = stores_response(&plan.design, slot, &history, signals);
+            assert_eq!(report["stores_response"], json!(response));
+            let expected = affinity(&plan, signals)
+                + passage_response(&plan.design, &history, signals)
+                + response;
+            assert_eq!(report["affinity"], json!(expected));
+            if slot == 1 {
+                timings.insert(shape(&scores)[2]);
+                history.clear();
+            }
+            history.push(plan.design);
+            task = Some(plan.sequence);
+        }
+    }
+    assert!(timings.len() > 8, "first-site timings: {timings:?}");
+}

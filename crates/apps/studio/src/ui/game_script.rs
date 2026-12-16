@@ -152,7 +152,7 @@ pub fn game_type_page(
         Lens::Rules => window(ui, app, fonts, dialogs),
         Lens::Presets => {
             app.rules.show = false;
-            crate::ui::game_presets::lens(ui, app, &mut st.presets, dialogs, actions);
+            crate::ui::game_presets::lens(ui, app, fonts, &mut st.presets, dialogs, actions);
         }
         Lens::MapSetup => {
             app.rules.show = false;
@@ -161,10 +161,29 @@ pub fn game_type_page(
     }
 }
 
-/// The page head: the game type's name, the lenses and Save at its right;
-/// then, under it, whether the lens in front is saved and where Save
-/// writes. Rules and Presets are one file and save together; Map setup
-/// saves the map's own.
+/// A starter's label as its title and the kind it is: `Slayer (built in)`
+/// is **Slayer**, a built-in game type.
+fn title_and_kind(name: &str) -> (&str, &'static str) {
+    if let Some(t) = name.strip_suffix(" (built in)") {
+        (t, "Built-in game type")
+    } else if let Some(t) = name.strip_suffix(" (example)") {
+        (t, "Example game type")
+    } else {
+        (name, "Game type")
+    }
+}
+
+/// The lenses the page offers: Map setup only for a game type that has
+/// one (Firefight, Siege), or while it is the lens shown.
+fn lenses(app: &App, lens: Lens) -> Vec<Lens> {
+    let map = app.game_type_info().map_mode.is_some();
+    Lens::ALL.into_iter().filter(|l| *l != Lens::MapSetup || map || lens == Lens::MapSetup).collect()
+}
+
+/// The page head: the game type's name and kind, the lenses and Save at
+/// its right; then, under it, whether the lens in front has unsaved
+/// changes and where Save writes. Rules and Presets are one file and save
+/// together; Map setup saves the map's own.
 fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
     use controls::drawer::{Act, Segment};
     use controls::page_head::{GAP, acts_width, filter_width};
@@ -174,22 +193,26 @@ fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
     let refusal = app.game_type_save_refusal(lens);
     let tip = match lens {
         Lens::Rules | Lens::Presets if app.rules.is_starter() => {
-            "Save this built-in game type as your own copy in the package: its rules and presets together (Cmd+S)"
+            "Save your own copy of this built-in game type, its rules and presets together (Cmd+S)"
         }
-        Lens::Rules | Lens::Presets => "Save the game type's file: its rules and its presets together (Cmd+S)",
-        Lens::MapSetup => "Save the map setup to the open map's own file (Cmd+S)",
+        Lens::Rules | Lens::Presets => "Save the game type: its rules and presets together (Cmd+S)",
+        Lens::MapSetup => "Save the map setup with the open map (Cmd+S)",
     };
-    let acts = [Act::button(&save, "game-type-save", theme::ButtonKind::Primary).off(refusal.as_deref()).tip(tip)];
-    let options: Vec<Segment<'_>> = Lens::ALL.iter().map(|l| (l.label(), None)).collect();
-    let at = Lens::ALL.iter().position(|l| *l == lens).unwrap_or(0);
+    // The primary face only while there is something to save.
+    let kind = if app.game_type_dirty(lens) { theme::ButtonKind::Primary } else { theme::ButtonKind::Secondary };
+    let acts = [Act::button(&save, "game-type-save", kind).off(refusal.as_deref()).tip(tip)];
+    let shown = lenses(app, lens);
+    let options: Vec<Segment<'_>> = shown.iter().map(|l| (l.label(), None)).collect();
+    let at = shown.iter().position(|l| *l == lens).unwrap_or(0);
     let right = filter_width(ui, &options) + GAP + acts_width(ui, &acts);
-    let title = app.rules.display_name();
-    let mut band = controls::page_head(ui, (icon::SWORDS, theme::DIM), &title, "Game type", right);
+    let name = app.rules.display_name();
+    let (title, kind) = title_and_kind(&name);
+    let mut band = controls::page_head(ui, (icon::SWORDS, theme::DIM), title, kind, right);
     let picked = band.filter("game-type-lens", &options, at);
     let pressed = band.acts(&acts);
     band.end();
     if let Some(i) = picked {
-        actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[i])));
+        actions.push(Action::GameSetup(SetupAction::Lens(shown[i])));
     }
     if pressed == Some(0) {
         actions.push(match lens {
@@ -202,21 +225,19 @@ fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
         return;
     }
     let mut parts = Vec::new();
-    let unsaved = |what: &str| (format!("{what} unsaved"), theme::WARN);
     match lens {
         // A game type with no map setup has nothing to say here.
         Lens::MapSetup if app.game_type_info().map_mode.is_none() => {}
-        Lens::MapSetup if app.game_type_dirty(Lens::MapSetup) => parts.push(unsaved("Map setup")),
-        Lens::MapSetup => parts.push(("Map setup saved".to_owned(), theme::DIM)),
-        _ if app.game_type_dirty(Lens::Presets) => parts.push(unsaved("Rules and presets")),
-        _ if app.rules.path.is_none() => parts.push(("Not saved".to_owned(), theme::DIM)),
-        _ => parts.push(("Saved".to_owned(), theme::DIM)),
+        Lens::MapSetup if app.game_type_dirty(Lens::MapSetup) => parts.push(("Map setup has unsaved changes".to_owned(), theme::WARN)),
+        Lens::MapSetup => {}
+        _ if app.game_type_dirty(Lens::Presets) => parts.push(("Unsaved changes".to_owned(), theme::WARN)),
+        _ => {}
     }
     if file {
         let place = match app.rules_save_place() {
-            Some(p) if p.copy => format!("Save writes a copy: {} in {}", p.file, p.package),
-            Some(p) => format!("Save writes {} in {}", p.file, p.package),
-            None => "No edit target yet: the first Save asks for a package".to_owned(),
+            Some(p) if p.copy => format!("Saves a copy to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
+            Some(p) => format!("Saves to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
+            None => "Save asks which package to keep it in".to_owned(),
         };
         parts.push((place, theme::DIM));
     }

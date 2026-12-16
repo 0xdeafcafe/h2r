@@ -217,7 +217,7 @@ scenario is offered for each `<script name>*.json` beside the script.
 ## CI
 
 `.github/workflows/editors.yml` runs on pushes to master and on pull
-requests that touch `editors/**` or the workflow. The language servers
+requests that touch `crates/tools/rules-editors/**` or the workflow. The language servers
 and the `ide` modules (`rules::ide`, `hs::ide`, and the `rules_`,
 `hs_lsp` and `studio_link` tests of the `h2-tools` binary) are tested
 with the workspace, in `ci.yml`.
