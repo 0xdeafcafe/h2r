@@ -178,8 +178,6 @@ impl SceneLayer for CharacterLayer {
         scene: &mut frame_scene::SceneBuilder,
         _: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
-        use frame_types::{Slot, SlotAt};
-        use native_render::FrameOp;
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
         let placement = HostPlacement {
             key: CHARACTER,
@@ -192,23 +190,18 @@ impl SceneLayer for CharacterLayer {
         let time = Some(self.started.elapsed().as_secs_f64());
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
         match self.objects.stage_sorted(scene, &[placement], self.defaults, time, target) {
-            Ok(drawn) => {
+            Ok(mut drawn) => {
                 self.error = None;
                 self.warming = drawn.warming;
-                self.left_out = drawn.placed.left_out;
+                self.left_out = std::mem::take(&mut drawn.placed.left_out);
                 self.parts = drawn.placed.parts;
                 self.sorted = drawn.placed.sorted;
                 self.first = drawn.placed.first;
                 self.overlay = drawn.placed.overlay;
-                self.sections = drawn.placed.sections;
+                self.sections = std::mem::take(&mut drawn.placed.sections);
                 self.issued = drawn.issued;
                 self.drew = drawn.stage.is_some() || !drawn.after.is_empty() || drawn.sorted.is_some();
-                let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
-                let mut ops: Vec<(Slot, FrameOp)> = drawn.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
-                ops.extend(drawn.stage.map(|s| stage(Slot::Opaque, s)));
-                ops.extend(drawn.after.into_iter().map(|op| (Slot::AfterLights, op)));
-                ops.extend(drawn.sorted.map(|s| stage(Slot::AfterLights, s)));
-                ops
+                drawn.into_ops()
             }
             Err(why) => {
                 self.error = Some(why);

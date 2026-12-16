@@ -156,6 +156,7 @@ pub(crate) struct ObjectsLayer {
     definitions: std::collections::HashMap<map::TagId, Option<map::TagId>>,
     /// This frame's placements ([`ObjectsLayer::place`]).
     placements: Vec<HostPlacement>,
+    placement_key: Option<(u64, u64, Option<scenario_edit::scene::Sun>)>,
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     /// The material clock's zero.
@@ -171,8 +172,14 @@ pub(crate) struct ObjectsLayer {
 impl ObjectsLayer {
     /// This frame's placements: each marker whose object tag places a
     /// loaded definition, keyed by its order (one past its index).
-    fn place(&mut self, markers: &[scenario_edit::geometry::Marker]) {
-        self.placements = markers
+    fn place(&mut self, session: &scenario_edit::Session) {
+        let sun = session.scene().and_then(|s| s.atmosphere.sun);
+        let key = (session.world_rev(), session.placement_rev(), sun);
+        if self.placement_key == Some(key) {
+            return;
+        }
+        let loads = session.native_world().map_or(&[][..], |v| v.as_slice());
+        self.placements = session.markers()
             .iter()
             .enumerate()
             .filter_map(|(i, m)| {
@@ -181,13 +188,31 @@ impl ObjectsLayer {
                     key: i as u32 + 1,
                     definition,
                     placement: scenario_edit::native_view::placement_matrix(m),
-                    light: None,
+                    light: placement_light(loads, m.position, sun),
                     nodes: None,
-                    colours: None,
+                    colours: self.objects.change_colours(definition),
                 })
             })
             .collect();
+        self.placement_key = Some(key);
     }
+}
+
+/// World space is the stage frame at zero facing. Pose's level rig stays
+/// fixed when the camera turns. A map with no vector uses its own sun,
+/// which also lights placements outside the lightmapped floor.
+fn placement_light(
+    loads: &[scenario_edit::native_view::NativeLoad],
+    position: [f32; 3],
+    sun: Option<scenario_edit::scene::Sun>,
+) -> Option<game_render::native_objects_glue::host::ObjectLight> {
+    let (colour, mut way) = scenario_edit::native_view::NativeLoad::level_light(loads, position)
+        .or_else(|| sun.map(|s| (s.color.map(|c| c * s.power), s.direction)))?;
+    if way.iter().all(|v| v.abs() < 1e-3) && let Some(s) = sun {
+        way = s.direction;
+    }
+    let rig = crate::app::stage_light::Rig::level(colour, way);
+    Some(rig.object_light(&scenario_edit::geometry::Camera::default()))
 }
 
 impl SceneLayer for ObjectsLayer {
@@ -198,17 +223,31 @@ impl SceneLayer for ObjectsLayer {
     fn build(
         &mut self,
         scene: &mut frame_scene::SceneBuilder,
-        _: &frame_types::RenderCamera,
+        camera: &frame_types::RenderCamera,
     ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
+        self.build_ops(scene, camera)
+            .into_iter()
+            .filter_map(|(slot, op)| match op {
+                native_render::FrameOp::Stage { stage, .. } => Some((slot, stage)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn build_ops(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        _: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
         use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
         let time = Some(self.started.elapsed().as_secs_f64());
         let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
-        match self.objects.stage(scene, &self.placements, self.defaults, time, target) {
-            Ok(drawn) => {
+        match self.objects.stage_sorted(scene, &self.placements, self.defaults, time, target) {
+            Ok(mut drawn) => {
                 self.error = None;
                 self.warming = drawn.warming;
-                self.left_out = drawn.placed.left_out;
-                drawn.stage.map(|s| vec![(frame_types::Slot::Opaque, s)]).unwrap_or_default()
+                self.left_out = std::mem::take(&mut drawn.placed.left_out);
+                drawn.into_ops()
             }
             Err(why) => {
                 self.error = Some(why);
@@ -261,6 +300,7 @@ fn objects_load(
             objects,
             definitions,
             placements: Vec::new(),
+            placement_key: None,
             defaults,
             device,
             started: Instant::now(),
@@ -305,11 +345,6 @@ impl<T: Send + 'static> Loading<T> {
         }
     }
 }
-
-/// The objects' lighting gap: the game lights each object by its
-/// lightmap sample under it, which runs on the game's memory.
-pub(crate) const OBJECT_LIGHT_GAP: &str =
-    "object lighting: the game's lightmap sample under each object (0x0003dfe0) runs on its memory; the objects take the game's default lighting and cast straight down at full strength";
 
 /// The scenario's sky model as the game's sky stage draws it
 /// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
@@ -606,10 +641,11 @@ impl LevelView {
                 match objects.flatten() {
                     Some(Ok(layer)) => {
                         let mut l = lock(layer);
-                        l.place(session.markers());
+                        l.place(session);
                         gaps.extend(l.objects.gaps().iter().map(|g| format!("objects: {g}")));
-                        if !l.placements.is_empty() {
-                            gaps.push(OBJECT_LIGHT_GAP.to_owned());
+                        let unlit = l.placements.iter().filter(|p| p.light.is_none()).count();
+                        if unlit != 0 {
+                            gaps.push(format!("object lighting: {unlit} placements have no lightmapped floor or sky sun"));
                         }
                         drop(l);
                         scene.push(Arc::clone(layer) as SharedScene);
@@ -706,6 +742,15 @@ mod tests {
         assert_eq!(Inputs::default().look, WorldLook::Game);
     }
 
+    #[test]
+    fn placed_object_uses_the_sky_outside_the_lightmapped_floor() {
+        let sun = scenario_edit::scene::Sun { color: [0.8, 0.5, 0.2], power: 1.0, direction: [0.6, 0.0, 0.8] };
+        let light = placement_light(&[], [0.0; 3], Some(sun)).unwrap();
+        assert!(light.ambient[0] > light.ambient[2] && light.ambient[2] > 0.0);
+        assert!(light.primary_direction[0] < -0.5 && light.primary_direction[2] < -0.7);
+        assert_eq!(placement_light(&[], [0.0; 3], None), None);
+    }
+
     /// A BSP the game's world cannot draw is a gap in the Game look only
     /// (the debug views draw the same world through the debug pass). The
     /// sky model and the objects are no gap: the game's stages draw them.
@@ -800,7 +845,7 @@ mod tests {
         session.open_named(source, "coagulation").unwrap();
         let mut layer = load_objects(&session, &ctx).unwrap();
         assert!(layer.objects.gaps().is_empty(), "{:?}", layer.objects.gaps());
-        layer.place(session.markers());
+        layer.place(&session);
         assert!(!layer.placements.is_empty(), "Coagulation places objects");
         // Some placed object casts, seen from just behind and above it.
         let looking_at = |at: [f32; 3]| level_frame::camera([at[0] - 6.0, at[1], at[2] + 3.0], [0.9, 0.0, -0.44], [0.0, 0.0, 1.0], 1.2);

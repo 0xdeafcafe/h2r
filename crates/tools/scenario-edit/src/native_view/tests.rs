@@ -43,6 +43,30 @@ fn near(a: &Mat4, b: &Mat4) -> bool {
 type Mat4 = [[f32; 4]; 4];
 
 #[test]
+fn placed_object_samples_the_nearest_floor_across_bsps() {
+    let floor = |z, colour| {
+        let mut builder = WorldBuilder::new();
+        let mut section = quad(0, z, true);
+        section.lighting = vec![[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        builder.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, Some(PAGE));
+        NativeLoad::new(
+            TagId(7), builder.finish(), HashMap::from([(0, Image::solid([255; 4]))]),
+            HashMap::from([(PAGE, Image::solid(colour))]),
+        )
+    };
+    let loads = [floor(0.0, [255, 0, 0, 255]), floor(3.0, [0, 255, 0, 255])];
+    let light = |p| NativeLoad::level_light(&loads, p);
+    let (top, way) = light([0.25, 0.25, 4.0]).unwrap();
+    assert!(top[1] > top[0]);
+    assert_eq!(way, [0.25, 0.25, 0.5]);
+    assert_eq!(light([0.25, 0.25, 2.9]).unwrap().0, top, "origin just below the floor");
+    let (below, _) = light([0.75, 0.75, 1.0]).unwrap();
+    assert!(below[0] > below[1]);
+    assert_eq!(light([2.0, 2.0, 4.0]), None);
+    assert_eq!(light([0.25, 0.25, 100.0]), None);
+}
+
+#[test]
 fn the_lighting_modes_have_ids_and_names() {
     for l in Lighting::ALL {
         assert_eq!(Lighting::from_id(l.id()), Some(l));

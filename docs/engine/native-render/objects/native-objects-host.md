@@ -1,6 +1,6 @@
 # Placed objects with no guest
 
-Status: Partial. Loading, placement (at rest or posed), the draw, the sorted layer for a stage of its own and the cast shadows are built; the lighting sample is not.
+Status: World and Pose draw placed models with level lighting, overlays, sorted parts and shadows. Studio estimates the light from the BSP and sky tags.
 Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests` (`posed_nodes_replace_rest_matrices`), `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc tests `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast` and `studio::headless::pose_page::disc_pose_stage_by_the_game_renderer`.
 Switch: none.
 
@@ -123,9 +123,8 @@ as the game's Swap does
 
 ## The sorted layer
 
-`HostObjects::stage_sorted` is `stage` for a stage of its own (Studio's
-Pose page, `app::pose_stage`). It draws each placement as the game's frame
-draws an object:
+Studio's World view (`viewport::level`) and Pose page (`app::pose_stage`)
+use `HostObjects::stage_sorted`. Each placement takes the following passes.
 
 | Layer | When | What | Ops |
 |---|---|---|---|
@@ -186,8 +185,10 @@ refuses an item whose entry has an upload pending
 (`MaterialConstant18::apply`). Layer 2 takes the row layer 1 leaves, as
 the game's plan carries it from layer to layer.
 
-The World viewport keeps `stage`: no layers 1 or 2, and the sorted parts
-named as left out, until its own before and after check.
+Both views use `ObjectsDraw::into_ops` to preserve the target switches
+and the order within each slot. The World view supplies a level light
+from the BSP floor under each placement or the sky sun when available
+([World lighting](../../../apps/studio/frame-world.md)).
 
 ## Shadows
 
@@ -222,4 +223,3 @@ through their own programs (`LitObjects::set_sun_live`).
 | detail | the camera's distance, scaled; the model's LOD distances | the camera's distance; the same LOD distances from the tags |
 | sample | the object's lighting copy, `+0x10 + 0xc` and `+0x1c` | the placement's level light; with none, the light build's own (down, strength 1) |
 | depth row, pixel scale | the view globals | the camera's forward row and its vertical pixels per projection unit |
-

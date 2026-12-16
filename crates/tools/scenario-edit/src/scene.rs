@@ -1057,9 +1057,16 @@ struct FloorTri {
 #[derive(Clone, Debug, Default)]
 pub struct LightFloor {
     tris: Vec<FloorTri>,
-    cells: HashMap<(i32, i32), Vec<u32>>,
+    grid: FloorGrid<u32>,
+}
+
+/// Index the editor's floor triangles or the native world's index ranges
+/// without copying vertices out of the mesh.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FloorGrid<T> {
+    cells: HashMap<(i32, i32), Vec<T>>,
     /// Triangles too wide to list per cell, tested by every query.
-    wide: Vec<u32>,
+    wide: Vec<T>,
 }
 
 /// The side of a [`LightFloor`] cell, in world units.
@@ -1095,14 +1102,20 @@ impl LightFloor {
         floor
     }
 
+    fn push(&mut self, t: FloorTri) {
+        self.grid.insert(&t.p, self.tris.len() as u32);
+        self.tris.push(t);
+    }
+}
+
+impl<T: Copy> FloorGrid<T> {
     fn cell(x: f32) -> i32 {
         (x / FLOOR_CELL).floor() as i32
     }
 
-    fn push(&mut self, t: FloorTri) {
-        let i = self.tris.len() as u32;
+    pub(crate) fn insert(&mut self, triangle: &[Vec3; 3], i: T) {
         let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        for p in &t.p {
+        for p in triangle {
             for k in 0..2 {
                 lo[k] = lo[k].min(p[k]);
                 hi[k] = hi[k].max(p[k]);
@@ -1111,9 +1124,8 @@ impl LightFloor {
         if !(lo.iter().chain(&hi).all(|v| v.is_finite())) {
             return;
         }
-        self.tris.push(t);
         let (x0, x1, y0, y1) = (Self::cell(lo[0]), Self::cell(hi[0]), Self::cell(lo[1]), Self::cell(hi[1]));
-        if x1 - x0 >= FLOOR_SPAN || y1 - y0 >= FLOOR_SPAN {
+        if x1.saturating_sub(x0) >= FLOOR_SPAN || y1.saturating_sub(y0) >= FLOOR_SPAN {
             self.wide.push(i);
             return;
         }
@@ -1124,13 +1136,19 @@ impl LightFloor {
         }
     }
 
+    pub(crate) fn candidates(&self, p: Vec3) -> impl Iterator<Item = T> + '_ {
+        let cell = (Self::cell(p[0]), Self::cell(p[1]));
+        let listed = self.cells.get(&cell).map_or(&[][..], Vec::as_slice);
+        listed.iter().chain(&self.wide).copied()
+    }
+}
+
+impl LightFloor {
     /// The highest floor point under `p` (at most [`FLOOR_ABOVE`] above
     /// it, [`FLOOR_BELOW`] below): its page and lightmap coordinates.
     pub fn under(&self, p: Vec3) -> Option<(usize, [f32; 2])> {
-        let cell = (Self::cell(p[0]), Self::cell(p[1]));
-        let listed = self.cells.get(&cell).map_or(&[][..], Vec::as_slice);
         let mut best: Option<(f32, usize, [f32; 2])> = None;
-        for &i in listed.iter().chain(&self.wide) {
+        for i in self.grid.candidates(p) {
             let t = &self.tris[i as usize];
             let Some(w) = barycentric_xy(&t.p, [p[0], p[1]]) else {
                 continue;

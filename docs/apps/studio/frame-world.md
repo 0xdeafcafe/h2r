@@ -182,8 +182,11 @@ Neither the Draft nor the game at rest runs the simulation: the level, its place
 stand at rest, with no AI, physics or scripts, until Play
 ([game-view.md](game-view.md#play-and-the-warm-game)).
 
-Edit's picture is the game's own renderer's: with a native world, the world,
-the collision, the placed objects and the sky model are stages of a
+A perspective `view.snapshot` from the World camera returns the displayed
+game frame when available (`source: game`). A custom camera or an
+orthographic projection uses Studio's offscreen path (`source: studio`).
+It also uses the game's renderer. The world, the collision, the placed
+objects and the sky model are stages of a
 `level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
 own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
 the world (or the collision) in the Opaque slot, the objects after them,
@@ -230,16 +233,25 @@ banner is drawn over the World, which is the game's picture.
 |---|---|---|
 | world | a BSP in the Game look: the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
 | sky model | its load or its plan refused (no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
-| objects | a definition did not load, a part has no layer-3 program, or the sorted layer's parts (transparents) are left out | what the reason names |
-| object lighting | the game's lightmap sample under each object runs on its memory: the objects take the game's default lighting and cast straight down at full strength | a tag-fed sample ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)) |
+| objects | a definition did not load or the planner refused a part or pass | what the reason names |
+| object lighting | placements outside the lightmapped floor on a map with no sky sun | a level light |
 | collision | the level's collision BSP did not read | |
 
 In the Game look the placed objects are the game's object stage
 (`HostObjects`, [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)):
-each at rest in the frame's scene, its layer-3 parts planned by the game's
-planner and drawn by its objects stage after the world, lit by the live sun
-and its cascades under Dynamic. The game's shadow list picks which of them
-cast, and the world's sun frame casts them into the cascades. In Flat, Lightmap only and Collision they
+each at rest with its definition's change colours. Layer 1 lays depth and
+fills the accumulation target before layer 3 tests that depth for colour.
+After the lights, layer 2 draws overlays and layer 15 draws sorted parts.
+
+Studio samples the highest lightmapped floor under each placement across
+the loaded BSPs (`NativeLoad::level_light`). The Pose level rig uses the
+texel and interpolated light direction. The map's sky sun supplies a
+missing direction and lights placements with no floor sample. Moving a
+placement or undoing an edit refreshes the samples.
+
+Dynamic also applies
+the live sun and its cascades. The game's shadow list picks the casters.
+In Flat, Lightmap only and Collision the objects
 draw through the game's model pass (`model_gpu::GpuModels`) in the frame's
 debug mode.
 

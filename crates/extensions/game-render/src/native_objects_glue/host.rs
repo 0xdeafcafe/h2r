@@ -967,8 +967,8 @@ impl HostObjects {
     ///   as the sorted list draws an object's, the farthest placement first.
     ///
     /// A layer-1 or layer-3 pipeline still compiling holds the object whole
-    /// (`plan::holds_object`). The World viewport keeps [`Self::stage`],
-    /// which draws neither, until its own before and after check.
+    /// (`plan::holds_object`). World and Pose use [`ObjectsDraw::into_ops`]
+    /// to keep the target bindings around these stages.
     pub fn stage_sorted(
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
@@ -1129,6 +1129,21 @@ pub struct ObjectsDraw {
     pub issued: [usize; 2],
     /// What the placement pushed and left out.
     pub placed: Placed,
+}
+
+impl ObjectsDraw {
+    /// The hosted view's operations in draw order. Layer 1 binds the
+    /// accumulation target over scene depth before the opaque colour pass.
+    pub fn into_ops(self) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
+        use frame_types::{Slot, SlotAt};
+        use native_render::FrameOp;
+        let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
+        let mut ops: Vec<_> = self.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
+        ops.extend(self.stage.map(|s| stage(Slot::Opaque, s)));
+        ops.extend(self.after.into_iter().map(|op| (Slot::AfterLights, op)));
+        ops.extend(self.sorted.map(|s| stage(Slot::AfterLights, s)));
+        ops
+    }
 }
 
 /// What [`plan_items`] made of a layer's parts.
@@ -1466,6 +1481,39 @@ impl HostObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosted_objects_keep_depth_before_colour_and_overlays_before_glass() {
+        use frame_types::Slot::{AfterLights, Opaque};
+        use native_render::FrameOp;
+        struct Pass(&'static str);
+        impl native_render::Stage for Pass {
+            fn name(&self) -> &'static str { self.0 }
+            fn record(&mut self, _: &gfx::external::ExternalAttachments, _: &native_render::program::ViewInputs) -> native_render::stage::StageWork {
+                unreachable!("only the order of the frame ops is under test")
+            }
+        }
+        let draw = ObjectsDraw {
+            before: vec![accumulation_clear(), FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: Opaque, view: 0 }, stage: Box::new(Pass("depth")),
+            }],
+            stage: Some(Box::new(Pass("colour"))),
+            after: vec![FrameOp::Stage {
+                slot: frame_types::SlotAt { slot: AfterLights, view: 0 }, stage: Box::new(Pass("overlay")),
+            }],
+            sorted: Some(Box::new(Pass("glass"))),
+            warming: false, issued: [0; 2], placed: Placed::default(),
+        };
+        let order: Vec<_> = draw.into_ops().into_iter().map(|(slot, op)| match op {
+            FrameOp::Clear { .. } => (slot, "clear"),
+            FrameOp::Stage { slot: at, stage } => {
+                assert_eq!(at.slot, slot);
+                (slot, stage.name())
+            }
+            _ => panic!("unexpected frame operation"),
+        }).collect();
+        assert_eq!(order, [(Opaque, "clear"), (Opaque, "depth"), (Opaque, "colour"), (AfterLights, "overlay"), (AfterLights, "glass")]);
+    }
 
     /// A model of a turned node and a palette: two nodes, the second
     /// moved up one, and one compound node halfway between.

@@ -293,6 +293,9 @@ pub struct NativeLoad {
     /// viewport follows a painted bitmap ([`NativeWorld::repaint_base`]).
     base_bitmaps: HashMap<u16, TagId>,
     pages: HashMap<LightmapKey, Image>,
+    /// Draw and index offset per lightmapped triangle. Built on the first
+    /// placement sample and shared by every subsequent view of this BSP.
+    floor: std::sync::OnceLock<crate::scene::FloorGrid<(usize, usize)>>,
     stats: NativeStats,
     /// Why the lightmap did not read, when it did not.
     pub lightmap_error: Option<String>,
@@ -443,6 +446,7 @@ impl NativeLoad {
             base,
             base_bitmaps: HashMap::new(),
             pages,
+            floor: Default::default(),
             stats,
             lightmap_error: None,
             layers: None,
@@ -594,42 +598,55 @@ impl NativeLoad {
     /// interpolated; zero without one): the way the light comes from.
     /// `None` with no lightmapped floor under `p`.
     pub fn light_at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
+        self.floor_light(p).map(|(_, light)| light)
+    }
+
+    /// The light on the highest floor across adjoining or overlapping BSPs.
+    pub fn level_light(loads: &[Self], p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
+        loads.iter().filter_map(|l| l.floor_light(p)).max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, light)| light)
+    }
+
+    fn floor_light(&self, p: [f32; 3]) -> Option<(f32, ([f32; 3], [f32; 3]))> {
         use crate::scene::{FLOOR_ABOVE, FLOOR_BELOW, barycentric_xy, lightmap_light, srgb_to_linear};
         let w = self.drawn();
-        let mut best: Option<(f32, ([f32; 3], [f32; 3]))> = None;
-        for d in &w.draws {
-            let Some(page) = d.lightmap.and_then(|k| self.pages.get(&k)) else {
-                continue;
-            };
-            let (pw, ph) = (page.width as usize, page.height as usize);
-            if pw == 0 || ph == 0 || page.rgba.len() < pw * ph * 4 {
-                continue;
-            }
-            let start = d.first_index as usize;
-            let end = start + d.index_count as usize;
-            for t in w.indices.get(start..end).unwrap_or(&[]).chunks_exact(3) {
-                let v: Vec<&native_render::world::WorldVertex> = t.iter().filter_map(|&i| w.vertices.get(i as usize)).collect();
-                if v.len() != 3 {
+        let floor = self.floor.get_or_init(|| {
+            let mut grid = crate::scene::FloorGrid::default();
+            for (draw, d) in w.draws.iter().enumerate() {
+                let Some(page) = d.lightmap.and_then(|k| self.pages.get(&k)) else { continue };
+                let (pw, ph) = (page.width as usize, page.height as usize);
+                if pw == 0 || ph == 0 || page.rgba.len() < pw * ph * 4 {
                     continue;
                 }
-                let tri = [v[0].position, v[1].position, v[2].position];
-                let Some(b) = barycentric_xy(&tri, [p[0], p[1]]) else {
-                    continue;
-                };
-                let z = b[0] * tri[0][2] + b[1] * tri[1][2] + b[2] * tri[2][2];
-                if z > p[2] + FLOOR_ABOVE || z < p[2] - FLOOR_BELOW || best.is_some_and(|(top, _)| top >= z) {
-                    continue;
+                let start = d.first_index as usize;
+                let end = start + d.index_count as usize;
+                for (n, t) in w.indices.get(start..end).unwrap_or(&[]).as_chunks::<3>().0.iter().enumerate() {
+                    let [Some(a), Some(b), Some(c)] = t.map(|i| w.vertices.get(i as usize)) else { continue };
+                    grid.insert(&[a.position, b.position, c.position], (draw, start + n * 3));
                 }
-                let uv: [f32; 2] = std::array::from_fn(|k| b[0] * v[0].lightmap_uv[k] + b[1] * v[1].lightmap_uv[k] + b[2] * v[2].lightmap_uv[k]);
-                let x = ((uv[0].clamp(0.0, 1.0) * pw as f32) as usize).min(pw - 1);
-                let y = ((uv[1].clamp(0.0, 1.0) * ph as f32) as usize).min(ph - 1);
-                let at = (y * pw + x) * 4;
-                let texel = [0, 1, 2].map(|k| srgb_to_linear(page.rgba[at + k]));
-                let way: [f32; 3] = std::array::from_fn(|k| b[0] * v[0].lighting[k] + b[1] * v[1].lighting[k] + b[2] * v[2].lighting[k]);
-                best = Some((z, (lightmap_light(texel), way)));
             }
+            grid
+        });
+        let mut best = None;
+        for (draw, i) in floor.candidates(p) {
+            let v = [i, i + 1, i + 2].map(|j| &w.vertices[w.indices[j] as usize]);
+            let tri = v.map(|v| v.position);
+            let Some(b) = barycentric_xy(&tri, [p[0], p[1]]) else { continue };
+            let z = b[0] * tri[0][2] + b[1] * tri[1][2] + b[2] * tri[2][2];
+            if z > p[2] + FLOOR_ABOVE || z < p[2] - FLOOR_BELOW || best.is_some_and(|(top, _, _, _)| top >= z) {
+                continue;
+            }
+            best = Some((z, draw, v, b));
         }
-        best.map(|(_, light)| light)
+        let (z, draw, v, b) = best?;
+        let page = self.pages.get(&w.draws[draw].lightmap?)?;
+        let (pw, ph) = (page.width as usize, page.height as usize);
+        let uv: [f32; 2] = std::array::from_fn(|k| b[0] * v[0].lightmap_uv[k] + b[1] * v[1].lightmap_uv[k] + b[2] * v[2].lightmap_uv[k]);
+        let x = ((uv[0].clamp(0.0, 1.0) * pw as f32) as usize).min(pw - 1);
+        let y = ((uv[1].clamp(0.0, 1.0) * ph as f32) as usize).min(ph - 1);
+        let at = (y * pw + x) * 4;
+        let texel = [0, 1, 2].map(|k| srgb_to_linear(page.rgba[at + k]));
+        let way = std::array::from_fn(|k| b[0] * v[0].lighting[k] + b[1] * v[1].lighting[k] + b[2] * v[2].lighting[k]);
+        Some((z, (lightmap_light(texel), way)))
     }
 }
 
