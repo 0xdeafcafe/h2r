@@ -147,7 +147,7 @@ fn item_key(item: &Item) -> RowKey {
     RowKey::Item(item.source.clone().unwrap_or_else(|| kind_word(item)))
 }
 
-fn kind_word(item: &Item) -> String {
+pub(crate) fn kind_word(item: &Item) -> String {
     serde_json::to_value(item.kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }
 

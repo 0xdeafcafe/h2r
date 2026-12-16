@@ -3,7 +3,7 @@
 //! from the package chip. The packages at the left (Unsorted first, the
 //! working one marked, a filter), then the shown package's tabs: **Now**
 //! (the unsaved edits and the package's rows, each with a tick, and what
-//! the ticked rows can do), **History** and **Against disc** (coming), and
+//! the ticked rows can do), **History**, **Against disc** (coming), and
 //! **Stack** (the load order, `package_bar::stack_body`).
 //!
 //! The rows and what they do are `app::changes_rows`'; this file draws
@@ -11,13 +11,16 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
 
 use crate::app::changes::Summary;
 use crate::app::changes_rows::{PackageRows, RowKey};
+use crate::app::graph::Address;
 use crate::app::{Action, App, EditChoice};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::controls::{self, drawer};
+
+pub(super) mod history;
 
 /// The Move dialog's popup.
 const MOVE: &str = "Move rows##changes-move";
@@ -41,7 +44,8 @@ pub struct PageState {
     open: BTreeSet<String>,
     moving: Option<MoveOpen>,
     /// The `pkg:` address last drawn: a new one shows the package it names.
-    address: Option<String>,
+    address: (Option<String>, Option<String>),
+    history: history::History,
 }
 
 /// The Move dialog while it is open.
@@ -93,17 +97,30 @@ pub(crate) fn status_line(s: &Summary, working: bool) -> String {
 }
 
 /// The page, in the Bench. `named` is the package its `pkg:` address names.
-pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, dialogs: bool, actions: &mut Vec<Action>) {
+pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, lens: &str, dialogs: bool, actions: &mut Vec<Action>) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
-        if st.address.as_deref() != named {
-            st.address = named.map(str::to_owned);
+        let change = lens.strip_prefix("change/");
+        if (st.address.0.as_deref(), st.address.1.as_deref()) != (named, change) {
+            st.address = (named.map(str::to_owned), change.map(str::to_owned));
             if let Some(id) = named.filter(|id| !id.is_empty()) {
+                st.ticked.clear();
+                st.history.select(None);
                 st.shown = Some(id.to_owned());
+            }
+            if let Some(change) = change {
+                st.tab = 1;
+                st.history.open(change);
             }
         }
         draw(ui, app, &mut st, dialogs, actions);
     });
+}
+
+/// Open the exact journal entry, even when two packages use the same id.
+pub(super) fn open_change(app: &mut App, package: &str, change: &str) {
+    let address = Address::Other { kind: "pkg".into(), rest: package.into() };
+    app.hop_to(address, &format!("change/{change}"));
 }
 
 fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut Vec<Action>) {
@@ -112,6 +129,7 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     let id = shown(st, &list, &working.id);
     if st.shown.as_deref() != Some(id.as_str()) {
         st.ticked.clear();
+        st.history.select(None);
     }
     st.shown = Some(id.clone());
     let summary = list.iter().find(|s| s.id == id).cloned().unwrap_or_else(|| working.clone());
@@ -127,15 +145,18 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     }
     let mut ask = None;
     let h = ui.content_region_avail()[1].max(1.0);
-    ui.child_window("##changes-packages").size([LIST_W, h]).build(ui, || packages(ui, st, &list, &working.id, &id, &mut ask));
+    let width = (ui.content_region_avail()[0] * 0.21).clamp(128.0, LIST_W);
+    theme::scroll_region(ui, "##changes-packages", [width, h], WindowFlags::empty(), ChildFlags::NONE, "Package picker", || {
+        packages(ui, st, &list, &working.id, &id, &mut ask);
+    });
     ui.same_line();
-    ui.child_window("##changes-body").size([0.0, h]).build(ui, || {
+    theme::scroll_region(ui, "##changes-body", [0.0, h], WindowFlags::empty(), ChildFlags::NONE, "Selected package", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));
         }
         match st.tab {
             0 => now(ui, app, st, &summary, &working, &mut ask),
-            1 => coming(ui, "History", "Each package's changes, newest first, with who made them and what each did. Coming next."),
+            1 => history::draw(ui, app, &mut st.history, &id),
             2 => coming(ui, "Against disc", "Everything this package does to each map, against the disc. Coming next."),
             _ => super::package_bar::stack_body(ui, app, dialogs, actions),
         }
@@ -155,8 +176,7 @@ fn coming(ui: &Ui, title: &str, hint: &str) {
 /// marked, each with its count.
 fn packages(ui: &Ui, st: &mut PageState, list: &[Summary], working: &str, shown: &str, ask: &mut Option<Ask>) {
     drawer::section(ui, "Packages", Some(list.len()));
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##changes-filter", &mut st.filter).hint(format!("{} Filter", icon::SEARCH)).build();
+    theme::search(ui, "changes-filter", "Filter", &mut st.filter, ui.content_region_avail()[0]);
     let needle = st.filter.trim().to_lowercase();
     for s in list.iter().filter(|s| needle.is_empty() || s.name.to_lowercase().contains(&needle) || s.id.contains(&needle)) {
         let _id = ui.push_id(s.id.as_str());
@@ -317,6 +337,7 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
         Ask::Show(id) => {
             st.shown = Some(id);
             st.ticked.clear();
+            st.history.select(None);
             Ok(())
         }
         Ask::Tab(t) => {
