@@ -72,8 +72,8 @@ what needs fixing.
 | Part | Shows |
 |---|---|
 | Notice | **Nothing converted yet** while the store holds none of the sources' maps |
-| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and its one command at the right, chosen by `source_action` from the installer's own state: **Convert** for a new source, **Update** for an out-of-date one, **Convert again** (with `force`) for one the installer calls up to date, since it refuses a plain convert. The label, the `force`, the line under the button and the overview and failed-map buttons all read that one state; **Convert** and **Update** are the primary verb While it converts its block says so and its command is off, with the reason |
-| **Needs attention** card | the maps `MapRow::is_problem` names (failed, errors, skipped tags, out of date, not converted): one test for this list, the Problems switch and the counts. Worst first, each a row that picks the map; the first eight, then **Show all N** grows the list in place and **Show fewer** folds it back; it leaves the filter and search alone. It stays visible when every map failed, and hides only when nothing is converted and the only problems are maps still waiting |
+| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and its one command at the right, chosen by `source_action` from the installer's own state: **Convert** for a new source, **Update** for an out-of-date one, **Retry** (no map count) when the freshness check failed, **Convert again** (with `force`) for one the installer calls up to date, since it refuses a plain convert. The label, the `force`, the line under the button and the overview and failed-map buttons all read that one state; **Convert** and **Update** are the primary verb. While it converts its block says so and its command is off, with the reason |. A failed conversion adds **Show source**, which reveals the source in the Finder
+| **Needs attention** card | the maps `MapRow::is_problem` names (failed, errors, skipped tags, out of date, not converted): one test for this list, the Problems switch and the counts. Worst first, each a row that picks the map; the first eight, then **Show all N** grows the list in place and **Show fewer** folds it back; it leaves the filter alone, and the search narrows it with the list beside it. It stays visible when every map failed, and hides only when nothing is converted and the only problems are maps still waiting |
 | **Last conversion** card | the converter version, when the last import ended and the gaps across the maps |
 
 The running band is the same for every conversion: a rail and the soft
@@ -259,3 +259,7 @@ remembered in the selected data root. The same list and picked-map view
 show the background stage, counts, losses and errors, and offer **Open**
 after completion. The current importer supports E10.
 [Import details](../../games/campaign-evolved/import.md#studio-import)
+
+## Picked map commands
+
+**Open** and **Convert** keep their places on every map; only the emphasis (the primary look goes to Open on a map that opens, else to Convert) and whether Open is enabled change. A failed map adds **Show source**. The header counts maps exclusively: **up to date**, **out of date**, **failed**, **not converted**. A list row for an out-of-date map with errors reads **Out of date · 4 errors**. The running band's **Now:** line matches the job's own source as well as the stem. The Campaign Evolved pickers stay enabled; in a headless draw, pressing one says that pickers open in the window only. The installer reports no per-map progress, so the maps of a running source read **In this run**.
