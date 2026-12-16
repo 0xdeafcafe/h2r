@@ -662,26 +662,23 @@ pub(in crate::ui) fn facts(app: &App, t: &TagEntry) -> (String, String) {
     (words.join(" \u{b7} "), dev)
 }
 
-/// What the sheet's folded lists hold for the tag in front, read once a
-/// tag and package set.
+/// What the sheet's folded lists hold for the tag in front.
 struct MoreFacts {
-    key: (TagId, Option<String>, usize),
-    history: Vec<crate::app::mods::ChangedBy>,
+    key: (TagId, String, Option<String>, std::path::PathBuf, u64),
+    history: aside::TagHistory,
     resources: bool,
 }
 
-/// Under the form or the aside: History and Resources, lists that fold. A
-/// list with nothing in it is not drawn; the datum and the address are in
-/// the tooltip of the head menu's facts line (`facts`).
+/// History and Resources in the aside, read once per tag and package revision.
 fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec<Action>) {
-    let set = app.package_set();
     let map = app.shown_map_name().or_else(|| app.session.map_name()).map(str::to_owned);
-    let key = (t.id, map.clone(), std::sync::Arc::as_ptr(&set) as usize);
+    let tag = ::workspace::edits::key_text(&TagKey::new(t.group, t.name.clone()));
+    let key = (t.id, tag.clone(), map, app.data_root(), app.package_sets.rev());
     if st.more.as_ref().is_none_or(|m| m.key != key) {
         let history = if t.name.starts_with('#') {
-            Vec::new()
+            aside::TagHistory::default()
         } else {
-            crate::app::mods::changed_by(&set, &TagKey::new(t.group, t.name.clone()), map.as_deref(), None)
+            aside::TagHistory::read(app, &tag)
         };
         let resources = tag_api::resources(app.shown_tags(), t.id)
             .is_ok_and(|res| ["data", "raw"].iter().any(|k| res[*k].as_array().is_some_and(|a| !a.is_empty())));
@@ -695,11 +692,7 @@ fn more(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, actions: &mut Vec
     if !facts.history.is_empty()
         && let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty())
     {
-        let edit_map = if app.browsing().is_none() { app.session.map_name() } else { None };
-        inspector::changed_by_rows(ui, &t.name, t.group, &facts.history, edit_map, actions);
-        if crate::ui::controls::ghost(ui, "Open project history", "open-project-history") {
-            actions.push(Action::HistoryWindow(true));
-        }
+        facts.history.draw(ui, app, actions);
     }
     if facts.resources
         && let Some(_resources) = crate::theme::tree_node(ui, "tag-resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty())

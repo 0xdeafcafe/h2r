@@ -1292,7 +1292,7 @@ impl Studio {
                 let named = (kind == "pkg").then(|| rest.clone());
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Changes###bench-packages"), r, WindowFlags::empty());
-                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), dialogs, actions));
+                window.build(|| super::changes_page::screen(ui, app, named.as_deref(), lens, dialogs, actions));
             }
             _ => {
                 let window = pinned(ui.window("##bench-other"), r, WindowFlags::empty());

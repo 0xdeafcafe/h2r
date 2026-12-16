@@ -364,16 +364,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         }
         crate::theme::fixed_pane(ui, "history-diff", [0.0, 0.0], || {
             for line in d.text.lines() {
-                let colour = if line.starts_with('+') && !line.starts_with("+++") {
-                    theme::OK
-                } else if line.starts_with('-') && !line.starts_with("---") {
-                    theme::ERROR
-                } else if line.starts_with("@@") {
-                    theme::ACCENT
-                } else {
-                    theme::DIM
-                };
-                ui.text_colored(colour, line);
+                diff_line(ui, line, false);
             }
             if let Some((path, commits)) = &h.log {
                 ui.separator();
@@ -398,6 +389,25 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         for c in commits {
             ui.text(format!("{}  {}  {}", c.short, c.date.get(..10).unwrap_or(&c.date), c.subject));
         }
+    }
+}
+
+/// Paint a line of a text diff, with wrapping for narrow detail panes.
+pub(super) fn diff_line(ui: &Ui, line: &str, wrap: bool) {
+    let colour = if line.starts_with('+') && !line.starts_with("+++") {
+        theme::OK
+    } else if line.starts_with('-') && !line.starts_with("---") {
+        theme::ERROR
+    } else if line.starts_with("@@") {
+        theme::ACCENT
+    } else {
+        theme::DIM
+    };
+    let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
+    if wrap {
+        ui.text_wrapped(line);
+    } else {
+        ui.text(line);
     }
 }
 

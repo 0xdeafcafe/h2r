@@ -706,8 +706,9 @@ impl App {
         let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
         settled.extend(resets.iter().map(|(t, _)| t.clone()));
         if !(filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
-            match self.patches_write(pkg, &list) {
-                Ok(receipt) => {
+            match self.patches_write_recorded(pkg, &list, Default::default(), Vec::new()) {
+                Ok((receipt, change)) => {
+                    out.change = change;
                     let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
                     for (tag, id) in &filed.blocks {
                         let n = edits.iter().filter(|e| e.tag == *tag).map(|e| e.block.len()).sum::<usize>();
@@ -1037,6 +1038,15 @@ impl App {
         match &self.tag_browse {
             Some(b) => b.notes.receipt.as_ref(),
             None => self.edits.open.receipt.as_ref(),
+        }
+    }
+
+    pub(crate) fn rename_save_receipt(&mut self, saved: &super::package_journal::ChangeRef, name: String) {
+        let of = self.shown_of();
+        if let Some(change) = self.notes_of(of).receipt.as_mut().and_then(|r| r.change.as_mut())
+            && change.package == saved.package && change.id == saved.id
+        {
+            change.name = name;
         }
     }
 

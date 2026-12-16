@@ -69,6 +69,7 @@ fn the_save_receipt_shows_its_ok_warning_and_fail_lines() {
         needs_export: vec!["weap:blaster parts: grown".into()],
         failed: vec!["weap:blaster mode: the package is read-only".into()],
         elsewhere: vec!["also changed by tag-a (2)".into()],
+        change: None,
     });
     h.frames(&mut app, 2).unwrap();
     shot(&mut h, &mut app, "receipt");
