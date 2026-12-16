@@ -4565,7 +4565,12 @@ const EMPTY_GLYPH: f32 = 24.0;
 /// Nothing to show here: centred in the room left, a 24 pt glyph faint,
 /// the title bold, the hint dim and wrapped at 280. No card fill.
 pub fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
-    empty_block(ui, icon, title, hint, None, Some(ui.content_region_avail()[1]), None);
+    empty_state_in(ui, icon, title, hint, ui.content_region_avail()[1]);
+}
+
+/// Centre the glyph and wrapped text within a fixed-height preview.
+pub(crate) fn empty_state_in(ui: &Ui, icon: &str, title: &str, hint: &str, height: f32) {
+    empty_block(ui, icon, title, hint, None, Some(height), None);
 }
 
 /// [`empty_state`] with one secondary button under it. Whether it was

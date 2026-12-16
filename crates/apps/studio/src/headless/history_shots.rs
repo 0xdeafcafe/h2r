@@ -137,12 +137,28 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         if h.scene.find("tag-drawer-preview").is_ok() {
             click(&mut h, &mut app, "tag-drawer-preview", &context, &mut missing);
         }
-        if h.scene.find("##tag-history-reach-br-c-0001").is_err() {
+        let older = "##tag-history-reach-br-c-0001";
+        if h.scene.find(older).is_err() {
             let fold = if h.scene.find("tag-history").is_ok() { "tag-history" } else { "History" };
             click(&mut h, &mut app, fold, &context, &mut missing);
         }
         shot(&mut h, &mut app, &dir, "tag-aside", size, &mut missing);
-        click(&mut h, &mut app, "##tag-history-reach-br-c-0001", &context, &mut missing);
+        // The probe also reports clipped items. Check the first entry
+        // before scrolling, then wheel over the aside to reach the older one.
+        let panes = &app.tag_views.live.drawn;
+        if let Some([left, top, right, bottom]) = panes.aside.or(panes.drawer) {
+            let first = h.scene.find("##tag-history-reach-br-c-0002");
+            if !first.is_ok_and(|(r, _)| r[1] >= top && r[3] <= bottom) {
+                missing.push(format!("{context}: first History row is outside the aside"));
+            }
+            if !h.scene.find(older).is_ok_and(|(r, _)| r[3] <= bottom) {
+                let at = format!("{},{}", (left + right) * 0.5, (top + bottom) * 0.5);
+                if let Err(e) = h.step(&mut app, &Step::Move(at)).and_then(|()| h.step(&mut app, &Step::Wheel(-3.0))) {
+                    missing.push(format!("{context}: scrolling the tag aside: {e}"));
+                }
+            }
+        }
+        click(&mut h, &mut app, older, &context, &mut missing);
         if app.frame.chain.current().map(|l| l.lens.as_str()) != Some("change/c-0001") {
             missing.push(format!("{context}: tag aside did not open the older change"));
             open_history(&mut h, &mut app, PACKAGE, "c-0001");

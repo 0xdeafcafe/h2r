@@ -103,7 +103,11 @@ pub fn draw(
     rows: usize,
     actions: &mut Vec<Action>,
 ) {
-    preview(ui, app, st, t, key, gpu, pictures, sound);
+    // Budget for Links with one row in each direction, then the
+    // History fold and its first two-line entry. Size against the
+    // viewport so scrolling never grows the preview under the pointer.
+    let room = (ui.window_size()[1] - 216.0).max(96.0);
+    preview(ui, app, st, t, key, gpu, pictures, sound, room);
     super::links(ui, app, st, &Address::tag(key), t.id, rows, actions);
     super::more(ui, app, st, t, actions);
 }
@@ -119,8 +123,9 @@ pub fn preview(
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
     sound: bool,
+    room: f32,
 ) {
-    let well = super::preview::Visual::well_height(ui.content_region_avail()[0]);
+    let well = super::preview::Visual::well_height(ui.content_region_avail()[0]).min(room);
     st.visual.draw_in_well(ui, app, key, gpu, pictures, "tag-form", well);
     if sound {
         st.sound.draw_compact(ui, app, t.id, t.group.0 == *b"lsnd");

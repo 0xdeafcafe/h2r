@@ -136,8 +136,7 @@ impl Visual {
         let width = ui.content_region_avail()[0];
         let origin = ui.cursor_screen_pos();
         Self::well_box(ui, origin, width, height);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + (height * 0.25).round()]);
-        crate::theme::empty_inline(ui, crate::theme::icon::PACKAGE, title, hint, None);
+        theme::empty_state_in(ui, theme::icon::PACKAGE, title, hint, height);
         ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
         ui.dummy([width, 0.0]);
     }
