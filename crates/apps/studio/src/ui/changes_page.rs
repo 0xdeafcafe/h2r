@@ -150,6 +150,7 @@ pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, lens: &str, di
 
 /// Open the exact journal entry, even when two packages use the same id.
 pub(super) fn open_change(app: &mut App, package: &str, change: &str) {
+    STATE.with(|s| s.borrow_mut().address = (None, None));
     let address = Address::Other { kind: "pkg".into(), rest: package.into() };
     app.hop_to(address, &format!("change/{change}"));
 }

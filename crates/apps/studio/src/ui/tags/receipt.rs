@@ -1,10 +1,8 @@
 //! The bands under a tag's head (docs/apps/studio/tag-editing.md, "Save
 //! and live"), each until it is answered or closed:
 //!
-//! - the last Save's receipt, read back from the package's build receipt:
-//!   applied, skipped, needs export and failed as separate counts, each
-//!   with its one action (**Show** in Changes, **Export map…**, **Save
-//!   again**);
+//! - the last Save's receipt, with its journal change and the build's
+//!   applied, skipped, needs export and failed outcomes;
 //! - a draft a run that did not end left for the map: **Restore 3 unsaved
 //!   changes** or **Discard** (`App::restore_draft`, `discard_draft`);
 //! - a write into data other tags share: the tags named, **Edit both**
@@ -341,5 +339,18 @@ mod tests {
         let lines = receipt_lines(&failed, "p");
         assert_eq!(lines.len(), 1, "nothing applied: no Saved line: {lines:?}");
         assert_eq!(lines[0].2, Act::SaveAgain);
+    }
+
+    #[test]
+    fn the_tag_save_receipt_names_its_journal_change() {
+        let change = crate::app::package_journal::ChangeRef {
+            package: "scratch".into(), id: "c-0003".into(), name: "Tune BR spread".into(),
+        };
+        let r = SaveReceipt {
+            package: change.package.clone(), change: Some(change), reach: "every map".into(), applied: 3,
+            ..SaveReceipt::default()
+        };
+        assert_eq!(receipt_lines(&r, "Unsorted")[0].1,
+            format!("{} Saved “Tune BR spread” to Unsorted · every map", theme::icon::CHECK));
     }
 }

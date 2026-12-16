@@ -392,8 +392,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
     }
 }
 
-/// Restore discards work: it asks first, and the call carries the state
-/// the user saw, so an edit made since is refused, not discarded.
+/// Paint a line of a text diff, with wrapping for narrow detail panes.
 pub(super) fn diff_line(ui: &Ui, line: &str, wrap: bool) {
     let colour = if line.starts_with('+') && !line.starts_with("+++") {
         theme::OK
@@ -412,6 +411,8 @@ pub(super) fn diff_line(ui: &Ui, line: &str, wrap: bool) {
     }
 }
 
+/// Restore discards work: it asks first, and the call carries the state
+/// the user saw, so an edit made since is refused, not discarded.
 fn restore_dialog(ui: &Ui, status: &Status, drafts: &[String], st: &mut HistoryUi, actions: &mut Vec<Action>) {
     let HistoryUi { restore, restore_state, restore_up, .. } = st;
     controls::dialog(ui, RESTORE, restore_up, [360.0, 0.0], [560.0, 400.0], || {

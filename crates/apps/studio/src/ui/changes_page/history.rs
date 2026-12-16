@@ -17,6 +17,7 @@ pub(super) struct History {
     cache: Option<((PathBuf, String, u64), Result<Vec<Entry>, String>)>,
     agents: bool,
     selected: Option<String>,
+    reveal: bool,
     detail: Option<(String, Vec<DiffRow>)>,
     error: Option<String>,
     rename: Option<Rename>,
@@ -25,6 +26,7 @@ pub(super) struct History {
 impl History {
     pub(super) fn select(&mut self, id: Option<&str>) {
         self.selected = id.map(str::to_owned);
+        self.reveal = true;
         self.error = None;
         self.rename = None;
     }
@@ -132,6 +134,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
     ui.same_line();
     if let Some(filter) = controls::segmented(ui, &["All", "by agents"], "history-show", usize::from(state.agents)) {
         state.agents = filter == 1;
+        state.reveal = true;
     }
 
     let list: Vec<&Entry> = visible(entries, state.agents).collect();
@@ -149,10 +152,15 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
     let width = ui.content_region_avail()[0];
     let side_by_side = width >= 590.0;
     let list_width = (width * 0.35).clamp(195.0, 330.0);
+    let reveal = std::mem::take(&mut state.reveal);
     let list_body = || {
         for entry in &list {
-            if list_row(ui, entry, entry.change.id == open.change.id) {
+            let selected = entry.change.id == open.change.id;
+            if list_row(ui, entry, selected) {
                 choose = Some(entry.change.id.clone());
+            }
+            if reveal && selected {
+                ui.set_scroll_here_y(0.5);
             }
         }
     };
@@ -184,6 +192,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
         {
             let _weight = theme::push_medium(ui);
             ui.text_wrapped(&change.name);
+            controls::record(controls::Kind::Readout, &change.name);
         }
         let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
         ui.text_wrapped(format!("{} · {} · {} · {}", change.id, when(&change.at), author(&change.by), open.maps));
@@ -196,6 +205,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
         });
         if let Some(error) = &state.error {
             error_text(ui, error);
+            controls::record(controls::Kind::Readout, error);
         }
         if let Some((_, rows)) = &state.detail {
             diff_table(ui, rows);
@@ -208,7 +218,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
             state.cache = None;
         }
     }
-    rename_dialog(ui, app, &mut state.rename);
+    let _ = rename_dialog(ui, app, &mut state.rename);
 }
 
 fn list_row(ui: &Ui, entry: &Entry, selected: bool) -> bool {
@@ -321,7 +331,7 @@ fn diff_row(row: &Row, dir: Option<&Path>, items: &[Item]) -> DiffRow {
     let mut text = None;
     let cells = match row {
         Row::Field(f) => [
-            format!("{}\n{}", journal::short(&f.key), f.field),
+            format!("{}\n{}", journal::short(&f.key), crate::app::field_addr::FieldPath(f.field.clone()).words()),
             field_value(f.disc.as_ref()), field_value(f.before.as_ref()), field_value(f.after.as_ref()),
         ],
         Row::Patch(p) => {
@@ -476,7 +486,7 @@ mod tests {
     #[test]
     fn history_diff_rows_show_field_values_text_edits_and_file_sizes() {
         let field = diff_row(&field(2.8, 3.0), None, &[]);
-        assert_eq!(field.cells, ["battle_rifle\nrounds_per_second", "2.4000", "2.8000", "3.0000"]);
+        assert_eq!(field.cells, ["battle_rifle\nRounds per second", "2.4000", "2.8000", "3.0000"]);
         assert_eq!(field.text, None);
 
         let temp = crate::app::graph::tests::Temp::new("history-diff");
