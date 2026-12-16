@@ -24,19 +24,18 @@ use crate::App;
 pub const SETTLE: Duration = Duration::from_millis(300);
 
 mod margin;
-pub(crate) use margin::MIN as INITIAL;
 
 /// The hidden game's window rounds odd dimensions up. Ask for even
 /// dimensions so host.window.resize can acknowledge the exact result.
 pub(crate) fn padded(px: [u32; 2], scale: f32) -> [u32; 2] {
-    if !cfg!(target_os = "macos") { return px; }
     px.map(|side| (((side as f32 * scale).round() as u32).clamp(MIN_SIDE, 8192) + 1) & !1)
 }
 
 /// Only Studio's own docked editor camera can send a wider lens. A
 /// connected game, a pinned shot and captured play keep their own lens.
 pub(crate) fn overscan(app: &App) -> bool {
-    app.pairing.view.mode() == super::camera::Mode::Editor
+    app.pairing.pane.initial_scale().is_some()
+        && app.pairing.view.mode() == super::camera::Mode::Editor
         && !app.game_window.popped()
         && !app.pairing.input.captured()
         && app.pairing.picture.as_ref().and_then(|p| p.frame()).is_some_and(|f| f.surface.is_some())
@@ -45,6 +44,9 @@ pub(crate) fn overscan(app: &App) -> bool {
 /// What the pane wants and what the game was told.
 #[derive(Debug, Default)]
 pub struct Fit {
+    /// Run the unpadded control in the same Studio benchmark binary.
+    #[cfg(test)]
+    pub(crate) unpadded: bool,
     pub(crate) margin: margin::Margin,
     /// Full-frame coordinates of the last pane, including any old lens
     /// still on screen while a resize is in flight.
@@ -56,6 +58,18 @@ pub struct Fit {
 }
 
 impl Fit {
+    pub(super) fn initial_scale(&self) -> Option<f32> {
+        #[cfg(test)]
+        if self.unpadded {
+            return None;
+        }
+        cfg!(target_os = "macos").then_some(margin::MIN)
+    }
+
+    pub(super) fn launch_size(&self, size: [u32; 2]) -> [u32; 2] {
+        self.initial_scale().map_or(size, |scale| padded(size, scale))
+    }
+
     /// An own game can already be drawing at the requested size. Only
     /// seed the first request. An old frame cannot cancel a resize in flight.
     fn initial_frame(&mut self, pairing: u64, frame: [u32; 2]) {

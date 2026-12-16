@@ -13,6 +13,17 @@ impl Link for Calls {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn world_camera_overscan_control_preserves_the_unrounded_pane_and_lens() {
+    let mut fit = Fit::default();
+    assert_eq!(fit.launch_size([939, 598]), [1034, 658]);
+    fit.unpadded = true;
+    fit.forget();
+    assert_eq!(fit.initial_scale(), None);
+    assert_eq!(fit.launch_size([939, 598]), [939, 598]);
+}
+
+#[test]
 fn a_matching_launch_skips_only_the_initial_resize() {
     let t = Instant::now();
     let mut fit = Fit::default();
