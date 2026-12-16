@@ -14,7 +14,7 @@ import {
   recipe,
   restore,
 } from './layout.mjs'
-import { compatible, role, canFollow } from './assembly.mjs'
+import { compatible, role, canFollow, isJunction, entrances } from './assembly.mjs'
 import { families, familyOf } from './families.mjs'
 import { openings, compare } from './openings.mjs'
 import { doorDialog } from './doors.mjs'
@@ -48,6 +48,13 @@ function svg(key) {
 }
 for (const k of Object.keys(icons)) if ($(k)) $(k).insertAdjacentHTML('afterbegin', svg(k))
 const glyphs = {
+  junction: [
+    [4, 10],
+    [18, 10],
+    [18, 3],
+    [18, 17],
+    [32, 10],
+  ],
   spine: [
     [3, 10],
     [13, 10],
@@ -74,7 +81,12 @@ for (const b of $('styles').children) {
   b.insertAdjacentHTML(
     'afterbegin',
     '<svg viewBox="0 0 36 20" fill="currentColor"><path stroke="currentColor" stroke-width="1.5" fill="none" d="' +
-      { spine: 'M3 10H33', branch: 'M3 15H15V4H32', hub: 'M7 15V4H29V15H17' }[what] +
+      {
+        junction: 'M4 10H32M18 3V17',
+        spine: 'M3 10H33',
+        branch: 'M3 15H15V4H32',
+        hub: 'M7 15V4H29V15H17',
+      }[what] +
       '"/>' +
       points
         .map(([x, y]) => '<rect x="' + (x - 2) + '" y="' + (y - 2) + '" width="4" height="4" rx=".7"/>')
@@ -83,6 +95,8 @@ for (const b of $('styles').children) {
   )
 }
 const eligible = parts.filter(pickable)
+const roomLabel = (p) =>
+  isJunction(p) ? entrances(p) + '-way junction' : (role(p) ?? (p.floor >= 12 ? 'Room' : 'Passage'))
 const counts = Object.fromEntries(
   activeMaps.map((id) => [id, eligible.filter((p) => p.map === id).length]),
 )
@@ -111,6 +125,7 @@ function linkDocument(doc, p) {
     obj.material?.dispose()
   })
   profiles.set(p.key, openings(doc, p))
+  roomThumbs.delete(p.key)
   linked.set(p.key, doc)
 }
 async function loadSection(p) {
@@ -160,7 +175,11 @@ function update() {
   }
   for (const id of ['exterior', 'interior']) {
     const m = maps[draft[id]]
-    html(id, (m ? badge(m[0]) + m[1] : 'Any enabled map') + svg('more'))
+    const first = id === 'exterior' && draft.picks?.[0] && eligible.find((p) => p.key === draft.picks[0])
+    html(
+      id,
+      (m ? badge(m[0]) + m[1] + (first ? ' · ' + code(first) : '') : 'Any enabled map') + svg('more'),
+    )
   }
   const n = draft.fitted
     ? compatible(eligible.filter((p) => draft.pool.includes(p.map))).length
@@ -206,6 +225,7 @@ function paint() {
   const n = layout.room.length,
     games = new Set(layout.room.map((n) => game(n.part)))
   document.querySelector('h1').textContent = layout.checked ? 'Next layout' : 'Layout'
+  const degree = Math.max(...layout.room.map((n) => n.taken.length))
   $('mode').textContent = layout.checked
     ? 'Studio replay'
     : layout.fitted
@@ -217,7 +237,9 @@ function paint() {
             ? n === 2
               ? 'Partial deck'
               : 'Deck crossing'
-            : 'Fitted layout'
+            : degree >= 3
+              ? degree + '-way junction'
+              : 'Fitted layout'
       : 'Saved proposal'
   $('legend').textContent = layout.fitted
     ? n === 1
@@ -268,7 +290,7 @@ function paint() {
       '</strong><small>H' +
       game(p) +
       ' · ' +
-      (role(p) ?? 'Cluster ' + code(p)) +
+      (layout.fitted ? roomLabel(p) + ' · ' + code(p) : 'Cluster ' + code(p)) +
       '</small>'
     tile.prepend(viewer.thumbnail(i))
     tile.title = 'Inspect ' + title(p) + ' · ' + p.target
@@ -318,13 +340,13 @@ function run(force = false) {
   if (draft.autoStyle) draft.pool = styleForSeed(seed)
   const picks =
     current.fitted &&
-    seed === current.seed &&
+    (seed === current.seed || draft.picks?.length === 1) &&
     draft.pool === current.pool &&
     draft.exterior === current.exterior &&
     draft.interior === current.interior
       ? draft.picks?.slice(0, draft.count)
       : undefined
-  show({ ...draft, fitted: true, example: null, seed, picks })
+  show({ ...draft, rooms: true, fitted: true, example: null, seed, picks })
 }
 function inspect(i) {
   selected = i
@@ -378,6 +400,7 @@ function inspect(i) {
   })
   button('useMap', () => {
     draft.autoStyle = false
+    draft.picks = undefined
     draft.exterior = p.map
     draft.interior = ''
     if (!draft.pool.includes(p.map)) {
@@ -473,6 +496,62 @@ function swap(index) {
   list()
 }
 button('doors', () => doorDialog(layout, profiles, modal))
+const roomThumbs = new Map()
+button('library', async () => {
+  const pool = compatible(eligible)
+  const rooms = pool.filter((p) => isJunction(p) || (!role(p) && p.floor >= 12 && p.vertical >= 0.22))
+  rooms.sort(
+    (a, b) =>
+      Number(isJunction(b)) - Number(isJunction(a)) ||
+      entrances(b) - entrances(a) ||
+      title(a).localeCompare(title(b)),
+  )
+  modal(
+    'Rooms and junctions',
+    '<p>Choose the first section. Generate keeps it in place and fits the rest within its building style.</p><input type="search" id="search" placeholder="Search rooms by map or type" aria-label="Search rooms"><div id="roomGrid"></div>',
+  )
+  const grid = $('roomGrid')
+  const buttons = rooms.map((p) => {
+    const b = document.createElement('button')
+    b.dataset.room = p.key
+    b.innerHTML =
+      '<div class="thumb"></div><strong>' +
+      title(p) +
+      '</strong><small>' +
+      roomLabel(p) +
+      ' · ' +
+      code(p) +
+      '</small>'
+    b.onclick = () => {
+      hide()
+      show({
+        ...draft,
+        example: null,
+        rooms: true,
+        autoStyle: false,
+        fitted: true,
+        picks: [p.key],
+        pool: families[familyOf([p.map])][1],
+        exterior: p.map,
+        interior: '',
+        style: isJunction(p) ? 'junction' : 'branch',
+        count: Math.max(draft.count, Math.min(5, entrances(p) + 1)),
+      })
+    }
+    grid.append(b)
+    return b
+  })
+  $('search').oninput = (e) => {
+    for (const b of buttons)
+      b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase().trim())
+  }
+  for (const [i, p] of rooms.entries()) {
+    await loadSection(p)
+    if (!grid.isConnected || !$('dialog').open) return
+    if (!roomThumbs.has(p.key)) roomThumbs.set(p.key, viewer.roomThumbnail(p, linked.get(p.key)))
+    buttons[i].firstChild.append(roomThumbs.get(p.key))
+  }
+})
 button('family', () => {
   const which = draft.autoStyle ? 'auto' : familyOf(draft.pool)
   const opts = [
@@ -511,6 +590,7 @@ button('family', () => {
     hide()
     show({
       ...draft,
+      rooms: true,
       autoStyle: key === 'auto',
       fitted: true,
       fitDoors: true,
@@ -599,6 +679,7 @@ function picker(id) {
       draft.autoStyle = false
       draft.pool = families[familyOf([m])][1]
     }
+    if (id === 'exterior') draft.picks = undefined
     draft[id] = m
     if (id === 'exterior') draft.interior = ''
     if (!draft.pool.includes(m)) draft.pool = [...draft.pool, m]
@@ -624,6 +705,7 @@ function picker(id) {
     })
   } else
     button('any', () => {
+      if (id === 'exterior') draft.picks = undefined
       draft[id] = ''
       hide()
       update()
@@ -691,6 +773,7 @@ for (const b of $('styles').children)
 button('cut', () => {
   const on = $('cut').getAttribute('aria-pressed') !== 'true'
   $('cut').setAttribute('aria-pressed', String(on))
+  roomThumbs.clear()
   viewer.setCutaway(on)
   for (const [i, tile] of [...$('cards').children].entries())
     tile.querySelector('canvas').replaceWith(viewer.thumbnail(i))
@@ -759,6 +842,7 @@ button('link', () => {
   button('browse', () => $('meshFile').click())
   if (linked.size)
     button('unlink', () => {
+      roomThumbs.clear()
       linked.clear()
       profiles.clear()
       available.clear()

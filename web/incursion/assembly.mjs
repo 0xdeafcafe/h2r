@@ -1,4 +1,5 @@
-import fits from './fits.json' with { type: 'json' }
+import fits from './room-fits.json' with { type: 'json' }
+import legacy from './fits.json' with { type: 'json' }
 
 // The open ramps and spans have no door rims. Connect at their walking edges.
 // Heights are relative to the selection center, well above the span's lower cap.
@@ -37,13 +38,21 @@ const outlineKey = (p) =>
     .map((v) => v.toFixed(1))
     .sort()
     .join(',')
-const sockets = [...fits, ...decks]
-const byId = new Map(sockets.map((p) => [p.id, p]))
-const byPart = new Map()
-for (const p of sockets) {
-  if (!byPart.has(p.key)) byPart.set(p.key, [])
-  byPart.get(p.key).push(p)
+function index(entries) {
+  const sockets = [...entries, ...decks]
+  const byId = new Map(sockets.map((p) => [p.id, p]))
+  const byPart = new Map()
+  for (const p of sockets) {
+    if (!byPart.has(p.key)) byPart.set(p.key, [])
+    byPart.get(p.key).push(p)
+  }
+  return { byId, byPart }
 }
+const expanded = index(fits),
+  original = index(legacy)
+const { byId, byPart } = expanded
+export const entrances = (part) => byPart.get(part.key)?.length ?? 0
+export const isJunction = (part) => !role(part) && entrances(part) >= 3
 export const role = (part) => byPart.get(part.key)?.[0].role
 export function canFollow(pool, first, second) {
   const start = new Set(pool.filter((p) => !first || p.map === first).map((p) => p.key))
@@ -107,6 +116,7 @@ function routeScore(room, links, style) {
   return bends / Math.max(1, room.length - 2)
 }
 export function assemble(opts, pool, rng) {
+  const { byId, byPart } = opts.rooms ? expanded : original
   const allowed = new Map(pool.map((p) => [p.key, p]))
   const accepts = (p, k) =>
     p &&
@@ -127,8 +137,22 @@ export function assemble(opts, pool, rng) {
     const openSpan = room.some((n) => role(n.part) === 'Bridge deck' && n.taken.length < 2)
     // Two ramp ends make a crossing. Avoid leaving the far end of a bridge in midair.
     const unfinished = openSpan && k > 1 && opts.count > 2
+    const branch = Math.max(...room.map((n) => n.taken.length))
+    const quality =
+      opts.rooms && opts.style !== 'spine'
+        ? (branch >= 3 ? (opts.style === 'junction' ? 500 : 28) + (branch - 3) * 20 : 0) +
+          Math.min(
+            18,
+            room.reduce((sum, n) => sum + Math.min(n.part.floor, 30) / 6, 0),
+          )
+        : 0
     const value =
-      k * 100 + shape * 20 + diversity * 3 + new Set(room.map((n) => n.part.map)).size - 12 * repeats
+      quality +
+      k * 100 +
+      shape * 20 +
+      diversity * 3 +
+      new Set(room.map((n) => n.part.map)).size -
+      12 * repeats
     if (!unfinished && value > score && k >= (opts.picks?.length ?? 0)) {
       best = {
         room: room.map((n) => ({ ...n, taken: [...n.taken] })),
@@ -151,7 +175,7 @@ export function assemble(opts, pool, rng) {
           if (!accepts(part, k)) continue
           // Allow a second instance of a through section or landing, never a repeated dead end.
           if (room.some((o) => o.part === part) && byPart.get(part.key).length < 2) continue
-          const maxCopies = t.role === 'Ramp' ? 3 : 2
+          const maxCopies = t.role === 'Ramp' ? 3 : opts.rooms && isJunction(part) ? 5 : 2
           if (room.filter((o) => outlineKey(o.part) === outlineKey(part)).length >= maxCopies) continue
           const angle = n.yaw + s.angle,
             yaw = angle + Math.PI - t.angle
@@ -193,14 +217,22 @@ export function assemble(opts, pool, rng) {
   }
   const starts = pool
     .filter((p) => accepts(p, 0))
-    .map((part) => ({ part, order: rng() }))
+    .map((part) => ({
+      part,
+      order: rng() + (opts.rooms && opts.style === 'junction' && isJunction(part) ? 1 : 0),
+    }))
     .sort((a, b) => b.order - a.order)
   for (const { part } of starts) {
     if (steps >= 1800) break
     room.push({ part, at: [0, 0, 0], yaw: 0, taken: [] })
     search()
     room.pop()
-    if (best.room.length === opts.count && steps > 100) break
+    if (
+      best.room.length === opts.count &&
+      steps > 100 &&
+      (opts.style !== 'junction' || best.room.some((n) => n.taken.length >= 3))
+    )
+      break
   }
   if (opts.picks?.length > best.room.length) throw Error('That replacement would break the fit.')
   if (!best.room.length) throw Error('No matching section in this source pool.')

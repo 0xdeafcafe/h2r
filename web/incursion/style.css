@@ -1015,3 +1015,27 @@ dialog .generate {
     display: none;
   }
 }
+#styles button {padding: 0 2px; min-width: 0; font-size: 11px;}
+#library {align-self: end; margin-bottom: 4px}
+dialog:has(#roomGrid) {width: min(810px,94vw)}
+#roomGrid {
+  display:grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(158px,100%),1fr));
+  gap:10px;
+  max-height:56dvh;
+  overflow:auto;
+  margin-top:12px;
+}
+#roomGrid button {
+  display:block;
+  text-align:left;
+  min-width:0;
+  padding:9px;
+  background:#162531;
+}
+#roomGrid button:hover {border-color:var(--mint)}
+#roomGrid button[hidden] {display:none}
+#roomGrid strong,#roomGrid small {display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#roomGrid small {color:var(--muted); margin-top:4px;}
+#roomGrid .thumb {height:94px; display:grid;place-items:center}
+#roomGrid canvas {width:100%;max-width:198px}

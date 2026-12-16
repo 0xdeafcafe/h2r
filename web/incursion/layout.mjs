@@ -1,17 +1,18 @@
 import { assemble, compatible } from './assembly.mjs'
+import additions from './rooms.json' with { type: 'json' }
 import catalogue from './catalogue.json' with { type: 'json' }
 import measurements from './door-measures.json' with { type: 'json' }
 import { families } from './families.mjs'
 
-export const { maps, parts, verified } = catalogue
+export const { maps, verified } = catalogue
+export const parts = [...catalogue.parts, ...additions]
 export const byKey = new Map(parts.map((p) => [p.key, p]))
 export const game = (p) => maps[p.map][0]
 export const title = (p) => maps[p.map][1]
 export const code = (p) => p.target.split(':')[2].padStart(2, '0')
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 export const pickable = (p) =>
-  p.dims[0] >= 1.45 &&
-  p.dims[1] >= 1.45 &&
+  Math.min(...p.dims.slice(0, 2)) >= (p.survey ? 0.9 : 1.45) &&
   p.dims[2] >= 0.56 &&
   Math.max(...p.dims) <= 25 &&
   p.dims[2] < 14 &&
@@ -24,14 +25,15 @@ export function styleForSeed(seed) {
   return stylePools[Math.floor(random(seed)() * stylePools.length)]
 }
 export const defaults = {
-  seed: 14,
+  seed: 24,
+  rooms: true,
   autoStyle: true,
   fitted: true,
-  count: 4,
-  style: 'branch',
+  count: 5,
+  style: 'junction',
   exterior: '',
   interior: '',
-  pool: styleForSeed(14),
+  pool: styleForSeed(24),
   gap: 0.7,
   fitDoors: true,
 }
@@ -132,7 +134,9 @@ function join(a, i, b, j, room, links, boxes, gap) {
 }
 export function generate(opts) {
   const rng = random(opts.seed),
-    candidates = parts.filter((p) => opts.pool.includes(p.map) && pickable(p))
+    candidates = (opts.rooms ? parts : catalogue.parts).filter(
+      (p) => opts.pool.includes(p.map) && pickable(p),
+    )
   if (opts.fitted) return assemble(opts, candidates, rng)
   if (!candidates.length) throw Error('Choose a source with usable dimensions.')
   const room = [],
@@ -273,6 +277,7 @@ export function restore(record) {
     fitDoors,
     fitted,
     autoStyle,
+    rooms,
   } = record.config || {}
   if (
     !Number.isInteger(seed) ||
@@ -281,7 +286,8 @@ export function restore(record) {
     !Number.isInteger(count) ||
     count < 2 ||
     count > 12 ||
-    !['hub', 'branch', 'spine'].includes(style) ||
+    !['hub', 'branch', 'spine', 'junction'].includes(style) ||
+    (rooms != null && typeof rooms !== 'boolean') ||
     !Array.isArray(pool) ||
     !pool.length ||
     !pool.every((m) => activeMaps.includes(m)) ||
@@ -305,6 +311,7 @@ export function restore(record) {
     gap,
     fitDoors: fitDoors === true,
     fitted: fitted === true,
+    rooms: rooms === true,
     autoStyle: autoStyle === true,
     example: example ?? null,
   }

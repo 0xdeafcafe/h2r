@@ -3,6 +3,8 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { openings, measure, distance } from './openings.mjs'
+import additions from './rooms.json' with { type: 'json' }
+import { floorRegions } from './floors.mjs'
 import catalogue from './catalogue.json' with { type: 'json' }
 const sub = (a, b) => a.map((v, i) => v - b[i])
 const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0)
@@ -11,7 +13,8 @@ const roots = process.argv.slice(2)
 const ports = [],
   profiles = []
 function floor(tris, [x, y, z]) {
-  for (const [a, b, c] of tris) {
+  for (const tri of tris) {
+    const [a, b, c] = tri
     const u = sub(b, a),
       v = sub(c, a),
       d = u[0] * v[1] - u[1] * v[0]
@@ -24,11 +27,12 @@ function floor(tris, [x, y, z]) {
       s + t < 1.00001 &&
       Math.abs(z - a[2] - s * u[2] - t * v[2]) < 0.17
     )
-      return true
+      return tri
   }
   return false
 }
-for (const part of catalogue.parts) {
+const repeatable = new Set()
+for (const part of [...catalogue.parts, ...additions]) {
   let doc
   for (const root of roots) {
     for (const base of [join(root, part.map), root]) {
@@ -54,6 +58,8 @@ for (const part of catalogue.parts) {
   )
     throw Error('Incomplete triangles: ' + part.key)
   const verts = tris.flat()
+  const regions = floorRegions(tris),
+    first = ports.length
   const cuts = openings(doc, part)
   for (const [k, cut] of cuts.entries()) {
     if (
@@ -93,10 +99,13 @@ for (const part of catalogue.parts) {
       )
     )
       continue
+    const region = regions.get(floor(tris, shift(pt, dir, -0.055)))
+    if (region == null) continue
     const id = part.key + '@' + k
     ports.push({
       id,
       key: part.key,
+      region,
       cap: k,
       pt,
       angle: Math.atan2(dir[1], dir[0]),
@@ -105,17 +114,37 @@ for (const part of catalogue.parts) {
     })
     profiles.push(line)
   }
+  // With two separate storeys, only use entrances in the largest connected group.
+  const groups = new Map()
+  for (const { region } of ports.slice(first)) groups.set(region, (groups.get(region) ?? 0) + 1)
+  const primary = [...groups].sort((a, b) => b[1] - a[1])[0]
+  if (!primary) continue
+  for (let i = ports.length - 1; i >= first; i--) {
+    if (ports[i].region !== primary[0]) {
+      ports.splice(i, 1)
+      profiles.splice(i, 1)
+    } else delete ports[i].region
+  }
+  // Instancing an entire junction is useful when it has no distinct counterpart.
+  // Never extend a one-ended fragment into an artificial chain.
+  if (primary[1] >= 3 && primary[1] === part.anchors.length) repeatable.add(part.key)
 }
 for (const [i, p] of ports.entries())
-  for (let j = i + 1; j < ports.length; j++) {
+  for (let j = i; j < ports.length; j++) {
     const q = ports[j]
-    if (Math.abs(p.width - q.width) > 0.05 || p.key === q.key) continue
+    if (Math.abs(p.width - q.width) > 0.05 || (p.key === q.key && !repeatable.has(p.key))) continue
     const a = profiles[i],
       b = profiles[j].map(([u, v]) => [-u, v])
     if (Math.max(distance(a, b), distance(b, a)) > 0.02) continue
     p.mates.push(q.id)
-    q.mates.push(p.id)
+    if (i !== j) q.mates.push(p.id)
   }
+// A compatible profile is also required on every branch before repetition.
+for (const key of repeatable) {
+  const group = ports.filter((p) => p.key === key)
+  if (group.some((p) => !p.mates.length))
+    for (const p of group) p.mates = p.mates.filter((id) => !id.startsWith(key + '@'))
+}
 const candidates = ports.filter((p) => p.mates.length)
 console.log('floor', ports.length, 'matched', candidates.length)
 for (const map of Object.keys(catalogue.maps)) {
@@ -126,7 +155,7 @@ for (const map of Object.keys(catalogue.maps)) {
   )
 }
 await writeFile(
-  new URL('fits.json', import.meta.url),
+  new URL('room-fits.json', import.meta.url),
   '[\n' +
     candidates
       .map(

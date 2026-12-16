@@ -246,8 +246,19 @@ export function makeViewer(inspect) {
   key.castShadow = false
   key.position.set(-4, 8, 2)
   preview.add(sky.clone(), key, fill.clone())
-  function thumbnail(index) {
-    const obj = meshes[index].clone()
+  function roomThumbnail(part, doc) {
+    const source = doc ? linkedGeometry(doc, part) : outline(part)
+    source.userData.source = !!doc
+    if (doc) source.children[0].visible = false
+    try {
+      return thumbnail(null, source)
+    } finally {
+      dispose(source)
+      request()
+    }
+  }
+  function thumbnail(index, sourceMesh = meshes[index]) {
+    const obj = sourceMesh.clone()
     obj.material = obj.material.clone()
     obj.material.clippingPlanes = null
     if (cutaway && obj.userData.source) obj.material.side = T.FrontSide
@@ -311,6 +322,7 @@ export function makeViewer(inspect) {
     frame,
     setCutaway,
     thumbnail,
+    roomThumbnail,
     labels(on) {
       labels = on
       request()

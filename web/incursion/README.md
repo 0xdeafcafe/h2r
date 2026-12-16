@@ -36,6 +36,11 @@ contain no source meshes or textures.
   switches styles when the settings are unchanged. Pick a specific style to
   keep it across seeds. **Manage** narrows the source pool. **Mixed styles**
   allows cross-game candidates where their openings match.
+- **Pick room** opens the gallery. Select a room or junction to keep that
+  section first across seeds. The number of ways on the card counts compatible
+  openings. The layout title counts the branches actually placed. **Junction**
+  favors three or more branches. Other layouts can be shorter when there is
+  insufficient space for all the arms.
 - Set a maximum section count and choose a route preference. **Direct** favors
   end-to-end distance, **Winding** favors turns and **Compact** favors a small
   footprint. The first and second section settings constrain the source maps.
@@ -54,9 +59,11 @@ contain no source meshes or textures.
 ## What the checks cover
 
 `catalogue.json` records measurements from Studio's non-destructive
-`bsp.mesh.snip` copies. The 246 selections include flat surfaces and oversized
-pieces. The size and face filters in `layout.mjs` admit 180 for automatic
-placement across 18 maps.
+`bsp.mesh.snip` copies. The 246 selections include flat surfaces and oversized pieces.
+`rooms.json` adds 20 connected selections measured in linked `geometry.read`
+documents. The size and face filters admit 200 selections across 18 maps,
+including narrower passages from the room survey. The gallery includes
+junctions and larger sections with wall faces and compatible openings.
 
 | Source | Maps |
 |---|---|
@@ -74,11 +81,18 @@ them to cap centers and corner counts. It excludes floor openings facing up,
 checks for a supporting plane, samples nine clearance points and checks six
 floor positions on each approach. Opposed profiles must match within 0.02
 world units (about 6 cm) by bidirectional vertex-to-edge distance. Rebuild
-`fits.json` from the full local document collection with
+the room measurements and `room-fits.json` from the full local collection with
 
 ```sh
+node incursion/room-survey.mjs /path/to/studio-documents
 node incursion/fit-index.mjs /path/to/studio-documents
 ```
+
+The survey groups triangles by shared edges and rejects non-manifold edges
+and incomplete rim cycles. The index retains approaches on a single connected
+floor per section. Two surfaces that touch only at a vertex stay separate.
+Junctions with matches on every arm can connect to another instance of
+themselves. Saved layouts without the room survey use `fits.json`.
 
 Infinity ramps and bridges use measured walking edges in `assembly.mjs`
 instead of vertical doorways. **Deck joins** reports these separately.

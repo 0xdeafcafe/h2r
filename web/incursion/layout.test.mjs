@@ -18,8 +18,8 @@ import {
 
 test('all surveyed maps have usable selections with unique Studio targets', () => {
   assert.equal(activeMaps.length, 18)
-  assert.equal(parts.length, 246)
-  assert.equal(parts.filter(pickable).length, 180)
+  assert.equal(parts.length, 266)
+  assert.equal(parts.filter(pickable).length, 200)
   assert.equal(new Set(parts.map((p) => p.target)).size, parts.length)
   for (const p of parts) {
     assert.ok(p.dims.every((x) => Number.isFinite(x) && x >= 0))
@@ -31,6 +31,7 @@ test('all surveyed maps have usable selections with unique Studio targets', () =
 test('cross-game example uses a measured cut at both ends of each proposed join', () => {
   const l = generate({
     ...defaults,
+    rooms: false,
     fitted: false,
     autoStyle: false,
     seed: 3087,
@@ -63,6 +64,7 @@ test('routes stay connected, separated and reproducible across each source', () 
       for (let seed = 0; seed < 30; seed++) {
         const cfg = {
           ...defaults,
+          rooms: false,
           fitted: false,
           autoStyle: false,
           seed,
@@ -132,6 +134,7 @@ test('each source belongs to one style and saved classic proposals retain measur
   const l = generate({
     ...defaults,
     autoStyle: false,
+    rooms: false,
     fitted: false,
     seed: 1493,
     pool: families.classic[1],
@@ -191,7 +194,7 @@ test('measure the true rim, ignore shared diagonals and report missing or offset
 })
 
 import { canFollow, compatible, separate, role } from './assembly.mjs'
-import fits from './fits.json' with { type: 'json' }
+import fits from './room-fits.json' with { type: 'json' }
 test('the opening index is reciprocal and only contains known, supported cuts', () => {
   const ids = new Map(fits.map((p) => [p.id, p]))
   assert.equal(ids.size, fits.length)
@@ -202,7 +205,7 @@ test('the opening index is reciprocal and only contains known, supported cuts', 
     assert.ok(a.mates.length)
     for (const id of a.mates) {
       const b = ids.get(id)
-      assert.notEqual(a.key, b.key)
+      if (a.key === b.key) assert.ok(fits.filter((port) => port.key === a.key).length >= 3)
       assert.ok(b.mates.includes(a.id))
     }
   }
@@ -253,8 +256,8 @@ test('Auto varies the family without mixing styles or selecting inspection-only 
     assert.equal(familyOf(l.room.map((n) => n.part.map)), familyOf(pool))
     seen.add(familyOf(pool))
   }
-  assert.equal(seen.size, 6)
-  assert.equal(generate(defaults).room.length, 4)
+  assert.equal(seen.size, 8)
+  assert.equal(generate(defaults).room.length, 5)
   assert.equal(canFollow(parts.filter(pickable), 'infinity', 'a30'), false)
   assert.equal(canFollow(parts.filter(pickable), 'infinity', 'infinity'), true)
 })
@@ -281,4 +284,71 @@ test('Infinity joins ramps to the top of each span and stops at complete crossin
         }
       }
     }
+})
+
+import { floorRegions } from './floors.mjs'
+import { regions } from './room-survey.mjs'
+test('a junction requires a connected floor, not a corner or a stacked storey', () => {
+  const a = [0, 0, 0],
+    b = [1, 0, 0],
+    c = [1, 1, 0],
+    d = [0, 1, 0.25]
+  const tris = [
+    [a, b, c],
+    [a, c, d],
+    [c, [2, 1, 0], [1, 2, 0]],
+    [
+      [0, 0, 2],
+      [1, 0, 2],
+      [1, 1, 2],
+    ],
+    [a, b, [0, 0, 1]],
+  ]
+  const floor = floorRegions(tris)
+  assert.equal(floor.get(tris[0]), floor.get(tris[1]))
+  assert.notEqual(floor.get(tris[0]), floor.get(tris[2]))
+  assert.notEqual(floor.get(tris[0]), floor.get(tris[3]))
+  assert.ok(!floor.has(tris[4]))
+})
+test('room survey measures a connected floor and wall shell without its roof', () => {
+  const verts = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [2, 2, 0],
+    [0, 2, 0],
+    [0, 0, 1],
+    [2, 0, 1],
+    [2, 2, 1],
+    [0, 2, 1],
+    [1, 1, 0],
+  ].map((position, id) => ({ position, id }))
+  const faces = []
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4
+    for (const indices of [
+      [i, j, 8],
+      [j, i, i + 4],
+      [j, i + 4, j + 4],
+    ])
+      faces.push({ id: faces.length, material: 0, verts: indices })
+  }
+  const doc = { target: 'cluster:abcd:0', verts, faces }
+  const [part] = regions(doc, 'test')
+  assert.deepEqual(part.dims, [2, 2, 1])
+  assert.equal(part.floor, 4)
+  assert.equal(part.anchors.length, 1)
+  assert.equal(part.anchors[0].edges, 4)
+  assert.deepEqual(regions({ ...doc, faces: [...faces, { ...faces[0], id: 12 }] }, 'test'), [])
+})
+test('each junction in the picker supports a real three-branch arrangement', () => {
+  const starters = parts.filter((p) => fits.filter((f) => f.key === p.key).length >= 3)
+  assert.equal(starters.length, 5)
+  for (const p of starters) {
+    const l = generate({ ...defaults, pool: [p.map], autoStyle: false, picks: [p.key] })
+    assert.equal(l.room[0].part.key, p.key)
+    assert.ok(
+      l.room.some((n) => n.taken.length >= 3),
+      p.key,
+    )
+  }
 })
