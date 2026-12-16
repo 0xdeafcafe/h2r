@@ -71,7 +71,7 @@ impl super::Studio {
                     _ => (None, false),
                 };
                 waiting |= drawing;
-                let kind = crate::app::kinds::group_word(code).unwrap_or(group.as_str());
+                let kind = crate::app::kinds::group_label(code);
                 let look = theme::MapCardLook {
                     picture,
                     poster: None,

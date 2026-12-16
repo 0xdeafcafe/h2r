@@ -246,7 +246,7 @@ impl State {
                 .map(|(i, t)| {
                     let address = address_of(t);
                     at.insert(address.clone(), i);
-                    Tag { path: t.name.clone(), group: tags::defs::fourcc_text(t.group), address }
+                    Tag { path: t.name.clone(), group: crate::app::kinds::normalise_group(&tags::defs::fourcc_text(t.group)), address }
                 })
                 .collect();
             let tree = Tree::build(&rows);

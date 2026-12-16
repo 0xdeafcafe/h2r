@@ -493,17 +493,24 @@ fn by_type(
                     ui.unindent_by(inset);
                 }
                 Line::Group(g, open) => {
-                    let kind = plural_title(&group_title(&crate::fields::row::kind_name(doc, g.group), g.group));
+                    let title = group_title(&crate::fields::row::kind_name(doc, g.group), g.group);
+                    let kind = plural_title(&title);
+                    let code = crate::app::kinds::group_id(g.group);
+                    let named = crate::app::kinds::group_word(g.group).is_some();
                     let count = super::library::grouped(g.tags.len());
                     let bytes: u64 = g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| u64::from(t.size)).sum();
                     let total = total_text(bytes);
+                    // A named type carries its code faintly beside its
+                    // plural name, then the count; hover gives the code.
+                    let beside = if named { format!("{code}  {count}") } else { count };
                     let id = format!("{kind}###sidebar-tags-{}", crate::app::kinds::group_id(g.group));
                     let (shape, tone) = muted(theme::type_glyph::tag(g.group));
                     let hit = drawer::Row::new(&id, &kind)
                         .fold(*open)
                         .glyph(shape, tone)
-                        .note(&count, theme::FAINT)
+                        .note(&beside, theme::FAINT)
                         .meta(&total, theme::FAINT)
+                        .tip(if named { code.as_str() } else { "" })
                         .draw(ui);
                     if hit.clicked {
                         toggle = Some(g.group);
@@ -573,21 +580,13 @@ fn row_chips(widths: &[f32], on: &[bool], room: f32, more: f32) -> Vec<usize> {
     shown
 }
 
-/// A tag group's name for its header: the registry's or the kind's word,
-/// else (where `name` is only the raw group code) its file kind in words,
-/// else the code without padding.
+/// A tag group's name for its header: the registry's title or the group
+/// table's word, else its lower-case code.
 fn group_title(name: &str, group: map::FourCC) -> String {
     if name != tags::defs::fourcc_text(group) {
         return name.to_owned();
     }
-    let Some(known) = crate::app::kinds::extension_known(group) else {
-        return String::from_utf8_lossy(&group.0).trim().to_owned();
-    };
-    let mut words = known.replace('_', " ");
-    if let Some(first) = words.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    words
+    crate::app::kinds::group_label(group)
 }
 
 /// The header's plural; fog has none.
@@ -701,5 +700,44 @@ mod tests {
         assert_eq!(title(b"MGS2"), "Light volumes");
         assert_eq!(title(b"zz  "), "zzs");
         assert_eq!(group_title("Bitmap", map::FourCC(*b"bitm")), "Bitmap");
+        assert_eq!(title(b"BIPD"), "Bipeds");
+        assert_eq!(title(b"bsdt"), "Breakable surfaces");
+    }
+
+    #[test]
+    fn by_type_groups_bipd_bipd_and_trailing_space_under_one_header() {
+        let entry = |id: u32, code: &[u8; 4], name: &str| TagEntry {
+            id: TagId(id),
+            group: map::FourCC(*code),
+            name: name.into(),
+            address: 0,
+            size: 16,
+            access: Access::Edit,
+            bsp: None,
+            elsewhere: None,
+            format: Default::default(),
+        };
+        let tags = [
+            entry(1, b"bipd", "characters\\elite"),
+            entry(2, b"BIPD", "characters\\grunt"),
+            entry(3, b"bipd", "characters\\marine"),
+            entry(4, b"zz  ", "misc\\thing"),
+        ];
+        // A trailing space past four bytes in a stored string is trimmed.
+        assert_eq!(crate::app::kinds::normalise_group("bipd "), "bipd");
+        let label = |g: map::FourCC| group_title(&tags::defs::fourcc_text(g), g);
+        let groups = map_tags::groups(&tags, &MapTags::default(), None, label);
+        assert_eq!(groups.len(), 2);
+        let biped = groups.iter().find(|g| g.group.0 == *b"bipd").expect("one biped group");
+        assert_eq!(biped.tags, vec![0, 1, 2]);
+        let header = |g: &map_tags::Group| {
+            let title = group_title(&crate::fields::row::kind_name(&TagDoc::new(tags::registry::Registry::builtin()), g.group), g.group);
+            let plural = plural_title(&title);
+            let code = crate::app::kinds::group_id(g.group);
+            if crate::app::kinds::group_word(g.group).is_some() { format!("{plural}  {code}  {}", g.tags.len()) } else { format!("{plural}  {}", g.tags.len()) }
+        };
+        assert_eq!(header(biped), "Bipeds  bipd  3");
+        let other = groups.iter().find(|g| g.group.0 == *b"zz  ").expect("the unnamed group");
+        assert_eq!(header(other), "zzs  1");
     }
 }

@@ -27,6 +27,7 @@ use super::tag_tree::{self, Node, Tag, Tree};
 use super::{map_list::MapListUi, tags::preview};
 use crate::app::frame::{NodeType, TagsHome};
 use crate::app::graph::Address;
+use crate::app::kinds;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -279,15 +280,21 @@ fn map_filter(held: &[String], picked: &[String], shared: bool) -> bool {
     }
 }
 
-/// The tags re-rooted under their type's word, flat beneath it: View by Type.
+/// The tags re-rooted under their type's folder, flat beneath it: View by Type.
+/// A named type's folder is `Biped  bipd` (the word, two spaces, the code);
+/// a type with no word is its lower-case code alone.
 fn by_type(tags: &[Tag]) -> Vec<Tag> {
     tags.iter()
         .map(|t| {
-            let kind = crate::app::kinds::group_word(group_code(&t.group))
-                .map_or_else(|| t.group.clone(), |k| k.to_owned())
-                .replace(['\\', '/'], " ");
+            let code = group_code(&t.group);
+            let label = kinds::group_label(code);
+            let folder = match kinds::group_word(code) {
+                Some(word) => format!("{word}  {label}"),
+                None => label,
+            }
+            .replace(['\\', '/'], " ");
             let name = t.path.rsplit(['\\', '/']).next().unwrap_or(&t.path);
-            Tag { path: format!("{kind}\\{name}"), group: t.group.clone(), address: t.address.clone() }
+            Tag { path: format!("{folder}\\{name}"), group: t.group.clone(), address: t.address.clone() }
         })
         .collect()
 }
@@ -434,7 +441,7 @@ pub fn draw(
                 Err(error.clone())
             } else {
                 Ok(app.tags.tags().iter().filter_map(|entry| {
-                    let group = tags::defs::fourcc_text(entry.group);
+                    let group = kinds::normalise_group(&tags::defs::fourcc_text(entry.group));
                     let mark = NodeType::of_group(&group).mark;
                     if tag_type.is_some_and(|ty| !ty.starts_with(mark)) {
                         return None;
@@ -445,7 +452,7 @@ pub fn draw(
             }
         } else {
             crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
-                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect())
+                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect())
         };
         let tags = tags.map(|tags| {
             tags.into_iter()
@@ -746,7 +753,7 @@ pub fn draw(
             for i in clipper.iter() {
                 let tag = &tags[i];
                 let group = group_code(&tag.group);
-                let kind = crate::app::kinds::group_word(group).unwrap_or(&tag.group);
+                let kind = kinds::group_label(group);
                 let (label_ink, changed) = edit_mark(app, st.level_tags.get(&tag.address).copied(), package_mark(&tag.address));
                 let _ink = theme::tree_label_ink(label_ink);
                 let (folder, name) = match tag.path.rsplit_once(['\\', '/']) {
@@ -765,7 +772,7 @@ pub fn draw(
                         selected: on,
                         icon: Some(theme::type_glyph::tag(group)),
                         label: name,
-                        note: Some(kind),
+                        note: Some(&kind),
                         trailing: changed,
                     },
                 );
@@ -809,6 +816,7 @@ pub fn draw(
     }
     let View::Tree(tree, _) = view else { return };
     let rows = st.folds.rows(tree);
+    let by_type_tree = map.is_none() && home.by_type && tk.text.is_empty();
     let footer = ui.frame_height_with_spacing();
     let mut open_tag = None;
     let mut toggle = None;
@@ -835,6 +843,17 @@ pub fn draw(
             match &tree.nodes[row.node] {
                 Node::Folder { name, path, count, .. } => {
                     let count = grouped(*count);
+                    // A View by Type folder reads `Biped  bipd` (the word,
+                    // its code faint beside it, and the code on hover); an
+                    // unnamed type is its lower-case code alone.
+                    let (label, note, tip) = if by_type_tree && row.depth == 0 {
+                        match name.split_once("  ") {
+                            Some((word, code)) => (word, Some(code), code),
+                            None => (name.as_str(), None, name.as_str()),
+                        }
+                    } else {
+                        (name.as_str(), None, "")
+                    };
                     let hit = theme::tree_row(
                         ui,
                         &format!("##lib-{id}-dir-{path}"),
@@ -843,11 +862,14 @@ pub fn draw(
                             open: Some(st.folds.is_open(path)),
                             selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
-                            label: name,
-                            note: None,
+                            label,
+                            note,
                             trailing: Some(&count),
                         },
                     );
+                    if !tip.is_empty() && ui.is_item_hovered() {
+                        ui.set_item_tooltip(tip);
+                    }
                     if hit {
                         toggle = Some(path.clone());
                     }
@@ -856,11 +878,12 @@ pub fn draw(
                     let selected = st.selected.as_deref() == Some(address.as_str());
                     let ty = NodeType::of_group(group);
                     let code = group_code(group);
-                    let kind = crate::app::kinds::group_word(code).unwrap_or(group);
+                    let kind = kinds::group_label(code);
                     let (label_ink, changed) = edit_mark(app, st.level_tags.get(address).copied(), package_mark(address));
                     let _ink = theme::tree_label_ink(label_ink);
-                    // A broad filter such as Tag data still needs the specific type word.
-                    let note = (hint.is_empty() || hint != ty.mark.to_string() || kind != ty.name).then_some(kind);
+                    // A broad filter such as Tag data still needs the specific
+                    // type word; View by Type's folder already names the type.
+                    let note = (!by_type_tree && (hint.is_empty() || hint != ty.mark.to_string() || kind != ty.name)).then_some(kind.as_str());
                     let hit = theme::tree_row(
                         ui,
                         &format!("##lib-{id}-{address}"),
@@ -945,15 +968,7 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
 
 /// Catalogues encode groups containing spaces (including sky) as eight hex digits.
 pub(crate) fn group_code(group: &str) -> map::FourCC {
-    tags::defs::parse_fourcc(group).unwrap_or_else(|| {
-        let mut code = [b' '; 4];
-        if group.len() < 4 && group.is_ascii() {
-            code[..group.len()].copy_from_slice(group.as_bytes());
-            map::FourCC(code)
-        } else {
-            map::FourCC(*b"????")
-        }
-    })
+    tags::defs::parse_fourcc(&kinds::normalise_group(group)).unwrap_or(map::FourCC(*b"????"))
 }
 
 /// `n` with a comma between thousands (`25,009`).
@@ -1100,8 +1115,31 @@ mod tests {
     fn view_by_type_roots_each_tag_under_its_type() {
         let rows = by_type(&[bitmap("smoke/warthog/icon"), bitmap("fx\\smoke")]);
         assert!(rows[0].path.ends_with("\\icon") && rows[1].path.ends_with("\\smoke"));
-        assert_eq!(rows[0].path.split('\\').next(), rows[1].path.split('\\').next());
+        assert_eq!(rows[0].path.split('\\').next(), Some("Bitmap  bitm"));
+        assert_eq!(rows[1].path.split('\\').next(), Some("Bitmap  bitm"));
         assert_eq!(rows[0].address, bitmap("smoke/warthog/icon").address);
+    }
+
+    #[test]
+    fn by_type_folds_cases_and_trailing_spaces_into_one_folder() {
+        let tag = |group: &str, name: &str| Tag { path: format!("units\\{name}"), group: group.into(), address: format!("tag:{group}:{name}") };
+        let rows = by_type(&[tag("bipd", "elite"), tag("BIPD", "grunt"), tag("bipd ", "marine")]);
+        let folders: Vec<&str> = rows.iter().filter_map(|r| r.path.split('\\').next()).collect();
+        assert_eq!(folders, ["Biped  bipd", "Biped  bipd", "Biped  bipd"]);
+        // A group with no word shows its lower-case code alone.
+        let unknown = by_type(&[tag("ZZ  ", "thing")]);
+        assert_eq!(unknown[0].path.split('\\').next(), Some("zz"));
+    }
+
+    #[test]
+    fn search_takes_an_upper_case_code_the_word_and_guerilla_extension() {
+        let tag = |group: &str, path: &str| Tag { path: path.into(), group: group.into(), address: format!("tag:{group}:{path}") };
+        let tags = vec![tag("bipd", "characters\\elite"), tag("weap", "weapons\\rifle")];
+        let none = |_: &str| false;
+        for query in ["BIPD", "biped", ".biped"] {
+            let hits = ranked(tags.clone(), query, none);
+            assert_eq!(hits.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["characters\\elite"], "{query}");
+        }
     }
 
     #[test]
