@@ -1337,7 +1337,7 @@ impl Studio {
             return;
         }
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
-            Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
     }

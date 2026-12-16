@@ -237,6 +237,11 @@ fn save_what(action: &Action) -> &'static str {
         Action::SaveAnimation { .. } => "this animation",
         Action::SaveVoiceLines(_) | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => "these voice lines",
         Action::SaveVrGrip(_) => "this VR pose",
+        Action::GameSetup(super::game_setup::SetupAction::Save(what)) => match what {
+            super::game_setup::Saved::Skulls => "this skull set",
+            super::game_setup::Saved::Campaign => "this campaign",
+            super::game_setup::Saved::Firefight | super::game_setup::Saved::Siege => "this map variant",
+        },
         _ => "this document",
     }
 }

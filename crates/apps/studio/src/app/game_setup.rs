@@ -277,6 +277,12 @@ impl super::App {
             }
             SetupAction::OpenSkulls { package, path } => self.skulls_replace(Replace::Open { package, path }),
             SetupAction::OpenCampaign { package, path } => self.campaign_replace(Replace::Open { package, path }),
+            // With no package to save in, the picker asks which and the
+            // save runs once one is chosen (`App::hold_target_save`).
+            SetupAction::Save(what) if self.edit_target().is_none() => {
+                self.hold_target_save(super::Action::GameSetup(SetupAction::Save(what)));
+                Ok(())
+            }
             SetupAction::Save(what) => {
                 self.game_setup.rows = None;
                 self.save_setup(what)
