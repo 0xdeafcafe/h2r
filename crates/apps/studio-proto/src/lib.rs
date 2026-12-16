@@ -105,6 +105,8 @@ pub mod method {
     pub const DEVICE_BUILD: &str = "device.build";
     /// The devices and game content Device builds can pick from.
     pub const DEVICES_LIST: &str = "devices.list";
+    /// The Android debug key this Mac signs Quest APKs with.
+    pub const DEVICE_SIGNING: &str = "device.signing";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";

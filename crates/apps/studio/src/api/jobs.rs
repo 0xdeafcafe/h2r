@@ -27,6 +27,13 @@ impl Provider for JobApi {
                 r#"{}"#,
             ),
             def(
+                m::DEVICE_SIGNING,
+                "The Android debug key this Mac signs Quest APKs with, `~/.android/debug.keystore`: whether it is a usable debug key, and the SHA-256 of its signing certificate, the digest `apksigner verify --print-certs` prints for an APK. A headset keeps an app's data only for updates signed with the key that installed it, so a Mac that updates an app another Mac installed needs that Mac's key first. The key moves only from the Devices page on this Mac (Export key there, Import key here): `export` and `import` are REFUSED, and no key material is ever returned.",
+                r#"{"op":"status|export|import","path?":"a keystore file, for export or import: refused"}"#,
+                r#"{"op":"status","path":"where the recipes sign from","state":"missing|present|unusable","fingerprint":"lowercase hex SHA-256 of the certificate|null","from":"YYYY-MM-DD|null","until":"YYYY-MM-DD|null","why":"what is wrong with an unusable file|null"}"#,
+                r#"{"op":"status"}"#,
+            ),
+            def(
                 m::JOB_LIST,
                 "The Run job forms, the jobs in this ick session (oldest first), and everything running now as the footer's activity element and the Jobs drawer show it (docs/apps/studio/activity.md): a level opening, the disc read, the tag library build, running jobs with their bake or install progress, imports, a device build, a window capture, AI jobs",
                 "{}",
@@ -60,7 +67,8 @@ impl Provider for JobApi {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::DEVICE_BUILD | m::DEVICES_LIST | m::JOB_LIST | m::JOB_START | m::JOB_STOP | m::JOB_LOG
+            m::DEVICE_BUILD | m::DEVICES_LIST | m::DEVICE_SIGNING | m::JOB_LIST | m::JOB_START
+                | m::JOB_STOP | m::JOB_LOG
         ) {
             return None;
         }
@@ -75,6 +83,7 @@ fn call(app: &mut App, method: &str, p: &P<'_>) -> Reply {
     match method {
         m::DEVICE_BUILD => device(app, p),
         m::DEVICES_LIST => devices(app, p),
+        m::DEVICE_SIGNING => android_signing(p),
         m::JOB_LIST => Ok(json!({"catalog": catalog_json(), "jobs": app.jobs.list(), "activity": app.activity_json()})),
         m::JOB_START => {
             let key = p.str("key")?;
@@ -122,6 +131,53 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
         .as_ref()
         .map_or_else(|| json!({"devices": [], "content": [], "apple_listed": false, "notes": []}), |f| f.json());
     reply["scanning"] = json!(scan.scanning());
+    Ok(reply)
+}
+
+/// The Android debug key on this Mac. Only the Devices page moves it: a
+/// private key goes where the operator puts it, never where a caller does.
+fn android_signing(p: &P<'_>) -> Reply {
+    use crate::device_build::android_key::{self, State};
+    let invalid = |why| err(code::INVALID_PARAMS, why);
+    match p.str("op")? {
+        "status" => {}
+        "export" | "import" => {
+            return Err(err(
+                code::REFUSED,
+                "The debug key moves only from Device builds on this Mac: Export key there, \
+                 Import key on the other Mac.",
+            ));
+        }
+        _ => return Err(invalid("op must be status, export or import")),
+    }
+    if let Some(fields) = p.0.as_object()
+        && let Some(field) = fields.keys().find(|k| k.as_str() != "op")
+    {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("Signing status does not take {field}."),
+        ));
+    }
+    let key = android_key::key();
+    let mut reply = json!({
+        "op": "status",
+        "path": key.path,
+        "state": match key.state {
+            State::Missing => "missing",
+            State::Present(_) => "present",
+            State::Unusable(_) => "unusable",
+        },
+    });
+    match key.state {
+        State::Present(certificate) => {
+            reply["fingerprint"] = json!(certificate.fingerprint);
+            reply["from"] = json!(certificate.from);
+            reply["until"] = json!(certificate.until);
+            reply["why"] = Value::Null;
+        }
+        State::Unusable(why) => reply["why"] = json!(why),
+        State::Missing => reply["why"] = Value::Null,
+    }
     Ok(reply)
 }
 

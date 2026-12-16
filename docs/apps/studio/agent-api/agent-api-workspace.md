@@ -134,6 +134,24 @@ name and id, so a refresh keeps the order.
 
 Quest headsets are not listed.
 
+### device.signing
+
+`device.signing {"op":"status"}` reports the Android debug key this Mac
+signs Quest APKs with, `~/.android/debug.keystore`: `path`, `state`
+(`missing`, `present` or `unusable`), and for a present key the `from` and
+`until` days and `fingerprint`, the lowercase SHA-256 of its certificate in
+hex, which is the digest `apksigner verify --print-certs` prints for an
+APK. An unusable file has `why`. A headset keeps an app's data only for
+updates signed with the key that installed it, so before a Mac updates an
+app another Mac installed, its key has to come across.
+
+The key moves only from the Devices page on this Mac
+([Android signing](../home.md#device-builds)): `{"op":"export"}` and
+`{"op":"import"}` are REFUSED, and no call returns key material. Ask the
+owner to **Export key** on the Mac that signed the app and **Import key**
+here, then call status again and compare `fingerprint` with the other
+Mac's.
+
 `device.build` uses the last look. For Apple run, debug, install, data and
 reload, a blank `device` becomes the one available device's UDID, a name or
 identifier becomes its UDID, and two available devices, an unavailable one

@@ -319,6 +319,20 @@ team is unsigned. Xcode handles provisioning for signed builds.
 directory outside Git to generate a development certificate. Select the
 same folder for updates. Studio never needs the private key text.
 
+**Android signing.** Quest APKs are signed with this Mac's Android debug
+key, `~/.android/debug.keystore`, and the Build step shows the start of
+its SHA-256. A headset keeps H2 Standalone's saves only for updates signed
+with the key that installed it (`device_build::android_key`). To build
+updates on another Mac, **Export key** there and **Import key** here.
+
+The export copies the key to a file outside Git. **Import key** checks
+that the file opens as a debug key and asks **Replace key** before it takes
+the place of this Mac's, which is kept beside it as `debug.keystore.backup`.
+Other Android debug apps on this Mac that the previous key signed then
+need installing again. When an install is refused with
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, the app on the device was signed with
+another Mac's key: export it there and import it here.
+
 Apple builds default to **Bundled**. For a smaller app, choose **ISO in
 Files** on iPhone or iPad, or **Separate ISO** on Apple TV. Both use
 `maps=external` and need the game disc to generate code. **Install**
@@ -374,10 +388,13 @@ Install. A step that failed stands open on its log.
 | `##device-pick`, `###device-manual`, `##device-destination` | The Apple device menu, Enter manually and the typed destination |
 | `###device-group-{key}`, `###device-found-{i}`, `###device-custom-{i}` | Detected content groups and rows |
 | `###device-command-{action}-copy` | Copy command under Show command |
+| `###device-key-export`, `###device-key-import`, `###device-key-replace-yes`, `###device-key-replace-no` | Export key and Import key under Build's Android signing, and Replace key and Cancel in the dialog that asks before a key replaces this Mac's |
 
 `shell.menu {"item":"device-builds"}` opens the page in the window.
 [`device.build`](agent-api/agent-api-workspace.md#device-builds) controls
-the same job from the Studio agent API.
+the same job from the Studio agent API, and
+[`device.signing`](agent-api/agent-api-workspace.md#devicesigning) reports
+the Android debug key.
 
 ## The Games page
 
