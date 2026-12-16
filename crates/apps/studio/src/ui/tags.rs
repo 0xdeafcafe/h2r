@@ -461,7 +461,7 @@ pub fn fields(
         let [x, y] = ui.cursor_screen_pos();
         let row = theme::control_h();
         ui.set_cursor_screen_pos([x, y + ((layout::PATH_BAR_H - row) * 0.5).round()]);
-        path_bar::draw(ui, app, st, id, narrow, actions);
+        path_bar::draw(ui, app, st, id, narrow && has_outline, actions);
         drawn.path_bar = Some([x, y, x + width, y + layout::PATH_BAR_H]);
         ui.set_cursor_screen_pos([x, y + layout::PATH_BAR_H]);
     }

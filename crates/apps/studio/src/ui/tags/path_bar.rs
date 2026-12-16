@@ -6,8 +6,8 @@
 //! text, never a tab's underline. A block's crumb goes to the block; an
 //! element's opens that level's element picker; `⎘` at the right copies
 //! the path. Too long, the middle crumbs fold to `…`; the first and the
-//! last two always show. On a narrow page, where there is no outline
-//! column, **Jump to** leads it.
+//! last two always show. On a narrow page **Jump to** replaces the
+//! outline when there are at least two destinations.
 
 use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
@@ -138,17 +138,17 @@ pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb>
 }
 
 /// The bar, `width` wide, from the document grid's edge (`grid::EDGE`):
-/// **Jump to** on a narrow page, then the crumbs of the selected field and
+/// **Jump to** in place of a navigable outline, then the selected field's crumbs and
 /// `⎘` at the right, or the kind name alone in faint text. The last crumb,
 /// where the form is, reads in plain emphasised text; no crumb carries a
 /// tab's underline.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: bool, actions: &mut Vec<Action>) {
+pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, show_jump: bool, actions: &mut Vec<Action>) {
     let [x0, y0] = ui.cursor_pos();
     let width = ui.content_region_avail()[0];
     let (path, selected) = shown_path(app, st, id);
     let list = trail(app.shown_tags(), id, &path, selected);
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
-    if narrow {
+    if show_jump {
         sections_menu(ui, app, st, id, actions);
         ui.same_line();
     } else if selected {

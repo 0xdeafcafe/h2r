@@ -3610,9 +3610,9 @@ group weap 0x10
             format!("tag:{}:{}", group_text(t.group), t.name)
         }
 
-        /// The Tags tool's form, in the whole studio: a drag on Speed is one
-        /// undo step; one click types a value that Tab keeps; and the
-        /// edit is there, marked, after a trip to another tab and back.
+        /// With the library and World beside the form, Speed stacks. A
+        /// drag is one undo step, Tab keeps a typed value and the edit
+        /// survives a tab trip. Parking World puts Speed beside its label.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
             use crate::script::{Button, Step};
@@ -3628,11 +3628,15 @@ group weap 0x10
             h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
-            // The value is on its label's line, at the grid's control x.
+            // The breakpoint follows the form, even in a 1280 pt window.
+            let form = app.tag_views.live.drawn.form.expect("the form beside World");
+            assert!(form[2] - form[0] < sheet::STACK_UNDER, "narrow form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
-            let y = (label[1] + label[3]) * 0.5;
-            assert!(value[0] > label[2] && value[1] < y && value[3] > y, "beside its label: {label:?} {value:?}");
+            assert!(value[1] >= label[3], "below its label: {label:?} {value:?}");
+            let half = theme::Density::Form.space().item_spacing[0] * 0.5;
+            assert!((value[0] - label[0] - half).abs() < 0.5, "aligned with the label text: {label:?} {value:?}");
+            let y = (value[1] + value[3]) * 0.5;
             let x = value[0] + 24.0;
             h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
             h.step(&mut app, &Step::Down).unwrap();
@@ -3659,6 +3663,15 @@ group weap 0x10
             assert_eq!(speed(&app), 4.0);
             let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
             assert!(row.edited, "marked edited after the trip");
+
+            app.frame.world_beside = Some(false);
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            let form = app.tag_views.live.drawn.form.expect("the form with World parked");
+            assert!(form[2] - form[0] >= sheet::STACK_UNDER, "wide form: {form:?}");
+            let label = rect(&h, "Speed##label");
+            let value = rect(&h, "##v-0");
+            let y = (label[1] + label[3]) * 0.5;
+            assert!(value[0] > label[2] && value[1] < y && value[3] > y, "beside its label: {label:?} {value:?}");
             drop(turn);
             let _ = std::fs::remove_dir_all(&dir);
         }

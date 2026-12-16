@@ -641,9 +641,9 @@ Read-only rows omit reset. The comparison text drops when space runs out.
 The tag page is the whole tab: six docked bands, the head, the tabs, the
 toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 `ui/frame/tag_header.rs`, `ui/frame/tag_tabs.rs`, `ui/tags/status.rs`;
-[design-standards.md](design-standards.md#the-tag-document-grid)). No list of
-the map's tags stands beside it: Back and Forward, the history menu and
-the Scenario tags tool (Cmd+L) find the next tag. The form's first
+[design-standards.md](design-standards.md#the-tag-document-grid)). Back,
+Forward, the history menu and the tag library (Cmd+L) find the next tag.
+The form's first
 card starts within 180 points of the page's top at every reference
 window (`headless/tag_page.rs`).
 
@@ -656,13 +656,14 @@ window (`headless/tag_page.rs`).
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
 
-The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
+The body follows the space left for the page after the library, rail,
+page insets and any World beside it (`ui/tags/layout.rs`).
 
 | Page width | Outline | Form | Second pane | Aside |
 |---|---|---|---|---|
-| under 960 (a 900 window) | **Jump to** in the path bar | up to 800 | none | a drawer, 320 wide, over the form's right edge |
-| 960 to below 1700 (1280) | 200, dragged 160 to 320 | up to 800 | none | 320, dragged 240 to 400, plus spare room |
-| 1700 and up (1920) | 240 | up to 800 | at least 320 when shown | 400 plus spare room |
+| under 960 | **Jump to** in the path bar | up to 800 | none | a drawer, 320 wide, over the form's right edge |
+| 960 to below 1700 | 200, dragged 160 to 320 | up to 800 | none | 320, dragged 240 to 400, plus spare room |
+| 1700 and up | 240 | up to 800 | at least 320 when shown | 400 plus spare room |
 
 A tag with fewer than two places to go among its sections and lists (a
 sound: one section, no list) has no outline: the form takes its column
@@ -670,12 +671,12 @@ sound: one section, no list) has no outline: the form takes its column
 document grid ([design-standards.md](design-standards.md#the-tag-document-grid)).
 
 ```text
- 900   Weapon  Tag data  Bytes  Live  Changes                 Preview  Links 67   >
+Narrow Weapon  Tag data  Bytes  Live  Changes                 Preview  Links 67   >
        [Search][Filter]
        Sections v | Object > Flags                                              [copy]
        +---------------------------------------------------+.........drawer......+
        | form, up to 800                                   :  Links (320)        :
-1280   +--outline--+------------------form----------------+------aside---------+
+Medium +--outline--+------------------form----------------+------aside---------+
        | v Weapon 61|                                     | preview            |
        |   > Parts 2|                                     | USES 60            |
        | v Item  22 |                                     | USED BY 7          |
@@ -797,8 +798,9 @@ carries a tab's underline. A list's crumb goes to the list; an element's
 opens that list's element picker. Too long, the middle crumbs fold to
 `…`, whose menu lists them; the first and the last two always show.
 
-On a narrow page **Jump to** leads it: the outline's sections and lists
-as a menu hung from it.
+On a narrow page **Jump to** leads the bar when the outline has at least
+two destinations. A single section without lists starts at the same edge
+as its card.
 
 ### The designed panel
 
