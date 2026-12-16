@@ -115,23 +115,52 @@ impl Lifo {
 // adapter lets the guest run.
 
 use crate::layout as l;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{BuildHasherDefault, Hasher};
 
 /// Guest words, read only here; the adapter applies a finished journal.
 pub trait Words {
     fn get(&self, addr: u32) -> Option<u32>;
 }
 
+/// A multiply-rotate hash of a word address (the scheme rustc-hash 2 uses):
+/// SipHash would cost more than the map work it guards. The multiply mixes
+/// the address into the high bits and the rotate brings them down to the low
+/// bits the table indexes by, so word-aligned keys spread evenly.
+#[derive(Default, Clone, Copy)]
+struct AddrHasher(u64);
+
+const ADDR_HASH_K: u64 = 0xf135_7aea_2e62_a9c5;
+
+impl Hasher for AddrHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(ADDR_HASH_K);
+        }
+    }
+    fn write_u32(&mut self, x: u32) {
+        self.0 = (self.0 ^ u64::from(x)).wrapping_mul(ADDR_HASH_K);
+    }
+    fn finish(&self) -> u64 {
+        self.0.rotate_left(26)
+    }
+}
+
 /// Reads see this journal's writes; the base never changes until the
 /// adapter applies [`Journal::finish`].
+///
+/// The writes are a hash map, last write winning. The address order that
+/// [`Journal::writes`] and [`Journal::finish`] promise comes from one sort
+/// when they are called, so the solver's many puts and reads cost a hash
+/// probe each instead of a tree walk.
 pub struct Journal<'a> {
     base: &'a dyn Words,
-    writes: BTreeMap<u32, u32>,
+    writes: HashMap<u32, u32, BuildHasherDefault<AddrHasher>>,
 }
 
 impl<'a> Journal<'a> {
     pub fn new(base: &'a dyn Words) -> Self {
-        Self { base, writes: BTreeMap::new() }
+        Self { base, writes: HashMap::default() }
     }
 
     /// Retail's accesses are word-aligned; anything else declines.
@@ -183,7 +212,9 @@ impl<'a> Journal<'a> {
     /// The words put so far, in address order: what a call out run on
     /// another copy of the guest's memory starts from.
     pub fn writes(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
-        self.writes.iter().map(|(&a, &v)| (a, v))
+        let mut sorted: Vec<(u32, u32)> = self.writes.iter().map(|(&a, &v)| (a, v)).collect();
+        sorted.sort_unstable_by_key(|&(a, _)| a);
+        sorted.into_iter()
     }
 
     /// Every write so far dropped: a replayed stretch of a resumable walk
@@ -194,7 +225,8 @@ impl<'a> Journal<'a> {
 
     /// The words to store, in address order.
     pub fn finish(self) -> BTreeMap<u32, u32> {
-        self.writes
+        // Collecting sorts once and builds the tree in bulk.
+        self.writes.into_iter().collect()
     }
 }
 

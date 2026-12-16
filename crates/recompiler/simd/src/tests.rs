@@ -368,3 +368,134 @@ fn packed_mixed_lanes() {
     );
     assert_eq!(m, 0x1D84);
 }
+
+// ---- host fast paths against the soft-float path ------------------------------
+
+/// MXCSR values the fast paths must agree with the soft-float path under:
+/// every rounding mode, FTZ, and masked and unmasked UE, OE and PE.
+const FAST_MODES: [u32; 8] = [
+    RN,
+    RD,
+    RU,
+    RZ,
+    RN | FTZ,
+    RN & !(UE << MASK_SHIFT),
+    RN & !(OE << MASK_SHIFT),
+    RN & !(PE << MASK_SHIFT),
+];
+
+/// Edge operands: zeros, denormals, the normal range's ends, the 2^-125 and
+/// overflow thresholds, ties around one, infinities and NaNs (each with
+/// both signs).
+const FAST_EDGES: [u32; 22] = [
+    0,
+    1,
+    0x007F_FFFF,
+    MIN_NORMAL,
+    MIN_NORMAL + 1,
+    0x0100_0000,
+    0x0100_0001,
+    0x0180_0000,
+    0x1F80_0000,
+    0x3380_0000,
+    0x3400_0000,
+    ONE - 1,
+    ONE,
+    ONE + 1,
+    0x3FC0_0000,
+    TWO,
+    0x5F80_0000,
+    0x7F00_0000,
+    0x7F7F_FFFF,
+    INF,
+    QNAN,
+    SNAN,
+];
+
+fn fast_matches_soft(mx: u32, a: u32, b: u32) {
+    assert_eq!(
+        add1(mx, a, b, false),
+        add1_soft(mx, a, b, false),
+        "add {mx:#x} {a:#x} {b:#x}"
+    );
+    assert_eq!(
+        add1(mx, a, b, true),
+        add1_soft(mx, a, b, true),
+        "sub {mx:#x} {a:#x} {b:#x}"
+    );
+    assert_eq!(
+        mul1(mx, a, b),
+        mul1_soft(mx, a, b),
+        "mul {mx:#x} {a:#x} {b:#x}"
+    );
+    assert_eq!(
+        div1(mx, a, b),
+        div1_soft(mx, a, b),
+        "div {mx:#x} {a:#x} {b:#x}"
+    );
+}
+
+#[test]
+fn fast_paths_match_soft_float_on_edges() {
+    for &mx in &FAST_MODES {
+        for &x in &FAST_EDGES {
+            for &y in &FAST_EDGES {
+                for s in 0..4u32 {
+                    let a = x | ((s & 1) << 31);
+                    let b = y | ((s >> 1) << 31);
+                    fast_matches_soft(mx, a, b);
+                    // Neighbours: near-cancellation and near-ties.
+                    fast_matches_soft(mx, a, b.wrapping_add(1));
+                    fast_matches_soft(mx, a.wrapping_sub(1), b);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fast_paths_take_the_common_cases() {
+    // The fast paths do answer (and give the hand-checked results) on the
+    // cases they exist for.
+    assert_eq!(add_fast(RN, ONE, ONE), Some((TWO, 0)));
+    assert_eq!(add_fast(RN, ONE, ONE | 0x8000_0000), Some((0, 0)));
+    assert_eq!(add_fast(RN, 0x8000_0000, 0x8000_0000), Some((0x8000_0000, 0)));
+    assert_eq!(add_fast(RN, ONE, 0x3380_0000), Some((ONE, PE)));
+    assert_eq!(mul_fast(RN, TWO, TWO), Some((0x4080_0000, 0)));
+    assert_eq!(div_fast(RN, ONE, 0x4040_0000), Some((0x3EAA_AAAB, PE)));
+    // And refuse what they cannot prove.
+    assert_eq!(add_fast(RD, ONE, ONE), None);
+    assert_eq!(add_fast(RN, ONE, 1), None);
+    assert_eq!(add_fast(RN, MIN_NORMAL, (MIN_NORMAL + 1) | 0x8000_0000), None);
+    assert_eq!(mul_fast(RN, MIN_NORMAL, ONE), None);
+    assert_eq!(mul_fast(RN, 0x7F00_0000, TWO), None);
+    assert_eq!(div_fast(RN, ONE, 0), None);
+}
+
+#[test]
+fn fast_paths_match_soft_float_on_a_seeded_sweep() {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || {
+        // xorshift64*
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        (state.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 32) as u32
+    };
+    for i in 0..400_000u32 {
+        let mx = FAST_MODES[(i % FAST_MODES.len() as u32) as usize];
+        let a = next();
+        let r = next();
+        // Mix fully random operands with ones whose exponents sit close to
+        // `a`'s (rounding, ties, cancellation) and ones near the range ends.
+        let b = match i % 6 {
+            0 | 1 => r,
+            2 => (a ^ (r & 0x8000_0000)).wrapping_add(r & 0xFF).wrapping_sub(0x80),
+            3 => (a & 0xFF80_0000) ^ (r & 0x807F_FFFF),
+            4 => (r & 0x80FF_FFFF) | (0x0100_0000 * (r >> 28)),
+            _ => (r & 0x807F_FFFF) | ((254 - (r >> 29)) << 23),
+        };
+        fast_matches_soft(mx, a, b);
+        fast_matches_soft(mx, b, a);
+    }
+}
