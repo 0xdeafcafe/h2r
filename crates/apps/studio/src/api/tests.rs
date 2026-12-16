@@ -2478,6 +2478,13 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::DIRECTOR_START | m::DIRECTOR_STOP | m::DIRECTOR_OBS | m::DIRECTOR_ACT | m::DIRECTOR_RATE | m::INCURSION_OBS | m::INCURSION_ACT)
                     && e.code == code::REFUSED => {}
+            // The examples name content this test's data holds none of: an
+            // IoStore container (`campaign_evolved_import.rs`'s tests refuse
+            // a missing source) and a store level's tags (`sandbox_preview.rs`'s
+            // tests refuse uninstalled content).
+            (None, Err(e))
+                if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview")
+                    && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {
                 assert!(
