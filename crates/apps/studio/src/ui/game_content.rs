@@ -10,16 +10,19 @@
 //! Broken rush [Doesn't build]  rules-example  —
 //! ▌Team Rush              rules-example   Rush, Long rush, Practice                    —        ▢ ▶ ⋯
 //! Built in 25 ──────────────────────────────────────────────────────────────────────────────────
-//! Bumper Cars             Built in        No weapons at all, only Warthogs and Ghosts…
-//! Race                    Built in        Rally, Team Race, Team Rally
+//! Bumper Cars                             No weapons at all, only Warthogs and Ghosts.
+//!                                         Splatter everyone else. Try Coagulation…
+//! Race                                    Rally, Team Race, Team Rally
 //! ```
 //!
 //! The rows are grouped by where they come from (the author's packages
-//! first) while the filter shows them all. A click selects a row, a double
-//! click opens its game type page; Open, Playtest and the row's menu (Map
+//! first) while the filter shows them all; under a group's heading From
+//! names only a package. A name too long for its column is cut in the
+//! middle, and a description takes a second line. A click selects a row,
+//! a double click or Enter opens its game type page; Open, Playtest and the row's menu (Map
 //! setup, Reveal file) stay shown on the selected row and show on the row
 //! under the mouse, in a column of their own.
-use dear_imgui_rs::{MouseButton, SelectableFlags, StyleColor, TableColumnFlags, TableColumnWidth, TableRowFlags, Ui};
+use dear_imgui_rs::{Key, MouseButton, SelectableFlags, StyleColor, TableColumnFlags, TableColumnWidth, TableRowFlags, Ui};
 
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::{Origin, Row, RowAction};
@@ -60,6 +63,15 @@ fn filter_place(o: Origin) -> &'static str {
         Origin::BuiltIn => "built in",
         Origin::Example => "among the examples",
     }
+}
+
+/// The From cell under a group's heading (`grouped`): a package's id;
+/// a built-in or example row leaves it empty, as its heading says it.
+fn from_cell(r: &Row, grouped: bool) -> String {
+    if grouped && r.origin != Origin::Package {
+        return String::new();
+    }
+    from_text(r)
 }
 
 /// The From cell: the package's id, or Built in or Example.
@@ -114,8 +126,11 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let used = app.game_content_cached().iter().any(|r| !r.used_by.is_empty());
     // One From width for every group, so the columns line up.
     let from_w = app.game_content_cached().iter().map(|r| ui.calc_text_size(&from_text(r))[0]).fold(0.0f32, f32::max).clamp(64.0, 180.0) + 16.0;
-    let layout = Layout { playlists: used, from_w };
-    controls::page_column(ui, "##game-content-column", COLUMN_W, || {
+    let layout = Layout { playlists: used, grouped, from_w };
+    // The list scrolls in its own pane under the head, so the head and
+    // the stat line stay in sight.
+    let column_w = ui.content_region_avail()[0].min(COLUMN_W).max(1.0);
+    theme::fixed_pane(ui, "##game-content-column", [column_w, 0.0], || {
         if !grouped {
             table(ui, app, "all", &rows, true, layout, actions);
             return;
@@ -190,6 +205,8 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 struct Layout {
     /// In playlists is shown.
     playlists: bool,
+    /// The rows are under their groups' headings.
+    grouped: bool,
     /// The From column's width.
     from_w: f32,
 }
@@ -251,6 +268,30 @@ fn acts_w(size: f32) -> f32 {
     3.0 * size + 2.0 * ACT_GAP
 }
 
+thread_local! {
+    /// The description column's width at the last frame: a row whose
+    /// description is wider than it takes two lines.
+    static ABOUT_W: std::cell::Cell<f32> = const { std::cell::Cell::new(f32::MAX) };
+}
+
+/// `text` in two lines of `room`: the words that fit the first, then the
+/// rest, cut to the second.
+fn two_lines(ui: &Ui, text: &str, room: f32) -> (String, String) {
+    let mut first = String::new();
+    let mut rest = text;
+    for (i, _) in text.match_indices(' ').chain(std::iter::once((text.len(), ""))) {
+        if ui.calc_text_size(&text[..i])[0] > room {
+            break;
+        }
+        first = text[..i].to_owned();
+        rest = text[i..].trim_start();
+    }
+    if first.is_empty() {
+        return (controls::fit_text(ui, text, room), String::new());
+    }
+    (first, controls::fit_text(ui, rest, room))
+}
+
 /// One group's table: a row per game type, the selected one's commands
 /// and the hovered one's in the last column. `header` draws the columns'
 /// names first.
@@ -262,7 +303,12 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
     if header {
         theme::table_head(ui, &[]);
     }
+    let line = ui.text_line_height();
+    let about_w = ABOUT_W.with(std::cell::Cell::get);
     for r in rows {
+        // A description wider than its column takes a second line.
+        let two = r.presets.is_empty() && !r.about.is_empty() && ui.calc_text_size(&r.about)[0] > about_w;
+        let row_h = if two { (line + ui.text_line_height_with_spacing() + 10.0).max(row_h) } else { row_h };
         ui.table_next_row_with_flags(TableRowFlags::NONE, row_h);
         ui.table_next_column();
         let menu = format!("##content-more-{}-menu", r.id);
@@ -289,13 +335,22 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
                 send(actions, SetupAction::ContentOpen { id: r.id.clone(), act: RowAction::Open });
             }
         }
+        // Enter opens the selected row, as a double click does, while no
+        // field (the search) takes the keys.
+        if selected && !clicked && ui.is_window_focused() && !ui.is_any_item_active() && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter)) {
+            send(actions, SetupAction::ContentOpen { id: r.id.clone(), act: RowAction::Open });
+        }
         let text_y = lo[1] + ((row_h - ui.text_line_height()) * 0.5).round();
         // Name: the title, then a Doesn't build mark.
         {
             let x = lo[0];
             let mark = (!r.ok).then_some("Doesn't build");
             let mark_w = mark.map_or(0.0, |m| theme::caption_width(ui, m) + 2.0 * theme::BADGE_PAD + 8.0);
-            let title_w = paint_cut(ui, [x, text_y], &r.title, theme::TEXT, name_room - mark_w);
+            // Cut in the middle, so names that share a start keep the ends
+            // that tell them apart.
+            let title = theme::fit_middle(ui, &r.title, (name_room - mark_w).max(8.0));
+            theme::paint().add_text([x, text_y], theme::TEXT, &title);
+            let title_w = ui.calc_text_size(&title)[0];
             if let Some(m) = mark {
                 let at = x + title_w + 8.0;
                 let pill_y = lo[1] + ((row_h - 18.0) * 0.5).round();
@@ -307,18 +362,31 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
                 ui.set_item_tooltip(controls::tooltip(&r.title));
             }
         }
-        // From: the package, or Built in or Example.
+        // From: the package; Built in or Example only where no heading says it.
         ui.table_next_column();
         {
             let [x, _] = ui.cursor_screen_pos();
-            paint_cut(ui, [x, text_y], &from_text(r), theme::DIM, ui.content_region_avail()[0]);
+            paint_cut(ui, [x, text_y], &from_cell(r, l.grouped), theme::DIM, ui.content_region_avail()[0]);
         }
         // Its presets, else what it is.
         ui.table_next_column();
         {
             let [x, _] = ui.cursor_screen_pos();
             let room = ui.content_region_avail()[0];
-            let (text, ink, tip) = if !r.presets.is_empty() {
+            ABOUT_W.with(|w| w.set(room.max(8.0)));
+            if two {
+                let (first, second) = two_lines(ui, &r.about, room.max(8.0));
+                let top = lo[1] + ((row_h - line - ui.text_line_height_with_spacing()) * 0.5).round();
+                let dl = theme::paint();
+                dl.add_text([x, top], theme::DIM, &first);
+                dl.add_text([x, top + ui.text_line_height_with_spacing()], theme::DIM, &second);
+                if row_hovered && !second.is_empty() && format!("{first} {second}") != r.about && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
+                    ui.set_item_tooltip(controls::tooltip(&r.about));
+                }
+            }
+            let (text, ink, tip) = if two {
+                (String::new(), theme::DIM, String::new())
+            } else if !r.presets.is_empty() {
                 (presets_fit(ui, &r.presets, room), theme::TEXT, r.presets.join(", "))
             } else if !r.about.is_empty() {
                 (controls::fit_text(ui, &r.about, room.max(8.0)), theme::DIM, r.about.clone())
