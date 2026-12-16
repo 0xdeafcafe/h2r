@@ -37,7 +37,7 @@ case) or index.
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
-| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky, sky_title, sky_picked}` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, turn?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky_turn, sky, sky_title, sky_picked}` |
 | `pose.skies` | `{query?}` | `{groups: [{group, maps: [{map, title}]}], current}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
@@ -108,9 +108,11 @@ case) or index.
   not load is a note); `light` is a light
   preset's id or a saved rig's name (`pose.lights`). Each defaults to the
   stage's own. Under a sky drawn by the game's renderer, `sky` is
-  `{model, scale, camera_share, angle, extent, offset, near, far, eye,
-  forward, survey, drawn, pixels, sections}`: the sky tag's placement, its
-  model's extent and the executable's node offset, the view of the sky's
+  `{model, scale, camera_share, angle, extent, offset, horizon, turn,
+  turn_auto, near, far, eye, forward, survey, drawn, pixels, sections}`:
+  the sky tag's placement, its model's extent and the executable's node
+  offset, its horizon colour (the fill where it has no surface), the turn
+  its view took and the one left to the sky (degrees), the view of the sky's
   own frame, `survey` where the drawn parts' corners stand for that view
   (`HostSky::survey`: their world box, how many lie in the frustum, how
   many by 45-degree way around the eye, the first ahead, turning left, and
@@ -150,7 +152,10 @@ case) or index.
   `INVALID_PARAMS`. `sky` is the map whose sky the Sky kind draws, a map
   of the source by file name in any case (null: the character's own map);
   `sky_title` is its title (as `pose.skies` gives it); `sky_picked` says
-  whether one was picked. `reset` is the stage's own (studio, the
+  whether one was picked. `turn` is the sky's turn about up in degrees,
+  wrapped to -180..180, added to the camera's way for the sky's level
+  view; null (the default) leaves it to the sky, the way that sees most
+  of it (`pose.render`'s `sky.turn_auto`). `sky_turn` answers it. `reset` is the stage's own (studio, the
   character's sky) before the fields.
   Each kind keeps its settings while another shows; not on the undo
   stack. `pose.get`'s `view.background` is this reply.

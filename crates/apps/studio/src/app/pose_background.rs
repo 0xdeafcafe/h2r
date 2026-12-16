@@ -94,11 +94,15 @@ pub struct Background {
     /// The Colour kind's colour.
     pub colour: [f32; 3],
     pub sweep: Sweep,
+    /// The Sky kind's turn: degrees about up added to the camera's way
+    /// for the sky's own view, -180 to 180; `None` the way that sees most
+    /// of the sky (`HostSky::best_yaw`).
+    pub sky_turn: Option<f32>,
 }
 
 impl Default for Background {
     fn default() -> Self {
-        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default() }
+        Background { kind: Kind::Studio, colour: STAGE, sweep: Sweep::default(), sky_turn: None }
     }
 }
 
@@ -136,6 +140,7 @@ impl Background {
         self.sweep.floor = unit(self.sweep.floor);
         self.sweep.wall = unit(self.sweep.wall);
         self.sweep.shadow = if self.sweep.shadow.is_finite() { self.sweep.shadow.clamp(0.0, 1.0) } else { 0.0 };
+        self.sky_turn = self.sky_turn.filter(|t| t.is_finite()).map(|t| (t + 180.0).rem_euclid(360.0) - 180.0);
         self
     }
 
@@ -149,6 +154,7 @@ impl Background {
             "wall": self.sweep.wall,
             "floor_shown": self.sweep.floor_shown,
             "shadow": self.sweep.shadow,
+            "sky_turn": self.sky_turn,
         })
     }
 }

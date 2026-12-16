@@ -279,6 +279,15 @@ fn pose_skies_list_the_source_s_maps_and_the_sky_is_the_character_s_until_one_is
         let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"sky": null}));
         assert_eq!(back["sky_picked"], false, "{back}");
     }
+    // The sky's turn: degrees, wrapped to -180..180; null leaves it to the sky.
+    let turned = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": 400.0}));
+    assert_eq!(turned["sky_turn"], 40.0, "{turned}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": null}));
+    assert_eq!(own["sky_turn"], Value::Null, "{own}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"turn": "left"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": -90.0}));
     let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
     assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("studio"), Some(false)), "{reset}");
+    assert_eq!(reset["sky_turn"], Value::Null, "reset leaves the turn to the sky: {reset}");
 }

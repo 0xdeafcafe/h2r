@@ -423,6 +423,16 @@ impl SkyLayer {
         self.sky.facts()
     }
 
+    /// The way a level view sees most of the sky (`HostSky::best_yaw`).
+    pub(crate) fn best_yaw(&self, eye: [f32; 3]) -> Option<f32> {
+        self.sky.best_yaw(eye)
+    }
+
+    /// The sky's horizon colour (`HostSky::horizon`).
+    pub(crate) fn horizon(&self) -> Option<[f32; 3]> {
+        self.sky.horizon()
+    }
+
     /// Where the sky's drawn corners stand for a view (`HostSky::survey`).
     pub(crate) fn survey(&self, eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32, aspect: f32) -> game_render::native_objects_glue::host::SkySurvey {
         self.sky.survey(eye, forward, up, fov_y, aspect)

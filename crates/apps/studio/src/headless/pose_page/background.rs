@@ -2,7 +2,8 @@
 //! pose-studio.md, "Background"): `pose.render` over each kind by the
 //! game's renderer (`chief-bg-studio.png`, `chief-bg-studio-no-shadow.png`,
 //! `chief-bg-colour.png`, `chief-bg-transparent.png`, `chief-bg-sky-lockout.png`,
-//! `chief-bg-sky-coagulation.png`), `pose.background` and `pose.skies`
+//! `chief-bg-sky-coagulation.png`, lockout's sky from the front, side and
+//! back `chief-bg-sky-lockout-<view>.png`), `pose.background` and `pose.skies`
 //! setting and answering, and the Look tab's Background card on the page
 //! at 1440 and 1100 wide for Studio, Colour and Sky, and at 1440 for
 //! Transparent (and the Studio with its floor off, `-no-floor`):
@@ -187,10 +188,12 @@ fn disc_pose_backgrounds_behind_master_chief() {
     eprintln!("skies: {over_colour} pixels differ from the colour, {skies_apart} between the two skies");
     assert!(over_colour > 640 * 640 / 5, "a sky stands behind Chief: {over_colour} pixels differ from the flat colour");
     assert!(skies_apart > 640 * 640 / 10, "lockout's sky and Coagulation's differ: {skies_apart} pixels");
-    // The sky stands around Chief in every direction: no cell of the
-    // frame is black (where the sky draws nothing the stage's dark clear
-    // shows), and nearly every cell is the sky's colour or Chief, not the
-    // clear. Both skies are daylight ones.
+    // The sky stands around Chief in every direction and from every view:
+    // no cell of the frame is black (where the sky's model has no surface
+    // the backdrop fills from its edge and its horizon colour, never the
+    // stage's dark clear), and nearly every cell is the sky's colour or
+    // Chief. Both skies are daylight ones. Left to the sky, its turn is
+    // the way that sees most of it.
     for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
         eprintln!("{name}'s sky drawn from: {}", got["sky"]);
     }
@@ -199,6 +202,14 @@ fn disc_pose_backgrounds_behind_master_chief() {
             let (black, spread) = sky_cells(&rgba, w, hh);
             eprintln!("lockout's sky from the {view}: {black} black cells, {spread:.2} of the cells off the clear; sky {}", got["sky"]);
         }
+    }
+    for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
+        assert!(got["sky"]["turn_auto"].is_number(), "{name}'s sky has a way it sees most of: {}", got["sky"]);
+    }
+    for (view, got) in &lockout_views {
+        let ([w, hh], rgba) = read(got).expect("the sky picture");
+        let (black, spread) = sky_cells(&rgba, w, hh);
+        assert!(black == 0 && spread > 0.95, "lockout's sky from the {view}: {black} black cells, {spread:.2} off the clear");
     }
     for (name, got) in [("lockout", &sky_lockout), ("coagulation", &sky_coagulation)] {
         let ([w, hh], rgba) = read(got).expect("the sky picture");

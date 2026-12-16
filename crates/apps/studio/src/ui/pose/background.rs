@@ -89,7 +89,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
         }
         Kind::Sky => {
             let map = app.pose_sky_map().map(|m| app.pose_sky_title(&m));
-            let column = controls::field_column(ui, &[("Sky", "")]);
+            let column = controls::field_column(ui, &[("Sky", ""), ("Turn", "")]);
             controls::field_row(ui, "Sky", "", column, |_| {
                 controls::readout(ui, map.as_deref().unwrap_or("No map"), Some(theme::TEXT));
                 ui.same_line_with_spacing(0.0, 10.0);
@@ -97,6 +97,22 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                     app.pose.skies.open = true;
                 }
                 ui.set_item_tooltip("Pick the map whose sky stands around the character");
+            });
+            // The turn as drawn: the sky's own best way until one is set.
+            let auto = st.game.sky_auto_turn();
+            controls::field_row(ui, "Turn", "", column, |w| {
+                let reset = 64.0;
+                let mut turn = b.sky_turn.or(auto).unwrap_or(0.0);
+                let bar = ValueBar { label: "Turn", lo: -180.0, hi: 180.0, decimals: 0, unit: "\u{b0}" };
+                if controls::value_bar(ui, "pose-background-sky-turn", &mut turn, (w - reset - 8.0).max(80.0), bar) {
+                    b.sky_turn = Some(turn);
+                }
+                ui.set_item_tooltip("Turns the sky about the character, the camera staying where it is");
+                ui.same_line_with_spacing(0.0, 8.0);
+                let _off = theme::off_if(ui, b.sky_turn.is_none(), "The turn is the sky's own: the way that sees most of it");
+                if controls::ghost(ui, "Auto", "pose-background-sky-turn-auto") {
+                    b.sky_turn = None;
+                }
             });
             if let Some(line) = &st.sky_line {
                 controls::note(ui, line, None);

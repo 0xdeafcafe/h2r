@@ -264,6 +264,7 @@ its settings while another is shown.
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
 | **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
 | **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each by its title (the name the level lists give it, as the Open level picker shows it) over its file name; the search matches either. A line under it says the sky is loading, or why it did not load |
+| **Turn** (Sky) | the sky's turn about the character, -180 to 180 degrees, the camera staying put; **Auto** (dimmed while in use) gives it back to the sky: the way that sees most of it |
 | **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
 
 The game's frame clears to the kind's colour (`Background::clear`: the
@@ -304,12 +305,23 @@ and no game (`HostSky`, the World viewport's sky layer,
 `viewport::level::SkyLayer`), off the UI thread (`GameStage::sky_route`).
 It is drawn in a frame of its own by the game's sky stage
 (`AfterLights`), placed about the camera by its tag's rows, from the
-character's eye with the same lens. That frame's far plane reaches past
-the sky (`pose_stage::sky_view`): the model's box at its scale
-(`HostSky::reach`), else 100,000 units, the near plane a ten-thousandth
-of it. The pose camera's own planes fit the character, and the sky's
-model stands hundreds to thousands of units out. While it loads the
-character stands over the clear.
+character's eye with the same lens (`pose_stage::sky_view`):
+
+| The sky's view | |
+|---|---|
+| Way | the camera's, turned by **Turn**; left to the sky, the way a level view sees most of its model (`HostSky::best_yaw`: its drawn corners from 15 degrees below the horizon to 45 above, over a view's 80 degrees) brought in front of the three-quarter view |
+| Pitch | level, tilted up so the horizon stands a third up the frame, whatever the orbit's pitch |
+| Planes | far past the sky: the model's box at its scale (`HostSky::reach`), else 100,000 units; near a ten-thousandth of it |
+
+A retail sky's model is built round its level: it has no surface where
+the level's ground and walls stand in the game (Lockout's has almost
+none toward -y; Coagulation's dome stops about 6 degrees below the horizon).
+The view is held level for that, and where the model still has no
+surface the backdrop pass fills from the nearest drawn sky, eight ways
+out, turning into the sky's horizon colour away from it: its tag's first
+fog colour, else its fallback lighting colour (`HostSky::horizon`). The
+stage's clear never shows. While the sky loads the character stands
+over the clear.
 
 ```text
  sky map (picked, else the character's) ─► scenario_skies ─► HostSky::load
@@ -318,7 +330,8 @@ character stands over the clear.
 ```
 
 The backdrop pass reads the sky's frame texel for texel as the
-background; no floor and no contact shadow. `covered` and the page's
+background, filled where the sky drew nothing; no floor and no contact
+shadow. `covered` and the page's
 check count the character on its own frame, which holds no sky. A sky the stage cannot draw is a gap (`sky: ...`),
 and `pose.render` notes a sky that did not load.
 

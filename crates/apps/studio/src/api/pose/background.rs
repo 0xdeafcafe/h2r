@@ -11,9 +11,9 @@ use crate::app::pose_background::{Background, CHIPS, Kind};
 
 pub(super) const BACKGROUND: MethodDef = def(
     m::POSE_BACKGROUND,
-    "Set what the stage's character stands against, as the Look tab's Background card does; with no params only the background answers. `kind` studio (a floor curving into a backdrop, no horizon, the character's contact shadow on the floor, cast away from the key light), colour (one colour), sky (the sky model of a map's scenario around the character, drawn by the game's sky stage) or transparent (a checker on the stage; pose.render writes alpha 0 there). `colour` the Colour kind's: [r,g,b] 0..1 (gamma) or a chip's name (stage, grey, white, green, blue); `floor` and `wall` the sweep's floor and backdrop colours [r,g,b]; `floor_shown` false leaves the backdrop's colour alone (no floor, no shadow); `shadow` the contact shadow's strength 0 to 1; `sky` the map whose sky the Sky kind draws (a map of the source, pose.skies; null: the character's own map); `reset` the stage's own (studio, the character's sky). Each kind keeps its settings while another is shown. The reply's `sky` is the map the Sky kind draws (by file name), `sky_title` its title (pose.skies), `sky_picked` whether one was picked. Not on the undo stack",
-    r#"{"kind?":"studio|colour|sky|transparent","colour?":"[r,g,b]|stage|grey|white|green|blue","floor?":"[r,g,b]","wall?":"[r,g,b]","floor_shown?":"boolean","shadow?":"number (0 to 1)","sky?":"string|null (a map)","reset?":"boolean"}"#,
-    r#"{"kind":"studio|colour|sky|transparent","colour":"[r,g,b]","chip":"string|null (the Colour's chip, if it is one)","floor":"[r,g,b]","wall":"[r,g,b]","floor_shown":"boolean","shadow":"number","sky":"string|null","sky_title":"string|null","sky_picked":"boolean"}"#,
+    "Set what the stage's character stands against, as the Look tab's Background card does; with no params only the background answers. `kind` studio (a floor curving into a backdrop, no horizon, the character's contact shadow on the floor, cast away from the key light), colour (one colour), sky (the sky model of a map's scenario around the character, drawn by the game's sky stage) or transparent (a checker on the stage; pose.render writes alpha 0 there). `colour` the Colour kind's: [r,g,b] 0..1 (gamma) or a chip's name (stage, grey, white, green, blue); `floor` and `wall` the sweep's floor and backdrop colours [r,g,b]; `floor_shown` false leaves the backdrop's colour alone (no floor, no shadow); `shadow` the contact shadow's strength 0 to 1; `sky` the map whose sky the Sky kind draws (a map of the source, pose.skies; null: the character's own map); `turn` the sky's turn about up in degrees, -180 to 180, added to the camera's way for the sky's own level view (null: the way that sees most of the sky, pose.render's sky.turn_auto); `reset` the stage's own (studio, the character's sky). Each kind keeps its settings while another is shown. The reply's `sky` is the map the Sky kind draws (by file name), `sky_title` its title (pose.skies), `sky_picked` whether one was picked. Not on the undo stack",
+    r#"{"kind?":"studio|colour|sky|transparent","colour?":"[r,g,b]|stage|grey|white|green|blue","floor?":"[r,g,b]","wall?":"[r,g,b]","floor_shown?":"boolean","shadow?":"number (0 to 1)","sky?":"string|null (a map)","turn?":"number|null (degrees)","reset?":"boolean"}"#,
+    r#"{"kind":"studio|colour|sky|transparent","colour":"[r,g,b]","chip":"string|null (the Colour's chip, if it is one)","floor":"[r,g,b]","wall":"[r,g,b]","floor_shown":"boolean","shadow":"number","sky_turn":"number|null","sky":"string|null","sky_title":"string|null","sky_picked":"boolean"}"#,
     r#"{"kind":"colour","colour":"green"}"#,
 );
 
@@ -57,6 +57,13 @@ pub(super) fn background(app: &mut App, p: &P) -> Reply {
     }
     if p.bool("reset")? {
         app.pose.sky = None;
+    }
+    // A turn in degrees; null leaves it to the sky.
+    match p.0.get("turn") {
+        None => {}
+        Some(Value::Null) => b.sky_turn = None,
+        Some(Value::Number(n)) => b.sky_turn = n.as_f64().map(|t| t as f32),
+        Some(v) => return Err(err(code::INVALID_PARAMS, format!("turn: degrees or null, not {v}"))),
     }
     // `P::get` passes over a null; here null is the character's own map.
     match p.0.get("sky") {

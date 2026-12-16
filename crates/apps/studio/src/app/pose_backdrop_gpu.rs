@@ -94,6 +94,55 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
     return c;
 }
 
+// Whether the sky's frame drew texel colour `c`: not its clear.
+fn sky_drawn(c: vec3<f32>) -> bool {
+    return any(abs(c - u.clear.rgb) > vec3<f32>(0.6 / 255.0));
+}
+
+// The sky at `at`: its frame's texel where the sky drew; where it has no
+// surface, the nearest drawn colours (eight ways out, nearer weighing
+// more) turning into the sky's horizon colour (`u.floor`, its alpha
+// whether there is one) away from them, never the clear.
+fn sky_at(at: vec2<i32>) -> vec3<f32> {
+    let s = textureLoad(sky, at, 0).rgb;
+    if (sky_drawn(s)) {
+        return s;
+    }
+    let size = vec2<i32>(textureDimensions(sky));
+    let reach = f32(max(size.x, size.y));
+    let stride = max(2.0, reach / 96.0);
+    var sum = vec3<f32>(0.0);
+    var weight = 0.0;
+    var nearest = reach;
+    for (var k = 0; k < 8; k = k + 1) {
+        let a = f32(k) * 0.7853982;
+        let d = vec2<f32>(cos(a), sin(a));
+        for (var i = 1; i < 97; i = i + 1) {
+            let p = vec2<i32>(vec2<f32>(at) + d * stride * f32(i));
+            if (p.x < 0 || p.y < 0 || p.x >= size.x || p.y >= size.y) {
+                break;
+            }
+            let c = textureLoad(sky, p, 0).rgb;
+            if (sky_drawn(c)) {
+                let dist = stride * f32(i);
+                sum = sum + c / dist;
+                weight = weight + 1.0 / dist;
+                nearest = min(nearest, dist);
+                break;
+            }
+        }
+    }
+    let horizon = select(vec3<f32>(0.55, 0.62, 0.7), u.floor.rgb, u.floor.a > 0.5);
+    if (weight <= 0.0) {
+        return horizon;
+    }
+    let edge = sum / weight;
+    if (u.floor.a < 0.5) {
+        return edge;
+    }
+    return mix(edge, horizon, smoothstep(0.0, reach * 0.3, nearest));
+}
+
 @fragment fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let at = vec2<i32>(pos.xy);
     let f = textureLoad(colour, at, 0).rgb;
@@ -104,7 +153,7 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
     }
     var b = vec3<f32>(0.0);
     if (u.kind.x > 2.5) {
-        b = textureLoad(sky, at, 0).rgb;
+        b = sky_at(at);
     } else {
         b = backdrop(pos.xy);
     }
@@ -283,7 +332,7 @@ pub fn encode(
     encoder: &mut wgpu::CommandEncoder,
     frame_colour: &wgpu::Texture,
     frame_depth: &wgpu::Texture,
-    sky: Option<&wgpu::Texture>,
+    sky: Option<(&wgpu::Texture, Option<[f32; 3]>)>,
     target: &wgpu::TextureView,
     format: wgpu::TextureFormat,
     size: [u32; 2],
@@ -294,11 +343,15 @@ pub fn encode(
     let mut block = uniforms(background, scene, size);
     if background.kind == Kind::Sky {
         block[5][1] = if sky.is_some() { 1.0 } else { 0.0 };
+        // Under a sky the floor's slot holds the sky's horizon colour, its
+        // alpha whether the sky's tag gave one.
+        let horizon = sky.and_then(|(_, h)| h);
+        block[6] = horizon.map_or([0.0; 4], |h| [h[0], h[1], h[2], 1.0]);
     }
     let bytes: Vec<u8> = block.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("pose backdrop"), contents: &bytes, usage: wgpu::BufferUsages::UNIFORM });
     let colour = frame_colour.create_view(&Default::default());
-    let sky = sky.unwrap_or(frame_colour).create_view(&Default::default());
+    let sky = sky.map_or(frame_colour, |(t, _)| t).create_view(&Default::default());
     let depth = frame_depth.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
     let pipeline = pipeline(device, format);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -330,6 +383,15 @@ pub fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pass's shader parses and validates (the sky's fill loops too).
+    #[test]
+    fn the_backdrop_shader_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(WGSL).unwrap_or_else(|e| panic!("{}", e.emit_to_string(WGSL)));
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(WGSL)));
+    }
 
     fn scene(key: [f32; 3]) -> Scene {
         let view = scenario_edit::native_view::render_camera(&scenario_edit::geometry::Camera::default(), [640, 480]);

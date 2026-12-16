@@ -299,6 +299,9 @@ pub(crate) struct GameStage {
     sky_frame: Option<HostedFrame>,
     /// The view the last sky frame took.
     sky_seen: Option<frame_types::RenderCamera>,
+    /// The loaded sky (by identity) and the way about up a level view sees
+    /// most of it (`HostSky::best_yaw`), radians.
+    sky_best: Option<(usize, Option<f32>)>,
     tick: u32,
     /// The last frame left a pipeline compiling: the next draws more.
     pub(crate) warming: bool,
@@ -390,6 +393,10 @@ impl GameStage {
         match polled {
             None => SkyRoute::Loading,
             Some(Ok(layer)) => {
+                let id = Arc::as_ptr(layer) as usize;
+                if self.sky_best.is_none_or(|(of, _)| of != id) {
+                    self.sky_best = Some((id, lock(layer).best_yaw([0.0, 0.0, 1.0])));
+                }
                 self.sky_on = Some(Arc::clone(layer));
                 SkyRoute::Ready
             }
@@ -401,6 +408,27 @@ impl GameStage {
     /// none): a picture drawn before the sky loaded is drawn again.
     pub(crate) fn sky_id(&self) -> usize {
         self.sky_on.as_ref().map_or(0, |s| Arc::as_ptr(s) as usize)
+    }
+
+    /// The Sky kind's turn when `pose.background` leaves it to the sky:
+    /// degrees that bring the way a level view sees most of the loaded sky
+    /// (`HostSky::best_yaw`) in front of the stage's own three-quarter
+    /// view. `None` before a sky loads or with none to see.
+    pub(crate) fn sky_auto_turn(&self) -> Option<f32> {
+        let (id, best) = self.sky_best?;
+        if id != self.sky_id() {
+            return None;
+        }
+        let (orbit, _) = super::pose::Angle::ThreeQuarter.yaw_pitch();
+        // The orbit's eye stands at its yaw and looks back at the target.
+        let ahead = orbit + std::f32::consts::PI;
+        best.map(|b| ((b - ahead).to_degrees() + 180.0).rem_euclid(360.0) - 180.0)
+    }
+
+    /// The turn the sky's view takes under `background`, radians: its own,
+    /// else [`Self::sky_auto_turn`], else none.
+    fn sky_turn(&self, background: Background) -> f32 {
+        background.sky_turn.or_else(|| self.sky_auto_turn()).unwrap_or(0.0).to_radians()
     }
 
     /// The last sky frame as `pose.render` reports it: what the sky is
@@ -430,6 +458,9 @@ impl GameStage {
             "angle": facts.angle,
             "extent": facts.extent,
             "offset": facts.offset,
+            "horizon": facts.horizon,
+            "turn": self.sky_turn(background).to_degrees(),
+            "turn_auto": self.sky_auto_turn(),
             "near": seen.near,
             "far": seen.far,
             "eye": seen.position,
@@ -468,17 +499,18 @@ impl GameStage {
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
         // Under the Sky background, the sky's model ([`Self::sky_route`])
-        // in a frame of its own from the same eye, its far plane past the
-        // sky ([`sky_view`]), drawn by the game's sky stage; the backdrop
+        // in a frame of its own from the same eye, level and turned, its far
+        // plane past the sky ([`sky_view`]), drawn by the game's sky stage; the backdrop
         // pass puts it where the character's frame is clear.
         let sky = self.sky_on.clone().filter(|_| background.kind == Kind::Sky);
+        let turn = self.sky_turn(background);
         self.sky_frame = sky.as_ref().map(|s| {
             let reach = lock(s).reach(view.position);
             let renderer = self
                 .sky_renderer
                 .get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default())));
             let scene = vec![Arc::clone(s) as SharedScene];
-            let seen = sky_view(view, reach);
+            let seen = sky_view(view, reach, turn);
             self.sky_seen = Some(seen);
             let frame = LevelFrame { camera: seen, opaque: Vec::new(), after_lights: Vec::new(), scene, look: look(background.clear()) };
             frame.draw(renderer, (size[0], size[1]), self.tick)
@@ -600,7 +632,8 @@ impl GameStage {
     ) -> Result<(), String> {
         let frame = self.frame.as_ref().ok_or("the renderer made no frame")?;
         let size = [size[0].min(frame.size.0), size[1].min(frame.size.1)];
-        let sky = self.sky_frame.as_ref().filter(|s| s.size == frame.size).map(|s| &s.colour);
+        let horizon = self.sky_on.as_ref().and_then(|s| lock(s).horizon());
+        let sky = self.sky_frame.as_ref().filter(|s| s.size == frame.size).map(|s| (&s.colour, horizon));
         backdrop::encode(device, encoder, &frame.colour, &frame.depth, sky, target, format, size, background, scene);
         Ok(())
     }
@@ -766,13 +799,24 @@ fn look(clear: [f32; 3]) -> Look {
 /// (`HostSky::reach`): past every retail sky's model at its scale.
 const SKY_FAR: f32 = 100_000.0;
 
-/// The Sky background's view: `view` (the character's) reaching past the
-/// sky (`reach`, `HostSky::reach`; else [`SKY_FAR`]), its near plane a
-/// ten-thousandth of that, so none of the sky is cut at the far plane and
-/// the depth keeps the sky's layers apart.
-pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>) -> frame_types::RenderCamera {
+/// The Sky background's view: from `view`'s eye (the character's) with its
+/// lens, its way about up turned by `turn` (radians) and held level, tilted
+/// up so the horizon stands a third up the frame whatever the orbit's
+/// pitch (a sky's model has no surface far below the horizon, where the
+/// level's ground stands in the game); reaching past the sky (`reach`,
+/// `HostSky::reach`; else [`SKY_FAR`]), its near plane a ten-thousandth of
+/// that, so none of the sky is cut at the far plane and the depth keeps the
+/// sky's layers apart. Up is +z, the game's.
+pub(crate) fn sky_view(view: frame_types::RenderCamera, reach: Option<f32>, turn: f32) -> frame_types::RenderCamera {
     let far = reach.map_or(SKY_FAR, |r| r * 1.1 + 1.0).max(view.far);
-    frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, ..view }
+    let yaw = view.forward[1].atan2(view.forward[0]) + turn;
+    // A level ray falls a third of the way down from the middle to the
+    // foot: tan(tilt) is a third of tan(half the field).
+    let tilt = ((view.fov * 0.5).tan() / 3.0).atan();
+    let (s, c) = (tilt.sin(), tilt.cos());
+    let forward = [c * yaw.cos(), c * yaw.sin(), s];
+    let up = [-s * yaw.cos(), -s * yaw.sin(), c];
+    frame_types::RenderCamera { near: (far * 1e-4).max(view.near), far, forward, up, projection_xy: None, ..view }
 }
 
 /// The game's view of `camera` on a `size` stage, as the stage draws it.
