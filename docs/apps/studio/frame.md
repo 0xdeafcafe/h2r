@@ -99,7 +99,7 @@ counts from `app/changes.rs`):
 | `• <k> unsaved` | The edits Quit asks about. The tooltip says where they go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
 | Menu rows | The working package (marked), **Unsorted**, the five packages written last, each with `<n> changes · v<release>` |
-| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, and the stack with its switches and load order |
+| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, the shown package's History, and the stack with its switches and load order |
 | **New package…** | Names a package and makes it the working one |
 | **Save to ›** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
