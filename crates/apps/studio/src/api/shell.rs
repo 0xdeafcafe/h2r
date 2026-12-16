@@ -252,6 +252,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
         "front": front.map(|d| app.doc_id(d)),
         "home": home,
         "tab": tab,
+        "library": super::chain::library_json(app),
         "frame": view,
         "log": log,
     }))
@@ -281,6 +282,18 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
             let id = if id == "log" { "console" } else { id };
+            // The tag library is the sidebar: it shows and takes the search, and the
+            // page in front stays. The scenario names set its scope too.
+            if matches!(id, "library" | "tags-home" | "repository" | "browser" | "scenario-tags" | "map-tags") {
+                let scenario = matches!(id, "scenario-tags" | "map-tags");
+                app.sync_tabs();
+                if scenario && !app.session.is_open() {
+                    return Err(err(code::REFUSED, "Open a scenario first: the scenario tags belong to it"));
+                }
+                let scope = if scenario { crate::app::frame::LibraryScope::Scenario } else { crate::app::frame::LibraryScope::Everything };
+                app.show_library(Some(scope));
+                return Ok(json!({"panel": "library", "scope": app.scope().id(), "library": super::chain::library_json(app)}));
+            }
             let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
                 .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown ick panel {id:?}")))?;
             app.sync_tabs();

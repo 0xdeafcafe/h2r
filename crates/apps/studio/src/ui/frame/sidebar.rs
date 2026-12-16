@@ -72,6 +72,7 @@ impl Studio {
 
     /// The folded strip: the Tags icon, which shows the sidebar.
     fn sidebar_strip(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        app.frame.library.inside = false;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
@@ -95,6 +96,11 @@ impl Studio {
         }
         let window = pinned(ui.window(BODY), r, WindowFlags::empty());
         window.build(|| {
+            app.frame.library.inside = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
+            let io = ui.io();
+            if app.frame.library.inside && (io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F) {
+                app.frame.library.focus = true;
+            }
             let _dense = theme::density(ui, theme::Density::Compact);
             ui.align_text_to_frame_padding();
             {
@@ -112,7 +118,10 @@ impl Studio {
                 app.set_library_scope(if i == 0 { LibraryScope::Scenario } else { LibraryScope::Everything });
             }
             match app.frame.library.scope {
-                LibraryScope::Scenario => self.map_tags_tool(ui, app),
+                LibraryScope::Scenario => {
+                    app.frame.library.focus = false;
+                    self.map_tags_tool(ui, app);
+                }
                 LibraryScope::Everything => {
                     super::super::library::draw(ui, app, &mut self.library, "here", false, gpu, &mut self.map_list, actions);
                 }

@@ -74,7 +74,7 @@ the calls before it):
 Built. Code: `crates/apps/studio/src/ui/document_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
 `app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
-`ui/library.rs` (the Tags home), `ui/frame.rs` (`show_map`,
+`ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`, the footer), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
 `api::tests::chain_tests`, `headless::frame_shots`.
@@ -134,7 +134,7 @@ alone holds it: an edit reaches that map alone whatever the scope).
 **The homes look different.** The strip's switch reads **World** (the
 scenario's glyph, while a map is open) and **Tags** (the library glyph),
 with the map's name first. The Scenario home is the viewport with the
-map's tools beside it; the Tags home is a tree with filters and previews
+map's tools beside it; the tag library is a tree with filters and previews
 and no viewport.
 
 ### The document strip
@@ -1730,7 +1730,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 |---|---|---|---|
 | A tag's row in the Browser | A reference field (its text) | Sets the reference | The field does not take the tag's kind (the kinds are named); the tag is read only; the tag is not in the open map |
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
-| A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
+| A tag's row in the tag library or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
 | A shader (`shad`) from the Browser | The level's surface | Changes the material of the faces under the pointer: every face of that material, or with Alt the flat area, or the selected faces when the face is one of them ([bsp-editing.md](bsp-editing.md#drop-a-shader-on-the-surface)) | No level is open; the pointer meets nothing; the faces already use the shader; the shader is not in the open map |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
@@ -1815,7 +1815,7 @@ copy, paste, duplicate and delete stand down.
 
 The level's keys run only while a level page is in front (World, its
 Scripts, its Cinematics): behind a link page, a document, Home or the
-Tags home the keys go to the focused panel or everywhere's rows. The placement edits (copy,
+tag library the keys go to the focused panel or everywhere's rows. The placement edits (copy,
 cut, paste, duplicate, delete, snap to ground) need more: World in front
 and its viewport or Scene list holding the keys
 (`App::placement_edit_refusal`, which the Edit menu's Delete, Duplicate

@@ -88,7 +88,7 @@ Every entry point opens one New tag flow (`App::open_new_tag`,
 
 | Entry point | Scope | Prefill |
 |---|---|---|
-| Tags home **New tag…** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
+| tag library **New tag…** | All scenarios, or the open map | the selected tag's folder and type, else the type a `bipd:` search names |
 | Viewport **More > New scenario tag…** and its key | the open map | the page in front |
 | UI Screens **New screen tag…** | Main menu | the page in front |
 | HUD **New HUD tag…** | the HUD's map | the page in front |

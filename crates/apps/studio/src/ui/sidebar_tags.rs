@@ -11,9 +11,8 @@
 //! placements selected in the view are marked. The tag under the pointer
 //! (else the one being edited) shows its relations: the rows that use it
 //! and the rows it uses are marked, and its placements are outlined in the
-//! viewport. A click edits the tag under the list, beside the World, with
-//! no page or tab change ([`edit_pane`]); **Open in a tab** and Cmd/Ctrl-click
-//! give it a tab of its own, and a row drags to a reference field, the
+//! viewport. A click opens the tag in the preview tab (the next click
+//! replaces it); **Open in a tab** and Cmd/Ctrl-click give it a tab of its own, and a row drags to a reference field, the
 //! viewport or a palette. The state is `app.frame.map_tags`
 //! (`app::map_tags`), which `chain.layout` sets too.
 use std::collections::{BTreeMap, HashSet};
@@ -299,9 +298,15 @@ impl super::Studio {
         match pick {
             Some(Pick::Edit(id)) => {
                 st.views.last = Some(id);
-                st.edit.open(id);
                 // The open map's selected tag, kept among the recent ones.
                 app.dispatch(Action::InspectorTag(TagAction::Select(id)));
+                // A click opens the tag in the preview tab: the next click
+                // replaces it; Enter, a double-click or an edit keeps it.
+                if let Some(address) = app.tags.tag(id).map(views::address_of) {
+                    app.frame.tab_open = crate::app::frame::TabOpen::Preview;
+                    let map = crate::app::places::here_map(app);
+                    super::library::open_editor(app, &address, map.as_deref());
+                }
             }
             Some(Pick::Tab { address, id }) => {
                 st.views.last = Some(id);

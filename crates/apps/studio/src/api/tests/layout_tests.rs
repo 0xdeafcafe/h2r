@@ -125,3 +125,23 @@ fn a_locked_layout_refuses_moves_but_not_the_drawer() {
     assert_eq!(g["locked"], true);
     assert_eq!(g["drawer"], "jobs");
 }
+
+/// `layout.get` reports the tag library sidebar, and `layout.set` shows,
+/// folds and sizes it (kept between 220 and 420 points; null gives 280).
+#[test]
+fn layout_sets_the_tag_library_sidebar() {
+    let t = Temp::new("layout-library");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.frame.library.window = 1440.0;
+    let g = set(&mut api, &mut app, json!({"library_open": true, "library_width": 330}));
+    assert_eq!((g["library"]["open"].clone(), g["library"]["width"].clone()), (json!(true), json!(330.0)));
+    let g = set(&mut api, &mut app, json!({"library_width": 9999}));
+    assert_eq!(g["library"]["width"], 420.0);
+    let g = set(&mut api, &mut app, json!({"library_width": null}));
+    assert_eq!(g["library"]["width"], 280.0);
+    let g = set(&mut api, &mut app, json!({"library_open": false}));
+    assert_eq!(g["library"]["open"], false);
+    assert!(g["regions"].as_array().unwrap().iter().any(|r| r["id"] == "library"), "the library is a region");
+    assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"library_width": -3}))), code::INVALID_PARAMS);
+}

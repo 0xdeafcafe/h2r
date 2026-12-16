@@ -546,13 +546,15 @@ pub struct LibraryState {
     pub overlay: bool,
     /// The sidebar's search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
+    /// The sidebar holds the keyboard focus (the last frame saw it), so Cmd+L folds it.
+    pub inside: bool,
     /// The window's width as the last frame saw it, points.
     pub window: f32,
 }
 
 impl Default for LibraryState {
     fn default() -> Self {
-        Self { open: true, width: None, scope: LibraryScope::default(), overlay: false, focus: false, window: 1440.0 }
+        Self { open: true, width: None, scope: LibraryScope::default(), overlay: false, focus: false, inside: false, window: 1440.0 }
     }
 }
 
@@ -580,6 +582,7 @@ impl LibraryState {
             scope: value["scope"].as_str().and_then(LibraryScope::parse).unwrap_or_default(),
             overlay: false,
             focus: false,
+            inside: false,
             window: 1440.0,
         }
     }
@@ -629,6 +632,7 @@ impl LibraryState {
 
     /// Fold it to the strip, or close its overlay.
     pub fn fold(&mut self) {
+        self.inside = false;
         if self.narrow() {
             self.overlay = false;
         } else {

@@ -1138,3 +1138,36 @@ fn get_started_is_a_page_of_the_strip() {
     assert_eq!(refused.code, code::REFUSED);
     assert!(refused.message.contains("only page"), "{}", refused.message);
 }
+
+/// `shell.open {page: "tags"}` and `shell.panel` name the tag library
+/// sidebar: it shows (docked open in a wide window), the page in front
+/// stays, and the answer carries `library`. `scenario-tags` and `map-tags`
+/// also set the scope, and need a level.
+#[test]
+fn shell_open_tags_shows_the_library_sidebar_and_keeps_the_front() {
+    let t = tabbed::Temp::new("shell-library");
+    let mut app = tabbed::app(&t.0);
+    let mut api = Api::new();
+    app.frame.library.window = 1440.0;
+    app.frame.library.fold();
+    let front = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["front"].clone();
+
+    let v = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert_eq!(v["library"]["open"], true, "{v}");
+    assert_eq!(v["page"], front, "the sidebar is no page: the front stays");
+    assert!(app.frame.library.focus, "its search takes the keys");
+    let keys: Vec<String> = v["frame"]["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
+    assert!(!keys.contains(&"tags".to_owned()), "no Tags tab: {keys:?}");
+
+    for (id, scope) in [("scenario-tags", "scenario"), ("map-tags", "scenario"), ("repository", "all"), ("tags-home", "all"), ("library", "all")] {
+        let v = call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": id}));
+        assert_eq!((v["panel"].clone(), v["library"]["scope"].clone(), v["library"]["open"].clone()), (json!("library"), json!(scope), json!(true)), "{id}");
+    }
+
+    // A scenario's tags need a scenario.
+    let mut blank = App::new();
+    let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "scenario-tags"})).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    let v = call(&mut api, &mut blank, m::SHELL_OPEN, json!({"page": "tags"}));
+    assert_eq!(v["library"]["scope"], "all", "{v}");
+}

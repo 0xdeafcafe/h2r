@@ -993,6 +993,16 @@ impl App {
         }
     }
 
+    /// Cmd+L: hidden, it shows and takes the search; shown with the
+    /// keyboard elsewhere, it takes the search; with the keyboard in it, it folds.
+    pub fn library_key(&mut self) {
+        if self.frame.library.showing() && self.frame.library.inside {
+            self.frame.library.fold();
+        } else {
+            self.show_library(None);
+        }
+    }
+
     /// What the sidebar lists. This scenario needs a level open: with none
     /// it stays on Everything.
     pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {

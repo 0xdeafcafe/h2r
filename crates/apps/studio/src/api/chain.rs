@@ -205,7 +205,7 @@ fn apply_library(app: &mut App, v: &Value) -> Result<(), RpcError> {
 }
 
 /// The tag library sidebar: whether it shows, its width, scope and overlay.
-fn library_json(app: &App) -> Value {
+pub(super) fn library_json(app: &App) -> Value {
     let l = &app.frame.library;
     json!({"open": l.showing(), "width": l.open_width(), "scope": l.scope.id(), "overlay": l.overlay})
 }

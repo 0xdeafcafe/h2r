@@ -204,3 +204,61 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
     drop(turn);
     found.done();
 }
+
+/// Cmd+L has three states (`App::library_key`, what the key runs): hidden,
+/// it shows the sidebar and takes the search; shown with the keyboard
+/// elsewhere, it takes the search; with the keyboard in the sidebar, it
+/// folds it. Cmd+W never closes it, and a click on a tag in the list opens
+/// it in the preview tab.
+#[test]
+fn cmd_l_shows_focuses_then_folds_the_library() {
+    use crate::app::frame::LibraryScope;
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-keys");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        super::tests::browser_tree(&t.0.join("data"));
+        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+            &t.0,
+            crate::app::tag_tests::map(),
+            crate::app::shell_tests::registry(),
+        );
+        app.set_library_scope(LibraryScope::Everything);
+        app.frame.library.fold();
+        h.frames(&mut app, 3).unwrap();
+        snap(&mut h, &mut app, &mut found, "cmd-l-hidden");
+        assert!(!app.frame.library.showing());
+
+        // Hidden: it shows and the search takes the keys.
+        app.library_key();
+        assert!(app.frame.library.showing() && app.frame.library.focus);
+        h.frames(&mut app, 3).unwrap();
+        assert!(!app.frame.library.focus, "the search took the ask");
+        snap(&mut h, &mut app, &mut found, "cmd-l-shown-search-focused");
+
+        // The keyboard on the page: the key asks for the search again and folds nothing.
+        app.frame.library.inside = false;
+        app.library_key();
+        assert!(app.frame.library.showing() && app.frame.library.focus);
+        h.frames(&mut app, 3).unwrap();
+
+        // The keyboard in the sidebar (a click on its search): the key folds it.
+        h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
+        app.library_key();
+        assert!(!app.frame.library.showing());
+        h.frames(&mut app, 3).unwrap();
+        snap(&mut h, &mut app, &mut found, "cmd-l-folded-again");
+
+        // Cmd+W closes pages, never the sidebar.
+        app.show_library(None);
+        let _ = app.close_front_page();
+        assert!(app.frame.library.showing());
+    }
+    drop(turn);
+    found.done();
+}

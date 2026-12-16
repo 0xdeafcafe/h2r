@@ -533,12 +533,15 @@ pub fn draw(
     let avail = ui.content_region_avail()[0];
     let combos = 132.0 + spacing + if map.is_none() { 116.0 + spacing } else { 0.0 };
     let wrapped = avail < 160.0 + combos || converted::game(&st.text).is_some();
-    theme::search(
+    // The sidebar's search takes the keyboard when Cmd+L or Cmd+F asked.
+    let focus = id == "here" && std::mem::take(&mut app.frame.library.focus);
+    theme::search_focus(
         ui,
         &format!("##library-text-{id}"),
         "Search tags · h1 / h3",
         &mut st.text,
         if wrapped { avail } else { avail - combos },
+        focus,
     );
     if let Some(game) = converted::game(&st.text) {
         st.converted.draw(ui, app, &st.text, game);

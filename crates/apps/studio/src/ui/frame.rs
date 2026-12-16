@@ -702,16 +702,18 @@ impl Studio {
     /// buttons 4 and 5) are `ui::shortcuts`, through [`step`].
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
+        let cmd = io.key_ctrl() || io.key_super();
+        // Cmd+L works from inside the sidebar's own search, where it folds it.
+        if cmd && ui.is_key_pressed(Key::L) && !app.pairing.input.captured() {
+            app.library_key();
+            return;
+        }
         if io.want_text_input() || app.pairing.input.captured() {
             return;
         }
-        let cmd = io.key_ctrl() || io.key_super();
         if !cmd && !app.frame.panel.locked && ui.is_key_pressed(Key::GraveAccent) {
             let next = crate::app::bench_share::split(app).next();
             crate::app::bench_share::set_user(app, next);
-        }
-        if cmd && ui.is_key_pressed(Key::L) {
-            app.show_library(None);
         }
     }
 

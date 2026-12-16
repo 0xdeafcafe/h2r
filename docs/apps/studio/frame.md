@@ -755,6 +755,21 @@ It is no tab and no page: showing it never changes the page in front.
 | Pages | the sidebar stands beside Get Started, World, Scripts, Cinematics, a tag's tab and the link pages alike |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
+Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
+
+| Key | Does |
+|---|---|
+| Cmd+L | hidden: shows the sidebar and takes the search; shown with the keyboard on the page: takes the search; with the keyboard in the sidebar: folds it |
+| Cmd+F | in the sidebar, takes the search |
+| Up, Down | move the cursor through the rows |
+| Enter | opens the row's tag in a kept tab; Alt+Enter opens its fields |
+| Click, Down/Up to a row | opens the tag in the **preview** tab; the next click replaces it |
+| Double-click | keeps the tab |
+| Escape | folds the overlay of a narrow window |
+| Cmd+W | closes the page in front, never the sidebar |
+
+`shell.open {page: "tags"}` and `shell.panel {panel: "library" | "tags-home" | "repository"}` show the sidebar on Everything, `scenario-tags` and `map-tags` on This scenario (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
 ### Map tags
 
 The sidebar's **This scenario** scope lists every tag the open map holds
