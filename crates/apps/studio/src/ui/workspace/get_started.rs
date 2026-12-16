@@ -6,6 +6,7 @@
 //! - Calm notices: the safe start after a run that did not end, unsaved
 //!   text that run left (`app::draft_journal`), and where the install
 //!   stands (`App::content_summary`).
+//! - Needs attention: the current problems with an action to repair each.
 //! - The hero: the held session with **Continue** (`App::continue_check`),
 //!   else the level open in the editor with **Return to editor**, else a
 //!   welcome with **Open level** (the one level picker, `ui::chain_row`,
@@ -164,6 +165,7 @@ pub(super) fn draw(
     st: &mut WorkspaceUi,
     actions: &mut Vec<Action>,
     can_resume: bool,
+    dialogs: bool,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
@@ -182,6 +184,7 @@ pub(super) fn draw(
     let tall = welcome::tallness(ui.content_region_avail()[1]);
     opening(ui, app);
     interrupted(ui, app);
+    needs_attention(ui, app, dialogs);
     recovered_text(ui, app);
     // A welcome with no level to pick up says where the install stands itself.
     if !greeting || level.is_some() {
@@ -203,6 +206,36 @@ pub(super) fn draw(
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
+}
+
+/// Repairs use the same commands as the pages that own each problem.
+fn needs_attention(ui: &Ui, app: &mut App, dialogs: bool) {
+    use crate::app::home_attention::Repair;
+    use crate::ui::games_page;
+
+    let rows = app.home_attention();
+    if rows.is_empty() {
+        return;
+    }
+    welcome::heading(ui, "Needs attention", None);
+    for (i, row) in rows.into_iter().enumerate() {
+        let picker = matches!(row.action, Repair::ChooseFolder);
+        let off = (picker && !dialogs).then_some(games_page::NO_WINDOW);
+        if controls::repair_band(
+            ui,
+            &row.message,
+            row.action.is_stale(),
+            row.action.label(),
+            &format!("home-attention-{i}"),
+            off,
+        ) {
+            if picker {
+                games_page::choose_folder(app);
+            } else {
+                row.action.run(app);
+            }
+        }
+    }
 }
 
 /// The one level picker, the bar's (`shell.dialog {id: "scenarios"}`): it

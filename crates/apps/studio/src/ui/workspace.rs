@@ -127,7 +127,7 @@ pub(super) fn first_start(
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {
-            exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
+            exit = get_started::draw(ui, app, st, actions, can_resume, dialogs, pictures, gpu);
             return;
         }
         let title = "Set up tag library";

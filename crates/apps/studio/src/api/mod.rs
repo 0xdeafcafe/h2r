@@ -346,9 +346,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_READ,
-        "Home as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
+        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
         "{}",
-        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
+        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
         "{}",
     ),
     def(
@@ -1995,6 +1995,9 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
             "home": app.home_front(),
+            "attention": app.home_attention().into_iter()
+                .map(|r| json!({"message": r.message, "action": r.action.label()}))
+                .collect::<Vec<_>>(),
             "content": app.content_summary().json(),
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
