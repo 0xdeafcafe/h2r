@@ -26,7 +26,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use level_sources::Mode;
 
 use super::{HomeExit, WorkspaceUi};
-use crate::app::level_catalog::{Entry, OpenWith, StartState, What};
+use crate::app::level_catalog::{ContentSummary, Entry, OpenWith, StartState, What};
 use crate::app::map_pack::Picture;
 use crate::app::tags_side::{self as recents, RECENT_SHOWN};
 use crate::app::{Action, App};
@@ -186,16 +186,16 @@ pub(super) fn draw(
     interrupted(ui, app);
     needs_attention(ui, app, dialogs);
     recovered_text(ui, app);
-    // A welcome with no level to pick up says where the install stands itself.
-    if !greeting || level.is_some() {
-        install_state(ui, app);
+    let summary = app.content_summary();
+    if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
+        install_state(ui, app, st, &summary);
     }
     let exit = if held {
         continue_hero(ui, app, st, can_resume, tall, level.as_ref(), art).flatten()
     } else if can_resume {
         return_hero(ui, app, tall, level.as_ref(), art)
     } else {
-        welcome_hero(ui, app, level.as_ref(), actions, tall, art)
+        welcome_hero(ui, app, level.as_ref(), actions, tall, art, &summary)
     };
     if exit.is_some() {
         return exit;
@@ -363,10 +363,9 @@ fn before_safe_start(ui: &Ui, app: &mut App) {
 
 /// What the welcome hero says for the install: looking, empty, installing
 /// or missing content, else that a level is a pick away.
-fn install_words(app: &App) -> (&'static str, String) {
-    let summary = app.content_summary();
+fn install_words(summary: &ContentSummary) -> (&'static str, String) {
     match summary.state() {
-        StartState::Ready => (
+        StartState::Ready | StartState::MissingContent => (
             "Open a level",
             "Pick a level from your discs, maps and packages, or start a scenario of your own.".to_owned(),
         ),
@@ -375,13 +374,6 @@ fn install_words(app: &App) -> (&'static str, String) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing your content", format!("Installing: {line}"))
         }
-        StartState::MissingContent => (
-            "Import your levels",
-            format!(
-                "{} found and not imported yet. Open level to import them.",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-        ),
         StartState::Empty => (
             "Bring in your Halo content",
             "ick has no Halo content yet. Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -391,8 +383,7 @@ fn install_words(app: &App) -> (&'static str, String) {
 
 /// Where the install stands as a calm band, when the hero holds a level
 /// (the welcome hero says it itself). Nothing when it is ready.
-fn install_state(ui: &Ui, app: &App) {
-    let summary = app.content_summary();
+fn install_state(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, summary: &ContentSummary) {
     let (title, detail) = match summary.state() {
         StartState::Ready => return,
         StartState::Looking => ("Looking in the disc folder\u{2026}".to_owned(), String::new()),
@@ -400,13 +391,18 @@ fn install_state(ui: &Ui, app: &App) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing".to_owned(), line.clone())
         }
-        StartState::MissingContent => (
-            format!(
-                "{} found and not imported yet",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-            "Open level to import them.".to_owned(),
-        ),
+        StartState::MissingContent => {
+            let count = crate::app::frame::plural(summary.to_import, "source", "sources");
+            let title = format!("{count} available to convert");
+            let names = app.conversion_sources().map(|s| app.source_display_name(s)).collect::<Vec<_>>().join(", ");
+            let clicked = controls::notice(ui, icon::DISC, &title, &names, Some("View in Games###home-conversions"));
+            controls::name_last_control(&format!("View in Games · {title} · {names}"));
+            if clicked {
+                st.games.show_conversions(app.conversion_sources().map(crate::app::content_sources::source_id).collect());
+                app.dispatch(Action::OpenPage("games".into()));
+            }
+            return;
+        }
         StartState::Empty => (
             "ick has no Halo content yet".to_owned(),
             "Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -434,6 +430,7 @@ fn welcome_hero(
     actions: &mut Vec<Action>,
     tall: f32,
     art: welcome::HeroArt,
+    summary: &ContentSummary,
 ) -> Option<HomeExit> {
     let (title, about, eyebrow) = match latest {
         Some(l) => (
@@ -442,7 +439,7 @@ fn welcome_hero(
             format!("Home \u{b7} {}", l.kind()),
         ),
         None => {
-            let (title, about) = install_words(app);
+            let (title, about) = install_words(summary);
             (title.to_owned(), about, "Home".to_owned())
         }
     };

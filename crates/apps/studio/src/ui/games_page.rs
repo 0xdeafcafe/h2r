@@ -131,6 +131,8 @@ enum Zone {
 pub struct GamesUi {
     /// The row last picked; none until the first look lands.
     pick: Option<Pick>,
+    /// The sources named by Home, kept while an install changes their state.
+    conversions: Vec<String>,
     query: String,
     zone: Zone,
     /// The card the keys are on, among every card shown.
@@ -166,6 +168,18 @@ impl GamesUi {
 }
 
 impl GamesUi {
+    pub(super) fn show_conversions(&mut self, sources: Vec<String>) {
+        *self = Self { conversions: sources, reveal: true, ..Default::default() };
+    }
+
+    fn rows(&self, model: &Model, filter: &str) -> Vec<Entry> {
+        let mut rows = entries(model, filter);
+        if !self.conversions.is_empty() {
+            rows.retain(|e| matches!(&e.pick, Pick::Source(id) if self.conversions.contains(id)));
+        }
+        rows
+    }
+
     /// The row in front: the pick while it is still listed, else the first
     /// source that needs something (failed, out of date, not installed),
     /// else the first.
@@ -425,11 +439,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     }
     let mut actions: Vec<Action> = Vec::new();
     let model = Model::build(app);
+    if model.looked && !st.conversions.is_empty() && !st.conversions.iter().any(|id| model.src(id).is_some()) {
+        st.conversions.clear();
+    }
     // The keys act on what the last frame drew: the rows and cards the
     // search kept then.
     {
         let filter = st.query.trim().to_lowercase();
-        let list = entries(&model, &filter);
+        let list = st.rows(&model, &filter);
         let cur = st.current(&model, &list);
         // A rescan can remove the picked row or replace the folder's empty
         // state. Remember the same replacement the list and detail show.
@@ -450,7 +467,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     }
     head(ui, app, st, &model, dialogs, &mut actions);
     let filter = st.query.trim().to_lowercase();
-    let list = entries(&model, &filter);
+    let list = st.rows(&model, &filter);
     let cur = st.current(&model, &list);
     let cards = groups(&model, &list, &cur, &filter);
 
@@ -526,6 +543,10 @@ pub(super) fn choose_folder(app: &mut App) {
 // ---- The list ------------------------------------------------------------
 
 fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool, focused: bool) {
+    if !st.conversions.is_empty() && controls::action(ui, "Show all sources", "games-show-all-sources") {
+        st.conversions.clear();
+        st.zone = Zone::List;
+    }
     if scanning {
         skeleton(ui);
     }

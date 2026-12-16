@@ -131,6 +131,9 @@ what Continue reopens (`title`, `line`, `source`, `level`, `package`,
 `repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
 keep it off and the parts `left_out`.
 
+`to_import` counts sources available for a first conversion in Games.
+Updates and failed checks appear under `attention` instead.
+
 `attention` lists the [Needs attention](../home.md#needs-attention) rows
 in display order. Each has a `message` and an `action` (the button label).
 An empty array means the section is hidden. Reading it starts no repairs.

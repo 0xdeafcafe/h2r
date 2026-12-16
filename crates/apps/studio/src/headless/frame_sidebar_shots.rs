@@ -198,6 +198,49 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
     found.done();
 }
 
+#[test]
+fn home_names_unconverted_sources_and_opens_just_those_in_games() {
+    use crate::app::content_sources::{Found, source_id};
+    use cmd_import::{Install, Kind, Scan, Source};
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("home-conversions");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut app = opened_level(&t);
+        let folder = app.data_root().join("disc");
+        let source = |kind, file: &str, map: &str| Source {
+            kind, path: folder.join(file), maps: vec![map.into()], bytes: 42, mtime: 1,
+        };
+        let sources = vec![
+            source(Kind::Halo2Xbox, "halo2.iso", "lockout"),
+            source(Kind::Halo1Ce, "custom", "timberland"),
+            source(Kind::Halo3Xbox, "halo3.iso", "010_jungle"),
+            source(Kind::Halo2Vista, "vista", "zanzibar"),
+        ];
+        let ids = sources.iter().map(source_id).collect::<Vec<_>>();
+        let scan = Scan { sources, unknown: vec![] };
+        app.set_content_for_shot(Found::for_test(folder, scan, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        app.dispatch(Action::ShowHome);
+        snap(&mut h, &mut app, &mut found, "home-conversions");
+        let target = "View in Games###home-conversions";
+        let band = h.controls.iter().find(|c| c.label == target).unwrap();
+        assert_eq!(band.field.as_deref(), Some("View in Games · 2 sources available to convert · Custom Edition, Halo 3 disc"));
+        assert!(app.session.is_open());
+        h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
+        snap(&mut h, &mut app, &mut found, "games-from-home");
+        assert_eq!(strip(&app).1, "games");
+        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", ids[1])));
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(h.scene.find(&format!("###games-row-source-{id}")).is_ok(), matches!(i, 1 | 2));
+        }
+        h.step(&mut app, &Step::Click("###games-show-all-sources".into(), Button::Left)).unwrap();
+        h.scene.find(&format!("###games-row-source-{}", ids[0])).unwrap();
+        assert!(app.session.is_open() && app.content_progress().is_none());
+    }
+    found.done();
+}
+
 /// Whether a window of the scene has `part` in its name.
 fn window(h: &Headless, part: &str) -> bool {
     h.scene.windows.iter().any(|w| w.name.contains(part))

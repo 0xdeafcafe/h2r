@@ -553,7 +553,7 @@ pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, 
     list
 }
 
-fn name_last_control(field: &str) {
+pub(super) fn name_last_control(field: &str) {
     DRAWN.with(|d| {
         if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
             last.field = Some(field.to_owned());
