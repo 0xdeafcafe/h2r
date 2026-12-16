@@ -152,7 +152,7 @@ pub fn game_type_page(
         Lens::Rules => window(ui, app, fonts, dialogs),
         Lens::Presets => {
             app.rules.show = false;
-            crate::ui::game_presets::lens(ui, app, &mut st.presets, dialogs, actions);
+            crate::ui::game_presets::lens(ui, app, fonts, &mut st.presets, dialogs, actions);
         }
         Lens::MapSetup => {
             app.rules.show = false;
