@@ -137,7 +137,7 @@ fn window(h: &Headless, part: &str) -> bool {
 
 /// The window's width as the sidebar's body drew it, if it did.
 fn body_width(h: &Headless) -> Option<f32> {
-    h.scene.windows.iter().find(|w| w.name.contains("tag-library") && !w.name.contains("strip")).map(|w| w.rect[2] - w.rect[0])
+    h.scene.windows.iter().find(|w| w.name == "Tags###tag-library").map(|w| w.rect[2] - w.rect[0])
 }
 
 /// The tag library is beside every page: World, a tag's tab, Get Started and
@@ -180,7 +180,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         let front = app.front_page();
         snap(&mut h, &mut app, &mut found, "beside-world");
         assert_eq!(app.front_page(), front, "showing the sidebar changes no page");
-        assert!(window(&h, "win:tag-library") || h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         assert!(h.scene.find("win:viewport").is_ok(), "the World keeps the rest");
 
         // Everything: the library's tree.
@@ -192,20 +192,20 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.dispatch(Action::ShowHome);
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-get-started");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.open_page("games").unwrap();
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-games");
         assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.open_page("devices").unwrap();
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-devices");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
 
         // Folded: a strip of 28 points; narrow, a click on it opens it over the page.
         app.open_page("world").unwrap();
@@ -217,7 +217,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
             h.step(&mut app, &Step::Click("##tag-library-open".into(), Button::Left)).unwrap();
             snap(&mut h, &mut app, &mut found, "overlay-over-the-page");
             assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)));
-            assert!(h.scene.find("win:tag-library").is_ok());
+            assert!(body_width(&h).is_some());
             assert!(window(&h, "tag-library-strip"), "the strip stays under the overlay");
             app.frame.library.fold();
         }

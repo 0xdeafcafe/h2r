@@ -705,7 +705,6 @@ each level in the session.
 | Tool | In the column |
 |---|---|
 | Outliner | The level's card, the filter, then the tree: **Level details**, then the placements by kind, volumes, block-out brushes and AI labels. Pick a row to select and frame it. **Properties** edits the selection below a grip ([The Outliner](#the-outliner)) |
-| Scenario tags | Every tag the map holds, and the picked tag's fields under the list ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
 | Playtests and Simulations | The test's start, its checks and results |
@@ -717,9 +716,8 @@ Scripts and Cinematics use the document area. World returns to the level
 outliner. **Devices** stays available on Home and displays the active
 build status while you work.
 
-A tag picked in Scenario tags is edited under its list, beside the World
-([Map tags](#map-tags)); a reference opened elsewhere brings its editor to
-the Bench. Selecting a block-out brush or plan mark in the viewport
+Pick a tag in the [sidebar](#map-tags) to preview it beside the World.
+Selecting a block-out brush or plan mark in the viewport
 shows its properties in the column until the selection changes.
 
 ### The Outliner
@@ -813,9 +811,8 @@ Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 ### Map tags
 
 The sidebar's **This scenario** scope lists every tag the open map holds
-(`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`), and edits the
-tag picked in it under the list, beside the World. The scenario tag is one
-row of it.
+including the scenario tag (`ui/sidebar_tags.rs` `map_tags_tool`,
+`app/map_tags.rs`).
 
 ```text
 05b_deltatowers ─────────────────────── 7,970 tags
@@ -836,10 +833,6 @@ row of it.
 │ All types 58 ─────────────────────────────────  │
 │ ›  ◆  Bitmaps  1,019                  42.0 MB   │
 └─────────────────────────────────────────────────┘
-─────────────────────────────────────────────────── (while a tag is picked)
-‹  ◆ ghost                                  ⤢  ✕
-   Vehicle · 310 KB · objects\vehicles\ghost\ghost
-┌ the tag's fields, a scroll of their own ────────┐
 ```
 
 | Part | Behaviour |
@@ -860,15 +853,15 @@ row of it.
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
 | Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
-| Click | Edits the tag under the list, beside the World (`sidebar_tags.rs` `edit_pane`): no page, tab or focus changes. The row stays selected and the tag becomes the map's selected tag (`TagAction::Select`, kept among the recent ones). Cmd/Ctrl-click opens a kept tab beside the front one instead |
-| Editor | Under the list, 60% of the tool's height. Its head has Back (after a reference was opened), the type glyph and name, **Open in a tab** (the whole editor in a kept tab, [Opening tags](#opening-tags)) and Close, over a faint line of type, size and path, and why a tag cannot be written when it cannot. The tag's fields (`fields::panel`) scroll on their own. Every edit goes to the open map's document as the inspector's do (`Action::InspectorTag`), so the World shows it live. A reference's **Open** moves the editor to that tag in place; Back returns |
+| Click | Selects the tag and opens its [preview tab](#opening-tags) beside the World. Enter or a double-click keeps the tab and folds a narrow overlay. Alt+Enter opens Tag data |
+| Editor | The tag's tab holds the editor and links. Edits to the open map appear in the World |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
 | Right-click | **Open in a tab**, **Copy path**, **Open in Tags** (the sidebar's Everything scope at the tag), **Find uses**, **Show Related to this**, **Show Similar to this** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
-`chain.layout {level_tab: "tags", tags}` shows the tool and sets the
-filters, and answers the groups
+`chain.layout {library: {open: true, scope: "scenario"}, tags}` shows the
+sidebar, sets the filters and returns the groups
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 
 ### Tag hover card
@@ -902,8 +895,8 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (the tag library, a Links row; Scenario tags edits in place, [Map tags](#map-tags)) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
-| Double-click, **Pin** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
+| Click in either scope of the tag library or on a Links row | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Enter on a tag row, double-click, **Pin** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 
 A document tab's right-click menu opens under the tab

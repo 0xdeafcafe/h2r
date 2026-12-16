@@ -134,7 +134,7 @@ impl Studio {
             match app.library_scope() {
                 LibraryScope::Scenario => self.map_tags_tool(ui, app),
                 LibraryScope::Everything => {
-                    super::super::library::draw(ui, app, &mut self.library, "here", false, gpu, &mut self.map_list, actions);
+                    super::super::library::draw(ui, app, &mut self.library, "here", gpu, &mut self.map_list, actions);
                 }
             }
             // The window must end on an item, not on a cursor set past its

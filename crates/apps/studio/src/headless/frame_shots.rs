@@ -802,10 +802,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     drop(turn);
 }
 
-/// The Repository (frame.md, "Content"): the tag tree at the left, the
-/// selected tag's fields in the middle and its links at the right. Nothing
-/// is selected at first; a click through the folders to a tag shows it, and
-/// a link selects its tag in the tree. One PNG in [`out_dir`].
+/// The Everything tree beside Get Started opens a tag's form and links
+/// without a level open. One PNG in [`out_dir`].
 #[test]
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
@@ -889,13 +887,10 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     drop(turn);
 }
 
-/// The Map home's Map tags tool (frame.md, "Map tags"): the map's tags by
-/// type with the scenario's among them, the chips and the path filter, a
-/// selected placement's tag, Find uses and a click that edits the tag
-/// beside the World.
+/// This scenario lists the map's tags by type. Filter, reveal a placement,
+/// find uses and preview and keep tags beside the World.
 #[test]
 fn the_map_home_lists_the_maps_tags_by_type() {
-    use crate::app::level_tab::LevelTab;
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
@@ -923,8 +918,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
             .collect()
     };
 
-    // Map tags is a tool of the Map home, beside the Outliner; the
-    // Outliner has no switch to a second list.
+    // The scenario scope lives in the sidebar, separate from the Outliner.
     assert!(h.scene.find("###level-sidebar-0").is_err());
     app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
@@ -934,8 +928,10 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
     assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
 
-    // Path words open every group with a match.
-    app.frame.map_tags.text = "test".into();
+    // The search has the keyboard. Type into its live input buffer so
+    // ImGui and the filters see the same words.
+    h.step(&mut app, &Step::Type("test".into())).unwrap();
+    assert_eq!(app.frame.map_tags.text, "test");
     h.frames(&mut app, 3).unwrap();
     let mut shown = rows(&h);
     shown.sort();
@@ -946,7 +942,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(rows(&h), ["blaster"]);
     h.step(&mut app, &click("###sidebar-tags-type-all")).unwrap();
     assert!(app.frame.map_tags.classes.is_empty());
-    app.frame.map_tags.text.clear();
+    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
 
     // A placement selected in the view opens and marks its tag's group.
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
@@ -968,26 +964,23 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
 
-    // A click edits the tag under the list, beside the World: no tab
-    // opens and the page in front stays.
-    app.frame.map_tags.text = "blaster".into();
+    // A click previews the tag in the editor beside the World.
+    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
+    h.step(&mut app, &Step::Type("blaster".into())).unwrap();
     h.frames(&mut app, 2).unwrap();
-    let before = app.front_doc();
     h.step(&mut app, &click(&row)).unwrap();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
-    assert_eq!(app.front_doc(), before, "a click changes no page");
-    assert!(!app.tabs().iter().any(|t| t.doc == weap), "a click opens no tab");
+    assert_eq!(app.front_doc(), Some(weap));
+    assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview));
     assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
-    assert!(h.scene.find("##sidebar-tag-edit-close").is_ok(), "the tag's editor is under the list");
-    assert!(h.scene.find("win:##map-tags-form").is_ok(), "its fields scroll on their own");
+    assert!(rect(&h, "viewport").is_some() && rect(&h, "bench-head").is_some());
+    assert!(h.scene.find("win:##map-tags-form").is_err(), "only one editor");
     shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
 
-    // Open in a tab gives the tag its whole editor in a kept tab, the
-    // package chip in its head (where its edits apply is the Save
-    // receipt's, not the chip's).
-    app.frame.map_tags.text.clear();
-    h.step(&mut app, &click("##sidebar-tag-edit-tab")).unwrap();
+    // Open in a tab keeps the same preview and its package chip.
+    h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
+    h.step(&mut app, &click("Open in a tab")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
@@ -998,17 +991,20 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert_eq!(words, "Package: Unsorted", "the chip names the package alone");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
-    // Back at the level, another tag picked takes the editor's place, and
-    // still no tab opens for it (the words open its group).
-    app.frame.chain.restore(app.scenario_link());
-    app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
-    app.frame.map_tags.text = "kit".into();
+    // The next preview leaves the kept tag in the strip.
+    app.open_page("world").unwrap();
+    h.frames(&mut app, 3).unwrap();
+    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
+    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
+    h.step(&mut app, &Step::Type("kit".into())).unwrap();
     h.frames(&mut app, 3).unwrap();
     let kit = crate::app::shell_tests::kit_id();
     h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.tags.selected, Some(kit));
-    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit)), "the kit is edited beside the World");
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+    assert!(app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit) && t.preview));
+    assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview));
     shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
 }
 
