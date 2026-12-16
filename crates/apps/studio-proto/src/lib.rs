@@ -215,6 +215,9 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
+    // The Changes page (docs/apps/studio/changes-page.md; api/changes.rs).
+    pub const CHANGE_ROWS: &str = "change.rows";
+    pub const CHANGE_MOVE: &str = "change.move";
     // The Problems panel (docs/apps/studio/studio-redesign.md; api/problems.rs).
     pub const PROBLEMS_LIST: &str = "problems.list";
     // The tag workspace (docs/tools/workspace/tag-workspace.md, "Interfaces";

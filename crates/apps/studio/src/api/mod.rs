@@ -36,6 +36,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod changes;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod structure;
@@ -572,6 +573,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","by":"integer"}"#,
         r#"{"order":"[string]","loaded":"[string]","left_out":"[{package,why}]","effect":"{live,reload,maps}"}"#,
         r#"{"id":"kit-test","by":-1}"#,
+    ),
+    def(
+        m::CHANGE_ROWS,
+        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        r#"{"package?":"string"}"#,
+        r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
+        r#"{"package":"scratch"}"#,
+    ),
+    def(
+        m::CHANGE_MOVE,
+        "Move rows (`change.rows`' row ids) from one local package to another, `to`, or to a package made from `new_name`: a patch's lines are filed in the other package as Save files a draft, an item moves whole with its files. A row that cannot move stays with why in `left`; the rest move. Both packages say the move in the Log",
+        r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
+        r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
+        r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -1504,6 +1519,7 @@ impl Api {
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
+            "change" => changes::call(app, method, &p),
             "problems" => problems::call(app, method, &p),
             "tag" if matches!(method, m::TAG_NEW_FROM | m::TAG_TAKE) => patches::bring(app, method, &p),
             "tag" => tags::call(app, method, &p),

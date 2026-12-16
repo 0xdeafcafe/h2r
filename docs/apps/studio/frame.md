@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
-| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the unsaved documents and drafts Quit asks about, each with Review; the package's patches; the edits not yet in the game; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Game sync (what the running game has and waits for, and one line to the [Changes page](changes-page.md) while anything is unsaved; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
 ## The window
 
@@ -44,7 +44,7 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | Wind y ▬▬▬▬▬▬▬○▬▬                   |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Console   Problems   Jobs   Pending edits   Review                                                  |
+ | Console   Problems   Jobs   Game sync       Review                                                  |
  +---------------------------------------------------------------------------+
 ```
 
@@ -99,7 +99,7 @@ counts from `app/changes.rs`):
 | `• <k> unsaved` | The edits Quit asks about. The tooltip says where they go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
 | Menu rows | The working package (marked), **Unsorted**, the five packages written last, each with `<n> changes · v<release>` |
-| **All packages…**, **Open Changes** | The Packages page: every package, the stack, switches and load order |
+| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, and the stack with its switches and load order |
 | **New package…** | Names a package and makes it the working one |
 | **Save to ›** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
@@ -388,7 +388,7 @@ presets.
 | Tags (the tag tree)         ||| I | side: the Inspector |
 |                             ||| L | or a World tool     |
 +-----------------------------+-+--+---------------------+
-| drawer: Console, Problems, Jobs, Pending edits, Review  |
+| drawer: Console, Problems, Jobs, Game sync, Review      |
 +---------------------------------------------------------+
 | drawer row: the five tabs, the status                   |
 +---------------------------------------------------------+
@@ -398,7 +398,7 @@ presets.
 |---|---|---|
 | Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
-| Drawer | one of Console, Problems, Jobs, Pending edits and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
+| Drawer | one of Console, Problems, Jobs, Game sync and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
 No region draws a tab strip of its own: no `##dock-strip-*` window exists,
 over the World or over the Tags home. A region with nothing to show now (no

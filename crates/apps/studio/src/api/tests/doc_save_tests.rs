@@ -77,13 +77,13 @@ fn the_baked_smg_pose_opens_offline_and_saves_as_a_package_item() {
     assert!(!app.doc_dirty(doc));
     app.dispatch(Action::RedoDoc(doc));
 
+    // With no package chosen the save goes to Unsorted; nothing asks.
     app.dispatch(app.doc_save_action(doc).unwrap());
-    app.dispatch(Action::ChooseEditTarget(EditChoice::New("Pose Work".into())));
     let id = app.doc_id(doc);
-    assert_eq!(id, "item:pose-work:0");
+    assert_eq!(id, "item:scratch:0");
     assert!(!app.doc_dirty(doc));
 
-    let dir = t.path("data/packages/pose-work");
+    let dir = t.path("data/packages/scratch");
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     let item = &loaded.package.manifest.items[0];
     assert_eq!(item.kind, Kind::VrGrip);

@@ -337,7 +337,7 @@ shows a home, opens or closes the drawer, or picks the Scenario home's tool
 |---|---|
 | `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
 | `level_tab` | The tool's id or its label: `outliner`, `tags` (Scenario tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Pending edits) or `review` opens the drawer and leaves Home. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer and leaves Home. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -590,6 +590,17 @@ refusals and checks, including those that cannot run yet. Code: `api/stage.rs`.
 `package.check`, `package.diff`, `package.build`, `package.play` and
 `package.export` check, build and deliver content. Built-in packages are
 read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
+
+## Changes
+
+The Changes page's Now tab without the window
+([changes-page.md](../changes-page.md), `api/changes.rs`). A row is a
+patch (`p-0001`) or an item no patch lowers to (`item:<source>`).
+
+| Method | Params | Result |
+|---|---|---|
+| `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
+| `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
 
 ## Problems
 

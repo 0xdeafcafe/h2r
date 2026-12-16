@@ -4,9 +4,9 @@
 //! applies to (drawn in the warning colour when it is one level only), a
 //! maps picker that rescopes it, **Revert** and its on/off switch. The
 //! picker's counts (variants, skips, maps that lack the tag) are computed
-//! before a scope is chosen (`App::picker_rows`). Drawn at the top of the
-//! Patches window (`ui::play`), under [`unsaved`]: the unsaved documents
-//! and drafts, the list Quit asks about, each with Review.
+//! before a scope is chosen (`App::picker_rows`). Drawn folded under a tag's
+//! Changes lens (`ui/frame.rs`); the Changes page lists every package's
+//! rows (`ui/changes_page.rs`).
 use crate::ui::controls;
 use ::workspace::patches;
 use content::package::Maps;
@@ -23,35 +23,6 @@ enum Ask {
     Toggle(String, bool),
     Revert(String),
     Rescope(String, Maps),
-}
-
-/// The unsaved documents and drafts, the one list Quit asks about
-/// (`App::unsaved_rows`), each a drawer row with **Review**, which goes to
-/// it (as a click on the row does). Whether it drew any.
-pub(super) fn unsaved(ui: &Ui, app: &mut App) -> bool {
-    let rows = app.unsaved_rows();
-    if rows.is_empty() {
-        return false;
-    }
-    drawer::section(ui, "Unsaved: Quit asks about these", Some(rows.len()));
-    let mut review = None;
-    let review_w = theme::action_width(ui, "Review###unsaved-review", ButtonKind::Ghost);
-    for (i, (edit, label)) in rows.iter().enumerate() {
-        let _id = ui.push_id(i);
-        let hit = drawer::Row::new("##unsaved-row", label)
-            .glyph(theme::icon::SAVE, theme::WARN)
-            .trailing(drawer::trailing_width(&[review_w]))
-            .draw(ui);
-        hit.trailing(ui);
-        if controls::ghost(ui, "Review", "unsaved-review") || hit.clicked {
-            review = Some(edit.clone());
-        }
-        hit.end(ui);
-    }
-    if let Some(edit) = review {
-        app.review_pending(&edit);
-    }
-    true
 }
 
 /// The write target's patches, under a section head naming the package,

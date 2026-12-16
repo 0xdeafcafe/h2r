@@ -206,38 +206,24 @@ pub(super) fn draw(
     import_dialog(ui, app);
 }
 
-/// The Packages bench: the kit's header (one **Packages** heading, what the
-/// stack reaches and where edits go under it, and its commands in one
-/// wrapping group), then the stack with its switches and order and what
-/// each package overrides.
-pub(super) fn stack_screen(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
-    let target = app.edit_target();
-    let writes = crate::app::patch_store::package_label(target.as_deref().unwrap_or(crate::app::patch_store::SCRATCH));
-    let path = format!("Every map, every level, the game \u{b7} saves go to {writes}");
-    let commands = [
-        controls::HeadAction { text: "Import\u{2026}", id: "packages-import", kind: theme::ButtonKind::Secondary, off: None },
-        controls::HeadAction { text: "New package\u{2026}", id: "packages-new", kind: theme::ButtonKind::Secondary, off: None },
-    ];
-    let mut ask = match controls::page_header(ui, &controls::PageHead {
-        glyph: (icon::PACKAGE, theme::DIM),
-        title: "Packages",
-        kind: "",
-        path: &path,
-        write: None,
-        actions: &commands,
-    }) {
-        Some(0) => Some(Ask::Import),
-        Some(1) => Some(Ask::NewPackage),
-        _ => None,
-    };
+/// The Changes page's **Stack** tab (`ui/changes_page.rs`): every package
+/// in load order with its switch, Up, Down and Export, and what each
+/// overrides.
+pub(super) fn stack_body(ui: &Ui, app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
+    let mut ask = None;
     stack(ui, app, &mut ask);
     if let Some(ask) = ask {
         run(app, ask, dialogs, actions);
     }
-    ui.text_disabled("Tick a package or a patch: the maps it names rebuild; the game takes it live or asks to reload.");
+    ui.text_disabled("Tick a package: the maps it names rebuild; the game takes it live or asks to reload.");
 }
 
-/// The stack's rows in the open popup.
+/// The Changes page's **Import…**: pick a `.h2pkg` and show its preflight.
+pub(super) fn ask_import(app: &mut App, dialogs: bool, actions: &mut Vec<Action>) {
+    run(app, Ask::Import, dialogs, actions);
+}
+
+/// The stack's rows.
 fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
     let rows = app.package_stack();
     let overrides = app.stack_overrides();

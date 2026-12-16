@@ -535,6 +535,14 @@ impl App {
     /// when a package was written since.
     pub fn patch_view(&mut self) -> PatchView {
         let pkg = self.patch_package(None);
+        self.patch_view_of(&pkg)
+    }
+
+    /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
+    /// Changes page's package list (`ui/changes_page.rs`): read again only
+    /// when a package was written since or another package is asked for.
+    pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
+        let pkg = pkg.to_owned();
         let rev = self.package_sets.rev();
         if let Some((r, v)) = &self.patch_state.rows
             && *r == rev
@@ -576,7 +584,9 @@ impl App {
                 }
             }
         }
-        self.patch_state.shown = view.rows.len();
+        if pkg == self.patch_package(None) {
+            self.patch_state.shown = view.rows.len();
+        }
         self.patch_state.rows = Some((rev, view.clone()));
         view
     }

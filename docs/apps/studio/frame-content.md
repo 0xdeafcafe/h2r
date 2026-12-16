@@ -137,7 +137,7 @@ show the same glyph and count.
 | Console | **Log** with **Debug** and one Copy; beside it Terminal, Agent and Director as the pane's title tabs | the app log's rows; the view picked, a blank terminal with a hint and its cursor |
 | Problems | the counts, the source filter with each source's rows, **Notes**, the skipped checks, **Check** | findings as rows, a repeated one folded under one row with its occurrences; a job's row adds **Open log**, **Reveal in Finder**, **Copy path** |
 | Jobs | what runs and failed, **Run job…** | the tasks running in Studio under **Running in ick**, then jobs as rows (state glyph, name, state and time, a running one's share along its foot); the picked job's output beside them under its own head: **Log file**, **Stop**, **Show recent output**, one Copy |
-| Pending edits | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: the unsaved documents and drafts (the list Quit asks about, each with **Review**), the package's patches (the tag, field and change; where it applies; **Maps…**, **Revert**, a switch), what the game already holds, the edits waiting for it by effect |
+| Game sync | what waits for the game, **Send**, **Reload map**, **Respawn now** | the game's settings, then sections of rows: one line while anything is unsaved (`3 unsaved edits → Reach BR`, **Open Changes**), what the game already holds, the edits waiting for it by effect. The unsaved edits and the packages' rows are the [Changes page](changes-page.md)'s |
 | Imports | the converted counts, the game filter, search, **Problems only** | sources and maps; a picked map takes the panel's place under **‹ Maps** with **Open**, **Convert**, **Open log** ([imports.md](imports.md)) |
 | Review | what asks for changes, the state filter with counts | items as rows; the open item beside them |
 
@@ -498,8 +498,8 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| The package chip, `Package: <name> · <n>  • <k> unsaved`: the working package every save goes to (its tooltip adds the ID; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages…** (the Packages bench, `[K]`), **New package…**, **Save to ›** and **Open Changes** ([frame.md](frame.md#the-package-chip)) |
-| Packages bench | the kit's header (`controls::page_header`) is its one title, with no bench head over it: **Packages**, under it what the stack reaches and where saves go, and **Import…** (reads a `.h2pkg`) and **New package…** in one wrapping group. Then the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins) |
+| The package chip, `Package: <name> · <n>  • <k> unsaved`: the working package every save goes to (its tooltip adds the ID; **Unsorted** while none is chosen, as the pages' write chips say it, `patch_store::package_label`: the local package `scratch`, made on the first save; nothing asks first) | the menu lists the working package, **Unsorted**, the five packages written last, **All packages…** (the Changes page, `[K]`), **New package…**, **Save to ›** and **Open Changes** ([frame.md](frame.md#the-package-chip)) |
+| The Changes page | the link page for `pkg:` addresses ([changes-page.md](changes-page.md)): the local packages at the left, then **Now** (the unsaved edits, and the shown package's rows with ticks: **Move to…**, **Revert**, **Turn on**, **Turn off**, **Save all**), **History** and **Against disc** (coming) and **Stack**: the stack in load order, a box per package (`core` and `ui` are always on), Up and Down, Export, and which fields it overrides or is overridden in (the later package wins). Its header holds **Import…** (reads a `.h2pkg`) and **New package…** |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |
 
@@ -507,5 +507,5 @@ A toggle rebuilds only the maps the package's patches reach
 (`App::changed_package`). `package.stack`, `package.move`,
 `package.import.check` and `package.import` do the same without the window;
 see [agent-api-workspace.md](agent-api/agent-api-workspace.md#packages).
-The state is `app/package_stack.rs`; a patch toggle made in the Patches
-window waits the same way (`App::patches_write`).
+The state is `app/package_stack.rs`; a patch toggle made on the Changes
+page waits the same way (`App::patches_write`).

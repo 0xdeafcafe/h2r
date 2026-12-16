@@ -903,7 +903,7 @@ impl App {
 
     /// Runs `action` and answers the lines it logged, each with whether it
     /// is an error: what a caller that saves on someone's behalf (the
-    /// Pending edits list) says back, rather than pointing at the log.
+    /// Changes page's unsaved list) says back, rather than pointing at the log.
     pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
         let before = self.logged;
         self.run(action);

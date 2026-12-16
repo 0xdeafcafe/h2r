@@ -455,6 +455,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             *app = crate::app::tag_tests::app(&t.0).0;
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
+        // Unsorted holds one patch; `br` is where a move takes it.
+        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+            c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
+            let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
+            app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
         m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {

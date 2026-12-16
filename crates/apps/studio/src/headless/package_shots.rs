@@ -1,8 +1,11 @@
-//! The package chip, its menu and the Save receipt's **Applies to** as
-//! pictures (docs/apps/studio/frame.md, "The package chip"), at 1440x900
-//! and 1100x760, one PNG each in `<temp>/studio-package-shots/`:
+//! The package chip, its menu, the Save receipt's **Applies to**
+//! (docs/apps/studio/frame.md, "The package chip") and the Changes page's
+//! Now tab with ticked rows and the Move dialog
+//! (docs/apps/studio/changes-page.md) as pictures, at 1440x900 and
+//! 1100x760, one PNG each in `<temp>/studio-package-shots/`:
 //! `chip-<w>.png`, `chip-menu-<w>.png`, `receipt-<w>.png`,
-//! `receipt-reach-<w>.png`.
+//! `receipt-reach-<w>.png`, `changes-now-<w>.png`, `changes-move-<w>.png`,
+//! `changes-moved-<w>.png`.
 use super::*;
 use crate::app::frame::{Link, Scope};
 use crate::app::tag_changes::SaveReceipt;
@@ -119,7 +122,9 @@ fn the_save_receipt_says_where_the_save_applies() {
         h.frames(&mut app, 3).unwrap();
         let reach = label_of(&h, "###tag-receipt-reach");
         assert!(reach.starts_with("Applies to: this map (example)"), "{w}: {reach}");
-        assert!(h.scene.items.iter().any(|i| i.label.contains("Saved 3 changes to Reach BR")), "{w}: the receipt names the package");
+        // The receipt's lines are text, not items: it names the package as
+        // `App::package_name` does (`receipt_lines`' own test).
+        assert_eq!(app.package_name("reach-br"), "Reach BR", "{w}: the receipt names the package");
         let words = h.studio.tags.drawn.chip.clone().expect("the chip").1;
         assert_eq!(words, "Package: Reach BR", "{w}: the head's chip names the package alone");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-{w}.png"))).unwrap();
@@ -127,5 +132,67 @@ fn the_save_receipt_says_where_the_save_applies() {
         assert!(h.scene.find("tag-reach-all").is_ok(), "{w}: every map is offered");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-reach-{w}.png"))).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+
+/// An app over the patch store's invented tree: Unsorted holds two
+/// patches of one tag and an item, `br` (Reach BR) one; Reach BR is the
+/// working package.
+fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
+    use crate::app::patch_store::tests::{guarded, names, tree};
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    tree(&app.tags_root());
+    app.start_index();
+    app.wait_index();
+    let data = app.data_root();
+    crate::app::package_doc::new(&data, "br", "Reach BR").unwrap();
+    crate::app::package_doc::new(&data, "lockout-night", "Lockout night").unwrap();
+    app.patches_write(crate::app::patch_store::SCRATCH, &[guarded("p-0001", content::package::Maps::default()), guarded("p-0002", names(&["lockout"]))]).unwrap();
+    app.patches_write("br", &[guarded("p-0001", names(&["midship"]))]).unwrap();
+    let dir = data.join("packages").join(crate::app::patch_store::SCRATCH);
+    std::fs::create_dir_all(dir.join("rules")).unwrap();
+    std::fs::write(dir.join("rules/slayer_pro.rules"), "rules slayer_pro {}\n").unwrap();
+    crate::app::package_doc::item_add(&data, crate::app::patch_store::SCRATCH, &serde_json::json!({"kind": "rules", "source": "rules/slayer_pro.rules"}), None).unwrap();
+    crate::app::package_doc::edit_target(&data, Some("br"), false).unwrap();
+    app.packages_changed();
+    app
+}
+
+#[test]
+fn the_changes_page_now_tab_with_ticked_rows_and_the_move_dialog() {
+    use crate::app::changes_rows::RowKey;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let t = crate::app::graph::tests::Temp::new(&format!("changes-page-{w}"));
+        let mut app = changes_app(&t);
+        h.frames(&mut app, 4).unwrap();
+        app.frame.world_beside = Some(false);
+        app.frame.chain.restore(None);
+        app.frame.chain.hop(Link { address: crate::app::graph::Address::Other { kind: "pkg".into(), rest: "br".into() }, lens: String::new(), selection: None, scope: Scope::Everywhere });
+        h.frames(&mut app, 4).unwrap();
+        assert!(h.scene.find("##changes-filter").is_ok(), "{w}: the package list's filter");
+        // Unsorted shown, its tag open, two rows ticked.
+        crate::ui::changes_page::show(crate::app::patch_store::SCRATCH);
+        crate::ui::changes_page::tick(&[RowKey::Patch("p-0002".into()), RowKey::Item("rules/slayer_pro.rules".into())], &[crate::app::patch_store::tests::TAG]);
+        h.frames(&mut app, 4).unwrap();
+        assert!(h.scene.items.iter().any(|i| i.label.contains("##changes-patch")), "{w}: the tag is open");
+        h.screenshot(&mut app, 4, &shots().join(format!("changes-now-{w}.png"))).unwrap();
+        click(&mut h, &mut app, "###changes-move-to");
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.items.iter().any(|i| i.label.contains("###move-go")), "{w}: the Move dialog");
+        h.screenshot(&mut app, 4, &shots().join(format!("changes-move-{w}.png"))).unwrap();
+        click(&mut h, &mut app, "###move-go");
+        h.frames(&mut app, 3).unwrap();
+        let moved = app.patches_read("br").unwrap();
+        assert!(moved.iter().any(|p| p.maps == crate::app::patch_store::tests::names(&["lockout"])), "{w}: the lockout patch moved to Reach BR: {moved:?}");
+        assert_eq!(app.patches_read(crate::app::patch_store::SCRATCH).unwrap().len(), 1, "{w}: and left Unsorted");
+        h.screenshot(&mut app, 4, &shots().join(format!("changes-moved-{w}.png"))).unwrap();
+        crate::ui::changes_page::reset();
     }
 }

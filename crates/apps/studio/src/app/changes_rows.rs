@@ -1,0 +1,414 @@
+//! The Changes page's **Now** tab over one local package
+//! (docs/apps/studio/changes-page.md): its patches by
+//! tag and its items, each a row that can be ticked, and what the ticked
+//! rows can do: **Move to…** another package or a new one, **Revert**, and
+//! on or off. A row is a patch (`p-0001`) or an item no patch lowers to, by
+//! its source.
+//!
+//! A move takes the rows' lines out of one package and files them in the
+//! other as Save files a draft (`workspace::patches::file_draft`), so a
+//! moved field joins the patch the other package already holds for it;
+//! a patch whose op is not `set` or `block` and an item move whole, their
+//! files copied first. The other package is written before the first loses
+//! the rows, and both say it in the Log: `Moved 3 rows to Reach BR`.
+use std::path::Path;
+
+use ::workspace::TagEdit;
+use ::workspace::patches::{self, OpKind, Patch};
+use content::package::Item;
+use serde_json::{Value, json};
+
+use super::package_doc;
+use super::patch_store::PatchRow;
+use crate::App;
+
+/// One row the page can tick.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum RowKey {
+    /// A patch, by its id.
+    Patch(String),
+    /// An item, by its source (its kind where it has none).
+    Item(String),
+}
+
+impl RowKey {
+    /// The key as the API says it: `p-0001`, `item:<source>`.
+    pub fn word(&self) -> String {
+        match self {
+            Self::Patch(id) => id.clone(),
+            Self::Item(source) => format!("item:{source}"),
+        }
+    }
+
+    /// [`Self::word`] read back.
+    pub fn parse(word: &str) -> Self {
+        match word.strip_prefix("item:") {
+            Some(source) => Self::Item(source.to_owned()),
+            None => Self::Patch(word.to_owned()),
+        }
+    }
+}
+
+/// A tag's patches in one package, a group of rows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TagGroup {
+    pub tag: String,
+    pub group: Option<map::FourCC>,
+    /// The tag in words.
+    pub name: String,
+    pub patches: Vec<PatchRow>,
+}
+
+impl TagGroup {
+    /// On while any of its patches is.
+    pub fn on(&self) -> bool {
+        self.patches.iter().any(|p| p.on)
+    }
+
+    /// `4 fields`: its patches' count in the page's words.
+    pub fn count(&self) -> String {
+        super::frame::plural(self.patches.len(), "change", "changes")
+    }
+
+    /// Where its patches apply: one reach, or `several reaches`.
+    pub fn reach(&self) -> String {
+        let first = self.patches.first().map(|p| p.reach.clone()).unwrap_or_default();
+        if self.patches.iter().all(|p| p.reach == first) { first } else { "several reaches".to_owned() }
+    }
+
+    pub fn keys(&self) -> Vec<RowKey> {
+        self.patches.iter().map(|p| RowKey::Patch(p.id.clone())).collect()
+    }
+}
+
+/// An item no patch lowers to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemRow {
+    pub key: RowKey,
+    /// Its kind's word (`rules`, `sound`).
+    pub kind: String,
+    /// Its file, or its tag, in words.
+    pub name: String,
+    /// Where it applies, in words.
+    pub maps: String,
+}
+
+/// What one local package holds, as the Now tab lists it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PackageRows {
+    pub package: String,
+    pub groups: Vec<TagGroup>,
+    pub items: Vec<ItemRow>,
+    pub error: Option<String>,
+}
+
+impl PackageRows {
+    /// Every row's key, in the page's order.
+    pub fn keys(&self) -> Vec<RowKey> {
+        self.groups.iter().flat_map(TagGroup::keys).chain(self.items.iter().map(|i| i.key.clone())).collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty() && self.items.is_empty()
+    }
+}
+
+/// What a move did, for the page, the Log and `change.move`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    pub from: String,
+    pub to: String,
+    /// The rows moved.
+    pub rows: usize,
+    /// The other package's patches the moved lines were filed in.
+    pub patches: Vec<String>,
+    /// Rows left where they were, with why.
+    pub left: Vec<(RowKey, String)>,
+}
+
+impl Moved {
+    pub fn json(&self) -> Value {
+        json!({
+            "from": self.from,
+            "to": self.to,
+            "rows": self.rows,
+            "patches": self.patches,
+            "left": self.left.iter().map(|(k, why)| json!({"row": k.word(), "why": why})).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// An item's key: its source, else its kind.
+fn item_key(item: &Item) -> RowKey {
+    RowKey::Item(item.source.clone().unwrap_or_else(|| kind_word(item)))
+}
+
+fn kind_word(item: &Item) -> String {
+    serde_json::to_value(item.kind).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Package `id`'s folder.
+fn dir_of(data: &Path, id: &str) -> Result<std::path::PathBuf, String> {
+    package_doc::loaded_local(data, id).map(|(_, d)| d).map_err(|e| e.to_string())
+}
+
+/// Copy the files `rels` from package folder `from` to `to`. A file the
+/// other package holds already with other bytes is refused.
+fn copy_files(from: &Path, to: &Path, rels: &[&str]) -> Result<(), String> {
+    for rel in rels {
+        if rel.split(['/', '\\']).any(|part| part == "..") {
+            return Err(format!("{rel:?} is not a path inside the package"));
+        }
+        let src = from.join(rel);
+        let dst = to.join(rel);
+        let bytes = std::fs::read(&src).map_err(|e| format!("{}: {e}", src.display()))?;
+        if let Ok(have) = std::fs::read(&dst) {
+            if have == bytes {
+                continue;
+            }
+            return Err(format!("the other package has another {rel}"));
+        }
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        std::fs::write(&dst, bytes).map_err(|e| format!("{}: {e}", dst.display()))?;
+    }
+    Ok(())
+}
+
+impl App {
+    /// Package `pkg`'s rows: its patches grouped by tag, in the order
+    /// they first appear, then its items no patch lowers to.
+    pub fn package_rows(&mut self, pkg: &str) -> PackageRows {
+        let view = self.patch_view_of(pkg);
+        let mut out = PackageRows { package: pkg.to_owned(), error: view.error.clone(), ..PackageRows::default() };
+        for row in view.rows {
+            match out.groups.iter_mut().find(|g| g.tag == row.tag) {
+                Some(g) => g.patches.push(row),
+                None => out.groups.push(TagGroup { tag: row.tag.clone(), group: row.group, name: row.name.clone(), patches: vec![row] }),
+            }
+        }
+        let data = self.data_root();
+        if let Ok(dir) = dir_of(&data, pkg) {
+            let (list, manifest) = super::changes::read_dir(&dir);
+            for item in manifest.iter().flat_map(|m| m.items.iter()).filter(|i| !patches::is_lowered(&list, i)) {
+                let name = item.source.clone().or_else(|| item.tag.clone()).unwrap_or_else(|| kind_word(item));
+                out.items.push(ItemRow { key: item_key(item), kind: kind_word(item), name, maps: patches::maps_word(&item.maps) });
+            }
+        }
+        out
+    }
+
+    /// Move `rows` of package `from` into package `to` (module docs).
+    pub fn move_rows(&mut self, from: &str, to: &str, rows: &[RowKey]) -> Result<Moved, String> {
+        if from == to {
+            return Err("from and to are the same package".into());
+        }
+        if rows.is_empty() {
+            return Err("tick the rows to move first".into());
+        }
+        let to = self.save_package(Some(to))?;
+        let data = self.data_root();
+        let (src_dir, dst_dir) = (dir_of(&data, from)?, dir_of(&data, &to)?);
+        let mut out = Moved { from: from.to_owned(), to: to.clone(), ..Moved::default() };
+
+        // Patches: filed in the other package, then taken out of this one.
+        let mut theirs = self.patches_read(from)?;
+        let mut mine = self.patches_read(&to)?;
+        let mut gone = Vec::new();
+        for key in rows {
+            let RowKey::Patch(id) = key else { continue };
+            let Some(p) = theirs.iter().find(|p| p.id == *id).cloned() else {
+                out.left.push((key.clone(), format!("{from} has no patch {id}")));
+                continue;
+            };
+            match p.op() {
+                Ok(OpKind::Set | OpKind::Block) => {
+                    let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
+                    let maps = p.maps.clone();
+                    let filed = patches::file_draft(&mut mine, &[e], &[], &|_| false, &|_| maps.clone());
+                    let ids = filed.blocks.into_iter().map(|(_, id)| id).chain(filed.sets.into_iter().map(|(_, _, id)| id));
+                    for id in ids {
+                        if let Some(q) = mine.iter_mut().find(|q| q.id == id) {
+                            q.on = p.on;
+                        }
+                        out.patches.push(id);
+                    }
+                }
+                _ => {
+                    let files: Vec<&str> = p.raw.iter().map(|r| r.source.as_str()).chain(p.new.iter().map(|n| n.source.as_str())).collect();
+                    if let Err(why) = copy_files(&src_dir, &dst_dir, &files) {
+                        out.left.push((key.clone(), why));
+                        continue;
+                    }
+                    let id = patches::next_id(&mine);
+                    out.patches.push(id.clone());
+                    mine.push(Patch { id, ..p.clone() });
+                }
+            }
+            gone.push(p.id.clone());
+        }
+        if !gone.is_empty() {
+            self.patches_write(&to, &mine)?;
+            theirs.retain(|p| !gone.contains(&p.id));
+            self.patches_write(from, &theirs)?;
+        }
+        out.rows += gone.len();
+
+        // Items: their files copied, added to the other package, then
+        // taken out of this one, last first so the indexes hold.
+        let picked: Vec<&RowKey> = rows.iter().filter(|k| matches!(k, RowKey::Item(_))).collect();
+        if !picked.is_empty() {
+            let (list, manifest) = super::changes::read_dir(&src_dir);
+            let manifest = manifest.ok_or_else(|| format!("{from}'s manifest does not read"))?;
+            let mut taken = Vec::new();
+            for key in picked {
+                let found = manifest.items.iter().enumerate().find(|(_, i)| !patches::is_lowered(&list, i) && item_key(i) == *key);
+                let Some((index, item)) = found else {
+                    out.left.push((key.clone(), format!("{from} has no item {}", key.word())));
+                    continue;
+                };
+                let files: Vec<&str> = item.source.iter().map(String::as_str).chain(item.inputs.iter().map(String::as_str)).collect();
+                let added = copy_files(&src_dir, &dst_dir, &files).and_then(|()| {
+                    let value = serde_json::to_value(item).map_err(|e| e.to_string())?;
+                    package_doc::item_add(&data, &to, &value, None).map(|_| ()).map_err(|e| e.to_string())
+                });
+                match added {
+                    Ok(()) => taken.push(index),
+                    Err(why) => out.left.push((key.clone(), why)),
+                }
+            }
+            taken.sort_unstable();
+            for index in taken.iter().rev() {
+                package_doc::item_remove(&data, from, *index).map_err(|e| e.to_string())?;
+            }
+            out.rows += taken.len();
+        }
+        self.packages_changed();
+        if out.rows > 0 {
+            let rows = super::frame::plural(out.rows, "row", "rows");
+            let (a, b) = (self.package_name(from), self.package_name(&to));
+            self.info(format!("{a}: moved {rows} to {b}"));
+            self.info(format!("{b}: moved {rows} from {a}"));
+        }
+        Ok(out)
+    }
+
+    /// Take `rows` out of package `pkg`: a patch leaves its list, an item
+    /// its manifest (its files stay in the folder). How many went.
+    pub fn revert_rows(&mut self, pkg: &str, rows: &[RowKey]) -> Result<usize, String> {
+        let ids: Vec<&String> = rows.iter().filter_map(|k| if let RowKey::Patch(id) = k { Some(id) } else { None }).collect();
+        let mut n = 0;
+        if !ids.is_empty() {
+            self.patches_edit(pkg, |list| {
+                let before = list.len();
+                list.retain(|p| !ids.contains(&&p.id));
+                n += before - list.len();
+                Ok(())
+            })?;
+        }
+        let data = self.data_root();
+        let dir = dir_of(&data, pkg)?;
+        let (list, manifest) = super::changes::read_dir(&dir);
+        if let Some(m) = manifest {
+            let mut drop: Vec<usize> = m
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, i)| !patches::is_lowered(&list, i) && rows.contains(&item_key(i)))
+                .map(|(at, _)| at)
+                .collect();
+            drop.sort_unstable();
+            for at in drop.iter().rev() {
+                package_doc::item_remove(&data, pkg, *at).map_err(|e| e.to_string())?;
+                n += 1;
+            }
+        }
+        self.packages_changed();
+        Ok(n)
+    }
+
+    /// Turn the patches among `rows` of package `pkg` on or off. An item
+    /// has no switch of its own: the package's does.
+    pub fn toggle_rows(&mut self, pkg: &str, rows: &[RowKey], on: bool) -> Result<(), String> {
+        let ids: Vec<&String> = rows.iter().filter_map(|k| if let RowKey::Patch(id) = k { Some(id) } else { None }).collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        self.patches_edit(pkg, |list| {
+            for p in list.iter_mut().filter(|p| ids.contains(&&p.id)) {
+                p.on = on;
+            }
+            Ok(())
+        })
+        .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use content::package::Maps;
+
+    use super::*;
+    use crate::app::graph::tests::Temp;
+    use crate::app::patch_store::SCRATCH;
+    use crate::app::patch_store::tests::{TAG, guarded, names, tree};
+
+    fn app(t: &Temp) -> App {
+        let mut app = App::new();
+        app.set_data_root(t.path("data"));
+        tree(&app.tags_root());
+        app.start_index();
+        app.wait_index();
+        package_doc::new(&app.data_root(), "br", "BR").unwrap();
+        app
+    }
+
+    #[test]
+    fn rows_group_a_packages_patches_by_tag_and_list_its_items() {
+        let t = Temp::new("changes-rows");
+        let mut app = app(&t);
+        app.patches_write(SCRATCH, &[guarded("p-0001", Maps::default()), guarded("p-0002", names(&["lockout"]))]).unwrap();
+        let rows = app.package_rows(SCRATCH);
+        assert_eq!(rows.groups.len(), 1, "{rows:?}");
+        assert_eq!(rows.groups[0].tag, TAG);
+        assert_eq!(rows.groups[0].keys(), [RowKey::Patch("p-0001".into()), RowKey::Patch("p-0002".into())]);
+        assert!(rows.items.is_empty(), "a patch's lowered item is not a row: {:?}", rows.items);
+        assert_eq!(rows.groups[0].reach(), "several reaches");
+        assert_eq!(RowKey::parse("item:rules/a.rules"), RowKey::Item("rules/a.rules".into()));
+        assert_eq!(RowKey::parse(&RowKey::Patch("p-0003".into()).word()), RowKey::Patch("p-0003".into()));
+    }
+
+    #[test]
+    fn a_move_files_the_rows_in_the_other_package_and_takes_them_out_of_this_one() {
+        let t = Temp::new("changes-move");
+        let mut app = app(&t);
+        app.patches_write(SCRATCH, &[guarded("p-0001", Maps::default()), guarded("p-0002", names(&["lockout"]))]).unwrap();
+        let moved = app.move_rows(SCRATCH, "br", &[RowKey::Patch("p-0002".into())]).unwrap();
+        assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+        let left = app.patches_read(SCRATCH).unwrap();
+        assert_eq!(left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0001"]);
+        let there = app.patches_read("br").unwrap();
+        assert_eq!(there.len(), 1);
+        assert_eq!(there[0].maps, names(&["lockout"]), "the move keeps the reach");
+        assert_eq!(there[0].tag, TAG);
+        assert_eq!(moved.json()["to"], "br");
+        // A row the package does not hold is left, with why.
+        let again = app.move_rows(SCRATCH, "br", &[RowKey::Patch("p-0009".into())]).unwrap();
+        assert_eq!(again.rows, 0);
+        assert!(again.left[0].1.contains("no patch p-0009"), "{again:?}");
+        assert!(app.move_rows("br", "br", &[RowKey::Patch("p-0001".into())]).is_err(), "not to itself");
+    }
+
+    #[test]
+    fn revert_and_toggle_act_on_the_ticked_rows_alone() {
+        let t = Temp::new("changes-revert");
+        let mut app = app(&t);
+        app.patches_write("br", &[guarded("p-0001", Maps::default()), guarded("p-0002", names(&["lockout"]))]).unwrap();
+        app.toggle_rows("br", &[RowKey::Patch("p-0001".into())], false).unwrap();
+        let list = app.patches_read("br").unwrap();
+        assert_eq!(list.iter().map(|p| p.on).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(app.revert_rows("br", &[RowKey::Patch("p-0002".into())]).unwrap(), 1);
+        assert_eq!(app.patches_read("br").unwrap().len(), 1);
+    }
+}

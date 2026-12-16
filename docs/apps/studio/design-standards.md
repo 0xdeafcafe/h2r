@@ -412,7 +412,7 @@ height on every page.
 
 ## Drawer panels
 
-The five drawer panels (Console, Problems, Jobs, Pending edits, Review)
+The five drawer panels (Console, Problems, Jobs, Game sync, Review)
 share one shape, built from `ui/controls/drawer.rs`. The Imports page and
 the Outliner's tree use the same head and rows ([frame.md](frame.md#the-outliner)). A panel
 draws a head, then a body of rows under section heads, or its one empty

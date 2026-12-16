@@ -77,6 +77,7 @@ mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
 mod package;
+pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod patches;
