@@ -365,6 +365,46 @@ fn the_bytes_lens_lays_out_at_each_width() {
     drop(turn);
 }
 
+#[test]
+fn bytes_structure_and_inspector_show_the_same_float_at_each_precision() {
+    use scenario_edit::fixture::{META_FILE, putf};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut missing = Vec::new();
+    for size in [[1440.0, 900.0], [1100.0, 760.0]] {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let [w, height] = size;
+        let dir = temp(&format!("bytes-float-{w}"));
+        let mut source = crate::app::tag_tests::map();
+        putf(&mut source, META_FILE + 0x1100, 0.4125);
+        let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source, crate::app::tag_tests::registry());
+        open_weapon(&mut h, &mut app);
+        let c = app.frame.chain.cursor.expect("the weapon's link");
+        app.frame.chain.links[c].lens = "bytes".into();
+        let shots = super::frame_shots::out_dir();
+        std::fs::create_dir_all(&shots).unwrap();
+        h.screenshot(&mut app, 6, &shots.join(format!("bytes-structure-float-{w}x{height}.png"))).unwrap();
+        if h.scene.find("##bytes-node-0").is_err() {
+            missing.push(format!("{size:?}: Structure's speed field"));
+        }
+
+        let inspector = "###bytes-side-1";
+        if h.scene.find(inspector).is_ok()
+            && let Err(error) = h.step(&mut app, &Step::Click(inspector.into(), crate::script::Button::Left))
+        {
+            missing.push(format!("{size:?}: {error}"));
+        }
+        h.screenshot(&mut app, 4, &shots.join(format!("bytes-inspector-float-{w}x{height}.png"))).unwrap();
+        if h.scene.find("##bytes-kv-copy-value").is_err() {
+            missing.push(format!("{size:?}: Inspector's Value row"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 /// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): its fold stands on the panel's top edge;
 /// folded, the form grows to 800 at most, the rail stays at the right

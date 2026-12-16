@@ -393,6 +393,29 @@ pub fn value_text(doc: &TagDoc, tag: TagId, node: &Node) -> String {
     }
 }
 
+/// Structure formats floats at their stored precision. Serialising the
+/// `f32` directly gives the shortest round-trip digits, including for arrays.
+pub(crate) fn structure_value_text(doc: &TagDoc, tag: TagId, node: &Node) -> String {
+    if !node.field().is_some_and(|field| matches!(field.kind, Kind::Float { .. })) {
+        return value_text(doc, tag, node);
+    }
+    let Some(bytes) = doc.read(tag, node.address, node.len) else {
+        return "none".into();
+    };
+    let (words, _) = bytes.as_chunks::<4>();
+    let text = if let [word] = words {
+        let value = f32::from_le_bytes(*word);
+        if !value.is_finite() {
+            return "none".into();
+        }
+        serde_json::to_string(&value)
+    } else {
+        let values: Vec<_> = words.iter().copied().map(f32::from_le_bytes).collect();
+        serde_json::to_string(&values)
+    };
+    text.expect("floats serialise to JSON")
+}
+
 fn json_line(v: &Value) -> String {
     match v {
         Value::Null => "none".into(),
