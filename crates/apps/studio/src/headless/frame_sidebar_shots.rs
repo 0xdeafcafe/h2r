@@ -76,6 +76,22 @@ fn get_started_is_a_tab_in_each_state() {
         snap(&mut h, &mut app, &mut found, "get-started-launch");
         assert_eq!(strip(&app), (vec!["home".to_owned()], "home".to_owned()));
         assert!(app.home_front());
+        assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
+        // The wordmark is painted directly, so check the captured pixels
+        // against the first tile's content edge at both sidebar widths.
+        let (rgba, [stride, _]) = h.shot().unwrap();
+        let edge = ["###get-started-open", "###get-started-new"]
+            .map(|id| h.scene.find(id).unwrap().0[0] as usize)
+            .into_iter().min().unwrap();
+        let page = h.scene.find("win:##first-start").unwrap().0;
+        let top = h.scene.find("win:##home-content").unwrap().0[1] as usize;
+        let left = (page[0] as usize..edge + 48).find(|&x| {
+            (top..top + 48).any(|y| {
+                let p = (y * stride as usize + x) * 4;
+                rgba[p..p + 3].iter().all(|&channel| channel > 190)
+            })
+        }).expect("the ick wordmark is visible");
+        assert!((edge..=edge + 4).contains(&left), "wordmark starts at {left}, content at {edge}");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         assert!(app.close_front_page().is_err(), "Get Started stays while it is the only page");
 

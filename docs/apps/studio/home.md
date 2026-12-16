@@ -6,7 +6,7 @@ Switch: `H2_DISC` names the disc folder (its folder when it names a file), else 
 
 ## Get Started
 
-Every ordinary launch opens here, in a tab of the strip (`LinkPage::Home`, key `home`) that stays when a level opens and closes like any page unless it is the only one. The tag library sidebar stands at its left like beside any page; its **Tag library** tile shows the sidebar on Everything (`HomeExit::Repository`) and the page stays in front. A first-time user reaches a level
+Every ordinary launch opens here, in a tab of the strip (`LinkPage::Home`, key `home`) that stays when a level opens and closes like any page unless it is the only one. The [tag library sidebar](frame.md#the-tag-library-sidebar) on the left offers **Set up tag library** when needed. A first-time user reaches a level
 without knowing about tags, packages or scenarios. The page is one
 column, centred, as wide as the work area less 24 pt each side and at
 most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
@@ -40,8 +40,8 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
  ┌[▣] Open level   ›┐ ┌[▣] New scenario ›┐ ┌[▣] Devices      ›┐ ┌[▣] Packages  ›┐
  │Pick a level from │ │Name a scenario,  │ │Build, install and│ │Packages, pat… │
  └──────────────────┘ └──────────────────┘ └──────────────────┘ └───────────────┘
- ┌[▣] Game content ›┐ ┌[▣] Tag library  ›┐ ┌[▣] Games       ›┐
- └──────────────────┘ └──────────────────┘ └──────────────────┘
+ ┌[▣] Game content ›┐ ┌[▣] Games       ›┐
+ └──────────────────┘ └──────────────────┘
 ```
 
 | Part | Does |
@@ -58,7 +58,7 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 | **Continue** | The session the last run left, held, not applied. The hero names the level (its game's name, else the level, package or tool), the source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why. Blockers carry a red glyph, a failed Continue an amber one |
 | Recent levels | The levels last opened (`app::tags_side::resolve`) as a gallery: cards at least 184 pt wide, up to six a row, 12 pt apart, in whole rows only: one row when they fill it, else at most two full rows (`welcome::whole_rows`), never a card alone. **More levels…** (`get-started-more-levels`) at the heading's end opens the level picker. A menu or shared map goes by its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`), on the card and in the picker. Each is a 16:9 picture over its name and `game · file` line, with when it was opened on a pill (**Open now**, and an accent border, for the open level); the tooltip has its description. A level with no picture gets a poster, the one placeholder the Open level picker and the Games page draw too (`welcome::poster`, `poster_of`) |
 | Poster | A designed stand-in, never a lone glyph: a wash from its tone's lit top to its deep foot, a sheen, a ring's arc on its horizon, the level kind's glyph faint at the top right and its name in SemiBold 20 at the foot. The tone is its game and mode (`welcome::POSTER_*`): Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, campaign and multiplayer; slate for anything else |
-| Start | Tiles, at least 184 pt wide, up to seven a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Games** (the Games page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
+| Start | Tiles, at least 184 pt wide, up to six a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Games** (the Games page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
 
 ### Continue
 

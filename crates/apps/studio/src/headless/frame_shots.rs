@@ -847,8 +847,8 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
-    h.step(&mut app, &Step::Click("Tag library###home-repository".into(), Button::Left)).unwrap();
-    // Nothing is selected: the tree, and one line where the fields go.
+    app.open_page("tags").unwrap();
+    assert!(app.home_front(), "opening the sidebar leaves Get Started in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
     let tree = rect(&h, "tag-library").expect("the tree");
