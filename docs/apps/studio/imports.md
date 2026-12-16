@@ -38,7 +38,7 @@ share and the installer's latest line.
 
 The head runs across the page ([Page head](design-standards.md#page-head)):
 **Imports**, then the game filter, search and **Problems only**. The
-converted counts are the stat line under it, so the head holds still as
+converted counts are the stat line under it, exclusive so they add up to the maps (converted, out of date, failed, not converted; an out-of-date map still opens), so the head holds still as
 they change. The running band sits under that.
 
 The maps by group fill the
@@ -62,7 +62,7 @@ never behind a closed group; with no match the list says so and offers
 
 A game with no source and no map has no list, search or switch: the page is
 one empty state with the folder Studio looked in and **Add Halo 3 source…**,
-which picks the disc folder.
+which picks the disc folder. When the folder already holds sources of other games it is not replaced: the state says so and its action is **Show disc folder**, which reveals it in the Finder.
 
 ## The overview
 
@@ -72,15 +72,15 @@ what needs fixing.
 | Part | Shows |
 |---|---|
 | Notice | **Nothing converted yet** while the store holds none of the sources' maps |
-| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and **Convert** (**Update**, **Convert again**) at the right; **Convert** is the primary verb while nothing is converted. While it converts its block says so and its command is off, with the reason |
-| **Needs attention** card | the maps `MapRow::is_problem` names (failed, errors, skipped tags, out of date, not converted): one test for this list, the Problems switch and the counts. Worst first, each a row that picks the map; the first eight, then **Show all** clears the search and turns on **Problems only**. Hidden until a map is converted |
+| **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and its one command at the right, chosen by `source_action` from the installer's own state: **Convert** for a new source, **Update** for an out-of-date one, **Retry** (no map count) when the freshness check failed, **Convert again** (with `force`) for one the installer calls up to date, since it refuses a plain convert. The label, the `force`, the line under the button and the overview and failed-map buttons all read that one state; **Convert** and **Update** are the primary verb. While it converts its block says so and its command is off, with the reason |. A failed conversion adds **Show source**, which reveals the source in the Finder
+| **Needs attention** card | the maps `MapRow::is_problem` names (failed, errors, skipped tags, out of date, not converted): one test for this list, the Problems switch and the counts. Worst first, each a row that picks the map; the first eight, then **Show all N** grows the list in place and **Show fewer** folds it back; it leaves the filter alone, and the search narrows it with the list beside it. It stays visible when every map failed, and hides only when nothing is converted and the only problems are maps still waiting |
 | **Last conversion** card | the converter version, when the last import ended and the gaps across the maps |
 
 The running band is the same for every conversion: a rail and the soft
 accent fill, what converts (**Converting Halo 3 (Xbox 360 disc)**) and its
 share at the right, one bar across the width (a sweep while the share is
-unknown) and under it the map in progress by its title with how many maps the run holds.
-The stat line says **Converting: 37 of 100** and keeps the last
+unknown) and under it **Now:** the map in progress by its title and stem. It counts no maps: the installer's gauge has no stated unit, so only the percentage shows.
+The stat line keeps the last
 run's results as **last run: 12 converted**; the maps of the source show
 the one converting and the rest **In this run** (the installer does not say which finished). A refused command (the last
 refusal, or a failed import) is a red band under it with **Dismiss**.
@@ -97,8 +97,7 @@ converted, else **Convert**.
 
 A map cannot convert alone: the converters work per source. The command
 says what it converts (**Convert disc (14 maps)**, **Update disc**,
-**Convert disc again**) and a line under it says the whole disc converts,
-every map new or out of date.
+**Convert disc again (14 maps)**) and a line under it says what converts: all maps for a source the installer calls up to date, the out-of-date and new ones for **Update**.
 
 A failed map shows a band with what is missing and what to do (the source
 holds no level geometry; the converter could not write a shader) and the
@@ -260,3 +259,7 @@ remembered in the selected data root. The same list and picked-map view
 show the background stage, counts, losses and errors, and offer **Open**
 after completion. The current importer supports E10.
 [Import details](../../games/campaign-evolved/import.md#studio-import)
+
+## Picked map commands
+
+**Open** and **Convert** keep their places on every map; only the emphasis (the primary look goes to Open on a map that opens, else to Convert) and whether Open is enabled change. A failed map adds **Show source**. The header counts maps exclusively: **up to date**, **out of date**, **failed**, **not converted**. A list row for an out-of-date map with errors reads **Out of date · 4 errors**. The running band's **Now:** line matches the job's own source as well as the stem. The Campaign Evolved pickers stay enabled; in a headless draw, pressing one says that pickers open in the window only. The installer reports no per-map progress, so the maps of a running source read **In this run**.

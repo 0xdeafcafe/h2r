@@ -421,6 +421,45 @@ pub mod method {
     pub const SIM_LIGHTS: &str = "sim.lights";
 }
 
+/// The longest request line a game's agent socket reads, its newline
+/// included (1 MiB). A longer one closes the connection
+/// (`crates/extensions/agent/src/server.rs`), so a writer still sending it
+/// sees `Broken pipe`. [`Client::limit_lines`] refuses such a call before
+/// it is written; [`request_line_len`] measures one ahead.
+pub const MAX_REQUEST_LINE: usize = 1 << 20;
+
+/// The bytes the request line for `method` with `params` takes, its
+/// newline included, with the widest id: what [`MAX_REQUEST_LINE`] is
+/// checked against. Counted without building the line.
+pub fn request_line_len(method: &str, params: &Value) -> usize {
+    #[derive(Serialize)]
+    struct Line<'a> {
+        jsonrpc: &'static str,
+        id: u64,
+        method: &'a str,
+        #[serde(skip_serializing_if = "null")]
+        params: &'a Value,
+    }
+    fn null(v: &&Value) -> bool {
+        v.is_null()
+    }
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    let line = Line { jsonrpc: "2.0", id: u64::MAX, method, params };
+    // Writing to a counter cannot fail, and a Value always serialises.
+    let _ = serde_json::to_writer(&mut count, &line);
+    count.0 + 1
+}
+
 /// Error codes. The negative ones are JSON-RPC's own.
 pub mod code {
     pub const PARSE: i64 = -32700;

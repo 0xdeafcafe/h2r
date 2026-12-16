@@ -18,7 +18,9 @@
 //! and adds the start hook ([`FEATURE`]). [`refresh_live`] (from the
 //! variant list's load) asks Live for the player's game types and
 //! their presets' files on a thread of its own (in the browser, a
-//! [`Refresh`] stepped between frames); the next load lists them. With no data root the store
+//! [`Refresh`] stepped between frames). The next load lists them, and
+//! what lands after a load is appended in place at the next screen
+//! request (`community_variants::plan_append`). With no data root the store
 //! is in memory and nothing is ported.
 
 pub mod bundle;
@@ -83,7 +85,8 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     // Halo 2 signs in to Live from the main menu and signs out before it
     // loads the menu again, so the refresh at the variant list's load
     // never finds a player: each player sign-in refreshes too, and the
-    // next load lists what it fetched.
+    // next screen request appends what it fetched to the built-ins
+    // (`community_variants::plan_append`).
     if let Some(h) = &boot.live {
         h.on_sign_in(Arc::new(on_sign_in));
     }

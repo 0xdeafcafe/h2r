@@ -217,6 +217,12 @@ pub mod method {
     pub const PACKAGE_IMPORT: &str = "package.import";
     pub const PACKAGE_PLAY: &str = "package.play";
     pub const PACKAGE_DIFF: &str = "package.diff";
+    // A package's journal: its changes, named, renamed and reverted
+    // (api/changes.rs; docs/tools/workspace/package-journal.md).
+    pub const CHANGE_LIST: &str = "change.list";
+    pub const CHANGE_READ: &str = "change.read";
+    pub const CHANGE_RENAME: &str = "change.rename";
+    pub const CHANGE_REVERT: &str = "change.revert";
     // The Problems panel (docs/apps/studio/studio-redesign.md; api/problems.rs).
     pub const PROBLEMS_LIST: &str = "problems.list";
     // The tag workspace (docs/tools/workspace/tag-workspace.md, "Interfaces";

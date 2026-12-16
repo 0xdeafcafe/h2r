@@ -735,6 +735,17 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
 
+### A link lost to a game that ended
+
+A broken link (`Broken pipe`, a closed socket) is checked against the own
+game before the World says it reconnects (`Play::on_event`, `Event::Lost`):
+
+| The own game | What the World shows |
+|---|---|
+| its process has exited (`Play::reap_child`, asked on the loss, not at the next frame) | the exit, as [above](#when-the-game-exits): its code or signal, the log's last lines and its path |
+| its process runs, and its log says the game in it stopped (`app: guest thread exited: …`, the window kept open with `The game crashed`; `exit::guest_stopped` over the log's last 64 KiB) | the same exit, `The game stopped inside its window (<how>); Studio ended its process`: Studio ends the process, whose game answers nothing. Read on the loss and once a second while the link is down (`Play::look_for_guest_stop`, `exit::GUEST_LOOK_EVERY`); an F5 start again after the line (`play: starting the game again`) is a running game |
+| it runs | `reconnecting`, `Studio's game is still running` |
+
 ### The World's loading and recovery screen
 
 (Also the World's status screen: [Phases](#the-worlds-phases), [Runs and the first failure](#runs-and-the-first-failure).)
@@ -764,7 +775,7 @@ otherwise                       ─> none (the picture, or the idle card)
 |---|---|
 | starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>`. A reload Studio asked for (`Play::reload_why`) is titled `Reloading because you changed <what>…` (`Reloading the level…` with nothing pending), counts from the ask, and carries the not-answering line when the game holds a request ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
-| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up, else `The game may still be running`), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
+| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up and its game not stopped, else `The game may still be running`; the process is asked on the loss itself, [below](#a-link-lost-to-a-game-that-ended)), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
 | waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
 | lost | `The live view was lost`, why, and what is known of the game |
 | stopped | `The live view is stopped`; it stays stopped until **Start live view** |
@@ -884,7 +895,8 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 | `retry_due` | the process ended at rest and its one restart is due |
 | `stopped` | the World was stopped on purpose |
 
-`Broken pipe` is link loss: the phase is `reconnecting`, never `exited`, with one
+`Broken pipe` is link loss: the phase is `reconnecting`, never `exited`,
+while the game runs, with one
 Log line when it starts and one when the link is back (`The live view is
 back`) and no toast. `game.debug.drop_link` drops the link without
 touching the game, so a gate test can walk `live`, `reconnecting`, `live`.
@@ -1402,6 +1414,7 @@ The overlay above is the panel's again when:
 | the host has no window, or draws no marks | the reply is `drawn: false` with a reason other than waiting |
 | the native renderer is off | the frame graph does not run: the game's window draws them over the picture with no depth (the reply is still drawn), so they show through the level |
 | the game refuses the set (an older game that does not know `placements`) | `placements_off`: no markers are sent again to this game, and the set goes again without them |
+| the set with this revision's geometry is a request line over the game's 1 MiB (`agent_proto::MAX_REQUEST_LINE`, measured once a revision by `agent_proto::request_line_len`; `Presence::fit_placements`) | the set goes without them, and the pill menu says how large they are. The game would read 1 MiB, close the connection and drop the link with `Broken pipe` while the set was still being written, then again on each reconnect, which sends the geometry again. A later revision that fits goes to the game |
 
 The game draws the whole level's markers at their full look, so the far
 tiers of the Draft (the counted clusters and dots) are the overlay's only. A
