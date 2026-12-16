@@ -327,7 +327,9 @@ The view is held level for that, and the backdrop pass
 The band is the bright drawn rows within a seventh of the frame's height
 of the view's horizon, in the column and its neighbours; its rim is the
 lowest of them still half as bright. Read only there, a sun or moon
-higher up never colours the ground. The horizon colour is the tag's
+higher up never colours the ground.
+
+The horizon colour is the tag's
 first fog colour, else its fallback lighting colour
 (`HostSky::horizon`), either counted missing when black or near it (no
 channel over 0.05), else a pale haze. The stage's clear never shows.
