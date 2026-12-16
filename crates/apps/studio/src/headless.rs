@@ -1626,12 +1626,11 @@ mod tests {
         let weap_id = window.doc_id(weap);
         h.step(&mut window, &Step::Click(format!("##document-tabs>###document-{weap:?}"), Button::Left)).unwrap();
         assert_eq!(window.front_doc(), Some(weap));
-        // Closing the front document shows the one to its left, the map,
-        // and the window follows it to Level.
+        // Closing the front document shows the most recently used tab left
+        // open, the kit (docs/apps/studio/frame.md, "The front tab closes").
         window.dispatch(Action::CloseDoc(weap));
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
-        assert_eq!(window.front_doc(), Some(Doc::Map));
-        assert_eq!(window.scope(), crate::app::shell::Scope::Level);
+        assert_eq!(window.front_doc(), Some(kit));
 
         let mut api = Api::new();
         let mut call = |app: &mut App, method: &str, p: serde_json::Value| {
@@ -1646,8 +1645,13 @@ mod tests {
         let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
         // `body` is what the last frame drew: only the window draws one.
         assert_eq!(a["body"], "dock");
-        a.as_object_mut().unwrap().remove("body");
-        b.as_object_mut().unwrap().remove("body");
+        // So are the frame's `drawn` and whether it `agrees` with it.
+        for v in [&mut a, &mut b] {
+            v.as_object_mut().unwrap().remove("body");
+            let frame = v["frame"].as_object_mut().unwrap();
+            frame.remove("drawn");
+            frame.remove("agrees");
+        }
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }
