@@ -1,5 +1,5 @@
-//! `fx.render`'s picture (docs/apps/studio/agent-api/agent-api-methods.md,
-//! "`fx.render`"; docs/apps/studio/rich-editors.md, "Effects, particles,
+//! `fx.render`'s picture (docs/apps/studio/agent-api/agent-api-methods-assets.md, "`fx.render`";
+//! docs/apps/studio/rich-editors.md, "Effects, particles,
 //! decals and sky"): the Effect and Particle tabs' **Rendered** stage
 //! without a window. The same steps: the tag read, Studio's particles at
 //! the time ([`plan`]), each `prt3` built as the game builds it

@@ -137,8 +137,8 @@ to a paired game like any field edit.
 ## Interfaces
 
 `tag.bytes` gives an agent what the lens shows
-([agent-api-methods.md](agent-api/agent-api-methods.md), "Bytes and
-reset"); it and the lens share `app::byte_map`.
+([Bytes and reset](agent-api/agent-api-methods-tags.md#bytes-and-reset)).
+The method and the lens share `app::byte_map`.
 
 | Param | What it adds |
 |---|---|
