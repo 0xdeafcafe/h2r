@@ -1,6 +1,7 @@
 //! `h2 rules check|build|run|sim|settings|caps|builtin|lsp|editors`: the rules language's tooling
 //! (docs/formats/rules/rules-engine.md, "Security and usability"). Every command is pure over its
-//! inputs: no game, no disc. The `*_text` functions build what a command
+//! inputs: no game, no disc. `publish` and `unpublish` sign with the local
+//! accounts file, so they run in `h2` (cmd_live::live_rules). The `*_text` functions build what a command
 //! prints, so tests read it without a process.
 
 use std::fmt::Write as _;
@@ -27,6 +28,8 @@ pub(crate) static HELP: Help = Help {
         "h2 rules builtin [NAME]",
         "h2 rules lsp",
         "h2 rules editors [status|install [vscode|zed] [--build]]",
+        "h2 rules publish FILE.rules [--unlisted] [--server URL] [--as GAMERTAG]",
+        "h2 rules unpublish HASH [--server URL] [--as GAMERTAG]",
     ],
     summary: "Check, build, run and simulate game type scripts (.rules), and serve them to editors.",
     commands: &[
@@ -39,6 +42,8 @@ pub(crate) static HELP: Help = Help {
         ("builtin [NAME]", "list the built-in and example scripts, or print one by name, index or key"),
         ("lsp", "serve the Language Server Protocol on stdin and stdout"),
         ("editors", "install the VS Code extension and print the Zed steps (see h2 rules editors --help)"),
+        ("publish FILE", "publish the script with its modules and presets to a Live server (see h2 rules publish --help)"),
+        ("unpublish HASH", "take a game type you published off a Live server"),
     ],
     options: &[
         ("-o, --out <PATH>", "build: the .rir to write (required); sim: write the match as a scenario"),
@@ -88,6 +93,9 @@ pub fn run(words: Vec<String>) -> Result<()> {
         "settings" => settings(&rest),
         "lsp" => crate::rules_lsp::run(),
         "editors" => crate::rules_editors::run(&rest),
+        // They sign with the local accounts file, so `h2` runs them
+        // (cmd_live::live_rules); h2-tools reached directly says so.
+        "publish" | "unpublish" => bail!("`h2 rules {sub}` runs in h2, not h2-tools: run `h2 rules {sub}`"),
         "caps" => {
             print!("{}", caps_text());
             Ok(())
