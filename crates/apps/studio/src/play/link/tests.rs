@@ -159,6 +159,7 @@ fn sparse_control_methods_refuse_before_claiming_or_queueing_a_call() {
             events,
             stop,
             latest: Default::default(),
+            busy: Default::default(),
         });
         play.conn = Conn::Connected;
         play.paused = action != "pause";
@@ -211,6 +212,7 @@ fn the_latest_call_of_a_kind_replaces_one_still_waiting() {
         events,
         stop,
         latest: Latest::default(),
+        busy: Default::default(),
     };
     for n in 0..50 {
         link.call_latest("render.view", json!({ "n": n }), Purpose::Control("camera"));
@@ -219,4 +221,39 @@ fn the_latest_call_of_a_kind_replaces_one_still_waiting() {
     // Fifty camera sends wait as one, the newest, with no ack between.
     assert_eq!(link.latest_waiting(), 2);
     assert_eq!(link.latest.lock().unwrap()[0].params["n"], 49);
+}
+
+/// A request the game holds is the link's `unanswered` until its answer:
+/// what the World's "The game hasn't answered" line reads
+/// (`play::recovery::busy`).
+#[test]
+fn a_request_the_game_holds_is_unanswered_until_it_answers() {
+    let game = fake::Game::start("link-unanswered", "example", SessionKind::Local);
+    let (release, held) = mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    game.agent.add_method("test.hold", agent::Access::Read, move |_| {
+        let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(5));
+        Ok(json!({}))
+    });
+    let link = Link::open(Endpoint::Unix(game.path.clone()), Options::default());
+    link.call("test.hold", Value::Null, Purpose::Other);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let waiting = loop {
+        if let Some((method, waited)) = link.unanswered().filter(|(m, _)| m == "test.hold") {
+            break (method, waited);
+        }
+        assert!(Instant::now() < deadline, "the held request is never reported");
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(waiting.0, "test.hold");
+    release.send(()).unwrap();
+    let answered = loop {
+        match link.next(Duration::from_secs(5)) {
+            Some(Event::Answer { method, .. }) if method == "test.hold" => break true,
+            Some(_) => {}
+            None => break false,
+        }
+    };
+    assert!(answered);
+    assert!(link.unanswered().is_none_or(|(m, _)| m != "test.hold"), "answered: no longer waiting");
 }

@@ -1090,6 +1090,7 @@ impl Play {
     pub(super) fn expire_reload(&mut self, app: &mut App, now: Instant) {
         if self.reload_copy.as_ref().is_some_and(|copy| now >= copy.deadline) {
             self.cancel_reload();
+            self.reload_why = None;
             // Require another identity poll before a write to the current game.
             self.session = None;
             app.error("Play: timed out waiting for the game to load the requested map copy");
@@ -1116,6 +1117,7 @@ impl Play {
                         app.error(format!("Play: {why}"));
                     }
                 } else {
+                    self.reload_why = None;
                     self.feedback.problem(app, format!("map.reload: {why}. Save the map and load it in the game."));
                 }
             }
@@ -1126,6 +1128,7 @@ impl Play {
                     Err(e) => e.to_string(),
                 };
                 self.cancel_reload();
+                self.reload_why = None;
                 self.feedback.problem(app, format!("map.reload: {why}"));
             }
         }
@@ -1157,6 +1160,7 @@ impl Play {
         }
         if route == playtest::Reload::Relaunch {
             let destination = self.destination(app);
+            self.reload_why = Some((reload_what(&app.pairing.pending), Instant::now()));
             return self.relaunch_copy(app, destination, self.live_edits);
         }
         self.require_method(agent_proto::sim::method::MAP_RELOAD)?;
@@ -1181,8 +1185,10 @@ impl Play {
             .map_err(|e| e.to_string())?;
         self.objects.cancel_unsent();
         // The reload's load is not shown: the World keeps Studio's frame
-        // until the reloaded level is up (`world_cut`).
-        self.world_cut.reset();
+        // until the reloaded level is up and, when Studio places the view,
+        // the editor camera is back in it (`world_cut`).
+        self.world_cut.reload(self.places_view(app));
+        self.reload_why = Some((reload_what(&app.pairing.pending), Instant::now()));
         self.reload_copy = Some(ReloadCopy {
             id,
             world: app.session.world_rev(),
@@ -1390,4 +1396,72 @@ mod activation_tests;
 /// metadata edits (`edit.batch`'s `unbacked`, the game's reason).
 pub(super) fn unbacked_text(why: &str) -> String {
     format!("The game took the edit, but its world will not show shader or field edits on this map: {why}")
+}
+
+/// What a reload is for, in words, from the rows Pending holds under
+/// After reload: "sound scenery placements", "w · colors and 2 more". An
+/// empty answer is a reload asked for with nothing pending (Reload level,
+/// a script applied to the test).
+pub(super) fn reload_what(pending: &[Value]) -> String {
+    let mut named: Vec<String> = Vec::new();
+    for row in pending.iter().filter(|r| Effect::is_reload(r)) {
+        let path = row["label"].as_str().or_else(|| row["path"].as_str()).unwrap_or_default();
+        if path.is_empty() {
+            continue;
+        }
+        // A scenario block's row is named by its kind ("SoundScenery").
+        let name = if row["doc"] == "scenario" && path.chars().all(char::is_alphanumeric) {
+            format!("{} placements", words(path))
+        } else {
+            path.to_owned()
+        };
+        if !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    match named.len() {
+        0 => String::new(),
+        1 | 2 => named.join(" and "),
+        n => format!("{}, {} and {} more", named[0], named[1], n - 2),
+    }
+}
+
+/// "SoundScenery" as "sound scenery".
+fn words(camel: &str) -> String {
+    let mut out = String::new();
+    for c in camel.chars() {
+        if c.is_uppercase() && !out.is_empty() {
+            out.push(' ');
+        }
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
+impl Play {
+    /// Whether Studio places the own game's view (`render.view`): the
+    /// editor or free camera, not the Spartan's own.
+    pub(super) fn places_view(&self, app: &App) -> bool {
+        self.own_game()
+            && self.has_method(agent_proto_render::method::RENDER_VIEW)
+            && app.pairing.view.mode() != super::camera::Mode::Player
+    }
+}
+
+#[cfg(test)]
+mod reload_what_tests {
+    use super::*;
+
+    #[test]
+    fn a_reload_is_named_by_what_waits_for_it() {
+        let block = |kind: &str| json!({"doc": "scenario", "path": kind, "effect": "reload"});
+        let field = json!({"doc": "tags", "path": "w · colors (0x40)", "label": "w · colors", "effect": "reload", "class": "shape"});
+        let live = json!({"doc": "tags", "path": "w · speed", "effect": "now"});
+        assert_eq!(reload_what(&[]), "");
+        assert_eq!(reload_what(&[live.clone()]), "", "a live row needs no reload");
+        assert_eq!(reload_what(&[block("SoundScenery"), live]), "sound scenery placements");
+        assert_eq!(reload_what(&[block("Weapons"), field.clone(), block("Weapons")]), "weapons placements and w · colors");
+        let many = [block("Weapons"), field, block("Scenery"), block("Crates")];
+        assert_eq!(reload_what(&many), "weapons placements, w · colors and 2 more");
+    }
 }

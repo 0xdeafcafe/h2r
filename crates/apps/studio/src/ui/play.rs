@@ -1072,6 +1072,10 @@ impl PlayUi {
             return;
         }
         if self.show_engine_picture(app) {
+            // A still picture says why when the game stops answering.
+            if let Some(busy) = &app.pairing.busy {
+                recovery::busy(ui, [x, y, w, h], &busy.line());
+            }
             return;
         }
         let Some(level) = app.session.map_name() else {

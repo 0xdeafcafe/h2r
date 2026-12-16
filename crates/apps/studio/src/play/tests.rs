@@ -2060,3 +2060,43 @@ fn per_event_controls_make_no_console_line() {
     let said: Vec<String> = app.log()[lines..].iter().map(|l| l.status.text().to_string()).collect();
     assert!(!said.iter().any(|l| l.starts_with("game: ") && l != "game: step"), "{said:?}");
 }
+
+/// An edit the game takes only at a load (here an added weapon, on a game
+/// without `world.placement.edit`) reloads the own game's level: the World
+/// says what changed while it reloads, and the editor camera is placed in
+/// the reloaded level again before the World shows it, so the view does
+/// not jump to the game's spawn (docs/apps/studio/game-view.md, "No
+/// loading screens", "The World's loading and recovery screen").
+#[test]
+fn a_reload_names_its_edit_and_comes_back_at_the_editor_camera() {
+    let t = Temp::new("reload-eye");
+    let mut app = editor(&t);
+    let mut play = Play::new();
+    let game = super::testing::fake::own_at_rest(&mut play, &mut app, "reload-eye");
+    let views = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = std::sync::Arc::clone(&views);
+    game.agent.add_method("render.view", agent::Access::Act, move |params| {
+        if params.get("reset").is_none() {
+            seen.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(json!({}))
+    });
+    assert!(play.places_view(&app), "at rest Studio places the view");
+    app.session.set_allow_growth(true);
+    let kind = BlockKind::Weapons;
+    app.session.add_entry(kind, None).unwrap();
+    until(&mut play, &mut app, "the level reload", |_, _| {
+        !game.calls(agent_proto::sim::method::MAP_RELOAD).is_empty()
+    });
+    assert_eq!(
+        play.reload_why.as_ref().map(|(what, _)| what.as_str()),
+        Some("weapons placements"),
+        "the World's card names the edit"
+    );
+    let before = views.load(Ordering::Relaxed);
+    until(&mut play, &mut app, "the reloaded level with the editor's eye", |p, _| {
+        p.reload_copy.is_none() && !p.world_cut.waiting() && !p.world_cut.wants_eye()
+    });
+    assert!(views.load(Ordering::Relaxed) > before, "render.view placed again after the reload");
+    assert_eq!(game.calls(agent_proto::sim::method::MAP_RELOAD).len(), 1);
+}

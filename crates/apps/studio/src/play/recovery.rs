@@ -95,6 +95,9 @@ pub struct Starting {
     pub slow: Option<String>,
     /// The load's own progress line, while the level loads.
     pub load: Option<String>,
+    /// A reload Studio asked for, not a first start: what the edit changed
+    /// that the game takes only at a load (`Play::reload_why`).
+    pub reload: Option<String>,
 }
 
 /// The game that ended and was not started again.
@@ -175,6 +178,12 @@ pub struct Inputs<'a> {
     /// A retry asked and not yet started (`Play::retrying`): the last
     /// attempt's reason and how long ago it was asked.
     pub retrying: Option<(&'a str, Duration)>,
+    /// A reload Studio asked for and not yet shown: what the edit changed
+    /// that needs it, and how long ago it was asked.
+    pub reloading: Option<(&'a str, Duration)>,
+    /// The request the game has not answered, and for how long
+    /// (`Link::unanswered`).
+    pub unanswered: Option<(&'a str, Duration)>,
 }
 
 /// What is drawn over the World for `i`.
@@ -240,13 +249,15 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
         } else {
             Step::Picture
         };
-        let elapsed = i.since_spawn.unwrap_or_default();
+        // A reload counts from when it was asked, not from the game's spawn.
+        let elapsed = i.reloading.map_or_else(|| i.since_spawn.unwrap_or_default(), |(_, since)| since);
         return Recovery::Starting(Starting {
             level: i.level.unwrap_or("the level").to_owned(),
             step,
             elapsed,
             slow: (elapsed >= SLOW).then(|| step.waiting_on(i.load.as_deref())),
             load: i.load.clone(),
+            reload: i.reloading.map(|(what, _)| what.to_owned()),
         });
     }
     Recovery::None
@@ -294,6 +305,7 @@ impl Recovery {
     pub fn reason(&self) -> Option<String> {
         match self {
             Recovery::None | Recovery::Stopped => None,
+            Recovery::Starting(Starting { reload: Some(what), .. }) => Some(format!("reloading because you changed {what}")),
             Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")),
             Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Waiting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
             | Recovery::LoadFailed { why } | Recovery::Retrying { why, .. } => Some(why.clone()),
@@ -316,6 +328,7 @@ impl Recovery {
                 "elapsed_ms": ms(&s.elapsed),
                 "slow": s.slow,
                 "load": s.load,
+                "reload": s.reload,
             }),
             Recovery::Restarting { why, restarts, max, backoff, due_in } => json!({
                 "why": why,
@@ -432,6 +445,64 @@ pub fn phase(i: &Inputs<'_>, r: &Recovery) -> Phase {
         // the game has not reached it yet.
         Recovery::None if i.paired => if i.shown { Phase::Live } else { Phase::WaitingForMap },
         _ => r.phase(),
+    }
+}
+
+/// How long a request goes unanswered before the World says the game is
+/// not answering.
+pub const UNANSWERED: Duration = Duration::from_secs(2);
+
+/// The game has left a request unanswered for [`UNANSWERED`] or more: the
+/// World says so over its picture, and why, rather than holding a still
+/// frame with no word (docs/apps/studio/game-view.md, "A slow game is
+/// waited for").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Busy {
+    /// The request it has not answered.
+    pub method: String,
+    pub elapsed: Duration,
+    /// What the game is doing, as far as Studio knows.
+    pub why: String,
+}
+
+impl Busy {
+    /// The line the World draws: "The game hasn't answered for 4 s: it is
+    /// reloading the level because you changed Weapons".
+    pub fn line(&self) -> String {
+        format!("The game hasn't answered for {}: {}", seconds(self.elapsed), self.why)
+    }
+
+    pub fn json(&self) -> Value {
+        json!({"method": self.method, "elapsed_ms": self.elapsed.as_millis() as u64, "why": self.why})
+    }
+}
+
+/// Whether the paired game is not answering, and why.
+pub fn busy(i: &Inputs<'_>) -> Option<Busy> {
+    let (method, elapsed) = i.unanswered.filter(|&(_, d)| d >= UNANSWERED && i.paired)?;
+    let why = if let Some((what, _)) = i.reloading {
+        format!("it is reloading the level because you changed {what}")
+    } else if let Some(load) = &i.load {
+        format!("it is loading the level ({load})")
+    } else {
+        busy_why(method)
+    };
+    Some(Busy { method: method.to_owned(), elapsed, why })
+}
+
+/// What a game that holds `method` unanswered is doing.
+fn busy_why(method: &str) -> String {
+    use agent_proto::{hot, sim};
+    match method {
+        sim::method::MAP_RELOAD => "it is reloading the level".into(),
+        hot::method::EDIT_COLLISION_COMMIT => {
+            "it is rebuilding the level's collision for your edit (a structure activation)".into()
+        }
+        hot::method::EDIT_BATCH | sim::method::PLACEMENT_EDIT => {
+            format!("its game thread has not reached a tick to apply your edit ({method})")
+        }
+        agent_proto::method::STATUS => "it does not answer its status: its game thread may be stalled".into(),
+        _ => format!("it is still working on {method}"),
     }
 }
 
@@ -669,5 +740,53 @@ mod tests {
     fn elapsed_times_read_in_seconds_and_minutes() {
         assert_eq!(seconds(Duration::from_millis(12_400)), "12 s");
         assert_eq!(seconds(Duration::from_secs(125)), "2 min 5 s");
+    }
+
+    #[test]
+    fn a_reload_says_what_changed_and_counts_from_the_ask() {
+        // The game has run for an hour; the reload was asked 3 s ago.
+        let mut i = Inputs {
+            level: Some("ascension"),
+            child: true,
+            paired: true,
+            link: LinkPhase::Connected,
+            since_spawn: Some(Duration::from_secs(3600)),
+            load: Some("40%".into()),
+            reloading: Some(("SoundScenery (placement layout changed)", Duration::from_secs(3))),
+            ..Default::default()
+        };
+        let Recovery::Starting(s) = state(&i) else { panic!("starting") };
+        assert_eq!(s.reload.as_deref(), Some("SoundScenery (placement layout changed)"));
+        assert_eq!((s.step, s.elapsed, s.slow.as_deref()), (Step::Load, Duration::from_secs(3), None), "not slow: 3 s, not an hour");
+        assert_eq!(state(&i).reason().as_deref(), Some("reloading because you changed SoundScenery (placement layout changed)"));
+        assert_eq!(state(&i).json()["reload"], "SoundScenery (placement layout changed)");
+        assert_eq!(phase_of(&i), Phase::WaitingForMap);
+        // Its picture back: nothing is drawn over the World.
+        i.load = None;
+        i.shown = true;
+        assert_eq!(state(&i), Recovery::None);
+    }
+
+    #[test]
+    fn a_request_left_unanswered_says_the_game_is_busy_and_why() {
+        let mut i = Inputs {
+            child: true,
+            paired: true,
+            shown: true,
+            link: LinkPhase::Connected,
+            unanswered: Some(("edit.collision.commit", Duration::from_millis(1500))),
+            ..Default::default()
+        };
+        assert_eq!(busy(&i), None, "under UNANSWERED: no word yet");
+        i.unanswered = Some(("edit.collision.commit", Duration::from_secs(4)));
+        let b = busy(&i).unwrap();
+        assert_eq!(b.line(), "The game hasn't answered for 4 s: it is rebuilding the level's collision for your edit (a structure activation)");
+        assert_eq!(b.json()["method"], "edit.collision.commit");
+        // A reload Studio asked for names the edit that needed it.
+        i.reloading = Some(("Weapons", Duration::from_secs(4)));
+        assert_eq!(busy(&i).unwrap().why, "it is reloading the level because you changed Weapons");
+        // An unpaired game says nothing here: the link states do.
+        i.paired = false;
+        assert_eq!(busy(&i), None);
     }
 }

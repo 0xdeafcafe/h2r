@@ -465,7 +465,7 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
 }
 
 fn starting(ui: &Ui, s: &Starting, compact: bool) {
-    title(ui, theme::TEXT, &format!("Starting the live view of {}", s.level));
+    title(ui, theme::TEXT, &starting_title(s));
     let load = |step: Step| match (step, s.load.as_deref()) {
         (Step::Load, Some(load)) => format!("{} \u{b7} {load}", step.label()),
         _ => step.label().to_owned(),
@@ -498,6 +498,36 @@ fn starting(ui: &Ui, s: &Starting, compact: bool) {
     }
 }
 
+
+/// A first start names its level; a reload names what the edit changed
+/// that the game takes only at a load.
+pub(super) fn starting_title(s: &Starting) -> String {
+    match s.reload.as_deref() {
+        Some("") => "Reloading the level\u{2026}".to_owned(),
+        Some(what) => format!("Reloading because you changed {what}\u{2026}"),
+        None => format!("Starting the live view of {}", s.level),
+    }
+}
+
+/// The game has stopped answering while its picture shows: one line along
+/// the top of the World, over the picture, saying for how long and why
+/// (`play::recovery::busy`), so a still frame is never silent.
+pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
+    let pad = [10.0, 6.0];
+    let text = theme::fit(ui, line, (w - 2.0 * pad[0] - 16.0).max(1.0));
+    let [tw, th] = ui.calc_text_size(&text);
+    let size = [tw + 2.0 * pad[0], th + 2.0 * pad[1]];
+    let at = [(x + (w - size[0]).max(0.0) * 0.5).round(), (y + 8.0).round()];
+    let draw = ui.get_window_draw_list();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::faded(theme::BG, 0.88))
+        .filled(true)
+        .rounding(6.0)
+        .build();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(6.0).build();
+    let text_at = [at[0] + pad[0], at[1] + pad[1]];
+    draw.add_text(text_at, theme::TEXT, &text);
+    controls::record_overlay(&text, text_at, [tw, th]);
+}
 /// What **More** holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum More {
@@ -894,7 +924,7 @@ mod tests {
         assert_eq!(primary(&Recovery::Stopped, Phase::Stopped).map(|o| o.label), Some("Start live view"));
         let due = Recovery::Restarting { why: "x".into(), restarts: 1, max: 1, backoff: Default::default(), due_in: Default::default() };
         assert_eq!(primary(&due, Phase::RetryDue).map(|o| o.label), Some("Restart now"));
-        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None });
+        let start = Recovery::Starting(Starting { level: "a".into(), step: Step::Connect, elapsed: Default::default(), slow: None, load: None, reload: None });
         assert_eq!(primary(&start, Phase::Starting), None);
         assert!(alternatives(Phase::Exited, true).is_empty());
     }
