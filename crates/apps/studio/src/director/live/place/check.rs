@@ -1019,7 +1019,42 @@ mod tests {
             assert_eq!(checks["east_return"], json!(route));
             let walk = checks["max_walk_grade_deg"].as_f64().unwrap();
             assert!((walk - (3.5_f64 / 17.).atan().to_degrees()).abs() < 0.001);
-            assert_eq!(checks["max_grade_deg"].as_f64(), Some(0.), "index {index} {scale:?}: {checks}");
+            // Where the drives are steepest, sampled as `World::path` does:
+            // the step and the point it ends at.
+            let steepest = {
+                let world = World {
+                    cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+                    solids: vec![],
+                    gate: vec![],
+                };
+                let mut worst = (0f32, [0f32; 2]);
+                for line in [&place.waypoints[..], &alt[..]] {
+                    for pair in line.windows(2) {
+                        let [dx, dy] = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
+                        let length = dx.hypot(dy);
+                        let steps = (length * 2.).ceil().max(1.) as usize;
+                        let mut last = None;
+                        for n in 0..=steps {
+                            let t = n as f32 / steps as f32;
+                            let (x, y) = (pair[0][0] + t * dx, pair[0][1] + t * dy);
+                            let z = world.z(x, y).unwrap();
+                            if let Some(old) = last {
+                                let grade = (z - old).abs() * steps as f32 / length;
+                                if grade > worst.0 {
+                                    worst = (grade, [x, y]);
+                                }
+                            }
+                            last = Some(z);
+                        }
+                    }
+                }
+                (worst.0.atan().to_degrees(), worst.1)
+            };
+            assert_eq!(
+                checks["max_grade_deg"].as_f64(),
+                Some(0.),
+                "index {index} {scale:?}: steepest drive step {steepest:?}: {checks}"
+            );
             assert_eq!(route.first(), Some(&place.deck));
             assert_eq!(route.last(), Some(&place.yard));
             assert!(route[1][0] > place.deck[0] + 6.);
