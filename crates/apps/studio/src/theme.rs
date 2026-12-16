@@ -3180,6 +3180,9 @@ pub enum Trail {
     Ellipsis,
 }
 
+/// Left inset and space for the trailing chevron or ellipsis.
+pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
+
 /// A field's value as a button (an enum value, a reference): a combo's
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
@@ -3217,7 +3220,7 @@ fn field_button_inked(
     let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
     let [x, y] = ui.item_rect_min();
     let lead = if glyph.is_some() { 22.0 } else { 0.0 };
-    let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve + lead;
+    let room = if trail == Trail::None { 16.0 } else { FIELD_TRAIL_SPACE } + reserve + lead;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
     // Read only: no face and no trail, the text faint (`ReadOnly`).

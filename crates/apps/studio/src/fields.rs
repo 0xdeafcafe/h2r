@@ -717,6 +717,21 @@ fn size_of(f: &Field) -> sheet::Size {
     }
 }
 
+/// Keep the choice stable as its value changes. An unknown current value
+/// needs room too. Stop measuring once the column is full.
+fn choice_width(values: &[String], shown: &str, room: f32, measure: impl Fn(&str) -> f32) -> f32 {
+    let mut width = measure(shown) + theme::FIELD_TRAIL_SPACE;
+    for (i, name) in values.iter().enumerate() {
+        if width >= room {
+            return room;
+        }
+        if row::is_name(name) {
+            width = width.max(measure(&row::choice_text(values, i as u32)) + theme::FIELD_TRAIL_SPACE);
+        }
+    }
+    width.ceil().min(room)
+}
+
 /// Whether the row is a list with no elements.
 fn empty_list(r: &Row) -> bool {
     matches!(r.field.kind, Kind::Block(_)) && r.list.is_some_and(|l| l.count == 0)
@@ -2074,7 +2089,7 @@ impl Cx<'_, '_> {
             Kind::Float { count, hint } => {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
-            Kind::Enum { bytes, .. } => {
+            Kind::Enum { bytes, values } => {
                 // A value the definition does not name reads `Unknown (7)`,
                 // its bar amber (`row::mark`), kept until it is changed.
                 let summary = r.summary.as_deref().unwrap_or_default();
@@ -2082,7 +2097,11 @@ impl Cx<'_, '_> {
                 let value = le(&b, 0, *bytes as usize);
                 let unset = value == 0 || Some(value as f64) == default || matches!(shown.as_str(), "None" | "Default");
                 let button = if unset { theme::field_button_faint } else { theme::field_button };
-                if button(ui, "choose", &shown, theme::Trail::Chevron, value_width.max(1.0)) {
+                let mut width = value_width.max(1.0);
+                if self.form {
+                    width = choice_width(values, &shown, width, |s| ui.calc_text_size(s)[0]);
+                }
+                if button(ui, "choose", &shown, theme::Trail::Chevron, width) {
                     self.open_picker(r, picker::What::Choice);
                 }
             }
@@ -3255,6 +3274,16 @@ mod tests {
         assert!(st.selected.is_none(), "its element was removed");
         assert_eq!(picked(), None, "a paste needs a new pick");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn choice_fits_the_longest_name_or_unknown_value_up_to_the_column_width() {
+        let names = ["off".into(), "_".into(), "automatic".into()];
+        let width = |shown, room| choice_width(&names, shown, room, |s| s.len() as f32 * 8.0);
+        assert_eq!(width("Off", 280.0), 104.0);
+        assert_eq!(width("Automatic", 280.0), 104.0);
+        assert_eq!(width("Unknown (23)", 280.0), 128.0);
+        assert_eq!(width("Off", 90.0), 90.0);
     }
 
     mod drawn {
