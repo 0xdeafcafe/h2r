@@ -307,7 +307,7 @@ pub type JoinGate =
 /// What `XNetRegisterKey` answers for a join [`JoinGate`] refused
 /// (`WSAEACCES`).
 const JOIN_REFUSED: u32 = 10013;
-/// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_types`],
+/// What [`Hle::joined`], [`Hle::my_game_types`],
 /// [`Hle::fetch_preset_variant`] and [`Hle::players_lacking`] asked the
 /// worker and have no answer to yet (the browser,
 /// [`client::Waits::Poll`]), by what they asked.
@@ -315,11 +315,9 @@ const JOIN_REFUSED: u32 = 10013;
 struct Asks {
     /// The session id refreshed.
     joined: client::Asked<String>,
-    /// The blob's hash.
-    rules_ir: client::Asked<String>,
     game_types: client::Asked<()>,
-    /// The game type's hash and the preset's name.
-    preset_variant: client::Asked<(String, String)>,
+    /// The game type's hash and the preset's name (none: its own variant).
+    preset_variant: client::Asked<(String, Option<String>)>,
     map_variants: client::Asked<()>,
     /// The document's id.
     map_variant_doc: client::Asked<String>,
@@ -862,35 +860,12 @@ impl Hle {
             },
         }
     }
-    /// A rules IR blob by its full SHA-256 (64 lowercase hex digits), from
-    /// `GET /v1/game-types/{hash}/ir` as the first account signed in. Waits at
-    /// most `wait` for the server; call with no guest memory held, it never
-    /// takes guest memory. The blob is as the server sent it: the caller
-    /// checks its hash and verifies it (docs/formats/rules/rules-engine.md, "The
-    /// host runtime"). In the browser it never waits: `Timeout` until a
-    /// later call takes the answer ([`client::Waits::Poll`]).
-    pub fn fetch_rules_ir(
-        &self,
-        hash: &str,
-        wait: std::time::Duration,
-    ) -> Result<Vec<u8>, game_variants::FetchError> {
-        use game_variants::FetchError;
-        if !game_variants::valid_hash(hash) {
-            return Err(FetchError::BadHash(hash.to_owned()));
-        }
-        let answer = self.asks.rules_ir.answer(hash.to_owned(), wait, || self.lock().rules_ir(hash))?;
-        match answer {
-            Some(Ok(client::Reply::RulesIr(r))) => r,
-            Some(Ok(_)) => Err(FetchError::Server("not a rules blob".into())),
-            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
-            None => Err(FetchError::Timeout(wait.as_millis())),
-        }
-    }
     /// The first signed-in account's Live game types with their presets'
     /// names, newest first, from `GET /v1/game-types?author=<xuid>` (its
     /// unlisted ones too: the token names the author). Waits at most
     /// `wait`; never takes guest memory, so call it off the game thread. In
-    /// the browser it never waits, as [`Hle::fetch_rules_ir`].
+    /// the browser it never waits: `Timeout` until a later call takes the
+    /// answer ([`client::Waits::Poll`]).
     pub fn my_game_types(
         &self,
         wait: std::time::Duration,
@@ -905,20 +880,21 @@ impl Hle {
         }
     }
     /// Preset `name` of game type `hash` as a whole `.h2variant` file, from
-    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`, as the server
-    /// sent it: the caller reads and checks it. `NotFound` when the game
-    /// type or the preset is gone. Waits as [`Hle::my_game_types`] does.
+    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`, or with no name
+    /// the game type's own variant (`GET /v1/game-types/{hash}/h2variant`),
+    /// as the server sent it: the caller reads and checks it. `NotFound`
+    /// when the game type or the preset is gone. Waits as [`Hle::my_game_types`] does.
     pub fn fetch_preset_variant(
         &self,
         hash: &str,
-        name: &str,
+        name: Option<&str>,
         wait: std::time::Duration,
     ) -> Result<Vec<u8>, game_variants::FetchError> {
         use game_variants::FetchError;
         if !game_variants::valid_hash(hash) {
             return Err(FetchError::BadHash(hash.to_owned()));
         }
-        let key = (hash.to_owned(), name.to_owned());
+        let key = (hash.to_owned(), name.map(str::to_owned));
         let answer = self
             .asks
             .preset_variant

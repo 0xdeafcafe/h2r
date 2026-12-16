@@ -685,20 +685,12 @@ fn the_game_answers_airborne_and_primed_from_the_chains_bodies() {
     assert_eq!(read(&mut none, "primed", Some(1)), 0, "no step, no bodies");
 }
 
-// ---- scripts from the game-variant store and Live ----
+// ---- scripts from the game-variant store ----
 
 use crate::game_variants::GameScripts;
 use crate::game_variants::store::{Origin, Store as VariantStore};
 
 const POINTS: &str = "rules \"Double Points\" 1\ntype slayer\n\non kill(victim, killer) { if killer != none { score(killer, 2) } }\n";
-
-type Answer = Box<dyn Fn(&str, std::time::Duration) -> Result<Vec<u8>, String> + Send + Sync>;
-
-fn answer(
-    f: impl Fn(&str, std::time::Duration) -> Result<Vec<u8>, String> + Send + Sync + 'static,
-) -> Answer {
-    Box::new(f)
-}
 
 /// A Slayer variant carrying `blob`, as a format 2 bundle.
 fn stored_bundle(blob: Vec<u8>) -> variants::portable::Bundle {
@@ -707,8 +699,8 @@ fn stored_bundle(blob: Vec<u8>) -> variants::portable::Bundle {
     variants::portable::port(&v, None, None, variants::portable::PortScript::Ir(blob)).unwrap()
 }
 
-fn scripts_over(vs: VariantStore, fetch: Answer) -> Arc<GameScripts> {
-    Arc::new(GameScripts::new(Arc::new(Mutex::new(vs)), None, fetch))
+fn scripts_over(vs: VariantStore) -> Arc<GameScripts> {
+    Arc::new(GameScripts::new(Arc::new(Mutex::new(vs))))
 }
 
 /// The runtime as the game composes it (`Runtime::in_game`), over `scripts`.
@@ -726,12 +718,11 @@ fn a_stored_script_runs_with_no_live_client_and_on_system_link() {
     let (blob, id) = (ir.encode(), ir.id());
     let mut vs = VariantStore::in_memory();
     assert_eq!(vs.add(Origin::Imported, stored_bundle(blob.clone())), Ok(true));
-    let scripts = scripts_over(vs, answer(|_, _| panic!("a stored script is never fetched")));
+    let scripts = scripts_over(vs);
     for system_link in [false, true] {
         let store = Local::default();
         let s = composed(&store, &scripts);
         let (m, _) = guest(block(prefix(&id), 0), SLAYER);
-        assert_eq!(crate::rules::feature::to_fetch(&m, &scripts), None);
         let line = s.lock().start(&m, system_link);
         assert!(line.contains("Double Points"), "{line}");
         let state = s.lock().state();
@@ -742,69 +733,20 @@ fn a_stored_script_runs_with_no_live_client_and_on_system_link() {
 }
 
 #[test]
-fn a_script_known_by_its_full_hash_is_fetched_verified_and_run() {
-    let ir = ::rules::compile(POINTS).unwrap();
-    let (blob, id) = (ir.encode(), ir.id());
-    let mut vs = VariantStore::in_memory();
-    vs.know_hash(id);
-    let asked = Arc::new(Mutex::new(Vec::new()));
-    let seen = Arc::clone(&asked);
-    let served = blob.clone();
-    let scripts = scripts_over(
-        vs,
-        answer(move |h, _| {
-            seen.lock().unwrap().push(h.to_owned());
-            Ok(served.clone())
-        }),
-    );
-    let store = Local::default();
-    let s = composed(&store, &scripts);
-    let (m, _) = guest(block(prefix(&id), 0), SLAYER);
-    // The start hook fetches first, with no guest memory held.
-    assert_eq!(crate::rules::feature::to_fetch(&m, &scripts), Some(prefix(&id)));
-    scripts.prefetch(prefix(&id), crate::game_variants::START_WAIT);
-    assert_eq!(*asked.lock().unwrap(), [id.to_string()]);
-    assert_eq!(crate::rules::feature::to_fetch(&m, &scripts), None);
-    s.lock().start(&m, false);
-    let state = s.lock().state();
-    assert!(state.running, "{state:?}");
-    assert_eq!(state.hash, Some(id.to_string()));
-    // Kept: the next start needs no fetch.
-    assert_eq!(scripts.local(prefix(&id)), Some(blob));
-}
-
-#[test]
-fn each_fetch_failure_is_refused_by_name() {
-    let id = ::rules::compile(POINTS).unwrap().id();
-    // A blob that hashes to what its bundle names and does not verify.
+fn a_script_not_on_this_machine_or_that_does_not_verify_is_refused_by_name() {
+    // A blob the store holds that does not verify.
     let junk = vec![0xee; 40];
     let junk_id = Sha256::of(&junk);
-    let cases: Vec<(Sha256, Answer, &str)> = vec![
-        (
-            id,
-            answer(|_, _| Err("the Live server did not answer within 1500 ms".into())),
-            "did not answer within 1500 ms",
-        ),
-        (
-            id,
-            answer(|_, _| Err("the Live server has no such script".into())),
-            "has no such script",
-        ),
-        (id, answer(|_, _| Ok(vec![1, 2, 3])), "hashes to"),
-        (
-            junk_id,
-            answer(move |_, _| Ok(junk.clone())),
-            "the blob does not verify",
-        ),
-    ];
-    for (named, answer, want) in cases {
-        let mut vs = VariantStore::in_memory();
-        vs.know_hash(named);
-        let scripts = scripts_over(vs, answer);
+    let mut vs = VariantStore::in_memory();
+    vs.add_script(junk).unwrap();
+    let scripts = scripts_over(vs);
+    for (p, want) in [
+        (prefix(&junk_id), "the blob does not verify"),
+        ([7; 8], "no game variant on this machine has hash prefix"),
+    ] {
         let store = Local::default();
         let s = composed(&store, &scripts);
-        let (m, _) = guest(block(prefix(&named), 0), SLAYER);
-        scripts.prefetch(prefix(&named), crate::game_variants::START_WAIT);
+        let (m, _) = guest(block(p, 0), SLAYER);
         s.lock().start(&m, false);
         let state = s.lock().state();
         assert!(!state.running);
@@ -812,17 +754,6 @@ fn each_fetch_failure_is_refused_by_name() {
         assert!(why.contains(want), "{want}: {why}");
         assert_eq!(store.bytes(), None);
     }
-    // A prefix no bundle names a full hash for.
-    let scripts = scripts_over(
-        VariantStore::in_memory(),
-        answer(|_, _| panic!("nothing to fetch by")),
-    );
-    let s = composed(&Local::default(), &scripts);
-    let (m, _) = guest(block([7; 8], 0), SLAYER);
-    scripts.prefetch([7; 8], crate::game_variants::START_WAIT);
-    s.lock().start(&m, false);
-    let why = s.lock().state().refused.unwrap();
-    assert!(why.contains("full hash is not known"), "{why}");
 }
 
 #[test]

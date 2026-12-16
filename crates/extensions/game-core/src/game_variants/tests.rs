@@ -116,18 +116,6 @@ fn a_live_folder_holding_another_script_is_not_held_whole() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-#[test]
-fn a_known_hash_is_indexed_without_its_blob() {
-    let blob = ir(3);
-    let h = Sha256::of(&blob);
-    let mut s = Store::in_memory();
-    s.know_hash(h);
-    assert_eq!(s.full_hash(prefix(&h)), Some(h));
-    assert_eq!(s.script(prefix(&h)), None);
-    s.save_script(blob.clone()).unwrap();
-    assert_eq!(s.script(prefix(&h)), Some(blob.as_slice()));
-}
-
 /// A save directory as the game writes one, holding `v`.
 fn write_save(saves: &std::path::Path, dir: &str, v: &GameVariant) -> PathBuf {
     let d = saves.join(dir);
@@ -481,24 +469,32 @@ fn the_live_refresh_keeps_each_game_types_presets_as_last_published() {
             .into_values()
             .map(|f| ((ha.to_string(), "Wrong".to_string()), f)),
     );
+    // A game type with no presets: its own variant, named by its script.
+    let c = ir(7);
+    let hc = Sha256::of(&c);
+    files.insert((hc.to_string(), String::new()), bundle("Bare", 40, Some(c.clone())).canonical().into_bytes());
     let asked = RefCell::new(Vec::new());
-    let fetch = |h: &str, name: &str, _: Duration| {
-        asked.borrow_mut().push(name.to_string());
-        files.get(&(h.to_string(), name.to_string())).cloned().ok_or(FetchError::NotFound)
+    let fetch = |h: &str, name: Option<&str>, _: Duration| {
+        asked.borrow_mut().push(name.unwrap_or("(own)").to_string());
+        files.get(&(h.to_string(), name.unwrap_or("").to_string())).cloned().ok_or(FetchError::NotFound)
     };
     let listed = vec![
         game_type("Tag", &a, 5, &["Pro", "Team Slayer", "Wrong"]),
         // A preset Live no longer has is left out; its game type is kept.
         game_type("Plain", &b, 6, &["Gone"]),
+        game_type("Bare", &c, 7, &[]),
     ];
     super::refresh_from(&s, |_| Ok(listed.clone()), fetch);
-    assert_eq!(*asked.borrow(), ["Pro", "Team Slayer", "Wrong", "Gone"]);
+    assert_eq!(*asked.borrow(), ["Pro", "Team Slayer", "Wrong", "Gone", "(own)"]);
     {
         let s = s.lock().unwrap();
-        assert_eq!(s.entries().len(), 2);
-        assert!(s.entries().iter().all(|e| e.origin == Origin::Live && e.hash == Some(ha)));
+        assert_eq!(s.entries().len(), 3);
+        assert!(s.entries().iter().all(|e| e.origin == Origin::Live));
+        assert_eq!(s.entries().iter().filter(|e| e.hash == Some(ha)).count(), 2);
+        assert!(s.entries().iter().any(|e| e.hash == Some(hc) && e.bundle.name == "Bare"));
         assert_eq!(s.script(prefix(&ha)), Some(a.as_slice()));
         assert_eq!((s.live_position(&ha), s.live_position(&hb)), (Some(5), Some(6)));
+        assert_eq!(s.live_position(&hc), Some(7));
     }
     // Saved as whole format 2 files in the game type's folder: the next
     // boot has them offline.
@@ -507,7 +503,7 @@ fn the_live_refresh_keeps_each_game_types_presets_as_last_published() {
     assert_eq!(back.ir().unwrap().as_deref(), Some(a.as_slice()));
     assert!(root.join(format!("live/{hb}-6")).is_dir());
     let (again, _) = Store::open(&root);
-    assert_eq!(again.entries().len(), 2);
+    assert_eq!(again.entries().len(), 3);
     assert_eq!(again.live_position(&ha), Some(5));
     let s = Mutex::new(again);
 
@@ -515,7 +511,7 @@ fn the_live_refresh_keeps_each_game_types_presets_as_last_published() {
     asked.borrow_mut().clear();
     super::refresh_from(&s, |_| Ok(listed.clone()), fetch);
     assert!(asked.borrow().is_empty());
-    assert_eq!(s.lock().unwrap().entries().len(), 2);
+    assert_eq!(s.lock().unwrap().entries().len(), 3);
 
     // Republished with one preset, the other game type gone from the list:
     // the old folders and their presets leave, the new one takes their place.
@@ -526,6 +522,7 @@ fn the_live_refresh_keeps_each_game_types_presets_as_last_published() {
         assert_eq!(s.entries().len(), 1);
         assert_eq!(s.entries()[0].bundle.name, "Pro");
         assert_eq!((s.live_position(&ha), s.live_position(&hb)), (Some(9), None));
+        assert_eq!(s.live_position(&hc), None);
     }
     assert!(root.join(format!("live/{ha}-9/00-Pro.h2variant")).is_file());
     assert!(!root.join(format!("live/{ha}-5")).exists());
@@ -562,13 +559,13 @@ fn a_stepped_live_refresh_asks_again_until_answered_and_fills_an_in_memory_store
         lists.set(lists.get() + 1);
         if lists.get() < 3 { Err(FetchError::Timeout(0)) } else { Ok(listed.clone()) }
     };
-    let fetch = |h: &str, name: &str, w: Duration| {
+    let fetch = |h: &str, name: Option<&str>, w: Duration| {
         assert!(w.is_zero(), "a step never waits");
         fetches.set(fetches.get() + 1);
         if fetches.get() < 2 {
             Err(FetchError::Timeout(0))
         } else {
-            files.get(&(h.to_string(), name.to_string())).cloned().ok_or(FetchError::NotFound)
+            files.get(&(h.to_string(), name.unwrap_or("").to_string())).cloned().ok_or(FetchError::NotFound)
         }
     };
     let mut r = super::Refresh::default();

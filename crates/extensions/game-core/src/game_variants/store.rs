@@ -221,14 +221,6 @@ impl Store {
         (s, lines)
     }
 
-    /// Indexes a script's full hash by its prefix without its blob, so the
-    /// rules runtime can fetch the blob from Live by it
-    /// ([`super::GameScripts::prefetch`]). A hash the prefix already names
-    /// stays.
-    pub fn know_hash(&mut self, h: Sha256) {
-        self.prefixes.entry(prefix(&h)).or_insert(h);
-    }
-
     pub fn root(&self) -> Option<&Path> {
         self.root.as_deref()
     }
@@ -291,7 +283,7 @@ impl Store {
         Ok(h)
     }
 
-    /// Keeps a fetched blob and writes it to `scripts/<hash>.ir`.
+    /// Keeps a blob (a reloaded script's) and writes it to `scripts/<hash>.ir`.
     pub fn save_script(&mut self, blob: Vec<u8>) -> Result<Sha256, String> {
         let bytes = blob.clone();
         let h = self.add_script(blob)?;
@@ -301,11 +293,6 @@ impl Store {
             std::fs::write(dir.join(format!("{h}.ir")), bytes).map_err(|e| e.to_string())?;
         }
         Ok(h)
-    }
-
-    /// The full hash the store knows for `p`, with or without its blob.
-    pub fn full_hash(&self, p: [u8; 8]) -> Option<Sha256> {
-        self.prefixes.get(&p).copied()
     }
 
     /// The blob whose SHA-256 starts with `p`, when the store has it.

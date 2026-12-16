@@ -12,7 +12,7 @@
 //! - [`suggest`]: the map variants on this machine a bundle may suggest,
 //!   written by [`store::Store::set_maps`];
 //! - [`GameScripts`]: what the rules runtime asks for a blob the binary does
-//!   not have: the store first, then Live by full hash.
+//!   not have: the store's, by hash prefix.
 //!
 //! [`install`] opens the store at boot, ports the saves off the game thread
 //! and adds the start hook ([`FEATURE`]). [`refresh_live`] (from the
@@ -49,9 +49,6 @@ pub const FEATURE: &str = "game-variants";
 pub const LIST_WAIT: Duration = Duration::from_secs(5);
 /// How long one preset's file from Live may take.
 pub const FILE_WAIT: Duration = Duration::from_secs(5);
-/// How long a host's game start waits for a script from Live (as a guest's
-/// start waits for its host's options, `variant_ext::HOST_WAIT`).
-pub const START_WAIT: Duration = Duration::from_millis(1500);
 
 static STORE: OnceLock<Arc<Mutex<Store>>> = OnceLock::new();
 static LIVE: OnceLock<Arc<live_hle::Hle>> = OnceLock::new();
@@ -180,22 +177,24 @@ const POLL_EVERY: Duration = Duration::from_millis(100);
 
 /// [`refresh_live`]'s body over any list and fetch (tests pass fakes):
 /// `list` is the player's game types (`Hle::my_game_types`), `fetch` a
-/// preset's `.h2variant` file by game type hash and preset name
-/// (`Hle::fetch_preset_variant`). Each read waits its budget
+/// preset's `.h2variant` file by game type hash and preset name, or with
+/// no name the game type's own variant (`Hle::fetch_preset_variant`): a
+/// game type with no presets lists as its own variant, named by its
+/// script. Each read waits its budget
 /// ([`LIST_WAIT`], [`FILE_WAIT`]). Never holds the store over a network
 /// wait.
 ///
 /// Once the list is in, the game types it no longer names leave the store
 /// ([`Store::keep_live`]). A game type whose `position` is the one the
 /// store's copy was fetched at is not fetched again; another has each of
-/// its presets fetched and is put whole ([`Store::put_live`]). A preset
-/// Live no longer has (`NotFound`) or whose file does not hold to the
+/// its presets (or its own variant) fetched and is put whole
+/// ([`Store::put_live`]). A file Live no longer has (`NotFound`) or whose file does not hold to the
 /// format is left out; any other failure leaves the game type as the store
 /// had it, for the next refresh to fetch.
 pub fn refresh_from(
     to: &Mutex<Store>,
     list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
-    fetch: impl Fn(&str, &str, Duration) -> Result<Vec<u8>, FetchError>,
+    fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
 ) {
     let mut r = Refresh {
         blocking: true,
@@ -239,7 +238,7 @@ impl Refresh {
         &mut self,
         to: &Mutex<Store>,
         list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
-        fetch: impl Fn(&str, &str, Duration) -> Result<Vec<u8>, FetchError>,
+        fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
     ) -> bool {
         self.run(to, list, fetch)
     }
@@ -248,7 +247,7 @@ impl Refresh {
         &mut self,
         to: &Mutex<Store>,
         list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
-        fetch: impl Fn(&str, &str, Duration) -> Result<Vec<u8>, FetchError>,
+        fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
     ) -> bool {
         if self.types.is_none() {
             match list(self.wait(LIST_WAIT)) {
@@ -266,8 +265,18 @@ impl Refresh {
         }
         while let Some((h, t)) = self.types.as_ref().and_then(|ts| ts.get(self.next)).cloned() {
             let mut whole = true;
-            while let Some(name) = t.presets.get(self.preset) {
-                match fetch(&t.hash, name, self.wait(FILE_WAIT)) {
+            // Each preset, or the game type's own variant when it has none.
+            let names: Vec<Option<String>> = if t.presets.is_empty() {
+                vec![None]
+            } else {
+                t.presets.iter().cloned().map(Some).collect()
+            };
+            while let Some(name) = names.get(self.preset) {
+                let label = match name {
+                    Some(n) => format!("preset {n:?}"),
+                    None => "own variant".to_string(),
+                };
+                match fetch(&t.hash, name.as_deref(), self.wait(FILE_WAIT)) {
                     Err(FetchError::Timeout(_)) if self.waiting(FILE_WAIT) => return false,
                     got => {
                         let got = got.map_err(|why| self.given_up(why, FILE_WAIT));
@@ -276,16 +285,16 @@ impl Refresh {
                             Ok(bytes) => match preset_bundle(&bytes, &h) {
                                 Ok(b) => self.got.push(b),
                                 Err(why) => logging::info!(
-                                    target: "game_variants", "{} preset {name:?} left out: {why}", t.name
+                                    target: "game_variants", "{} {label} left out: {why}", t.name
                                 ),
                             },
                             Err(FetchError::NotFound) => logging::info!(
-                                target: "game_variants", "{} preset {name:?} is gone from Live", t.name
+                                target: "game_variants", "{} {label} is gone from Live", t.name
                             ),
                             Err(why) => {
                                 logging::info!(
                                     target: "game_variants",
-                                    "{} preset {name:?}: {why}; the game type is fetched again next time",
+                                    "{} {label}: {why}; the game type is fetched again next time",
                                     t.name
                                 );
                                 whole = false;
@@ -373,45 +382,21 @@ fn preset_bundle(bytes: &[u8], h: &Sha256) -> Result<bundle::Bundle, String> {
 }
 
 /// The blobs the rules runtime can have that are not built in: the
-/// store's, then Live's by the full hash the store names for the record's
-/// prefix ([`Store::know_hash`]). The Live fetch is made with
-/// no guest memory held ([`GameScripts::prefetch`], from the start hook
-/// before the runtime starts); the runtime only reads its outcome
-/// ([`GameScripts::fetched`]), so its start never waits on the network.
+/// store's, by the record's hash prefix. A game variant carries its
+/// script (an imported file, a Live preset, a ported save), so the store
+/// holds the blob of every variant it lists; nothing is fetched by hash.
 pub struct GameScripts {
     pub store: Arc<Mutex<Store>>,
-    pub hle: Option<Arc<live_hle::Hle>>,
-    /// The last prefetch: its prefix and why it has no blob.
-    last: Mutex<Option<([u8; 8], String)>>,
-    /// The fetch (tests pass a fake).
-    fetch: Box<dyn Fn(&str, Duration) -> Result<Vec<u8>, String> + Send + Sync>,
 }
 
 impl GameScripts {
-    /// Over the run's store and Live client.
-    pub fn in_game(hle: Option<Arc<live_hle::Hle>>) -> Self {
-        let h = hle.clone();
-        Self::new(
-            store(),
-            hle,
-            Box::new(move |hash: &str, wait: Duration| match &h {
-                Some(h) => h.fetch_rules_ir(hash, wait).map_err(|e| e.to_string()),
-                None => Err("this machine has no Live client".into()),
-            }),
-        )
+    /// Over the run's store.
+    pub fn in_game() -> Self {
+        Self::new(store())
     }
 
-    pub fn new(
-        store: Arc<Mutex<Store>>,
-        hle: Option<Arc<live_hle::Hle>>,
-        fetch: Box<dyn Fn(&str, Duration) -> Result<Vec<u8>, String> + Send + Sync>,
-    ) -> Self {
-        Self {
-            store,
-            hle,
-            last: Mutex::new(None),
-            fetch,
-        }
+    pub fn new(store: Arc<Mutex<Store>>) -> Self {
+        Self { store }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Store> {
@@ -423,54 +408,15 @@ impl GameScripts {
         self.lock().script(prefix).map(<[u8]>::to_vec)
     }
 
-    /// Fetches the blob for `prefix` from Live into the store, waiting at
-    /// most `wait`, unless the store has it. Call with no guest memory
-    /// held. A failure is kept, by name, for [`GameScripts::fetched`].
-    pub fn prefetch(&self, prefix: [u8; 8], wait: Duration) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if self.local(prefix).is_some() {
-            return;
-        }
-        let why = match self.fetch_into_store(prefix, wait) {
-            Ok(()) => return,
-            Err(why) => why,
-        };
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((prefix, why));
-    }
-
-    fn fetch_into_store(&self, prefix: [u8; 8], wait: Duration) -> Result<(), String> {
-        let hash = self.lock().full_hash(prefix).ok_or_else(|| {
+    /// The runtime's fetch: the store's blob, else why there is none.
+    /// Never waits.
+    pub fn fetched(&self, prefix: [u8; 8]) -> Result<Vec<u8>, String> {
+        self.local(prefix).ok_or_else(|| {
             format!(
-                "no built-in script and no game variant on this machine has hash prefix {}, so its full hash is not known",
+                "no built-in script and no game variant on this machine has hash prefix {}",
                 hex(&prefix)
             )
-        })?;
-        let h = hash.to_string();
-        let blob =
-            (self.fetch)(&h, wait).map_err(|e| format!("fetching script {h} from Live: {e}"))?;
-        let got = Sha256::of(&blob);
-        if got != hash {
-            return Err(format!("the blob Live sent for script {h} hashes to {got}"));
-        }
-        self.lock()
-            .save_script(blob)
-            .map(|_| ())
-            .map_err(|e| format!("keeping script {h}: {e}"))
-    }
-
-    /// The runtime's fetch: the store's blob after a prefetch, else the
-    /// prefetch's refusal. Never waits.
-    pub fn fetched(&self, prefix: [u8; 8]) -> Result<Vec<u8>, String> {
-        if let Some(blob) = self.local(prefix) {
-            return Ok(blob);
-        }
-        match &*self.last.lock().unwrap_or_else(|e| e.into_inner()) {
-            Some((p, why)) if *p == prefix => Err(why.clone()),
-            _ => Err(format!(
-                "no built-in script and no game variant on this machine has hash prefix {}, and this machine did not fetch it (a guest does not)",
-                hex(&prefix)
-            )),
-        }
+        })
     }
 }
 

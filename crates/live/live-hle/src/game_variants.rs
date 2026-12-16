@@ -6,19 +6,16 @@
 //!   (`live_proto::rules::ScriptSummary`), for the custom-game variant list;
 //! - `GET /v1/game-types/{hash}/presets/{name}/h2variant` ([`preset_path`]):
 //!   one preset as a whole `.h2variant` file (the record, the script's IR
-//!   and source, its author);
-//! - `GET /v1/game-types/{hash}/ir` ([`ir_path`]): a rules IR blob by its
-//!   full SHA-256, for a host whose variant names a script it does not have.
+//!   and source, its author), and `GET /v1/game-types/{hash}/h2variant`
+//!   (the same with no name): a game type's own variant, for one with no
+//!   presets.
 //!
 //! Each goes through the Live worker as the first account signed in on this
 //! console, with a `read` token, and the caller waits a bounded time
-//! ([`crate::Hle::my_game_types`], [`crate::Hle::fetch_preset_variant`],
-//! [`crate::Hle::fetch_rules_ir`]). None touches guest memory. Files and
-//! blobs are returned as the server sent them; the caller checks them.
+//! ([`crate::Hle::my_game_types`], [`crate::Hle::fetch_preset_variant`]).
+//! None touches guest memory. Files are returned as the server sent them;
+//! the caller checks them.
 
-/// The largest IR blob the server stores (docs/formats/rules/rules-engine.md,
-/// "Limits"), and so the largest answer read.
-pub const MAX_IR: usize = 64 * 1024;
 /// The largest game type list read.
 pub const MAX_LIST: usize = 1 << 20;
 /// The largest preset file read: its source and modules (at most
@@ -37,17 +34,12 @@ pub enum FetchError {
     Busy,
     #[error("the Live server did not answer within {0} ms")]
     Timeout(u128),
-    #[error("the Live server has no such script")]
+    #[error("the Live server has no such file")]
     NotFound,
     #[error("the Live server refused: {0}")]
     Server(String),
     #[error("{0:?} is not a 64-digit lowercase SHA-256")]
     BadHash(String),
-}
-
-/// `/game-types/{hash}/ir` under the API base.
-pub fn ir_path(hash: &str) -> String {
-    format!("/game-types/{hash}/ir")
 }
 
 /// `/game-types?author={xuid}` under the API base.
@@ -57,8 +49,12 @@ pub fn list_path(xuid: live_proto::Xuid) -> String {
 
 /// `/game-types/{hash}/presets/{name}/h2variant` under the API base, the
 /// name percent-encoded as one path segment (a name may hold spaces;
-/// a dot is escaped too, so no name reads as `.` or `..`).
-pub fn preset_path(hash: &str, name: &str) -> String {
+/// a dot is escaped too, so no name reads as `.` or `..`); with no name,
+/// `/game-types/{hash}/h2variant`, the game type's own variant.
+pub fn preset_path(hash: &str, name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return format!("/game-types/{hash}/h2variant");
+    };
     let mut segment = String::with_capacity(name.len());
     for b in name.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'~') {
@@ -88,19 +84,19 @@ mod tests {
         assert!(valid_hash(&h));
         assert!(!valid_hash(&h.to_uppercase()));
         assert!(!valid_hash("abc"));
-        assert_eq!(ir_path(&h), format!("/game-types/{h}/ir"));
         assert_eq!(
             list_path(live_proto::Xuid(0x9000_0000_0000_0001)),
             "/game-types?author=9000000000000001"
         );
         assert_eq!(
-            preset_path(&h, "Team Slayer"),
+            preset_path(&h, Some("Team Slayer")),
             format!("/game-types/{h}/presets/Team%20Slayer/h2variant")
         );
         assert_eq!(
-            preset_path(&h, "../a/b?c"),
+            preset_path(&h, Some("../a/b?c")),
             format!("/game-types/{h}/presets/%2E%2E%2Fa%2Fb%3Fc/h2variant")
         );
+        assert_eq!(preset_path(&h, None), format!("/game-types/{h}/h2variant"));
     }
 
     #[test]

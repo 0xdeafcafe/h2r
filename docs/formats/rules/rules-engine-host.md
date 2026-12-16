@@ -22,28 +22,20 @@ index (`+0x44`):
 
 | Record | What runs |
 |---|---|
-| mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`), else Live's by the full hash a store bundle names for the prefix (below); a System Link game takes a built-in or the store's, never Live's |
+| mode 2 | the blob whose SHA-256 starts with the record's 8-byte prefix: a compiled-in script (a port or an example of `rules::builtin`, compiled once at first use, `runtime::compiled_in`), else the game-variant store's (source `local`); nothing is fetched by hash, as a game variant carries its script (below) |
 | mode 0 | nothing on the script index (the Forge lobby's record); on any other index a named error: the start's swap moves every record of a type with a built-in onto the script index naming it (`rules::record::move_onto_script_index`), so this record could not, and the game is blocked and ends at its first tick (`Runtime::unscripted`) |
 | mode 1 | nothing from the record: it is on the script index (the start's swap moves it), and the Firefight feature starts the director's VM through `Runtime::start_firefight` (`rules::firefight::FirefightHost`) |
 | any other | refused: "script mode `n` is unknown to this build" |
 
-**Fetching a blob.** A blob that is neither built in nor in the store
-comes from Live, `GET /v1/game-types/{hash}/ir`, by the full 64-digit hash:
-the record carries only the prefix, so the full hash is the one a store
-bundle names for it (a Live variant's bundle names its script by hash).
-The start observer fetches it first, with no guest memory held, only on
-a Live host or a game alone (`feature::to_fetch`,
-`GameScripts::prefetch`), through `Hle::fetch_rules_ir` with a wait of
-`game_variants::START_WAIT` (1.5 s, the wait a guest's start gives its
-host's options). The blob must hash to the full hash; it is then kept in
-the store (`scripts/<hash>.ir`) and the runtime loads it from there, so
-its source reads `local`. The runtime never waits on the network: its
-fetch only reads the prefetch's outcome (`GameScripts::fetched`). Each
-failure refuses the script by name: no bundle names the prefix's full
-hash ("its full hash is not known"), the server's silence ("did not
-answer within 1500 ms"), its 404 ("has no such script"), a blob of
-another hash ("hashes to"), and the load's refusals below. A Live guest
-does not fetch: the host runs the script, and the guest's runtime is
+**A blob not on this machine.** A game variant carries its script: an
+imported file, a Live preset (whose file holds its game type's IR) and
+a ported save each put the blob in the store with the variant
+([Live game variants in the game](#live-game-variants-in-the-game)), so
+the runtime never fetches one by hash. A record whose prefix names no
+built-in and no blob in the store is refused by name ("no built-in
+script and no game variant on this machine has hash prefix ...",
+`GameScripts::fetched`), as are the load's refusals below. A Live guest
+needs no blob: the host runs the script, and the guest's runtime is
 dropped at the authority check.
 
 The blob is loaded (`verify::load`) and refused, by name, when its hash
@@ -514,9 +506,9 @@ game keeps a store of them, `<data>/game-variants`
 | Path | What |
 |---|---|
 | `*.h2variant` | bundles the player put there |
-| `live/<hash>-<position>/*.h2variant` | the presets of the signed-in player's Live game type `<hash>`, as fetched when the list named it by `position` |
+| `live/<hash>-<position>/*.h2variant` | the presets of the signed-in player's Live game type `<hash>` (its own variant when it has none), as fetched when the list named it by `position` |
 | `ported/<key>.h2variant` | saved variants ported by `h2 import` |
-| `scripts/<hash>.ir` | rules blobs fetched from Live, by full hash |
+| `scripts/<hash>.ir` | rules blobs reloaded into a running game (`rules.reload`), by full hash |
 
 The store keeps one entry per bundle id (`Bundle::id`, the SHA-256 of
 the file's canonical form), and its scripts by full hash with an index by
@@ -542,14 +534,14 @@ type's folder is removed at a refresh (`Store::keep_live`).
   | Step | Read (as the first signed-in account) | Store |
   |---|---|---|
   | 1 | `GET /v1/game-types?author=<xuid>` (`Hle::my_game_types`, 5 s): the player's game types, unlisted ones too, each with its `position` and presets' names | game types not listed leave (`Store::keep_live`) |
-  | 2 | for each game type whose `position` is not the one its copy was fetched at, each preset's `GET /v1/game-types/{hash}/presets/{name}/h2variant` (`Hle::fetch_preset_variant`, 5 s each, the name percent-encoded) | the game type's presets put whole (`Store::put_live`) |
+  | 2 | for each game type whose `position` is not the one its copy was fetched at, each preset's `GET /v1/game-types/{hash}/presets/{name}/h2variant`, or for a game type with no presets its own variant's `GET /v1/game-types/{hash}/h2variant` (`Hle::fetch_preset_variant`, 5 s each, the name percent-encoded) | the game type's presets put whole (`Store::put_live`) |
 
-  A preset file is a whole bundle carrying the game type's IR, so the
-  script comes with it. A preset Live no longer has (404) or whose file
-  does not hold to the format is left out; any other failure leaves the
-  game type as the store had it, and the next refresh fetches it again.
-  The next load lists the presets, and a later game, offline or on System
-  Link, finds the script on disk. Offline or signed out, a line says why
+  A preset file (or own variant, named by its script) is a whole bundle
+  carrying the game type's IR, so the script comes with it. A preset Live
+  no longer has (404) or whose file does not hold to the format is left
+  out; any other failure leaves the game type as the store had it, for
+  the next refresh to fetch again. The next load lists the presets, and a
+  later game, offline or on System Link, finds the script on disk; offline or signed out, a line says why
   and the store keeps what it had.
   In the browser the refresh is a `game_variants::Refresh` stepped by a
   `background::every` job, each read asked again at the next step until
@@ -575,8 +567,7 @@ type's folder is removed at a refresh (`Store::keep_live`).
   bundle shows its name and description from the list like any other
   built-in.
 
-The full hash for a prefix comes from the store's bundles, built-ins
-first; the host puts the running blob's full hash on its session
+The host puts the running blob's full hash on its session
 (`Hle::set_session_rules`) as for any script.
 
 The tests (`crates/extensions/game-core/src/game_variants/tests.rs`) cover the
