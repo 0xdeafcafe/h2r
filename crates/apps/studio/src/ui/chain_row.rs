@@ -541,7 +541,7 @@ pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
     }
 }
 
-/// The card of Space on a chip or row (`frame::peek_rows`), under the bar:
+/// The card of Space on a chip or row (`frame::peek_rows`), beside the pointer:
 /// the type's glyph and the name, the path, then its facts as two columns.
 /// It reads the node and moves nothing; Space or Esc closes it, and so do
 /// any click and the pointer reaching another row (`frame::peek_stays`).
@@ -564,7 +564,25 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_NAV_FOCUS;
-    controls::anchored_window(ui, "##studio-peek", controls::Host::main(ui), controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0], flags)
+    // Beside the pointer where Space was pressed (the row or chip peeked),
+    // opening away from the nearer edges; under the bar's left end when
+    // the pointer is not on the window.
+    let main = controls::Host::main(ui);
+    let at = app.frame.peek_at.unwrap_or_else(|| ui.io().mouse_pos());
+    let inside = (0..2).all(|i| at[i].is_finite() && at[i] >= main.pos[i] && at[i] <= main.pos[i] + main.size[i]);
+    let (host, anchor, offset) = if inside {
+        use controls::Anchor as A;
+        let anchor = match frame::peek_corner(at, main.pos, main.size) {
+            (false, false) => A::TopLeft,
+            (true, false) => A::TopRight,
+            (false, true) => A::BottomLeft,
+            (true, true) => A::BottomRight,
+        };
+        (controls::Host::point(at), anchor, [16.0, 16.0])
+    } else {
+        (main, controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0])
+    };
+    controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
             let (glyph, tint) = theme::type_glyph::address(&address);
             ui.text_colored(tint, glyph);

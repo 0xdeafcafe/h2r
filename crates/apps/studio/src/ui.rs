@@ -1109,6 +1109,8 @@ impl Studio {
                             .clone()
                             .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
                     };
+                    // The card opens where the pointer is (`chain_row::peek_card`).
+                    app.frame.peek_at = app.frame.peek.is_some().then(|| ui.io().mouse_pos());
                 }
                 // The chain's own hops; a refusal (nothing behind, nothing
                 // ahead) leaves it where it is.

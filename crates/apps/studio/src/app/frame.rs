@@ -526,6 +526,9 @@ pub struct Frame {
     /// the bar and the strip clear it: what an open peek checks the pointer
     /// against (`peek_stays`).
     pub hovered_before: Option<Address>,
+    /// Where the pointer was when the peek opened: the card stands beside
+    /// it (`peek_corner`).
+    pub peek_at: Option<[f32; 2]>,
     /// What the World is asked to draw (`app::world`).
     pub world: super::world::World,
     /// Map and repository panel positions and visibility.
@@ -1112,7 +1115,14 @@ pub fn peek_title(p: &Value) -> String {
 /// The card draws them as two columns.
 pub fn peek_rows(p: &Value) -> Vec<(&'static str, String)> {
     let s = |k: &str| p[k].as_str().unwrap_or("").to_owned();
-    let mut rows = vec![("Opens in", s("opens_in")), ("In", s("in"))];
+    let mut rows = vec![("Opens in", s("opens_in"))];
+    // Where it is, in words a user reads: no row while the library is not
+    // read yet, and a node no map holds says so.
+    match s("in").as_str() {
+        "" | "reach not read yet" => {}
+        "not in the tree" => rows.push(("In", "no map of the library".to_owned())),
+        place => rows.push(("In", place.to_owned())),
+    }
     if let Some(h) = p["here"].as_object() {
         let holds = match h["holds"].as_bool() {
             Some(true) => "holds it",
@@ -1147,6 +1157,14 @@ pub fn peek_text(p: &Value) -> String {
 /// last frame drew it). The pointer off every row keeps it.
 pub fn peek_stays(peek: &Address, hovered: Option<&Address>, clicked: bool) -> bool {
     !clicked && hovered.is_none_or(|h| h == peek)
+}
+
+/// Which way the peek card opens from the point it stands at (`at`, the
+/// pointer when Space was pressed) inside the area `pos`, `size`: to the
+/// left of it in the right half, above it in the bottom half, so the card
+/// stays on screen. `(left, above)`.
+pub fn peek_corner(at: [f32; 2], pos: [f32; 2], size: [f32; 2]) -> (bool, bool) {
+    (at[0] > pos[0] + size[0] * 0.5, at[1] > pos[1] + size[1] * 0.5)
 }
 
 #[cfg(test)]
