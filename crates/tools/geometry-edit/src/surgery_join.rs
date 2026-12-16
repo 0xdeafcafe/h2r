@@ -137,6 +137,7 @@ fn join(a: &Snipped, fa: FaceId, b: &Snipped, fb: FaceId) -> Result<Snipped, Str
     Ok(Snipped {
         structure: a.structure,
         from: a.from,
+        sources: a.sources.iter().chain(&b.sources).cloned().collect(),
         mesh: Arc::new(mesh),
         placements: a.placements.clone(),
         caps,

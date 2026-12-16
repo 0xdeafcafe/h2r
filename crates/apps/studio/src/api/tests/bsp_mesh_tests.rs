@@ -64,8 +64,8 @@ fn facing_caps(api: &mut Api, app: &mut App) {
     app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
     let ops = json!([{"op":"transform","matrix":[[1,0,0,0],[0,0,-1,0],[0,1,0,0]]}]);
     call(api, app, m::BSP_MESH_OP, json!({"ops":ops}));
-    for _ in 0..2 {
-        call(api, app, m::BSP_MESH_SNIP, json!({"copy":true}));
+    for role in ["stairwell", "gallery"] {
+        call(api, app, m::BSP_MESH_SNIP, json!({"copy":true, "role":role}));
     }
 }
 
@@ -374,13 +374,20 @@ fn an_instance_copy_keeps_the_source_mesh_and_reports_local_bounds() {
     let (mut api, mut app, _) = level(&t);
     down(&mut api, &mut app, 1.0, 1.0, false);
     let before = tree(&mut api, &mut app);
-    let s = call(&mut api, &mut app, m::BSP_MESH_SNIP, json!({"to": "instance", "copy": true}));
+    let invalid = json!({"copy":true, "landmark":true});
+    assert_eq!(code_of(api.call(&mut app, m::BSP_MESH_SNIP, invalid)), code::INVALID_PARAMS);
+    let params = json!({"to":"instance", "copy":true, "role":"canopy tree", "landmark":true});
+    let s = call(&mut api, &mut app, m::BSP_MESH_SNIP, params);
     assert_eq!(s["instance"], json!({"definition": 0, "placement": 0}));
     for key in ["faces", "verts", "selected", "sealed", "collision", "ops"] {
         assert_eq!(s[key], before[key], "{key}");
     }
     let sealed = call(&mut api, &mut app, m::BSP_MESH_SEALED, json!({}));
     let def = &sealed["instances"][0];
+    assert_eq!(def["sources"][0]["role"], "canopy tree");
+    assert_eq!(def["sources"][0]["landmark"], true);
+    assert_eq!(def["sources"][0]["from"], def["from"]);
+    assert_eq!(def["sources"][0]["pivot"], json!([1.0, 2.0, 0.0]));
     assert_eq!(def["faces"], 7);
     assert!(!def["materials"].as_array().unwrap().is_empty());
     for (key, expected) in [("min", [-0.5, -0.5, 0.0]), ("max", [0.5, 0.5, 1.0])] {
@@ -406,6 +413,8 @@ fn joining_two_copies_removes_only_their_caps_and_undo_restores_both() {
     let defs = &sealed["instances"];
     assert_eq!(defs[0]["placements"], json!([]));
     assert_eq!(defs[1]["placements"], json!([]));
+    assert_eq!(defs[2]["sources"][0]["role"], "stairwell");
+    assert_eq!(defs[2]["sources"][1]["role"], "gallery");
     assert_eq!(defs[2]["faces"], 12);
     assert_eq!(defs[2]["caps"], json!([]));
     assert_eq!(defs[2]["crossing"], false, "a solid prop is not a doorway");

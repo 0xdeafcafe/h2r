@@ -94,8 +94,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_MESH_SNIP,
-        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole. With `copy` the source stays intact. Both instance modes require a closed piece with compilable collision. Instances live only in this session. `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. Edits to the structure keep it sealed and rebuild its collision in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
-        r#"{"to?":"instance|structure","translate?":"[x,y,z]","rotate?":"number","copy?":"boolean"}"#,
+        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole. With `copy` the source stays intact. Both instance modes require a closed piece with compilable collision. Give an instance its original role and mark a distinctive landmark with landmark:true. Instances live only in this session. `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. Edits to the structure keep it sealed and rebuild its collision in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
+        r#"{"role?":"string (original function)","landmark?":"boolean","to?":"instance|structure","translate?":"[x,y,z]","rotate?":"number","copy?":"boolean"}"#,
         STATE,
         r#"{"to":"instance"}"#,
     ),
@@ -117,7 +117,7 @@ const METHODS: &[MethodDef] = &[
         m::BSP_MESH_SEALED,
         "BSP surgery's seal checker over the open area's structure (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with local bounds, material slots and placements",
         "{}",
-        r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,faces,bounds:{min,max},materials,crossing,caps:[{center,normal,corners}],placements:[{position,basis,scale}]}]"}"#,
+        r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,sources:[{map,from,pivot,role,landmark}],faces,bounds:{min,max},materials,crossing,caps:[{center,normal,corners}],placements:[{position,basis,scale}]}]"}"#,
         "{}",
     ),
     def(
@@ -227,8 +227,12 @@ fn sealed(app: &App) -> Result<Value, RpcError> {
                 "center": d.mesh.face_center(f), "normal": d.mesh.face_normal(f), "corners": d.mesh.face_verts(f).len(),
             })).collect();
             let materials: std::collections::BTreeSet<_> = d.mesh.face_ids().map(|f| d.mesh.face_material(f)).collect();
+            let sources: Vec<_> = d.sources.iter().map(|s| json!({
+                "map": app.session.map_name(), "from": s.from.id(), "pivot": s.pivot,
+                "role": s.role, "landmark": s.landmark,
+            })).collect();
             json!({
-                "definition": i, "from": d.from.id(), "faces": d.mesh.face_count(),
+                "sources": sources, "definition": i, "from": d.from.id(), "faces": d.mesh.face_count(),
                 "bounds": {"min": min, "max": max}, "materials": materials, "caps": caps, "crossing": d.crossing, "placements": placements,
             })
         })
@@ -386,7 +390,15 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "structure" => SnipKind::Structure { copy: p.bool("copy")? },
                 other => return Err(err(code::INVALID_PARAMS, format!("to: {other:?} is not instance or structure"))),
             };
-            surgery(app, SurgeryAction::Snip { to, matrix })?;
+            let role = p.opt_str("role")?.map(str::trim);
+            let landmark = p.bool("landmark")?;
+            if role == Some("") || (landmark && role.is_none()) {
+                return Err(err(code::INVALID_PARAMS, "give the original role of the piece"));
+            }
+            if role.is_some() && matches!(to, SnipKind::Structure { .. }) {
+                return Err(err(code::INVALID_PARAMS, "role applies to a snipped instance"));
+            }
+            surgery(app, SurgeryAction::Snip { to, matrix, role: role.map(str::to_owned), landmark })?;
             Ok(state(app))
         }
         m::BSP_MESH_JOIN => {
@@ -410,7 +422,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 }
                 None => {
                     open(app)?;
-                    surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix })?;
+                    surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false })?;
                 }
             }
             Ok(state(app))

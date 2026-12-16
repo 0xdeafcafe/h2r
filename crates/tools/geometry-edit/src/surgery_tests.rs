@@ -129,6 +129,7 @@ fn joining_rooms_welds_the_rim_keeps_other_caps_and_tests_the_floor() {
         Snipped {
             structure: structure(),
             from: cluster(),
+            sources: Vec::new(),
             mesh: Arc::new(mesh),
             caps: vec![mesh_edit::FaceId(4), mesh_edit::FaceId(5)],
             placements: vec![Placement::at([7.0, 0.0, 1.0])],

@@ -64,4 +64,4 @@ pub use target::{Target, TargetInfo, TargetKind, list, list_model};
 pub use session::bsp_step::{CollisionState, INSTANCE_REFUSAL, changes_surface, lightmap_stale};
 /// BSP surgery: snip a piece of the level to an instance or within the
 /// structure, the structure kept sealed (docs/apps/studio/bsp-surgery.md).
-pub use session::surgery::{Placement, SNIPPED_SAVE_REFUSAL, Snip, SnipKind, Snipped, move_matrix};
+pub use session::surgery::{Placement, SNIPPED_SAVE_REFUSAL, Snip, SnipKind, SnipSource, Snipped, move_matrix};

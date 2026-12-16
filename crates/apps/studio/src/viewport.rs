@@ -1136,6 +1136,8 @@ impl ViewportView {
                     app.dispatch(Action::Bsp(crate::app::bsp_edit::BspAction::Surgery(SurgeryAction::Snip {
                         to: geometry_edit::SnipKind::Structure { copy: true },
                         matrix,
+                        role: None,
+                        landmark: false,
                     })));
                 }
             }

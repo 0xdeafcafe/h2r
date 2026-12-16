@@ -499,7 +499,7 @@ the window and the API stay one path.
   `bsp.mesh.select_connected {angle?, concave?, material?}` grows the
   selected faces to the piece; `bsp.mesh.select {lasso: {eye, points}}`
   takes the faces seen inside a lasso; `bsp.mesh.snip {to?, translate?,
-  rotate?, copy?}` snips the selection to a new instance (default) or
+  rotate?, copy?, role?, landmark?}` snips the selection to a new instance (default) or
   within the structure. With `to:"instance", copy:true`, Studio checks the
   closed piece and builds its collision while leaving the source intact.
   The definition lasts for this session. `bsp.mesh.transform {translate?, rotate?, copy?,
@@ -507,7 +507,7 @@ the window and the API stay one path.
   or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
   non-manifold edges, the edges the last refused step would have opened
   (`refused`) and the snipped instances with their placements, pivot-local
-  `bounds` (`min`, `max`), `materials` (slot numbers) and generated `caps`.
+  `bounds` (`min`, `max`), `materials`, generated `caps` and [sources](../bsp-surgery.md).
   `bsp.mesh.join {first, first_cap, second, second_cap}` takes definition
   and cap indices. It snaps two single placements in one BSP together and
   welds the rims. `bsp.mesh.sealed` reports `crossing` on the result for

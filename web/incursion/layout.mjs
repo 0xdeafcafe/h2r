@@ -12,6 +12,7 @@ export const title = (p) => maps[p.map][1]
 export const code = (p) => p.target.split(':')[2].padStart(2, '0')
 export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n))
 export const pickable = (p) =>
+  !p.source?.landmark &&
   Math.min(...p.dims.slice(0, 2)) >= (p.survey ? 0.9 : 1.45) &&
   p.dims[2] >= 0.56 &&
   Math.max(...p.dims) <= 25 &&

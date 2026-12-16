@@ -95,6 +95,22 @@ same checks on the piece. It leaves the cluster, selection and level
 collision intact. A copy can succeed even when cutting a hole across a
 cluster boundary would fail.
 
+Record the original function at extraction. For example,
+`bsp.mesh.snip {"copy":true,"role":"spillway entrance","landmark":true}`
+identifies a distinctive entrance. The role describes the source,
+independently of what might fit against the cut.
+
+Only instances accept
+these labels. A landmark requires a nonempty role.
+
+In `bsp.mesh.sealed`, each instance's `sources` list names the map,
+source cluster (`from`), original world-space `pivot`, `role` and
+`landmark`. An unclassified piece has a null role.
+
+Placement changes
+leave the source intact. A join keeps both lists in order, including
+earlier joins. Like the instances, the labels live in the session.
+
 Each definition reports its material slots
 and local `bounds` relative to the pivot. These include the cap. A closed
 piece may have a cap across what used to be a doorway.
@@ -165,7 +181,7 @@ non-manifold edge, else the counts.
 |---|---|---|
 | `bsp.mesh.select_connected` | `angle?` (degrees, default 60, `null` never stops), `concave?` (default true), `material?` (default true) | the selected faces grown to the piece, one step |
 | `bsp.mesh.select` | `lasso: {eye, points}`, `op?` | the faces seen inside the lasso |
-| `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?` | copy keeps the source in place. The piece must seal |
+| `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?`, `role?`, `landmark?` | copy keeps the source in place. The piece must seal |
 | `bsp.mesh.join` | `first`, `first_cap`, `second`, `second_cap` (zero-based indices) | snap and weld two single-placement definitions |
 | `bsp.mesh.transform` | `translate?`, `rotate?`, `copy?`, `instance?` (`{definition, placement}`) | move or copy the selected piece within the structure, or a snipped placement |
 | `bsp.mesh.sealed` | | `{sealed, open, non_manifold, open_edges, non_manifold_edges, refused, instances}` |

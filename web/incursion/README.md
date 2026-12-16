@@ -166,9 +166,14 @@ contain no source meshes or textures.
 `catalogue.json` records measurements from Studio's non-destructive
 `bsp.mesh.snip` copies. The 246 selections include flat surfaces and oversized pieces.
 `rooms.json` adds 20 connected selections measured in linked `geometry.read`
-documents. The size and face filters admit 200 selections across 18 maps,
+documents. The size, face and landmark filters admit 196 selections across 18 maps,
 including narrower passages from the room survey. The gallery includes
 junctions and larger sections with wall faces and compatible openings.
+
+Five Delta Halo selections carry the source records from Studio's
+`bsp.mesh.sealed`. Each records the map, cluster, original pivot,
+architectural role and landmark status. The layout picker excludes
+landmarks. Older unclassified selections retain the geometry filters.
 
 | Source | Maps |
 |---|---|

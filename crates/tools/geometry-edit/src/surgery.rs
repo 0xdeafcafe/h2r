@@ -106,6 +106,15 @@ pub fn move_matrix(translate: [f32; 3], rotate: f32) -> [[f32; 4]; 3] {
     m
 }
 
+/// Original function and location before a piece is moved or joined.
+#[derive(Clone, Debug)]
+pub struct SnipSource {
+    pub from: Target,
+    pub pivot: [f32; 3],
+    pub role: Option<String>,
+    pub landmark: bool,
+}
+
 /// A piece snipped to a new instanced definition: its mesh about its
 /// pivot (the foot's centre is the origin), the cluster it came from and
 /// its placements in the structure.
@@ -113,6 +122,7 @@ pub fn move_matrix(translate: [f32; 3], rotate: f32) -> [[f32; 4]; 3] {
 pub struct Snipped {
     pub structure: TagId,
     pub from: Target,
+    pub sources: Vec<SnipSource>,
     pub mesh: Arc<Mesh>,
     /// Faces added to close the cut. Only these can be removed by joining.
     pub caps: Vec<mesh_edit::FaceId>,
@@ -229,6 +239,13 @@ impl GeometrySession {
     /// copied) by `matrix`. One undo step; refused whole, with the reason
     /// and the edges, unless the structure stays sealed.
     pub fn snip(&mut self, t: Target, kind: SnipKind, matrix: [[f32; 4]; 3]) -> Result<Snip, Error> {
+        self.snip_with_source(t, kind, matrix, None, false)
+    }
+
+    /// Keep a description of a reusable instance in its undo state.
+    pub fn snip_with_source(
+        &mut self, t: Target, kind: SnipKind, matrix: [[f32; 4]; 3], role: Option<String>, landmark: bool,
+    ) -> Result<Snip, Error> {
         self.seal();
         self.surgery_refusal = None;
         let mesh = Mesh::clone(self.mesh(t).ok_or_else(|| Error::NotOpen(t.id()))?);
@@ -273,7 +290,8 @@ impl GeometrySession {
                 } else {
                     self.apply_sealed(t, &[MeshOp::Snip { to: SnipTo::Remove, matrix: Affine::IDENTITY.rows, pivot: None }], 0)?;
                 }
-                self.state.snipped.push(Snipped { structure: t.tag, from: t, mesh: Arc::new(piece), caps, crossing: None, placements: vec![at] });
+                let sources = vec![SnipSource { from: t, pivot, role, landmark }];
+                self.state.snipped.push(Snipped { structure: t.tag, from: t, sources, mesh: Arc::new(piece), caps, crossing: None, placements: vec![at] });
                 Ok(Snip::Instance { definition: self.state.snipped.len() - 1, placement: 0 })
             }
         }

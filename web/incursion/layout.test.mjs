@@ -19,12 +19,22 @@ import {
 test('all surveyed maps have usable selections with unique Studio targets', () => {
   assert.equal(activeMaps.length, 18)
   assert.equal(parts.length, 266)
-  assert.equal(parts.filter(pickable).length, 200)
+  assert.equal(parts.filter(pickable).length, 196)
   assert.equal(new Set(parts.map((p) => p.target)).size, parts.length)
   for (const p of parts) {
     assert.ok(p.dims.every((x) => Number.isFinite(x) && x >= 0))
     if (p.dims.includes(0)) assert.equal(pickable(p), false)
     assert.ok(p.ranges.every(([a, b], i) => a <= b && (!i || a > p.ranges[i - 1][1])))
+  }
+})
+
+test('surveyed landmarks retain their source and stay out of automatic layouts', () => {
+  const landmarks = parts.filter((p) => p.source?.landmark)
+  assert.ok(landmarks.some((p) => p.source.role === 'river bridge control house'))
+  for (const p of landmarks) {
+    assert.equal(p.source.from, p.target)
+    assert.equal(p.source.map, p.map)
+    assert.equal(pickable(p), false)
   }
 })
 

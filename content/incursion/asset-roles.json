@@ -1,0 +1,97 @@
+{
+  "mach:scenarios\\objects\\covenant\\military\\cov_watchtower\\cov_watchtower_base\\cov_watchtower_base": {
+    "map": "06a_sentinelwalls",
+    "role": "watchtower base",
+    "reuse": "same_role"
+  },
+  "mach:scenarios\\objects\\covenant\\military\\cov_watchtower\\cov_watchtower_pod\\cov_watchtower_pod": {
+    "map": "06a_sentinelwalls",
+    "role": "watchtower pod",
+    "reuse": "same_role"
+  },
+  "scen:scenarios\\objects\\forerunner\\industrial\\pipes\\filterpipe_left\\filterpipe_left": {
+    "map": "waterworks",
+    "role": "filter pipe",
+    "reuse": "same_role"
+  },
+  "mach:scenarios\\objects\\solo\\sentinelhq\\door_key_tunnel\\door_key_tunnel": {
+    "map": "06b_floodzone",
+    "role": "tunnel door",
+    "reuse": "same_role"
+  },
+  "mach:scenarios\\objects\\solo\\sentinelhq\\door_piston\\door_piston": {
+    "map": "06a_sentinelwalls",
+    "role": "door piston",
+    "reuse": "same_role"
+  },
+  "mach:scenarios\\objects\\solo\\deltacontrolroom\\control_boss_platform\\control_boss_platform": {
+    "map": "08b_deltacontrol",
+    "role": "final encounter platform",
+    "reuse": "original_only"
+  },
+  "mach:scenarios\\objects\\solo\\deltacontrolroom\\control_rotors\\control_rotors": {
+    "map": "08b_deltacontrol",
+    "role": "control room rotors",
+    "reuse": "original_only"
+  },
+  "scen:scenarios\\objects\\solo\\deltacontrolroom\\control_rotors\\control_rotors": {
+    "map": "08b_deltacontrol",
+    "role": "control room rotors",
+    "reuse": "original_only"
+  },
+  "scen:scenarios\\objects\\solo\\sentinelhq\\door_piston_absorber\\door_piston_absorber": {
+    "map": "06a_sentinelwalls",
+    "role": "door piston socket",
+    "reuse": "same_role"
+  },
+  "scen:scenarios\\objects\\solo\\sentinelhq\\constructor_emitter\\constructor_emitter": {
+    "map": "06a_sentinelwalls",
+    "role": "constructor outlet",
+    "reuse": "same_role"
+  },
+  "scen:scenarios\\objects\\solo\\sentinelhq\\conduit_long\\conduit_long": {
+    "map": "06a_sentinelwalls",
+    "role": "energy conduit",
+    "reuse": "same_role"
+  },
+  "scen:scenarios\\objects\\solo\\sentinelhq\\detail_conduit_beam_bsp_1\\detail_conduit_beam_bsp_1": {
+    "map": "06a_sentinelwalls",
+    "role": "energy conduit beam",
+    "reuse": "same_role"
+  },
+  "mach:scenarios\\objects\\solo\\deltatemple\\bridge\\bridge": {
+    "map": "05a_deltaapproach",
+    "role": "river bridge",
+    "reuse": "original_only"
+  },
+  "mach:scenarios\\objects\\solo\\deltatemple\\bridge_plank\\bridge_plank": {
+    "map": "05a_deltaapproach",
+    "role": "bridge deck",
+    "reuse": "original_only"
+  },
+  "bloc:scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\arch_broken_center\\arch_broken_center": {
+    "map": "05a_deltaapproach",
+    "role": "arch broken center",
+    "reuse": "same_role"
+  },
+  "bloc:scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\arch_broken_left\\arch_broken_left": {
+    "map": "05a_deltaapproach",
+    "role": "arch broken left",
+    "reuse": "same_role"
+  },
+  "bloc:scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\arch_broken_right\\arch_broken_right": {
+    "map": "05a_deltaapproach",
+    "role": "arch broken right",
+    "reuse": "same_role"
+  },
+  "bloc:scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\stone_block_medium\\stone_block_medium": {
+    "map": "05a_deltaapproach",
+    "role": "stone block medium",
+    "reuse": "same_role"
+  },
+  "bloc:scenarios\\objects\\solo\\deltatemple\\temple_dynamic\\stone_block_large\\stone_block_large": {
+    "map": "05a_deltaapproach",
+    "role": "stone block large",
+    "reuse": "same_role"
+  }
+}

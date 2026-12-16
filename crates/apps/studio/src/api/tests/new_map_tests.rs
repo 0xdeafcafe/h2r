@@ -166,6 +166,22 @@ fn map_templates_lists_each_starter_and_what_it_holds() {
 }
 
 #[test]
+fn compose_accepts_a_disc_manifest_and_validates_its_scenario_edits() {
+    let t = Temp::new("compose-disc");
+    let mut app = app(&t);
+    assets_tests::tree(&app.tags_root());
+    let mut api = Api::new();
+    // The invented disc tree has a scenario manifest but no decodable tag bytes.
+    // Reject a caller-supplied root before resolving any of those bytes.
+    let params = json!({
+        "level": "alpha", "name": "Overlook", "check": true,
+        "scenario": {"tag": "scnr:scenarios\\beta", "set": []},
+    });
+    assert_eq!(code_of(api.call(&mut app, m::MAP_COMPOSE, params)), code::INVALID_PARAMS);
+    assert!(!t.path("data/maps/overlook").exists());
+}
+
+#[test]
 fn compose_checks_the_destination_before_reading_the_store() {
     let t = Temp::new("compose-name");
     let mut app = app(&t);
@@ -184,4 +200,28 @@ fn compose_checks_the_destination_before_reading_the_store() {
     }
     assert_eq!(std::fs::read_to_string(dir.join("owner")).unwrap(), "untouched");
     assert!(!t.path("data/maps/missing").exists());
+}
+
+#[test]
+fn incursion_sources_reject_landmarks_and_wrong_roles() {
+    use crate::api::new_map::check_incursion_sources as check;
+    let recipe: Value = serde_json::from_str(include_str!(
+        "../../../../../../content/incursion/maps/overlook.studio.json"
+    )).unwrap();
+    let uses = &recipe["incursion_sources"];
+    let mut edits = recipe["scenario"]["set"].clone();
+    check(uses, &edits).unwrap();
+    assert!(check(&json!({}), &edits).is_err());
+    let pipe = edits.as_array_mut().unwrap().iter_mut()
+        .find(|e| e["path"] == "scenery_palette[54].object").unwrap();
+    pipe["value"] = json!("scen:invented");
+    assert!(check(uses, &edits).unwrap_err().contains("unclassified"));
+    for (tag, reason) in [
+        (r"mach:scenarios\objects\solo\sentinelhq\door_piston\door_piston", "door piston"),
+        (r"mach:scenarios\objects\solo\deltacontrolroom\control_boss_platform\control_boss_platform", "original setting"),
+    ] {
+        let sources = json!({"machines_palette[0].object":{"role":"bridge", "map":"06a_sentinelwalls"}});
+        let set = json!([{"path":"machines_palette[0].object", "value":tag}]);
+        assert!(check(&sources, &set).unwrap_err().contains(reason));
+    }
 }

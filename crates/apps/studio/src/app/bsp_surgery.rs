@@ -47,7 +47,7 @@ pub enum SurgeryAction {
     SelectLasso { eye: [f32; 3], points: Vec<[f32; 3]>, how: SelectHow },
     /// Snip the selected piece: to an instance, or within the structure
     /// (moved, or with `copy`, copied), by `matrix`.
-    Snip { to: SnipKind, matrix: [[f32; 4]; 3] },
+    Snip { to: SnipKind, matrix: [[f32; 4]; 3], role: Option<String>, landmark: bool },
     /// Move (or with `copy`, place a copy of) a snipped instance's
     /// placement by `matrix`.
     Place { definition: usize, placement: usize, matrix: [[f32; 4]; 3], copy: bool },
@@ -89,9 +89,9 @@ impl App {
                 let faces = connected::lasso_faces(mesh, eye, &points);
                 self.surgery_select(t, faces.iter().map(|f| f.0).collect(), how)
             }
-            SurgeryAction::Snip { to, matrix } => {
+            SurgeryAction::Snip { to, matrix, role, landmark } => {
                 let t = self.surgery_area()?;
-                let got = self.modeling.session.snip(t, to, matrix).map_err(|e| e.to_string())?;
+                let got = self.modeling.session.snip_with_source(t, to, matrix, role, landmark).map_err(|e| e.to_string())?;
                 match got {
                     Snip::Instance { definition, placement } => {
                         self.surgery.instance = Some((definition, placement));

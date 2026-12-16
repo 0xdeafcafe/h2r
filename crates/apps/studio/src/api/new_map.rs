@@ -31,8 +31,8 @@ impl Provider for NewMap {
             ),
             def(
                 m::MAP_COMPOSE,
-                "Build a named Custom Map from an imported store level. Apply scenario edits before resolving references so placements can bring in other installed tags. Saves a new local package and its recipe, never replaces an existing map. With check only, build without saving",
-                r#"{"name":"string","level":"string (qualified store level)","sandbox?":"string (default native)","description?":"string","scenario":{"block?":"[block edit]","set?":"[field edit]"},"check?":"boolean"}"#,
+                "Build a named Custom Map from a disc or imported level in the tag store. Apply scenario edits before resolving references so placements can bring in other installed tags. Saves a new local package and its recipe, never replaces an existing map. With incursion_sources, check the intended uses against the Incursion asset catalogue. With check only, build without saving",
+                r#"{"name":"string","level":"string (disc map name or qualified store level)","incursion_sources?":"{palette edit path: {map,role}}","sandbox?":"string (default native)","description?":"string","scenario":{"block?":"[block edit]","set?":"[field edit]"},"check?":"boolean"}"#,
                 r#"{"name":"string","level":"string","sandbox":"string","tags":"integer","bytes":"integer","map_id":"string","dir":"string|null"}"#,
                 r#"{"name":"Valley","level":"halo1/a30","scenario":{"set":[{"path":"scenery[0].placement.scale","value":1}]},"check":true}"#,
             ),
@@ -148,15 +148,16 @@ fn compose(app: &mut App, params: &Value) -> Reply {
     }
     let store = app.tags_root();
     let level = levels::level_ref(&store, p.str("level")?).map_err(|why| err(code::REFUSED, why))?;
-    if level.game.is_none() {
-        return Err(err(code::REFUSED, "use map.fork for a disc map"));
-    }
     let mut entry = params["scenario"].clone();
     let Some(fields) = entry.as_object_mut() else {
         return Err(err(code::INVALID_PARAMS, "scenario must contain block or set edits"));
     };
     if fields.keys().any(|k| !matches!(k.as_str(), "block" | "set")) {
         return Err(err(code::INVALID_PARAMS, "only block and set are allowed in scenario"));
+    }
+    if let Some(sources) = params.get("incursion_sources") {
+        check_incursion_sources(sources, &params["scenario"]["set"])
+            .map_err(|why| err(code::REFUSED, why))?;
     }
     fields.insert("tag".into(), json!(edits::key_text(&level.scenario)));
     let file = edits::EditFile::parse(
@@ -286,4 +287,31 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         "scenario": w.scenario,
         "opened": opened,
     }))
+}
+
+/// Match the exact group and tag path. A similar name or a geometrically
+/// compatible footprint says nothing about the original function.
+pub(super) fn check_incursion_sources(sources: &Value, set: &Value) -> Result<(), String> {
+    let catalogue: Value = serde_json::from_str(include_str!("../../../../../content/incursion/asset-roles.json"))
+        .map_err(|e| e.to_string())?;
+    let mut uses = sources.as_object().ok_or("incursion_sources must name each palette edit")?.clone();
+    for edit in set.as_array().ok_or("expected scenario.set edits")? {
+        let path = edit["path"].as_str().ok_or("expected a field path")?;
+        if !path.ends_with(".object") {
+            continue;
+        }
+        let tag = edit["value"].as_str().ok_or_else(|| format!("{path}: expected a tag"))?;
+        let source = catalogue.get(tag).ok_or_else(|| format!("{path}: unclassified Incursion asset {tag}"))?;
+        if source["reuse"] != "same_role" {
+            return Err(format!("{tag} belongs in its original setting ({})", source["role"]));
+        }
+        let usage = uses.remove(path).ok_or_else(|| format!("{path}: missing Incursion source and role"))?;
+        if usage["role"] != source["role"] || usage["map"] != source["map"] {
+            return Err(format!("{path}: {tag} is {} from {}, requested {usage}", source["role"], source["map"]));
+        }
+    }
+    if let Some(key) = uses.keys().next() {
+        return Err(format!("incursion_sources: no palette edit for {key}"));
+    }
+    Ok(())
 }

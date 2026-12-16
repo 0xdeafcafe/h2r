@@ -227,7 +227,7 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
 
     let no_piece = (s.selected == 0 || s.mode != SelectMode::Face).then_some("Select the piece's faces first");
     if controls::action_off(ui, "Snip to instance", "bsp-snip-instance", no_piece) {
-        actions.push(act(SurgeryAction::Snip { to: SnipKind::Instance, matrix: identity() }));
+        actions.push(act(SurgeryAction::Snip { to: SnipKind::Instance, matrix: identity(), role: None, landmark: false }));
     }
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Make the piece instanced geometry where it stands and cap the hole");
@@ -235,7 +235,7 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
     ui.same_line();
     let matrix = move_matrix(app.surgery.translate, app.surgery.rotate);
     if controls::action_off(ui, "Snip in structure", "bsp-snip-structure", no_piece) {
-        actions.push(act(SurgeryAction::Snip { to: SnipKind::Structure { copy: false }, matrix }));
+        actions.push(act(SurgeryAction::Snip { to: SnipKind::Structure { copy: false }, matrix, role: None, landmark: false }));
     }
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Move the piece by the fields below within the structure, capping its foot and the hole");
@@ -256,7 +256,7 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
         if controls::action_off(ui, label, id, off) {
             actions.push(act(match target {
                 Some((definition, placement)) => SurgeryAction::Place { definition, placement, matrix, copy },
-                None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix },
+                None => SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false },
             }));
         }
         ui.same_line();
