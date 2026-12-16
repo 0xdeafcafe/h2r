@@ -337,7 +337,7 @@ impl App {
         let parsed = self.presets_parsed().clone();
         let ir = parsed.ir.as_ref().ok_or("the script does not build: fix it in the Rules lens first")?;
         let v = self.presets_editor().current().cloned().ok_or("no preset is open in the form")?;
-        let (mut read, lost) = presets_of::preset_of(ir, &v, &p.name, p.about.as_deref()).map_err(|e| e.to_string())?;
+        let (mut read, lost) = presets_of::preset_of(ir, None, &v, &p.name, p.about.as_deref()).map_err(|e| e.to_string())?;
         if !lost.is_empty() {
             // The form goes back to the text's preset.
             self.game_setup.presets.built = None;

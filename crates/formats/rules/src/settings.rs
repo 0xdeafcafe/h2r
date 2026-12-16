@@ -264,8 +264,13 @@ const SHIELDS: &[Named] = &[
     n("overshields", "Overshields", 2),
 ];
 
-/// Light vehicles (settings 76 and 77).
+/// Light vehicles (settings 76 and 77). 0 at every vehicle and turret
+/// setting is the map's own: the spawner keeps a netgame entry's vehicle
+/// while the variant leaves the map's default (E `0x0015a4d0`,
+/// docs/games/h1/multiplayer/multiplayer-vehicles.md), as 0 is the
+/// weapons' Map Default.
 const LIGHT_VEHICLES: &[Named] = &[
+    n("map_default", "Map Default", 0),
     n("warthog", "Warthog", 1),
     n("gauss_warthog", "Gauss Warthog", 2),
     n("ghost", "Ghost", 3),
@@ -274,13 +279,14 @@ const LIGHT_VEHICLES: &[Named] = &[
 ];
 
 /// Heavy vehicle (setting 78).
-const HEAVY_VEHICLES: &[Named] = &[n("none", "None", 4)];
+const HEAVY_VEHICLES: &[Named] = &[n("map_default", "Map Default", 0), n("none", "None", 4)];
 
 /// Flying vehicle (setting 79).
-const FLYING_VEHICLES: &[Named] = &[n("banshee", "Banshee", 1), n("none", "None", 4)];
+const FLYING_VEHICLES: &[Named] = &[n("map_default", "Map Default", 0), n("banshee", "Banshee", 1), n("none", "None", 4)];
 
 /// Turrets (settings 81 and 82).
 const TURRETS: &[Named] = &[
+    n("map_default", "Map Default", 0),
     n("machine_gun", "Machine Gun", 1),
     n("plasma", "Plasma", 4),
     n("none", "None", 6),
@@ -923,6 +929,9 @@ mod tests {
         assert_eq!(value_label(at("gravity"), 50), "50%");
         assert_eq!(named("shields").unwrap().1.none_value(), Some(1));
         assert_eq!(named("light_vehicle").unwrap().1.none_value(), Some(7));
+        for vehicle in ["light_vehicle", "second_light_vehicle", "heavy_vehicle", "second_heavy_vehicle", "flying_vehicle", "primary_turret", "secondary_turret"] {
+            assert_eq!(value_label(at(vehicle), 0), "Map Default", "{vehicle}");
+        }
         assert_eq!(named("lives").unwrap().1.none_value(), None);
         assert_eq!(nearest("score_limt"), Some("score_limit"));
         assert_eq!(nearest("zzzz"), None);
