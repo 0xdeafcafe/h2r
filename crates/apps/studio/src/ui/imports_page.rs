@@ -182,7 +182,8 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
         }
         parts.push((last, theme::FAINT));
     } else {
-        parts.push((format!("{} converted", s.converted), if s.converted > 0 { theme::OK } else { theme::DIM }));
+        let usable = s.converted + s.stale;
+        parts.push((format!("{usable} converted"), if usable > 0 { theme::OK } else { theme::DIM }));
         for (n, what, tone) in [
             (s.stale, "out of date", theme::WARN),
             (s.failed, "failed", theme::ERROR),
@@ -227,18 +228,28 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
 /// folder Studio looked in and the command that adds a source.
 fn empty_page(ui: &Ui, app: &mut App, game: Game, dialogs: bool) {
     let label = crate::app::store_levels::label(game);
+    // The disc folder is shared by every game: choosing another would drop
+    // the sources of the others, so a folder that holds any is not replaced.
+    let others = app.content().map_or(0, |f| f.scan.sources.len());
     let searched = app.content_folder().map_or("No disc folder is set.".to_owned(), |f| format!("Studio looked in {}.", f.display()));
-    let hint = format!("{searched} Add a {label} disc image or a folder of its maps and Studio lists the maps here, ready to convert.");
-    let action = format!("Add {label} source\u{2026}");
+    let (hint, action) = if others > 0 {
+        (format!("{searched} It holds sources for other games but none for {label}. Add a {label} disc image or its maps to that folder and they are listed here."), "Open Games".to_owned())
+    } else {
+        (format!("{searched} Add a {label} disc image or a folder of its maps and Studio lists the maps here, ready to convert."), format!("Add {label} source\u{2026}"))
+    };
     if controls::view_state_marked(ui, controls::ViewState::Empty, icon::PACKAGE, &format!("No {label} source yet"), &hint, Some((&action, "imports-add-source"))) {
-        match dialogs.then(|| rfd::FileDialog::new().set_title(format!("Choose the folder holding your {label} disc or maps")).pick_folder()).flatten() {
-            Some(path) => app.set_content_folder(path),
-            None if !dialogs => app.imports.note = Some("File pickers open in the window only".to_owned()),
-            None => {}
+        if others > 0 {
+            app.frame.home = true;
+            app.frame.home_maps = true;
+        } else {
+            match dialogs.then(|| rfd::FileDialog::new().set_title(format!("Choose the folder holding your {label} disc or maps")).pick_folder()).flatten() {
+                Some(path) => app.set_content_folder(path),
+                None if !dialogs => app.imports.note = Some("File pickers open in the window only".to_owned()),
+                None => {}
+            }
         }
     }
 }
-
 /// The list column: the game's **Overview** row first (the overview beside
 /// it), then the maps by group.
 fn list(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
@@ -279,11 +290,17 @@ fn overview(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) 
 }
 
 /// How bad a map's trouble is, 0 the worst: failed, then errors, skipped
-/// tags, out of date. A map with none is `None`.
+/// tags, out of date, not converted. `Some` for exactly the maps
+/// [`MapRow::is_problem`] says need a look: the Problems switch, the
+/// counts and this list share that one test.
 fn trouble(r: &MapRow) -> Option<u8> {
+    if !r.is_problem() {
+        return None;
+    }
     match r.state {
         "failed" => Some(0),
-        "converting" | "not_converted" => None,
+        "converting" => None,
+        "not_converted" => Some(4),
         _ if !r.errors.is_empty() => Some(1),
         _ if r.refused > 0 => Some(2),
         "stale" => Some(3),
@@ -296,7 +313,9 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
     const SHOWN: usize = 8;
     let mut bad: Vec<(&MapRow, u8)> = rows.iter().filter_map(|r| Some((r, trouble(r)?))).collect();
     bad.sort_by(|(a, x), (b, y)| x.cmp(y).then(b.errors.len().cmp(&a.errors.len())).then(a.title.cmp(&b.title)));
-    let waiting = rows.iter().filter(|r| r.state == "not_converted").count();
+    if !rows.iter().any(|r| matches!(r.state, "converted" | "stale")) {
+        return;
+    }
     let mut pick = None;
     let mut all = false;
     controls::card(ui, "##imports-attention", controls::CardHead::new("Needs attention").count(bad.len()), || {
@@ -305,7 +324,10 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
             controls::note(ui, if converted { "No problems: every converted map opens." } else { "Nothing to look at yet." }, Some(if converted { theme::OK } else { theme::FAINT }));
         }
         for (r, level) in bad.iter().take(SHOWN) {
-            let (status, ink) = map_status(r);
+            let (mut status, ink) = map_status(r);
+            if status.is_empty() && r.state == "stale" {
+                status = "Out of date".to_owned();
+            }
             let tone = if *level == 0 { theme::ERROR } else { theme::WARN };
             let id = format!("{}###imports-problem-{}", r.title, r.stem);
             if drawer::Row::new(&id, &r.title).glyph(icon::ALERT, tone).meta(&status, ink).tip("Open this map's details").draw(ui).clicked {
@@ -315,9 +337,6 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
         if bad.len() > SHOWN {
             all = controls::ghost(ui, &format!("Show all {}", bad.len()), "imports-attention-all");
         }
-        if waiting > 0 {
-            controls::note(ui, &format!("{} not converted yet.", crate::app::frame::plural(waiting, "map is", "maps are")), Some(theme::FAINT));
-        }
     });
     if let Some(stem) = pick {
         app.imports.log = None;
@@ -325,6 +344,7 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
     }
     if all {
         app.imports.only_problems = true;
+        app.imports.query.clear();
     }
 }
 
@@ -444,11 +464,11 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     let of = app.imports_source_rows(game, rows).into_iter().find(|s| s.id == p.source).map(|s| s.kind.label().to_owned());
     let what = of.unwrap_or_else(|| p.source.clone());
     let share = (p.total > 0).then(|| p.done as f32 / p.total as f32);
-    let queued = rows.iter().filter(|r| r.state == "converting").count();
+    let in_run = rows.iter().filter(|r| r.state == "converting").count();
     let now = app.imports.running_map.as_deref().and_then(|stem| rows.iter().find(|r| r.stem == stem));
     let detail = match now {
-        Some(r) => format!("Now: {} ({}) \u{b7} {} queued", r.title, r.stem, queued.saturating_sub(1)),
-        None if p.line.is_empty() => format!("{} queued", crate::app::frame::plural(queued, "map", "maps")),
+        Some(r) => format!("Now: {} ({}) \u{b7} {} in this run", r.title, r.stem, crate::app::frame::plural(in_run, "map", "maps")),
+        None if p.line.is_empty() => format!("{} in this run", crate::app::frame::plural(in_run, "map", "maps")),
         None => p.line.clone(),
     };
     running_band(ui, &format!("Converting {what}"), share, &detail);
@@ -731,9 +751,11 @@ fn map_status_full(r: &MapRow) -> (String, [f32; 4]) {
 fn status(r: &MapRow, full: bool) -> (String, [f32; 4]) {
     let gaps = gap_text(r.errors.len(), r.refused, if full { r.losses.len() } else { 0 });
     let (state, tone) = match r.state {
-        "converting" if !full => return ("Queued".to_owned(), theme::FAINT),
+        "converting" if !full => return ("In this run".to_owned(), theme::FAINT),
         "converting" => ("Converting", LinkTone::Live),
         "failed" => ("Failed", LinkTone::Error),
+        // The amber dot says out of date; the row spends its words on what differs.
+        "stale" if !full => return (gaps.unwrap_or_default(), theme::WARN),
         "stale" => ("Out of date", LinkTone::Warn),
         "converted" => {
             let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
@@ -906,7 +928,7 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
         app.imports.note = app.imports_open(game, &row.stem).err();
     }
     if run {
-        app.imports.note = if evolved { start_evolved(app, &row.stem, dialogs) } else { app.imports_convert(game, None, Some(&row.stem), force).err() };
+        app.imports.note = if evolved { start_evolved(app, &row.stem, dialogs) } else { match &source { Some(s) => app.imports_convert(game, Some(&s.id), None, force).err(), None => app.imports_convert(game, None, Some(&row.stem), force).err() } };
     }
     if log {
         app.show_import_log(game);
@@ -927,11 +949,12 @@ fn source_noun(s: &SourceRow) -> &'static str {
 }
 
 /// Whether the map can be used, in a sentence, and its tone.
-fn verdict(row: &MapRow) -> (String, [f32; 4]) {
+fn verdict(row: &MapRow, active: bool) -> (String, [f32; 4]) {
     let missing = row.errors.len() + row.refused;
     match row.state {
         "failed" => ("Won\u{2019}t open: the conversion failed.".to_owned(), theme::ERROR),
-        "converting" => ("Converting now.".to_owned(), theme::ACCENT),
+        "converting" if active => ("Converting now.".to_owned(), theme::ACCENT),
+        "converting" => ("In the running conversion. It opens when the run ends.".to_owned(), theme::DIM),
         "not_converted" => ("Not converted yet. Convert it to open this map.".to_owned(), theme::DIM),
         "stale" => ("Opens from an older conversion. Update to match the current converter.".to_owned(), theme::WARN),
         _ if missing > 0 => (format!("Opens, but {} could not be converted, so parts may be missing or broken.", crate::app::frame::plural(missing, "tag", "tags")), theme::WARN),
@@ -985,7 +1008,7 @@ fn header(ui: &Ui, app: &mut App, game: Game, row: &MapRow, source: Option<&Sour
     let shown = controls::fit_text(ui, &sub, right);
     controls::readout(ui, &shown, Some(theme::FAINT));
     ui.set_cursor_screen_pos([text_x, ui.cursor_screen_pos()[1] + 4.0]);
-    let (text, tone) = verdict(row);
+    let (text, tone) = verdict(row, app.imports.running_map.as_deref() == Some(row.stem.as_str()));
     {
         let _wrap = ui.push_text_wrap_pos(0.0);
         let _c = ui.push_style_color(StyleColor::Text, tone);
@@ -1312,11 +1335,11 @@ mod tests {
         row.errors.push("scnr halo3\\levels\\040_voi: the map has no BSP".into());
         let (what, fix) = failure_words(&row);
         assert!(what.contains("no level geometry") && fix.contains("convert again"), "{what} {fix}");
-        assert!(verdict(&row).0.starts_with("Won"));
+        assert!(verdict(&row, false).0.starts_with("Won"));
         row.state = "converted";
-        assert!(verdict(&row).0.starts_with("Opens, but 1 tag could not"));
-        assert!(verdict(&map("b30", "converted")).0.starts_with("Ready to open"));
-        assert!(verdict(&map("b40", "not_converted")).0.starts_with("Not converted yet"));
+        assert!(verdict(&row, false).0.starts_with("Opens, but 1 tag could not"));
+        assert!(verdict(&map("b30", "converted"), false).0.starts_with("Ready to open"));
+        assert!(verdict(&map("b40", "not_converted"), false).0.starts_with("Not converted yet"));
     }
 
     #[test]
@@ -1330,7 +1353,7 @@ mod tests {
         let stale = map("d", "stale");
         let order: Vec<_> = [&stale, &skipped, &errors, &failed].iter().map(|r| trouble(r)).collect();
         assert_eq!(order, [Some(3), Some(2), Some(1), Some(0)]);
-        assert_eq!(trouble(&map("e", "not_converted")), None);
+        assert_eq!(trouble(&map("e", "not_converted")), Some(4));
         assert_eq!(trouble(&map("f", "converting")), None);
     }
     #[test]

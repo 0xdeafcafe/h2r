@@ -52,7 +52,7 @@ dot: green for converted, amber for out of date or converted with errors,
 red for failed, accent on the map being converted, a ring for a map that
 is not converted or is queued. After the title come two columns as wide as
 the longest in the list, so they hold still from row to row: the status
-(**Failed**, **Not converted**, **Queued**, the error and skipped counts)
+(**Failed**, **Not converted**, **In this run**, the error and skipped counts; an out-of-date map shows only what differs, its amber dot says the rest)
 and the map's code. In a narrow list (under 22 lines wide) the code and
 status move below the title. Hover a row for its full text.
 
@@ -73,16 +73,16 @@ what needs fixing.
 |---|---|
 | Notice | **Nothing converted yet** while the store holds none of the sources' maps |
 | **Sources** card | one block per source: its name, how many of its maps are converted, a bar of that share and **Convert** (**Update**, **Convert again**) at the right; **Convert** is the primary verb while nothing is converted. While it converts its block says so and its command is off, with the reason |
-| **Needs attention** card | the maps with failures, errors, skipped tags or an out-of-date conversion, worst first, each a row that picks the map; the first eight, then **Show all** turns on **Problems only**. A map not converted yet is a count below, not a row |
+| **Needs attention** card | the maps `MapRow::is_problem` names (failed, errors, skipped tags, out of date, not converted): one test for this list, the Problems switch and the counts. Worst first, each a row that picks the map; the first eight, then **Show all** clears the search and turns on **Problems only**. Hidden until a map is converted |
 | **Last conversion** card | the converter version, when the last import ended and the gaps across the maps |
 
 The running band is the same for every conversion: a rail and the soft
 accent fill, what converts (**Converting Halo 3 (Xbox 360 disc)**) and its
 share at the right, one bar across the width (a sweep while the share is
-unknown) and under it the map in progress by its title with the number
-queued. The stat line says **Converting: 37 of 100** and keeps the last
+unknown) and under it the map in progress by its title with how many maps the run holds.
+The stat line says **Converting: 37 of 100** and keeps the last
 run's results as **last run: 12 converted**; the maps of the source show
-the one converting and the rest **Queued**. A refused command (the last
+the one converting and the rest **In this run** (the installer does not say which finished). A refused command (the last
 refusal, or a failed import) is a red band under it with **Dismiss**.
 
 ## The picked map
@@ -181,7 +181,7 @@ stamped under the current converter):
 A converted map with gaps is playable; the counts are what is missing from it.
 Each row of the list and the overview count them by severity
 (`2,506 errors · 3 skipped · 41,200 left out across 11 maps`). **Problems
-only** keeps the maps that are not converted, or have errors or skipped tags;
+only** keeps the maps that are not converted (a converting map is not a problem), out of date, or have errors or skipped tags;
 a map that only left things out is expected and not a problem.
 
 The picked map's gaps list under **Errors** and **Left out**, grouped by tag

@@ -114,6 +114,11 @@ fn the_imports_page_in_each_state() {
         // No disc folder, nothing in the store.
         let mut app = page(&t, "nothing", Game::Halo3, false);
         shoot("nothing", &mut app);
+        // The disc folder holds only a Halo 1 source: nothing for Halo 3.
+        let mut app = page(&t, "other-game", Game::Halo3, false);
+        let ce = Source { kind: Kind::Halo1Ce, path: "/Volumes/discs/ce".into(), maps: vec!["bloodgulch".into()], bytes: 1, mtime: 1_796_000_000 };
+        app.set_content_for_shot(Found::for_test("/Volumes/discs".into(), Scan { sources: vec![ce], unknown: Vec::new() }, Vec::new()));
+        shoot("other-game", &mut app);
         // A disc folder with its maps, none converted.
         let mut app = page(&t, "fresh", Game::Halo3, false);
         disc(&mut app, Install::New);

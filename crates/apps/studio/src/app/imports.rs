@@ -141,7 +141,7 @@ impl MapRow {
     /// converted with errors or refused tags. What a conversion only left
     /// out or changed (`losses`) is expected and does not make it one.
     pub fn is_problem(&self) -> bool {
-        self.state != "converted" || !self.errors.is_empty() || self.refused > 0
+        !matches!(self.state, "converted" | "converting") || !self.errors.is_empty() || self.refused > 0
     }
 
     /// The map's gaps by tag kind.
