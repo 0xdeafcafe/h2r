@@ -14,6 +14,9 @@ behind.
 
 ## How it works
 
+The package picker and the selected package's pane use the same content
+inset as [Imports](imports.md).
+
 ```text
  Changes                                                             [Import…] [New package…]
  ┌ Packages ────────────┐  Reach BR · working · on · 12 changes · v2

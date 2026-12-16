@@ -218,6 +218,42 @@ fn the_unsorted_release_guidance_at_both_sizes() {
 }
 
 #[test]
+fn the_changes_panes_use_the_standard_content_inset() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut findings = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let t = crate::app::graph::tests::Temp::new(&format!("changes-inset-{w}"));
+        let mut app = changes_app(&t);
+        crate::ui::changes_page::reset();
+        app.frame.world_beside = Some(false);
+        app.open_page("packages").unwrap();
+        h.screenshot(&mut app, 8, &shots().join(format!("changes-inset-{w}.png"))).unwrap();
+        for (pane, control, headings) in [
+            ("##changes-packages", "##changes-filter", &["Packages"][..]),
+            ("##changes-body", "###changes-move-to", &["Unsaved → Reach BR", "In this package"][..]),
+        ] {
+            let inset = h.scene.find(&format!("win:{pane}")).ok()
+                .zip(h.scene.find(control).ok())
+                .map(|((pane, _), (control, _))| control[0] - pane[0]);
+            if !inset.is_some_and(|x| (x - crate::theme::WINDOW_PADDING[0]).abs() <= 0.5) {
+                findings.push(format!("{w}: {control} inset in {pane} is {inset:?}"));
+            }
+            for heading in headings {
+                if !h.controls.iter().any(|c| c.label == *heading && c.window.contains(pane)) {
+                    findings.push(format!("{w}: {heading} is absent from {pane}"));
+                }
+            }
+        }
+        crate::ui::changes_page::reset();
+    }
+    assert!(findings.is_empty(), "{findings:?}");
+}
+
+#[test]
 fn the_changes_page_now_tab_with_ticked_rows_and_the_move_dialog() {
     use crate::app::changes_rows::RowKey;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

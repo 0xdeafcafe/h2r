@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
+use dear_imgui_rs::{Ui, WindowFlags};
 
 use crate::app::changes::Summary;
 use crate::app::changes_rows::{PackageRows, RowKey};
@@ -184,14 +184,12 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
         _ => {}
     }
     let mut ask = None;
-    let h = ui.content_region_avail()[1].max(1.0);
     let width = (ui.content_region_avail()[0] * 0.21).clamp(128.0, LIST_W);
-    theme::scroll_region(ui, "##changes-packages", [width, h], WindowFlags::empty(), ChildFlags::NONE, "Package picker", || {
-        let _face = theme::panel_face(ui, false);
+    theme::panel_pane(ui, "##changes-packages", width, WindowFlags::empty(), || {
         packages(ui, st, &list, &working.id, &id, &mut ask);
     });
     drawer::beside(ui);
-    theme::scroll_region(ui, "##changes-body", [0.0, h], WindowFlags::empty(), ChildFlags::NONE, "Selected package", || {
+    theme::panel_body(ui, "##changes-body", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));
         }
