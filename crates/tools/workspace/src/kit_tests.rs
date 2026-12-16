@@ -37,6 +37,7 @@ fn item(kind: Kind, source: Option<&str>) -> Item {
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     }
 }
 

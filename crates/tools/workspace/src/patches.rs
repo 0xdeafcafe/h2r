@@ -737,6 +737,7 @@ pub fn lower(
             replaces,
             was: None,
             like: None,
+            preset: None,
         };
         match p.op()? {
             OpKind::Set | OpKind::Block => {

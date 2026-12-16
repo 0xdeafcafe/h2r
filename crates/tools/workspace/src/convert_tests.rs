@@ -483,6 +483,7 @@ fn check_recipe(text: &str) -> Result<(), Failure> {
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     let files = BTreeMap::new();
     (builder(Kind::Convert).unwrap().check)(&Job {
@@ -511,6 +512,7 @@ fn the_convert_builder_checks_the_recipe_and_changes_no_map() {
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     assert!(!changes_map(&item));
 }

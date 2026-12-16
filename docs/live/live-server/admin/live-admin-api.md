@@ -82,12 +82,12 @@ within the hopper, the first `record_count` of them):
     "dwords": [ …18 numbers… ],
     "records": [ { "id": 1, "string": "", "flags": 1, "dwords": [1, 0],
                    "variant": { "name": "Team Slayer", "engine": 2, "team": true },
-                   "builtin": "team_slayer" } ]
+                   "builtin": "slayer/Team Slayer" } ]
   }, … ],
-  "variants": [ { "key": "team_slayer", "name": "Team Slayer", "engine": 2, "team": true }, … ],
+  "variants": [ { "key": "slayer/Team Slayer", "name": "Team Slayer", "engine": 2, "team": true }, … ],
   "templates": [ { "id": 2, "type": 4, "title": "Team Slayer", "description": "…",
                    "min_players": 6, "max_players": 8, "ranges": [2, 3, 4],
-                   "dwords": [ …18… ], "entry": { "id": 50, "variant": "team_slayer" } }, … ],
+                   "dwords": [ …18… ], "entry": { "id": 50, "variant": "slayer/Team Slayer" } }, … ],
   "maps": [ { "id": 50, "name": "Lockout" }, … ],
   "position": 1042 }
 ```
@@ -96,10 +96,12 @@ within the hopper, the first `record_count` of them):
   always has 16 slots; the built-in lineup fills 11 and leaves 12..16
   unused. Its records are empty.
 - `variants`: the built-in game variants the server can write into an
-  entry by key: the record of one of the default lineup's scripts
-  (`rules::builtin::MATCHMAKING`, built by `variants::portable::record_for`
-  in `live_proto::hopper::defaults`, never from a disc), so each is mode 2
-  and `scripted` is true. `builtin` on a record names the one its variant
+  entry by key: the record of one of the default lineup's presets or
+  scripts (`rules::builtin::MATCHMAKING`, built by
+  `variants::game_type::entry` in `live_proto::hopper::defaults`, never
+  from a disc), so each is mode 2 and `scripted` is true. A preset's key
+  is its reference (`slayer/Team Slayer`), a script's its file stem
+  (`classic_ctf`). `builtin` on a record names the one its variant
   is byte for byte, if any. A record's `variant.scripted` says whether its
   variant runs a rules script; the builder offers scripted variants only.
 - `templates`: the default lineup's human playlists, each a kind of
@@ -189,7 +191,7 @@ New playlists, removals and built-in variants:
 ```json
 { "hoppers": [
     { "index": 11, "template": 2, "title": "Modtacular",
-      "records": [ { "id": 50, "string": "", "flags": 0, "dwords": [5, 0], "variant": "team_slayer" },
+      "records": [ { "id": 50, "string": "", "flags": 0, "dwords": [5, 0], "variant": "slayer/Team Slayer" },
                    { "id": 20, "string": "", "flags": 0, "dwords": [1, 0], "variant": "classic_ctf" } ] },
     { "index": 10, "clear": true } ] }
 ```

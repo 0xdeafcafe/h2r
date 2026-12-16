@@ -253,7 +253,10 @@ impl Mode {
             Mode::Script(s) if is_path(s) => script_file(Path::new(s)).map(Some),
             Mode::Script(key) => {
                 let s = script(key).ok_or_else(|| format!("no built-in script {key}"))?;
-                Ok(Some(rules_edit::game_variant_file(&s.source)?.1))
+                Ok(Some(match &s.preset {
+                    Some(name) => rules_edit::preset_variant_file(&s.source, name)?.1,
+                    None => rules_edit::game_variant_file(&s.source)?.1,
+                }))
             }
             Mode::Firefight => {
                 let record = hopper_edit::choices::default_firefight_record()?;

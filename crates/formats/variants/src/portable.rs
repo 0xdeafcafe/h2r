@@ -1869,17 +1869,23 @@ settings {
     /// Every built-in list entry the lobby can hold builds its rows: one
     /// that plays teams is on its carrier's retail index (Slayer's for a
     /// type of ours), never on the script index, with team play on; the
-    /// matchmaking scripts the same. Siege, VIP and the team Slayer
-    /// variants are among them.
+    /// matchmaking variants the same. Siege, VIP and the team Slayer
+    /// presets are among them.
     #[test]
     fn no_built_in_team_script_is_on_the_script_index_in_the_lobby() {
-        let listed = rules::builtin::LISTED.iter().map(|b| (b.name, b.source));
-        let matchmaking = rules::builtin::MATCHMAKING.iter().map(|m| (m.key, m.source));
+        let listed = rules::builtin::LISTED.iter().map(|b| (b.name, b.source, b.preset));
+        let matchmaking = rules::builtin::MATCHMAKING.iter().map(|m| (m.key, m.source, m.preset));
         let mut teams = Vec::new();
-        for (name, source) in listed.chain(matchmaking) {
-            let ir = compiled(source);
-            let v = record_for(&ir, &[]).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            if !plays_teams(&ir) {
+        for (name, source, preset) in listed.chain(matchmaking) {
+            let e = crate::game_type::entry(source, preset).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (ir, v) = (e.ir, e.record);
+            // A preset's settings over the game type's decide its teams.
+            let mut merged = ir.clone();
+            if let Some(p) = preset {
+                let presets = rules::lang::diagnose(source).presets;
+                merged.settings = presets.iter().find(|x| x.name == p).unwrap().settings_over(&ir.settings);
+            }
+            if !plays_teams(&merged) {
                 continue;
             }
             let carrier = GameType::from_engine(i32::from(ir.header.engine()));
@@ -1889,7 +1895,7 @@ settings {
             assert_eq!(v.ext().script.prefix[..], ir.id().0[..8], "{name}");
             teams.push(name);
         }
-        for name in ["Siege", "VIP", "SWAT", "Zombies", "Tower of Power", "Cops and Robbers"] {
+        for name in ["Siege", "VIP", "SWAT", "Zombies", "Tower of Power", "Cops and Robbers", "slayer/Team Slayer"] {
             assert!(teams.contains(&name), "{name} plays teams: {teams:?}");
         }
     }

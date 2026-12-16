@@ -66,6 +66,7 @@ pub(crate) fn fork_map(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     });
 
     let path = dir.join(&rel);

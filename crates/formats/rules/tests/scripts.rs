@@ -809,7 +809,8 @@ fn op_cost() {
 // ---- the listed built-in variants (docs/formats/variants/rules-variants.md, "Built-in list entries") ----
 
 /// What one listed script is: its name, the engine index its record is on,
-/// its type, the built-in game it uses (none for a script that scores),
+/// its type, the built-in game it uses (none for a script that scores and
+/// for a preset of Slayer, whose script scores it),
 /// and the `(setting number, value)`
 /// pairs the old `community_variants::VARIANTS` table set for it
 /// (`Setting::encode`). Written out so the table can go.
@@ -849,18 +850,18 @@ fn expected() -> Vec<Expected> {
         e("Jousting", 2, Party, Some(Slayer), &[
             (76, 1), (77, 7), (78, 4), (79, 4), (89, 9), (94, 1), (88, 0), (83, 1), (86, 0),
         ]),
-        e("SWAT", 2, Slayer, Some(Slayer), &[
+        e("SWAT", 2, Slayer, None, &[
             (91, 1), (19, 1), (20, 0), (89, 3), (94, 4), (83, 1), (86, 0), (88, 0), (84, 0),
             (85, 0), (2, 50),
         ]),
-        e("Duel", 2, Slayer, Some(Slayer), &[(90, 2), (89, 4), (94, 2), (83, 1), (2, 15)]),
+        e("Duel", 2, Slayer, None, &[(90, 2), (89, 4), (94, 2), (83, 1), (2, 15)]),
         e("Clint Eastwood", 7, Juggernaut, Some(Juggernaut), &[
             (19, 1), (89, 9), (94, 4), (83, 1), (108, 1), (96, 2),
         ]),
         e("Sun King", 4, Koth, Some(Koth), &[
             (91, 1), (19, 1), (17, 3), (18, 0), (89, 8), (94, 1), (83, 2), (4, 180), (10, 720),
         ]),
-        e("Tower of Power", 2, Slayer, Some(Slayer), &[
+        e("Tower of Power", 2, Slayer, None, &[
             (91, 1), (19, 1), (17, 3), (76, 7), (81, 1), (89, 9), (94, 1), (83, 3), (88, 0),
             (86, 0), (84, 0), (85, 0), (2, 100),
         ]),
@@ -888,18 +889,34 @@ fn expected() -> Vec<Expected> {
     ]
 }
 
+/// A listed entry as the list builds it: its script, with a preset's
+/// settings laid over its game type's, and the entry's description.
+fn entry_of(b: &builtin::Builtin) -> (rules::Ir, String) {
+    let mut ir = compile(b.source).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
+    let Some(name) = b.preset else {
+        let about = ir.header.about.clone();
+        return (ir, about);
+    };
+    let presets = rules::lang::diagnose(b.source).presets;
+    let p = presets.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("{}: no such preset", b.name));
+    ir.settings = p.settings_over(&ir.settings);
+    let about = p.about.clone().unwrap_or_else(|| ir.header.about.clone());
+    (ir, about)
+}
+
 #[test]
 fn every_listed_script_compiles_and_verifies() {
     assert_eq!(builtin::LISTED.len(), 20);
     for b in builtin::LISTED {
-        let ir = compile(b.source).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
-        assert_eq!(ir.header.name, b.name);
+        let (ir, about) = entry_of(b);
+        assert_eq!(b.preset.unwrap_or(&ir.header.name), b.name);
         assert_eq!(ir.header.engine(), b.engine, "{}", b.name);
         let report = verify::verify(&ir).unwrap_or_else(|e| panic!("{}: {e:?}", b.name));
         assert!(report.fits(), "{}: worst tick {}", b.name, report.worst_tick);
-        assert!(!ir.header.about.is_empty(), "{} has no about", b.name);
+        assert!(!about.is_empty(), "{} has no about", b.name);
         assert!(ir.quick.len() <= rules::ir::MAX_QUICK, "{}", b.name);
-        assert!(!ir.quick.is_empty(), "{} marks nothing for Quick Options", b.name);
+        // A preset has its game type's Quick Options.
+        assert!(b.preset.is_some() || !ir.quick.is_empty(), "{} marks nothing for Quick Options", b.name);
         // A settings script has no handlers; the listed ones that do not
         // score are checked against the expected table below.
         if ir.header.uses.is_some() {
@@ -951,8 +968,8 @@ fn listed_names_are_unique_and_fit_the_keyboard() {
         assert!(b.name.chars().count() <= 16, "{}", b.name);
         assert!(seen.insert(b.name), "{} is listed twice", b.name);
         // The description is at most 150 UTF-16 units.
-        let ir = compile(b.source).unwrap();
-        assert!(ir.header.about.encode_utf16().count() <= rules::ir::MAX_ABOUT_UNITS, "{}", b.name);
+        let (_, about) = entry_of(b);
+        assert!(about.encode_utf16().count() <= rules::ir::MAX_ABOUT_UNITS, "{}", b.name);
     }
     // The examples are not listed.
     for (name, _) in builtin::examples() {
@@ -966,7 +983,7 @@ fn each_listed_script_sets_what_the_table_set() {
     assert_eq!(table.len(), builtin::LISTED.len());
     for (want, b) in table.iter().zip(builtin::LISTED) {
         assert_eq!(want.name, b.name, "list order");
-        let ir = compile(b.source).unwrap();
+        let (ir, _) = entry_of(b);
         assert_eq!(ir.header.engine(), want.engine, "{}", want.name);
         assert_eq!(ir.header.game_type, want.ty, "{}", want.name);
         assert_eq!(ir.header.uses, want.uses, "{}", want.name);

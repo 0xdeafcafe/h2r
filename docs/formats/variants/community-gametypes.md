@@ -130,9 +130,11 @@ offers, except the unarmed start of Bumper Cars, Siege and Gun Game, one of our 
 ([game-options.md](../../extensions/game/game-options.md)). Rules a variant cannot enforce (who may use which weapon, switching
 teams on death) were honour rules then and are in the description now.
 
-Each row is one script in `content/modes/rules/` (a
+A `slayer`-typed row of settings alone (SWAT, Duel, Tower of Power) is a `preset` of
+`content/core/rules/slayer.rules` (its settings and its description as
+`about`); every other row is one script in `content/modes/rules/` (a
 `settings` block, a `type` line, `uses <type>` but for Superbounce and the scripted modes, and its
-description as `about`). Settings a script does not name have the stock
+description as `about`). Settings a script or preset does not name have the stock
 value of its game type (`GameVariant::stock`); the list entry carries
 every setting the editor offers, so the disc's per-type defaults never
 show through.

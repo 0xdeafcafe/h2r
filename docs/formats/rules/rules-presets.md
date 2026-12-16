@@ -1,6 +1,6 @@
 # Game type presets: a game type and its variants in one `.rules` file
 
-Status: Built in the language, the record builder, the import and Studio. The game's own lists still take a variant as a `.h2variant` or a listed script, not a preset by name.
+Status: Built in the language, the record builder, the import, Studio, the built-in list and the default hopper, which name presets by reference.
 Code: `crates/formats/rules/src/preset.rs` (`Preset`, `render`, `splice`), `lang/parse.rs` (`Parser::preset`), `lang/check.rs` (`Cx::presets`), `crates/formats/variants/src/game_type.rs` (`record_for_preset`, `from_preset`, `preset_of`, `import`). Tests: `rules::preset::tests`, `variants::game_type::tests`.
 Switch: none.
 
@@ -112,6 +112,27 @@ or, for a retail record with no script, a file that uses the built-in
 preset joins the file the caller already has for that game type; a name
 the file holds already gets a free one (`Pro 2`). A variant that names a
 script whose source is not at hand does not import (`NoSource`).
+
+### Preset references
+
+A list or a playlist names a preset as `<game type>/<preset name>`: the
+stem of the game type's file and the preset's name, as written
+(`slayer/Team Slayer`). `rules::builtin::PresetRef` parses and writes it.
+
+| Where | Written | Resolved by |
+|---|---|---|
+| a package's `variant` item | `preset = "slayer/SWAT"`, no `source` (`content::package::Item::preset`) | `Registry::from_sources`: the preset of the set's game type with that key, else a line in `problems` |
+| `rules::builtin::MATCHMAKING` | the key, with the game type's `source` and `preset` | `variants::game_type::entry` |
+| a playlist entry | `variant = "slayer/Team Slayer"` (`content::playlist::Entry`) | the set's matchmaking keys (`workspace::hopper_fragments`, `live_proto::hopper::defaults::builtin_variant`) |
+| Live's admin API and the web hopper builder | the variant key | `builtin_variant` |
+
+A reference is resolved against a game type the set has: a retail
+type's script or a scripted game type, not a settings script or another
+preset. The entry it makes (`rules::builtin::Script` with `preset`) is
+named by the preset, on the game type's engine, with the game type's
+source; its record is `record_for_preset`'s, so it names the game type's
+script. `variants::game_type::entry(source, preset)` makes the variant
+of either kind of entry: the preset's, or the script's own.
 
 ### Editing one block
 

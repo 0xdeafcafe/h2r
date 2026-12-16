@@ -146,6 +146,7 @@ impl Opened {
                 replaces: None,
                 was: None,
                 like: None,
+                preset: None,
             });
         }
     }
